@@ -130,9 +130,11 @@ impl std::error::Error for OutputError {}
 
 #[cfg(test)]
 mod tests {
+    use qaraoke_song::Music;
+
     use super::*;
     use crate::{
-        Command, Music, State,
+        Command, State,
         sounds::{midi, sound_font_bytes},
     };
 

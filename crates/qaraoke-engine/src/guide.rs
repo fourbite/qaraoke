@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::music::{Channel, Message, Music};
+use qaraoke_song::{Channel, Message, Music};
 
 /// How far a note may start from its syllable.
 const NEAR: Duration = Duration::from_millis(80);

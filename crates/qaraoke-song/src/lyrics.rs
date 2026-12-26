@@ -4,6 +4,9 @@ use std::{ops::Range, time::Duration};
 
 use unicode_segmentation::UnicodeSegmentation;
 
+/// More characters than this can need more rows than fit on the stage.
+const LONGEST_LINE: usize = 120;
+
 /// One line of lyrics. It always has at least one character that shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LyricLine {
@@ -64,6 +67,33 @@ impl LyricLine {
             })
             .collect();
         Some(Self { text, characters })
+    }
+
+    /// Like [`LyricLine::new`], and splits a line that is too long for the stage: at a space, or
+    /// between two characters when it has none. Gives no line when there is nothing to show.
+    pub(crate) fn fitting<'a>(pieces: impl IntoIterator<Item = (Duration, &'a str)>) -> Vec<Self> {
+        let Some(whole) = Self::new(pieces) else {
+            return Vec::new();
+        };
+        let mut lines = Vec::new();
+        let mut rest = whole.characters();
+        while rest.len() > LONGEST_LINE {
+            let is_space = |c: &Character| whole.text[c.bytes.clone()].trim().is_empty();
+            let space = rest[..=LONGEST_LINE].iter().rposition(is_space);
+            let (line, after) = rest.split_at(space.map_or(LONGEST_LINE, |at| at + 1));
+            lines.extend(whole.part(line));
+            rest = after;
+        }
+        lines.extend(whole.part(rest));
+        lines
+    }
+
+    fn part(&self, characters: &[Character]) -> Option<Self> {
+        Self::new(
+            characters
+                .iter()
+                .map(|c| (c.start, &self.text[c.bytes.clone()])),
+        )
     }
 
     pub fn text(&self) -> &str {
@@ -179,5 +209,31 @@ mod tests {
     fn odd_text_still_makes_a_line() {
         let line = LyricLine::new([(ms(1), "\u{0E48}"), (ms(2), "\nก\t"), (ms(3), "")]).unwrap();
         assert_eq!(characters(&line), [("\u{0E48}", 1), ("ก", 2)]);
+    }
+
+    #[test]
+    fn a_long_line_is_split_at_a_space() {
+        let split = |text: &str| -> Vec<String> {
+            LyricLine::fitting([(ms(1), text)])
+                .iter()
+                .map(|line| line.text().to_owned())
+                .collect()
+        };
+        let (a, b) = ("ที่".repeat(LONGEST_LINE), "น้ำ".repeat(LONGEST_LINE));
+        assert_eq!(split(&a), [a.as_str()]);
+        assert_eq!(split(&format!("{a} {b}")), [a.as_str(), &b]);
+        assert_eq!(split(&format!("{a}{b}ก")), [a.as_str(), &b, "ก"]);
+        assert_eq!(split(&format!("ก ข {a}")), ["ก ข", &a]);
+        assert_eq!(split(&format!("ก{}ข", " ".repeat(200))), ["ก", "ข"]);
+        assert_eq!(split("  "), [""; 0]);
+    }
+
+    #[test]
+    fn a_split_line_keeps_its_times() {
+        let text = format!("{} ข", "ก".repeat(LONGEST_LINE));
+        let times = (0..).map(ms);
+        let lines = LyricLine::fitting(times.zip(text.split_inclusive(|_: char| true)));
+        assert_eq!(lines[0].last_start(), ms(119));
+        assert_eq!(characters(&lines[1]), [("ข", 121)]);
     }
 }

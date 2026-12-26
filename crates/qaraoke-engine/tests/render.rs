@@ -5,9 +5,8 @@ mod common;
 use std::{path::Path, time::Duration};
 
 use common::{RATE, midi, sound_font_bytes};
-use qaraoke_engine::{
-    Channel, Command, Controls, Key, Music, Renderer, SoundFont, SoundFontError, Speed, connect,
-};
+use qaraoke_engine::{Command, Controls, Key, Renderer, SoundFont, SoundFontError, Speed, connect};
+use qaraoke_song::{Channel, Music};
 
 struct Band {
     renderer: Renderer,

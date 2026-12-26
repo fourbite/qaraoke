@@ -8,6 +8,14 @@ that names the file and the reason.
 Formats 0 and 1 with ticks per quarter note. Tempo changes anywhere in the song must be followed.
 Files timed in frames per second (SMPTE) are refused with a clear message.
 
+A file that stops in the middle of a track is cut off, and refused. Two small mistakes are fine, because
+other players sing such files too:
+
+- Fewer tracks than the header says, when the file ends right after a whole one.
+- A last track that is shorter than it says, when the file ends with its end mark (`FF 2F 00`).
+
+What follows the last track does not matter.
+
 ## KAR (`.kar`)
 
 A MIDI file with lyrics in its text events.
@@ -15,15 +23,22 @@ A MIDI file with lyrics in its text events.
 | Text | Meaning |
 |---|---|
 | `@T...` | Title first, then artist |
-| `@K`, `@L`, `@I`, `@V`, `@W` | Details: not lyrics |
+| any other `@`, such as `@K`, `@L`, `@I`, `@V`, `@W` | Details: not lyrics |
 | starts with `\` | A new page |
 | starts with `/` | A new line |
 | anything else | A syllable, sung from this tick |
 
-- Lyrics are usually text events on a track called `Words`. Without one, use the lyric events, then
-  the track with the most timed text.
-- Some files use lyric events with a carriage return or line feed as the line break.
+- Lyrics are usually text events on a track called `Words`. Without one, use the text events or the
+  lyric events, whichever has more timed text in one track. Lyric events win a tie. Timed means after
+  the first tick, where the comments are.
+- The words come from one track only. When several could have them, the one with the most timed text
+  counts, because a song for two singers can hold the same words twice.
+- Some files use lyric events with a carriage return or line feed as the line break. It can also be in
+  the middle of a text.
 - Thai files are usually Windows-874. Join the bytes of the whole song before guessing the encoding.
+  The titles only count when the words are plain ASCII, because some are cut in the middle of a letter.
+- The track with the words must have its end mark. Without it, a text with a wrong length has taken the
+  rest of the track along, and the song is refused.
 - A file whose title is missing uses the file name.
 
 ## NCN (`.mid` + `.lyr` + `.cur`)
@@ -36,24 +51,42 @@ Lyrics/1/1001.lyr
 Cursor/1/1001.cur
 ```
 
-Folder and file names may differ in case. The file name without its extension is the song code.
+Folder and file names may differ in case, unless a name is not valid Unicode. The file name without its
+extension is the song code. A part beside the `.mid` goes first, then the folder that is parallel to the
+nearest `Song`.
 
 **`.lyr`** is text, usually Windows-874: line 1 title, line 2 artist, line 3 musical key, line 4
-blank, then the lyrics.
+blank, then the lyrics. A song without a title uses its code.
 
-**`.cur`** is a list of 16-bit little-endian numbers that ends with a single `0xFF` byte.
+**`.cur`** is a list of 16-bit little-endian numbers that ends with a single `0xFF` byte. DontreeCrab
+writes the end mark as `0xFFFF`, so that is read too.
 
 - Each lyric line uses one number for the line itself and then one for each code point in it. A
-  Thai vowel or tone mark above or below a letter has its own number.
+  Thai vowel or tone mark above or below a letter has its own number. An empty line has one too.
+- The number of the line itself is read past. It is not the time of a letter.
 - `tick = value * ticks_per_quarter / 24`. Multiply before dividing: with an integer division first,
   resolutions that 24 does not divide drift.
-- Too few numbers: reuse the last one. A number lower than the one before it: use the one before.
+- Too few numbers: reuse the last one. When the end mark is missing as well, or more than a quarter of
+  the needed numbers, the file is cut off, and the song is refused.
+- More than a quarter of the numbers left over: the end of the lyrics is missing, and the song is
+  refused. Both quarters are our choice and are not checked against real files.
+- A number lower than the one before it: use the one before.
 - Fill a consonant and its marks together, at the time of the last of them.
 
 These rules come from reading two public converters,
 [ncn-to-kar](https://github.com/zw/ncn-to-kar) and
 [DontreeCrab](https://github.com/PCXzaKittiphoom/DontreeCrab), which agree on the layout. They are
 not from an official specification, so check them against real files and correct this page.
+`cargo run -p qaraoke-song --example read -- song.mid` prints what is read from a song, for that check.
+
+## Limits
+
+| What | At most |
+|---|---|
+| `.kar`, `.mid` | 4 MB and 250,000 notes and settings |
+| Lyrics, in `.lyr` or in a `.kar` | 256 KB |
+| `.cur` | 512 KB |
+| One line | 120 characters. A longer one is split at a space, or between two characters without one |
 
 ## Not supported
 

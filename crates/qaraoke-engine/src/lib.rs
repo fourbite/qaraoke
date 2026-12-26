@@ -5,14 +5,12 @@
 
 mod clock;
 mod guide;
-mod music;
 mod output;
 mod player;
 mod renderer;
 mod sound_font;
 
 pub use guide::guess_melody;
-pub use music::{Channel, Event, Message, MidiError, Music};
 pub use output::{Output, OutputError};
 pub use player::{Command, Key, Speed, State};
 pub use renderer::{Busy, Controls, Renderer, connect};

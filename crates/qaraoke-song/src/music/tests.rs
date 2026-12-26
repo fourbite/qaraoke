@@ -1,28 +1,7 @@
 use super::*;
+use crate::test_files::file;
 
 const QUARTER: u16 = 480;
-
-/// Bytes of a file with these tracks. Each event has its distance in ticks and its raw bytes.
-fn file(format: u16, division: u16, tracks: &[&[(u32, &[u8])]]) -> Vec<u8> {
-    let mut bytes = b"MThd\0\0\0\x06".to_vec();
-    for number in [format, tracks.len() as u16, division] {
-        bytes.extend(number.to_be_bytes());
-    }
-    for track in tracks {
-        let mut body = Vec::new();
-        for (distance, event) in *track {
-            for shift in [21, 14, 7] {
-                body.push((distance >> shift) as u8 | 0x80);
-            }
-            body.push(*distance as u8 & 0x7F);
-            body.extend(*event);
-        }
-        bytes.extend(b"MTrk");
-        bytes.extend((body.len() as u32).to_be_bytes());
-        bytes.extend(body);
-    }
-    bytes
-}
 
 fn read(tracks: &[&[(u32, &[u8])]]) -> Music {
     Music::from_midi(&file(1, QUARTER, tracks)).unwrap()
@@ -34,6 +13,7 @@ fn messages(music: &Music) -> Vec<Message> {
 
 const NOTE: (u32, &[u8]) = (0, &[0x90, 60, 100]);
 const NOTE_END: (u32, &[u8]) = (480, &[0x80, 60, 0]);
+const END: (u32, &[u8]) = (0, &[0xFF, 0x2F, 0]);
 
 fn controller(controller: u8, value: u8) -> Message {
     Message::Controller { controller, value }
@@ -225,10 +205,73 @@ fn broken_files_never_panic() {
 }
 
 #[test]
+fn a_file_without_its_end_is_refused() {
+    let track: &[(u32, &[u8])] = &[NOTE, NOTE_END];
+    let whole = file(1, QUARTER, &[track, track]);
+    // The header takes 14 bytes.
+    let first_track_end = 14 + (whole.len() - 14) / 2;
+    for end in 0..whole.len() {
+        let result = Music::from_midi(&whole[..end]);
+        let is_expected = match end {
+            0..14 => matches!(result, Err(MidiError::NotMidi(_))),
+            14 => result == Err(MidiError::NoNotes),
+            _ if end == first_track_end => result == Ok(read(&[track])),
+            _ => result == Err(MidiError::CutOff),
+        };
+        assert!(is_expected, "{end} bytes: {result:?}");
+    }
+
+    // Other chunks do not count as tracks, and what follows the last track does not matter.
+    let more = |bytes: &[u8]| {
+        let (header, tracks) = whole.split_at(14);
+        [header, b"XFIH\0\0\0\x02ab", tracks, bytes].concat()
+    };
+    assert_eq!(Music::from_midi(&more(b"\0\0")), Music::from_midi(&whole));
+    let cut = &more(b"")[..whole.len()];
+    assert_eq!(Music::from_midi(cut), Err(MidiError::CutOff));
+}
+
+#[test]
+fn a_file_can_have_fewer_tracks_than_it_says() {
+    let track: &[(u32, &[u8])] = &[NOTE, NOTE_END, END];
+    let mut bytes = file(1, QUARTER, &[track, track]);
+    // The number of tracks.
+    bytes[11] = 3;
+    assert_eq!(Music::from_midi(&bytes), Ok(read(&[track, track])));
+}
+
+#[test]
+fn the_last_track_can_be_shorter_than_it_says_when_its_end_mark_is_there() {
+    // Makes the length of a track one byte too long.
+    let stretch = |mut bytes: Vec<u8>, track_start: usize| {
+        bytes[track_start + 7] += 1;
+        Music::from_midi(&bytes)
+    };
+    let track: &[(u32, &[u8])] = &[NOTE, NOTE_END, END];
+    let whole = file(1, QUARTER, &[track, track]);
+    let second = 14 + (whole.len() - 14) / 2;
+    assert_eq!(stretch(whole.clone(), second), Music::from_midi(&whole));
+
+    let open = file(1, QUARTER, &[track, &[NOTE, NOTE_END]]);
+    assert_eq!(stretch(open, second), Err(MidiError::CutOff));
+
+    // Only a track has an end mark.
+    let mut other = whole.clone();
+    other[second..second + 4].copy_from_slice(b"XFIH");
+    assert_eq!(stretch(other, second), Err(MidiError::CutOff));
+
+    // A track that runs over the ones after it has lost them.
+    let mut swallowed = whole;
+    swallowed[14 + 4] = 1;
+    assert_eq!(Music::from_midi(&swallowed), Err(MidiError::CutOff));
+}
+
+#[test]
 fn errors_say_what_is_wrong() {
     let errors = [
         (MidiError::TooLarge, "the file is too large for a song"),
         (MidiError::TooLong, "the song is longer than a day"),
+        (MidiError::CutOff, "the end of the file is missing"),
         (
             MidiError::NotMidi("no header"),
             "not a readable MIDI file: no header",

@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use crate::music::{Channel, Event, Message, Music};
+use qaraoke_song::{Channel, Event, Message, Music};
 
 /// The sustain pedal: at 64 or more, notes ring on after they end.
 const HOLD: u8 = 64;

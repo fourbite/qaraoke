@@ -10,7 +10,8 @@ use std::{
     time::Duration,
 };
 
-use qaraoke_engine::{Channel, Command, Key, Music, Output, SoundFont, Speed, State};
+use qaraoke_engine::{Command, Key, Output, SoundFont, Speed, State};
+use qaraoke_song::{Channel, Music};
 
 const HELP: &str = "Type a command and Enter:
   pause, play, stop, quit
