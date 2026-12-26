@@ -73,23 +73,50 @@ pub fn trouble(trouble: Trouble) -> String {
     }
 }
 
-/// Why a file was skipped, from the code that the reader or the library gave.
+/// Why a file was skipped, for each code that the reader or the library gives.
+const REASONS: &[(&str, &str)] = &[
+    ("too-large", "ไฟล์ใหญ่หรือยาวเกินไป"),
+    ("music-cut-off", "ไฟล์ดนตรีไม่ครบ"),
+    ("not-midi", "ไฟล์ดนตรีเสียหาย"),
+    ("midi-kind", "ไฟล์ดนตรีเป็นแบบที่ยังไม่รองรับ"),
+    ("no-notes", "ไฟล์ไม่มีดนตรี"),
+    ("no-lyrics", "ไฟล์ไม่มีเนื้อเพลง"),
+    ("words-missing", "ไม่มีไฟล์เนื้อเพลง (.lyr)"),
+    ("times-missing", "ไม่มีไฟล์จังหวะเนื้อเพลง (.cur)"),
+    ("words-cut-off", "ไฟล์เนื้อเพลงไม่ครบ"),
+    ("times-cut-off", "ไฟล์จังหวะเนื้อเพลงไม่ครบ"),
+    ("not-a-song", "ไฟล์นี้ไม่ใช่เพลง"),
+    ("name", "ชื่อไฟล์มีตัวอักษรที่อ่านไม่ได้"),
+    ("panic", "ไฟล์นี้ทำให้ตัวอ่านเพลงมีปัญหา"),
+];
+
+/// Also for what the system says about a file, which the library keeps as it is.
+const UNREADABLE: &str = "อ่านไฟล์ไม่ได้ ตรวจว่าไดรฟ์ยังต่ออยู่";
+
 pub fn reason(code: &str) -> &'static str {
-    match code {
-        "too-large" => "ไฟล์ใหญ่หรือยาวเกินไป",
-        "music-cut-off" => "ไฟล์ดนตรีไม่ครบ",
-        "not-midi" => "ไฟล์ดนตรีเสียหาย",
-        "midi-kind" => "ไฟล์ดนตรีเป็นแบบที่ยังไม่รองรับ",
-        "no-notes" => "ไฟล์ไม่มีดนตรี",
-        "no-lyrics" => "ไฟล์ไม่มีเนื้อเพลง",
-        "words-missing" => "ไม่มีไฟล์เนื้อเพลง (.lyr)",
-        "times-missing" => "ไม่มีไฟล์จังหวะเนื้อเพลง (.cur)",
-        "words-cut-off" => "ไฟล์เนื้อเพลงไม่ครบ",
-        "times-cut-off" => "ไฟล์จังหวะเนื้อเพลงไม่ครบ",
-        "not-a-song" => "ไฟล์นี้ไม่ใช่เพลง",
-        "name" => "ชื่อไฟล์มีตัวอักษรที่อ่านไม่ได้",
-        "panic" => "ไฟล์นี้ทำให้ตัวอ่านเพลงมีปัญหา",
-        // Also what the system says about a file, which the library keeps as it is.
-        _ => "อ่านไฟล์ไม่ได้ ตรวจว่าไดรฟ์ยังต่ออยู่",
+    let known = REASONS.iter().find(|(known, _)| *known == code);
+    known.map_or(UNREADABLE, |(_, text)| text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_time_has_two_digits_for_the_seconds() {
+        assert_eq!(time(Duration::from_millis(65_900)), "1:05");
+        assert_eq!(time(Duration::from_secs(3599)), "59:59");
+    }
+
+    #[test]
+    fn numbers_are_in_the_text() {
+        let progress = ScanProgress {
+            songs: 7,
+            added: 320,
+            skipped: 4,
+        };
+        assert_eq!(scanning(progress), "กำลังหาเพลง พบแล้ว 7 เพลง");
+        let finished = News::ScanFinished(progress);
+        assert_eq!(news(&finished), "เพิ่มแล้ว 320 เพลง ข้าม 4 ไฟล์");
     }
 }

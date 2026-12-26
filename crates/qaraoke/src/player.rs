@@ -209,15 +209,18 @@ impl Player {
                     self.start(song, cx);
                 }
             }
-            // The speaker may be back.
-            Sound::Ready(_) | Sound::Missing(_) if self.sound_font.is_some() => {
+            Sound::Ready(_) | Sound::Missing(_) => self.open_speaker_again(cx),
+        }
+    }
+
+    /// The speaker may be back by now.
+    fn open_speaker_again(&mut self, cx: &mut Context<Self>) {
+        match self.sound_font.clone() {
+            Some(sound_font) => {
                 self.end();
-                if let Some(sound_font) = self.sound_font.clone() {
-                    self.open_speaker(sound_font, cx);
-                }
+                self.open_speaker(sound_font, cx);
             }
-            Sound::Missing(trouble) => self.fail(*trouble, cx),
-            Sound::Ready(_) => self.fail(Trouble::OutputLost, cx),
+            None => self.fail(self.trouble().unwrap_or(Trouble::NoSoundFont), cx),
         }
     }
 

@@ -69,16 +69,30 @@ pub fn reason(problem: Problem) -> &'static str {
     match problem {
         Problem::NotASong => "not-a-song",
         Problem::Unreadable(_) => "unreadable",
-        Problem::TooLarge | Problem::Midi(MidiError::TooLarge | MidiError::TooLong) => "too-large",
-        Problem::Midi(MidiError::CutOff) => "music-cut-off",
-        Problem::Midi(MidiError::NotMidi(_)) => "not-midi",
-        Problem::Midi(MidiError::FrameTiming | MidiError::ManySongs) => "midi-kind",
-        Problem::Midi(MidiError::NoNotes) => "no-notes",
+        Problem::TooLarge => TOO_LARGE,
+        Problem::Midi(error) => midi_reason(error),
         Problem::NoLyrics => "no-lyrics",
-        Problem::Missing(Part::Words) => "words-missing",
-        Problem::Missing(Part::Times) => "times-missing",
-        Problem::CutOff(Part::Words) => "words-cut-off",
-        Problem::CutOff(Part::Times) => "times-cut-off",
+        Problem::Missing(part) => of_part(part, "words-missing", "times-missing"),
+        Problem::CutOff(part) => of_part(part, "words-cut-off", "times-cut-off"),
+    }
+}
+
+fn of_part(part: Part, words: &'static str, times: &'static str) -> &'static str {
+    match part {
+        Part::Words => words,
+        Part::Times => times,
+    }
+}
+
+const TOO_LARGE: &str = "too-large";
+
+fn midi_reason(error: MidiError) -> &'static str {
+    match error {
+        MidiError::TooLarge | MidiError::TooLong => TOO_LARGE,
+        MidiError::CutOff => "music-cut-off",
+        MidiError::NotMidi(_) => "not-midi",
+        MidiError::FrameTiming | MidiError::ManySongs => "midi-kind",
+        MidiError::NoNotes => "no-notes",
     }
 }
 

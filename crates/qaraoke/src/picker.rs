@@ -317,6 +317,7 @@ impl Picker {
         };
         div()
             .id(place)
+            .debug_selector(|| format!("song {place}"))
             .w_full()
             .flex()
             .gap(text_size)

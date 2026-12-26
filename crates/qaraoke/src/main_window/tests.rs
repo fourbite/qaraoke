@@ -13,12 +13,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{AppContext, TestAppContext, VisualTestContext};
+use gpui::{AppContext, EntityInputHandler, TestAppContext, VisualTestContext};
 use qaraoke_engine::{OutputError, Renderer, SoundFont, connect};
-use qaraoke_library::{News, ScanProgress};
+use qaraoke_library::{News, OpenError, ScanProgress};
 
 use super::*;
-use crate::player::{Device, Speaker, Trouble};
+use crate::{
+    off_screen::OffScreenApp,
+    player::{Device, Speaker, Trouble},
+};
 use sounds::{RATE, midi, sound_font_bytes};
 
 /// Long enough for a busy computer. Only a broken test waits for all of it.
@@ -131,6 +134,12 @@ impl Party {
     }
 
     fn start(folder: Folder, sound_font: Option<PathBuf>, room: Arc<Mutex<Room>>) -> Self {
+        let mut party = Self::open(folder, sound_font, room);
+        party.wait_until(|party| party.picker(|picker| picker.has_library()));
+        party
+    }
+
+    fn open(folder: Folder, sound_font: Option<PathBuf>, room: Arc<Mutex<Room>>) -> Self {
         let cx = TestAppContext::builder()
             .with_text_system(gpui_platform::current_text_system())
             .build();
@@ -152,14 +161,12 @@ impl Party {
         let root = window.downcast::<MainWindow>().unwrap();
         let window = root.entity(&cx).unwrap();
         let cx = VisualTestContext::from_window(root.into(), &cx);
-        let mut party = Self {
+        Self {
             cx,
             window,
             room,
             folder,
-        };
-        party.wait_until(|party| party.picker(|picker| picker.has_library()));
-        party
+        }
     }
 
     fn wait_until(&mut self, check: impl Fn(&mut Self) -> bool) {
@@ -412,8 +419,8 @@ fn drop_party(party: Party, next: impl FnOnce(Folder)) {
     let Party {
         cx, window, folder, ..
     } = party;
-    drop(window);
     cx.quit();
+    drop(window);
     drop(cx);
     next(folder);
 }
@@ -548,6 +555,80 @@ fn the_search_is_edited_with_the_keyboard_alone() {
     assert_eq!(party.searched(), "ทีกทีทีกทีก");
 }
 
+/// Japanese and Chinese are typed in steps, also on the stage.
+#[test]
+fn text_from_an_input_method_is_searched_while_it_is_composed() {
+    let mut party = Party::new(two_songs());
+    party.sing("Moon");
+    let search = party.cx.read(|cx| party.window.read(cx).search.clone());
+    party.cx.update(|window, cx| {
+        search.update(cx, |search, cx| {
+            search.replace_and_mark_text_in_range(None, "\u{10380}a", Some(2..3), window, cx);
+            assert_eq!(search.marked_text_range(window, cx), Some(0..3));
+            let selected = search.selected_text_range(false, window, cx).unwrap();
+            assert_eq!((selected.range, selected.reversed), (2..3, false));
+        });
+    });
+    party.cx.run_until_parked_with_frame();
+    assert!(!party.is_on_stage());
+    assert_eq!(party.titles(), Vec::<String>::new());
+
+    party.cx.update(|window, cx| {
+        search.update(cx, |search, cx| {
+            let mut adjusted = None;
+            let text = search.text_for_range(2..9, &mut adjusted, window, cx);
+            assert_eq!((text.as_deref(), adjusted), (Some("a"), Some(2..3)));
+            // The window of the input method goes below the letter.
+            let area = Bounds::new(gpui::point(px(100.), px(50.)), size(px(500.), px(40.)));
+            let bounds = search.bounds_for_range(2..3, area, window, cx).unwrap();
+            assert!(bounds.left() > px(100.) && bounds.right() > bounds.left());
+            assert_eq!((bounds.top(), bounds.bottom()), (px(50.), px(90.)));
+
+            search.unmark_text(window, cx);
+            assert_eq!(search.marked_text_range(window, cx), None);
+            search.replace_text_in_range(Some(0..2), "S", window, cx);
+            assert_eq!(search.text(), "Sa");
+            search.replace_text_in_range(Some(1..2), "un", window, cx);
+        });
+    });
+    party.cx.run_until_parked();
+    assert_eq!(party.titles(), ["Sun"]);
+}
+
+#[test]
+fn a_click_selects_a_song_and_a_second_one_sings_it() {
+    let mut party = Party::new(two_songs());
+    party.cx.run_until_parked_with_frame();
+    let row = party.cx.debug_bounds("song 1").unwrap().center();
+    party.cx.simulate_click(row, gpui::Modifiers::none());
+    assert_eq!(party.selected().as_deref(), Some("Sun"));
+    assert_eq!(party.song_on(), None);
+    party.cx.simulate_event(gpui::MouseDownEvent {
+        position: row,
+        click_count: 2,
+        ..Default::default()
+    });
+    party.cx.simulate_event(gpui::MouseUpEvent {
+        position: row,
+        click_count: 2,
+        ..Default::default()
+    });
+    party.wait_until(Party::is_on_stage);
+    assert_eq!(party.song_on().as_deref(), Some("Sun"));
+}
+
+#[test]
+fn a_second_window_says_that_the_first_has_the_library() {
+    let first = Party::new(two_songs());
+    let error = OpenError::InUse;
+    let data = Folder(first.folder.0.clone());
+    let mut second = Party::open(data, None, Arc::default());
+    let text = words::library_trouble(&error);
+    second.wait_until(|party| party.notice().as_deref() == Some(text));
+    second.press("enter");
+    assert_eq!(second.song_on(), None);
+}
+
 #[test]
 fn a_file_with_a_missing_part_is_counted() {
     let folder = two_songs();
@@ -560,4 +641,36 @@ fn a_file_with_a_missing_part_is_counted() {
     };
     let text = words::news(&News::ScanFinished(progress));
     assert_eq!(party.notice(), Some(text));
+}
+
+/// Reads the drawn picture, because a window can open and still show nothing.
+#[test]
+fn the_window_has_a_name_and_shows_light_text_on_the_dark_background() {
+    let folder = Folder::new();
+    let mut cx = OffScreenApp::new();
+    cx.executor().allow_parking();
+    let start = Start {
+        data_folder: folder.0.join("data"),
+        sound_font: None,
+        open_speaker: open_speaker(&Arc::default()),
+    };
+    cx.update(|cx| {
+        open(cx, |window, cx| {
+            cx.new(|cx| MainWindow::new(start, window, cx))
+        })
+    })
+    .detach();
+    cx.run_until_parked();
+    let window = cx.windows()[0];
+    let title = VisualTestContext::from_window(window, &cx).window_title();
+    assert_eq!(title.as_deref(), Some("Qaraoke"));
+
+    let image = cx.capture_screenshot(window).expect("a picture");
+    let pixels = image.pixels();
+    let last = pixels.last().unwrap();
+    assert_eq!(last[..3], [0x12, 0x0B, 0x0B]);
+    // Without a SoundFont, there is a sentence in the colour of trouble.
+    for color in [[0xFF, 0xF3, 0xF5], [0x69, 0x63, 0xFF]] {
+        assert!(pixels.iter().any(|bgra| bgra[..3] == color), "{color:?}");
+    }
 }

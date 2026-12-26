@@ -15,19 +15,27 @@ use qaraoke::{
 const USAGE: &str = "usage: qaraoke [--sound-font FILE]";
 
 fn main() -> ExitCode {
-    let Some(sound_font) = sound_font(env::args_os().skip(1)) else {
-        eprintln!("{USAGE}");
-        return ExitCode::from(2);
-    };
-    let Some(data_folder) = data_folder() else {
-        eprintln!("there is no home folder to keep the library in");
-        return ExitCode::FAILURE;
-    };
-    let start = Start {
-        data_folder,
-        sound_font,
+    match start(env::args_os().skip(1)) {
+        Ok(start) => {
+            run(start);
+            ExitCode::SUCCESS
+        }
+        Err(problem) => {
+            eprintln!("{problem}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn start(args: impl Iterator<Item = OsString>) -> Result<Start, &'static str> {
+    Ok(Start {
+        sound_font: sound_font(args).ok_or(USAGE)?,
+        data_folder: data_folder().ok_or("there is no home folder to keep the library in")?,
         open_speaker: Arc::new(open_default_speaker),
-    };
+    })
+}
+
+fn run(start: Start) {
     gpui_platform::application()
         // One window is the whole app, so closing it ends the app on macOS too.
         .with_quit_mode(QuitMode::LastWindowClosed)
@@ -40,7 +48,6 @@ fn main() -> ExitCode {
                 .detach();
             cx.activate(true);
         });
-    ExitCode::SUCCESS
 }
 
 /// The file after `--sound-font`, if any. Gives `None` for anything else on the command line.
@@ -92,5 +99,12 @@ mod tests {
         let folder = data_folder().unwrap();
         assert!(folder.is_absolute());
         assert!(folder.ends_with("Qaraoke"));
+        assert_eq!(start(std::iter::empty()).unwrap().data_folder, folder);
+    }
+
+    #[test]
+    fn a_wrong_command_line_gets_the_right_one() {
+        let args = ["--help"].map(OsString::from).into_iter();
+        assert_eq!(start(args).err(), Some(USAGE));
     }
 }
