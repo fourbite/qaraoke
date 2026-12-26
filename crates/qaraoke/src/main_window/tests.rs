@@ -338,10 +338,49 @@ fn the_song_goes_on_behind_the_picker() {
 }
 
 #[test]
+fn a_song_that_came_while_the_app_was_closed_is_told() {
+    let folder = two_songs();
+    drop_party(Party::new(folder), |folder| {
+        folder.add_song("Star", "", 1000);
+        let mut party = Party::start(folder, None, Arc::default());
+        party.wait_until(|party| party.notice().is_some());
+        assert_eq!(party.notice().as_deref(), Some("เพิ่มแล้ว 1 เพลง"));
+    });
+}
+
+#[test]
+fn each_key_moves_or_selects() {
+    let mut party = Party::new(two_songs());
+    party.press("down up");
+    assert_eq!(party.selected().as_deref(), Some("Moon"));
+    // The letter that is typed next goes to the cursor, or over what is selected.
+    for (keys, text) in [
+        ("left", "abxc"),
+        ("home", "xabc"),
+        ("home right", "axbc"),
+        ("left end", "abcx"),
+        ("shift-left", "abx"),
+        ("home shift-right", "xbc"),
+        ("left shift-home", "xc"),
+        ("home shift-end", "x"),
+    ] {
+        party.press("escape");
+        party.cx.simulate_input("abc");
+        party.press(keys);
+        party.cx.simulate_input("x");
+        assert_eq!(party.searched(), text, "{keys}");
+    }
+}
+
+#[test]
 fn an_empty_list_says_what_to_do() {
     let mut party = Party::start(two_songs(), None, Arc::default());
     party.wait_until(|party| party.hints() == [Some(words::NO_SONGS), None]);
+    party.cx.run_until_parked_with_frame();
+    assert!(party.cx.debug_bounds("add folder").is_some());
     party.cx.simulate_input("mo");
+    party.cx.run_until_parked_with_frame();
+    assert!(party.cx.debug_bounds("add folder").is_none());
     assert_eq!(
         party.hints(),
         [Some(words::NOTHING_FOUND), Some(words::CLEAR_SEARCH)]

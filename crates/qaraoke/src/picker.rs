@@ -460,6 +460,7 @@ impl Picker {
 fn add_folder_hint(cx: &Context<Picker>) -> impl IntoElement + use<> {
     div()
         .id("add-folder")
+        .debug_selector(|| "add folder".to_owned())
         .cursor_pointer()
         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ask_for_folder(cx)))
         .child(hint(words::ADD_FOLDER_KEY, words::ADD_FOLDER))
