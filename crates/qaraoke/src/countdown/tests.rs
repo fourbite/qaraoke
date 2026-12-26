@@ -146,6 +146,13 @@ fn has(picture: &BgraImage, color: Rgba) -> bool {
 }
 
 #[test]
+fn the_system_clock_gives_the_time_now() {
+    let before = Timestamp::now();
+    let now = system_clock().expect("the system says its time zone");
+    assert!((before..=Timestamp::now()).contains(&now.timestamp()));
+}
+
+#[test]
 fn opened_five_seconds_before_midnight_it_counts_from_five() {
     let mut screen = Screen::opened_at(new_year_eve("23:59:55"));
     for number in [5, 4, 3, 2, 1] {
@@ -281,7 +288,10 @@ fn the_small_time_stays_in_its_corner() {
         assert!(has(&picture, theme::accent()));
         let below = bgr(gpui::rgb(BELOW));
         let [left, right, top, bottom] = ends(&picture, |pixel| pixel != below).unwrap();
-        assert!(left > 0.75 && right < 0.995, "{window:?}: {left} to {right}");
+        assert!(
+            left > 0.75 && right < 0.995,
+            "{window:?}: {left} to {right}"
+        );
         assert!(top > 0.01 && bottom < 0.12, "{window:?}: {top} to {bottom}");
         // Large enough to read from a sofa.
         assert!(bottom - top > 0.05, "{window:?}: {top} to {bottom}");
