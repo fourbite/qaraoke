@@ -1,7 +1,7 @@
 //! One of the last seconds, as large as the window.
 
 use gpui::{Bounds, PathBuilder, Pixels, Point, canvas, point, prelude::*};
-use ttf_parser::{Face, GlyphId, OutlineBuilder};
+use skrifa::{DrawMemory, Font, GlyphId, PathSink, ScalerFont};
 
 use crate::theme;
 
@@ -23,26 +23,34 @@ pub fn number(number: u32) -> impl IntoElement {
 }
 
 fn shape(number: u32, bounds: Bounds<Pixels>) -> PathBuilder {
-    let font = Face::parse(theme::FONT_FILE, 0).expect("the bundled font is a font");
+    let font = Font::new(theme::FONT_FILE, 0).expect("the bundled font is a font");
+    // Without a size, everything it gives is in units of the font.
+    let outlines = ScalerFont::unhinted(font.clone(), None);
+    let characters = font.charmap();
+    let widths = outlines.linear_glyph_metrics();
     let digits: Vec<_> = number
         .to_string()
         .chars()
-        .filter_map(|digit| font.glyph_index(digit))
+        .filter_map(|digit| characters.map_unicode(digit))
         .collect();
-    let width = |digit: GlyphId| f32::from(font.glyph_hor_advance(digit).unwrap_or_default());
+    let width = |digit: GlyphId| widths.h_advance(digit);
 
     // As large as the window is high, or less when 10 would be too wide.
     let text_size = bounds.size.height.min(bounds.size.width * 0.75);
     let scale = text_size / f32::from(font.units_per_em());
     let wide: f32 = digits.iter().copied().map(width).sum();
-    let high = f32::from(font.capital_height().unwrap_or_default());
+    let high = outlines.metrics().cap_height().unwrap_or_default();
     let mut pen = Pen {
         shape: PathBuilder::fill(),
         start: bounds.center() + point(scale * (-wide / 2.), scale * (high / 2.)),
         scale,
     };
     for digit in digits {
-        font.outline_glyph(digit, &mut pen);
+        outlines
+            .outline(digit)
+            .expect("the bundled font has an outline for each digit")
+            .draw(DrawMemory::Scratch, &mut pen)
+            .expect("the outlines in the bundled font are whole");
         pen.start.x += scale * width(digit);
     }
     pen.shape
@@ -63,7 +71,7 @@ impl Pen {
     }
 }
 
-impl OutlineBuilder for Pen {
+impl PathSink for Pen {
     fn move_to(&mut self, x: f32, y: f32) {
         self.shape.move_to(self.at(x, y));
     }

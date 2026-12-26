@@ -4231,7 +4231,7 @@ dependencies = [
  "qaraoke-engine",
  "qaraoke-library",
  "qaraoke-song",
- "ttf-parser",
+ "skrifa 0.50.0",
  "unicode-segmentation",
 ]
 

@@ -19,7 +19,7 @@ jiff.workspace = true
 qaraoke-engine.workspace = true
 qaraoke-library.workspace = true
 qaraoke-song.workspace = true
-ttf-parser.workspace = true
+skrifa.workspace = true
 unicode-segmentation.workspace = true
 
 [dev-dependencies]

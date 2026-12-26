@@ -94,6 +94,6 @@ So the limit seems to be the area, near half a million pixels, and not the width
 countdown it starts with the 0 and the 5 in a window of 960 x 1400, and with all three in one of
 1920 x 1080, both at a scale of 2.
 
-`countdown/number.rs` takes the outlines from the bundled font with `ttf-parser`, which GPUI already
-brings, and GPUI fills them as a path. A path has no such limit and stays sharp at every size. All other
+`countdown/number.rs` takes the outlines from the bundled font with `skrifa`, which GPUI already brings,
+and GPUI fills them as a path. A path has no such limit and stays sharp at every size. All other
 text is far smaller than the limit and stays text. The tests draw up to 3840 x 2160 at a scale of 2.
