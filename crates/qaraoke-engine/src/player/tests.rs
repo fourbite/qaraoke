@@ -394,6 +394,25 @@ fn the_pedal_is_up_while_a_channel_is_silent() {
         player.apply(back);
         assert_eq!(player.synth.controller(HOLD), Some(127));
         assert_eq!(player.synth.controller(SOUND_OFF), Some(0));
+
+        // Before the song first uses the pedal, it is all the way up.
+        player.apply(Command::Seek(ms(10)));
+        player.apply(Command::Pause);
+        player.apply(Command::Play);
+        assert_eq!(player.synth.controller(HOLD), Some(0));
+    }
+}
+
+#[test]
+fn the_pedal_is_down_from_the_middle_of_its_way() {
+    for (value, sound_off) in [(63, None), (64, Some(0))] {
+        let pedal = [0xB0, 64, value];
+        let mut player = playing(&[(0, &pedal), (100, &[0x90, 60, 100])]);
+        render(&mut player, 50);
+        player.apply(Command::Pause);
+        player.apply(Command::Play);
+        assert_eq!(player.synth.controller(SOUND_OFF), sound_off);
+        assert_eq!(player.synth.controller(HOLD), Some(value));
     }
 }
 
