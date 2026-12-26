@@ -176,7 +176,7 @@ impl Picker {
     }
 
     /// Finds again after the library changed. The selection stays on its song, so that Enter never
-    /// takes another one that came in between. At the top it stays at the top.
+    /// takes another one that came in between.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let song = self.results.get(self.selected).cloned();
         self.find(cx);
