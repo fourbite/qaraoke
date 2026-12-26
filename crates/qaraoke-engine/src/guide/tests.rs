@@ -1,8 +1,11 @@
 use super::*;
 use crate::midi::midi;
 
-/// Writes notes as start, length and note on a channel, and reads them as a song.
-fn song(channels: &[(u8, &[(u32, u32, u8)])]) -> Music {
+/// Start, length and note.
+type Played = (u32, u32, u8);
+
+/// Reads the notes of each channel as a song.
+fn song(channels: &[(u8, &[Played])]) -> Music {
     let mut bytes = Vec::new();
     for (number, notes) in channels {
         for (start, length, note) in *notes {
@@ -25,7 +28,7 @@ fn guess(song: &Music, syllables: &[u64]) -> Option<u8> {
 const SYLLABLES: [u64; 8] = [1000, 1400, 1900, 2300, 3000, 3300, 3700, 4500];
 
 /// Close to the syllables, with small slurs.
-const MELODY: [(u32, u32, u8); 8] = [
+const MELODY: [Played; 8] = [
     (1010, 420, 67),
     (1390, 400, 69),
     (1930, 350, 71),
@@ -37,7 +40,7 @@ const MELODY: [(u32, u32, u8); 8] = [
 ];
 
 /// A steady bass, chords on the beat, and drums that hit every syllable.
-fn band() -> Vec<(u8, Vec<(u32, u32, u8)>)> {
+fn band() -> Vec<(u8, Vec<Played>)> {
     let bass = (0..20).map(|i| (i * 250, 200, 36)).collect();
     let chords = (0..5)
         .flat_map(|i| [60, 64, 67].map(|note| (i * 1000, 900, note)))
@@ -46,7 +49,7 @@ fn band() -> Vec<(u8, Vec<(u32, u32, u8)>)> {
     vec![(2, bass), (3, chords), (10, drums)]
 }
 
-fn with_band(melody: &[(u8, &[(u32, u32, u8)])]) -> Music {
+fn with_band(melody: &[(u8, &[Played])]) -> Music {
     let band = band();
     let mut channels: Vec<_> = band.iter().map(|(n, notes)| (*n, &notes[..])).collect();
     channels.extend(melody);
