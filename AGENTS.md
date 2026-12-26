@@ -20,6 +20,7 @@ change makes a document wrong, fix the document in the same pull request.
 
 ## Pull requests
 
+- A bug you find and do not fix gets an issue with the type Bug and a priority from `docs/bugs.md`.
 - One issue, one pull request, titled with Conventional Commits, with `Closes #N`.
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and
   `cargo test --workspace` pass.
