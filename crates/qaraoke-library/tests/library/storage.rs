@@ -1,0 +1,201 @@
+//! What the user chose, kept through a kill and a damaged database.
+
+use std::{
+    fs,
+    io::{BufRead, BufReader},
+    path::Path,
+    process::{Command, Stdio},
+};
+
+use crate::common::{TestFolder, TestLibrary, TestReader};
+use qaraoke_library::{Library, News, OpenError, SongSettings};
+
+const DATABASE: &str = "library.db";
+
+fn settings() -> SongSettings {
+    SongSettings {
+        key: -12,
+        speed: 150,
+        has_guide_melody: false,
+        guide_channel: Some(16),
+        lyric_offset_ms: -1000,
+        encoding: Some("windows-874".to_owned()),
+    }
+}
+
+fn choose_things(library: &mut Library) {
+    library.set_song_settings(Path::new("/a.kar"), settings());
+    library.set_setting("volume", "1");
+    library.set_setting("volume", "80");
+    library.edit_queue(|queue| {
+        for name in ["/a.kar", "/b.kar", "/c.kar", "/a.kar"] {
+            queue.add(Path::new(name));
+        }
+    });
+    library.edit_queue(|queue| queue.remove(queue.entries()[1].id));
+}
+
+fn check_things(library: &Library) {
+    assert_eq!(library.song_settings(Path::new("/a.kar")), settings());
+    assert_eq!(
+        library.song_settings(Path::new("/b.kar")),
+        SongSettings::default()
+    );
+    assert_eq!(library.setting("volume"), Some("80"));
+    assert_eq!(library.setting("other"), None);
+    let queue = library.queue().entries().iter();
+    let paths: Vec<_> = queue.map(|entry| entry.path.to_str().unwrap()).collect();
+    assert_eq!(paths, ["/a.kar", "/c.kar", "/a.kar"]);
+}
+
+/// Not a test by itself: the one below starts it as a second process and kills it.
+#[test]
+#[ignore = "started by another test"]
+fn choose_things_and_wait_to_be_killed() {
+    let folder = std::env::var_os("QARAOKE_TEST_FOLDER").unwrap();
+    let folder = Path::new(&folder);
+    let mut library = TestLibrary::try_open(&folder.join("data"), &TestReader::default()).unwrap();
+    library.library.add_folder(&folder.join("songs"));
+    library.wait_for_scan();
+    choose_things(&mut library.library);
+    library.library.flush();
+    println!("\nsaved");
+    loop {
+        std::thread::park();
+    }
+}
+
+#[test]
+fn everything_survives_a_kill() {
+    let folder = TestFolder::new();
+    folder.write_song("1", "One");
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact", "--nocapture"])
+        .arg("storage::choose_things_and_wait_to_be_killed")
+        .env("QARAOKE_TEST_FOLDER", folder.path())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let is_saved = lines.any(|line| line.unwrap() == "saved");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(is_saved);
+
+    let library = TestLibrary::open(&folder, &TestReader::default());
+    check_things(&library.library);
+    assert_eq!(library.library.folders(), [folder.songs()]);
+    assert_eq!(library.titles(""), ["One"]);
+}
+
+#[test]
+fn closing_saves_everything() {
+    let folder = TestFolder::new();
+    let mut library = TestLibrary::open(&folder, &TestReader::default());
+    choose_things(&mut library.library);
+    check_things(&library.library);
+    drop(library);
+    check_things(&TestLibrary::open(&folder, &TestReader::default()).library);
+}
+
+/// Damages the database of a library with a song, and checks that it is moved and replaced.
+fn check_replaced(damage: impl Fn(&Path)) {
+    let folder = TestFolder::new();
+    folder.write_song("1", "One");
+    drop(TestLibrary::with_songs(&folder, &TestReader::default()));
+    let database = folder.data().join(DATABASE);
+
+    for number in 1..=2 {
+        damage(&database);
+        let bytes = fs::read(&database).unwrap();
+        let mut library = TestLibrary::open(&folder, &TestReader::default());
+        let moved = folder.data().join(format!("library-damaged-{number}.db"));
+        assert_eq!(
+            library.wait_for_news(),
+            News::DatabaseReplaced(moved.clone())
+        );
+        assert_eq!(fs::read(&moved).unwrap(), bytes);
+
+        assert_eq!(library.titles(""), Vec::<String>::new());
+        library.library.add_folder(&folder.songs());
+        library.wait_for_scan();
+        choose_things(&mut library.library);
+        drop(library);
+        let library = TestLibrary::open(&folder, &TestReader::default());
+        check_things(&library.library);
+        assert_eq!(library.titles(""), ["One"]);
+    }
+}
+
+#[test]
+fn a_file_that_is_no_database_is_replaced() {
+    check_replaced(|database| fs::write(database, [0xA5; 5000]).unwrap());
+}
+
+#[test]
+fn an_empty_file_is_replaced() {
+    check_replaced(|database| fs::write(database, "").unwrap());
+}
+
+#[test]
+fn a_damaged_database_keeps_its_log() {
+    let folder = TestFolder::new();
+    drop(TestLibrary::open(&folder, &TestReader::default()));
+    let database = folder.data().join(DATABASE);
+    fs::write(&database, [0xA5; 5000]).unwrap();
+    fs::write(folder.data().join("library.db-wal"), "the last changes").unwrap();
+    drop(TestLibrary::open(&folder, &TestReader::default()));
+    let log = folder.data().join("library-damaged-1.db-wal");
+    assert_eq!(fs::read(log).unwrap(), b"the last changes");
+}
+
+#[test]
+fn a_cut_off_database_is_replaced() {
+    check_replaced(|database| {
+        let bytes = fs::read(database).unwrap();
+        fs::write(database, &bytes[..bytes.len() / 2]).unwrap();
+    });
+}
+
+#[test]
+fn a_database_without_one_of_its_tables_is_replaced() {
+    check_replaced(|database| {
+        let connection = rusqlite::Connection::open(database).unwrap();
+        connection.execute_batch("DROP TABLE queue").unwrap();
+    });
+}
+
+#[test]
+fn a_database_from_a_newer_version_stays() {
+    let folder = TestFolder::new();
+    drop(TestLibrary::open(&folder, &TestReader::default()));
+    let database = folder.data().join(DATABASE);
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    connection.pragma_update(None, "user_version", 999).unwrap();
+    drop(connection);
+
+    let error = TestLibrary::try_open(&folder.data(), &TestReader::default()).err();
+    assert!(matches!(error, Some(OpenError::Newer)), "{error:?}");
+    assert!(database.exists());
+    assert!(!folder.data().join("library-damaged-1.db").exists());
+}
+
+#[test]
+fn a_database_in_use_stays() {
+    let folder = TestFolder::new();
+    let mut library = TestLibrary::open(&folder, &TestReader::default());
+    let error = TestLibrary::try_open(&folder.data(), &TestReader::default()).err();
+    assert!(matches!(error, Some(OpenError::InUse)), "{error:?}");
+    choose_things(&mut library.library);
+    drop(library);
+    check_things(&TestLibrary::open(&folder, &TestReader::default()).library);
+}
+
+#[test]
+fn a_data_folder_that_cannot_be_made_is_an_error() {
+    let folder = TestFolder::new();
+    let file = folder.path().join("file");
+    fs::write(&file, "").unwrap();
+    let error = TestLibrary::try_open(&file.join("data"), &TestReader::default()).err();
+    assert!(matches!(error, Some(OpenError::Io(_))), "{error:?}");
+}
