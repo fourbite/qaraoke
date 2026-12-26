@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use jiff::ZonedDateTime;
+use jiff::{ZonedDateTime, civil::Date, tz::TimeZone};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Moment {
@@ -14,17 +14,51 @@ pub enum Moment {
     Greeting { year: i16 },
 }
 
+/// The time left when the small countdown starts.
+const SMALL: Duration = Duration::from_secs(5 * 60);
+
+/// The time left when the numbers start to fill the screen.
+const NUMBERS: Duration = Duration::from_secs(10);
+
+/// How long the greeting stays, and with it the pause of a song.
+pub const GREETING: Duration = Duration::from_secs(15);
+
+/// Years that the Buddhist calendar is ahead.
+const BUDDHIST: i16 = 543;
+
 /// Gives `None` when it is not the time for a countdown.
 ///
 /// It depends on the time and its time zone alone, so a computer that slept and a clock that was
 /// changed need nothing special.
-pub fn moment(_now: &ZonedDateTime) -> Option<Moment> {
-    None
+pub fn moment(now: &ZonedDateTime) -> Option<Moment> {
+    if since_new_year(now)? < GREETING {
+        let year = now.year() + BUDDHIST;
+        return Some(Moment::Greeting { year });
+    }
+    let next = start_of_year(now.year() + 1, now.time_zone())?;
+    let left = now.duration_until(&next).unsigned_abs();
+    if left > SMALL {
+        return None;
+    }
+    // A second counts until it is over, so that the last number is 1.
+    let seconds = left.as_secs_f64().ceil() as u32;
+    if left <= NUMBERS {
+        Some(Moment::Number(seconds))
+    } else {
+        Some(Moment::Small { seconds })
+    }
 }
 
-/// How long the year is old.
-pub fn since_new_year(_now: &ZonedDateTime) -> Option<Duration> {
-    None
+/// How old the year is.
+pub fn since_new_year(now: &ZonedDateTime) -> Option<Duration> {
+    let start = start_of_year(now.year(), now.time_zone())?;
+    Some(now.duration_since(&start).unsigned_abs())
+}
+
+/// Gives `None` for a year that the calendar of the computer does not reach.
+fn start_of_year(year: i16, zone: &TimeZone) -> Option<ZonedDateTime> {
+    let day = Date::new(year, 1, 1).ok()?;
+    day.to_zoned_datetime(zone.clone()).ok()
 }
 
 #[cfg(test)]

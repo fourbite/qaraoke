@@ -33,3 +33,8 @@ pub fn muted() -> Rgba {
 pub fn accent() -> Rgba {
     rgb(0xFFB224)
 }
+
+/// One for each burst in turn. None is close to `text`, which the greeting is written in.
+pub fn fireworks() -> [Rgba; 4] {
+    [accent(), rgb(0xFF6369), rgb(0x5CC8FF), rgb(0xB58CFF)]
+}

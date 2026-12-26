@@ -84,6 +84,18 @@ What the stage shows depends only on the lyrics, the position and the window siz
 nothing special. `cargo run --release -p qaraoke --example stage` shows it with a made-up song and
 prints the frame times.
 
+## New year countdown
+
+What the countdown shows depends only on the time and its time zone. It looks at the clock at every full
+second, all year, because a single long wait would be wrong after the computer slept or its clock was
+changed. When the system does not say its time zone, there is no countdown.
+
+`Countdown` is a view that goes on top of any screen. It tells its observers when it changes, and says
+whether a song has to wait at that moment. It does not touch the player itself. The fireworks are a view
+of their own, so that their frames reach nobody else.
+
+`cargo run --release -p qaraoke --example new_year -- 23:59:45` shows it as if it were that time.
+
 ## Library
 
 `Library` holds the songs, the folders, the queue and all settings in memory, so the interface never

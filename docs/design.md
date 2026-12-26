@@ -22,6 +22,7 @@ Dark only in 0.1. Colours are tokens in one file.
 | `muted` | `#A3A0B8` | Artist, hints, next line |
 | `accent` | `#FFB224` | Sung lyrics, selection, countdown |
 | `danger` | `#FF6369` | Errors |
+| `fireworks` | `#FFB224`, `#FF6369`, `#5CC8FF`, `#B58CFF` | Fireworks, one for each in turn |
 
 - **Type:** Noto Sans Thai for all text, bundled, so that every computer looks the same. Line
   height of at least 1.5, because Thai stacks marks above and below.
@@ -76,9 +77,15 @@ A large clock that moves slowly around the screen to protect the television, and
 
 ### New year
 
-From 23:55 a small time in the corner opposite the title. The last 10 seconds fill the screen with one
-number at a time. At midnight: `สวัสดีปีใหม่` and the year in the Buddhist calendar, with fireworks.
-The year comes from the date, never from a fixed text.
+From 23:55 the time left, small, in the top right corner, because the lyrics can reach the bottom of the
+window. The last 10 seconds fill the screen with one number at a time. At midnight: `สวัสดีปีใหม่` and the
+year in the Buddhist calendar for 15 seconds, with fireworks. The year comes from the date, never from a
+fixed text.
+
+No more than two fireworks start in one second, and the screen as a whole never flashes, because quick
+flashes are dangerous to some people.
+
+![The small time over another screen, a number, the greeting, and the still picture](images/new-year.png)
 
 ### Settings
 
