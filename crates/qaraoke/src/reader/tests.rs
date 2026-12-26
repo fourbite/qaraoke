@@ -1,0 +1,175 @@
+//! The readers and the library together. What a reader says about a file decides whether its song
+//! stays in the library.
+
+use std::{fs, io, sync::mpsc, time::Duration};
+
+use qaraoke_library::{Library, News};
+
+use super::*;
+use crate::words;
+
+/// The words and times of a made-up NCN song, and a MIDI file with one note.
+const LYR: &[u8] = b"Title\r\nArtist\r\nC\r\n\r\nla";
+const CUR: &[u8] = &[0, 0, 24, 0, 48, 0, 0xFF];
+const MID: &[u8] =
+    b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk\0\0\0\x0C\0\x90\x3C\x64\x60\x80\x3C\0\0\xFF\x2F\0";
+
+struct Songs {
+    folder: PathBuf,
+    library: Library,
+    changed: mpsc::Receiver<()>,
+}
+
+impl Songs {
+    fn new(name: &str) -> Self {
+        let name = format!("qaraoke-reader-{}-{name}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        let _ = fs::remove_dir_all(&folder);
+        for (part, bytes) in [
+            ("Song/1.mid", MID),
+            ("Lyrics/1.lyr", LYR),
+            ("Cursor/1.cur", CUR),
+        ] {
+            let path = folder.join("songs").join(part);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        }
+        let (signal, changed) = mpsc::channel();
+        let library = Library::open(&folder.join("data"), Reader::default(), move || {
+            let _ = signal.send(());
+        });
+        let mut songs = Self {
+            library: library.unwrap(),
+            folder,
+            changed,
+        };
+        songs.library.add_folder(&songs.folder.join("songs"));
+        songs.wait_for_scan();
+        songs
+    }
+
+    fn wait_for_scan(&mut self) {
+        let is_over = |news: &News| matches!(news, News::ScanFinished(_));
+        while !self.library.update().iter().any(is_over) {
+            self.changed.recv_timeout(Duration::from_secs(60)).unwrap();
+        }
+    }
+
+    fn scan(&mut self) {
+        self.library.scan();
+        self.wait_for_scan();
+    }
+
+    /// The titles with whether they can be sung now.
+    fn titles(&self) -> Vec<(String, bool)> {
+        let songs = self.library.search("");
+        let title =
+            |song: &std::sync::Arc<qaraoke_library::Song>| (song.title.clone(), song.is_available);
+        songs.iter().map(title).collect()
+    }
+
+    fn reasons(&self) -> Vec<&str> {
+        self.library.skipped().map(|(_, reason)| reason).collect()
+    }
+}
+
+impl Drop for Songs {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+fn title(is_available: bool) -> Vec<(String, bool)> {
+    vec![("Title".to_owned(), is_available)]
+}
+
+#[test]
+fn a_song_without_one_of_its_parts_is_skipped_until_it_is_back() {
+    let mut songs = Songs::new("parts");
+    assert_eq!(songs.titles(), title(true));
+    for (part, bytes, reason) in [
+        ("songs/Lyrics/1.lyr", LYR, "words-missing"),
+        ("songs/Cursor/1.cur", CUR, "times-missing"),
+    ] {
+        let part = songs.folder.join(part);
+        fs::remove_file(&part).unwrap();
+        songs.scan();
+        assert_eq!((songs.titles(), songs.reasons()), (vec![], vec![reason]));
+        fs::write(&part, bytes).unwrap();
+        songs.scan();
+        assert_eq!((songs.titles(), songs.reasons()), (title(true), vec![]));
+    }
+}
+
+/// A drive that goes away for a moment must not turn a good song into a skipped one.
+#[cfg(unix)]
+#[test]
+fn a_song_that_cannot_be_read_for_a_moment_stays() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut songs = Songs::new("moment");
+    for (part, mode) in [("songs/Lyrics", 0o755), ("songs/Lyrics/1.lyr", 0o644)] {
+        let part = songs.folder.join(part);
+        let set_mode = |mode| fs::set_permissions(&part, fs::Permissions::from_mode(mode)).unwrap();
+        // Another time makes the library read the song again.
+        fs::write(songs.folder.join("songs/Song/1.mid"), MID).unwrap();
+        set_mode(0o000);
+        songs.scan();
+        set_mode(mode);
+        assert_eq!((songs.titles(), songs.reasons()), (title(false), vec![]));
+        songs.scan();
+        assert_eq!(songs.titles(), title(true));
+    }
+}
+
+#[test]
+fn takes_the_encoding_that_the_user_chose() {
+    let folder = std::env::temp_dir().join(format!("qaraoke-encoding-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("1.mid");
+    // "é" in UTF-8, which are two Thai letters in Windows-874.
+    let lyr = [b"\xC3\xA9\r\n".as_slice(), &LYR[7..]].concat();
+    for (part, bytes) in [("1.mid", MID), ("1.lyr", &lyr), ("1.cur", CUR)] {
+        fs::write(folder.join(part), bytes).unwrap();
+    }
+    let titles = [None, Some("utf-8"), Some("windows-874"), Some("unknown")].map(|encoding| {
+        let title = read_song(&path, encoding).unwrap().title;
+        assert_eq!(
+            Reader::default().read(&path, encoding).unwrap().title,
+            title
+        );
+        title
+    });
+    fs::remove_dir_all(folder).unwrap();
+    assert_eq!(titles, ["é", "é", "รฉ", "é"]);
+}
+
+#[test]
+fn every_problem_has_words_of_its_own() {
+    let midi = [
+        MidiError::TooLarge,
+        MidiError::CutOff,
+        MidiError::NotMidi(""),
+        MidiError::FrameTiming,
+        MidiError::NoNotes,
+    ];
+    let others = [
+        Problem::NotASong,
+        Problem::NoLyrics,
+        Problem::Missing(Part::Words),
+        Problem::Missing(Part::Times),
+        Problem::CutOff(Part::Words),
+        Problem::CutOff(Part::Times),
+        Problem::Unreadable(io::ErrorKind::NotFound),
+    ];
+    let problems = midi.into_iter().map(Problem::Midi).chain(others);
+    let mut texts: Vec<_> = problems
+        .map(|problem| words::reason(reason(problem)))
+        .collect();
+    // The library has two reasons of its own.
+    texts.extend(["name", "panic"].map(words::reason));
+    let count = texts.len();
+    texts.sort_unstable();
+    texts.dedup();
+    assert_eq!(texts.len(), count);
+}

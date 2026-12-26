@@ -228,6 +228,64 @@ fn the_state_reaches_the_interface() {
     assert_eq!(controls.position(device.now + ms(1000)), ms(10));
 }
 
+/// The lyrics of the new song would show at the place of the old one, or the new one would seem to
+/// have ended.
+#[test]
+fn a_new_song_never_has_the_place_of_the_one_before() {
+    let (mut device, mut controls) = Device::new(ms(0));
+    let song = || load(&[(0, &[0x90, 60, 1]), (10, &[0x80, 60, 0])]);
+    controls.send(song()).unwrap();
+    controls.send(Command::Play).unwrap();
+    device.play(1000);
+    assert_eq!(controls.state(), State::Ended);
+    assert_eq!(controls.position(device.now), ms(10));
+
+    controls.send(song()).unwrap();
+    controls.send(Command::Play).unwrap();
+    assert_eq!(controls.state(), State::Paused);
+    assert_eq!(controls.position(device.now), ms(0));
+    device.play(48);
+    assert_eq!(controls.state(), State::Playing);
+    assert_eq!(controls.position(device.now), ms(1));
+}
+
+#[test]
+fn after_a_pause_the_place_moves_until_the_last_sound_is_heard() {
+    let (mut device, mut controls) = Device::new(ms(200));
+    assert!(!controls.is_moving(device.now));
+    controls
+        .send(load(&[(0, &[0x90, 60, 1]), (5000, &[0x80, 60, 0])]))
+        .unwrap();
+    assert!(controls.is_moving(device.now));
+    device.play(480);
+    assert!(!controls.is_moving(device.now));
+    controls.send(Command::Play).unwrap();
+    device.play(4800);
+    let end = device.now + ms(200);
+    // While it plays, more is always on its way.
+    assert!(controls.is_moving(end));
+    controls.send(Command::Pause).unwrap();
+    device.play(480);
+    assert_eq!(controls.state(), State::Paused);
+    assert!(controls.is_moving(end - ms(1)));
+    assert!(controls.position(end - ms(1)) < ms(100));
+    assert!(!controls.is_moving(end));
+    assert_eq!(controls.position(end), ms(100));
+}
+
+#[test]
+fn a_song_that_could_not_be_sent_is_not_waited_for() {
+    let (mut device, mut controls) = Device::new(ms(0));
+    let song = || load(&[(0, &[0x90, 60, 1]), (10, &[0x80, 60, 0])]);
+    controls.send(song()).unwrap();
+    for _ in 1..COMMANDS {
+        controls.send(Command::Play).unwrap();
+    }
+    assert_eq!(controls.send(song()), Err(Busy));
+    device.play(48);
+    assert_eq!(controls.state(), State::Playing);
+}
+
 /// The end of a song is seldom a whole frame.
 #[test]
 fn the_place_after_the_end_is_the_length_of_the_song() {

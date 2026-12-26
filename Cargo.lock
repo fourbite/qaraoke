@@ -4224,11 +4224,13 @@ checksum = "26c301690eb006f320690710c034b16ae9951e083276b5c0adc6dce26be3d1ae"
 name = "qaraoke"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "gpui",
  "gpui_platform",
  "qaraoke-engine",
  "qaraoke-library",
  "qaraoke-song",
+ "unicode-segmentation",
 ]
 
 [[package]]
