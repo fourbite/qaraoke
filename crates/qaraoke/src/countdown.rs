@@ -146,6 +146,7 @@ fn greeting(year: i16, window: Size<Pixels>) -> Div {
         .flex()
         .flex_col()
         .items_center()
+        .whitespace_nowrap()
         .text_size(text_size)
         .line_height(relative(theme::LINE_HEIGHT))
         .text_color(theme::text())
