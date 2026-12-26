@@ -1254,6 +1254,13 @@ fn skipped_files_are_listed_with_their_reasons() {
     assert!(skipped(&mut party).is_some());
     party.cx.simulate_input("m");
     assert_eq!(skipped(&mut party), None);
+
+    // The last one is a song again.
+    party.folder.add_song("Bad", "", 1000);
+    party.press(&command("e"));
+    party.add_folder();
+    party.cx.run_until_parked_with_frame();
+    assert_eq!(skipped(&mut party).unwrap(), []);
 }
 
 #[test]

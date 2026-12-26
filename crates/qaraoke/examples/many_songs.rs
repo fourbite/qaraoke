@@ -37,7 +37,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some("window") => show(&folder, count),
         _ => measure(&folder, count),
     };
-    fs::remove_dir_all(&folder)?;
+    if folder.exists() {
+        fs::remove_dir_all(&folder)?;
+    }
     result
 }
 
@@ -91,29 +93,30 @@ fn show(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
         sound_font: None,
         open_speaker: Arc::new(|_| Err(OutputError::NoDevice)),
     };
-    let frames = Rc::new(RefCell::new(Vec::new()));
-    let drawn = frames.clone();
+    let (frames, folder) = (Rc::default(), folder.to_owned());
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             let window = main_window::open(cx, move |window, cx| {
-                hold_keys(drawn, window);
+                hold_keys(frames, folder, window);
                 cx.new(|cx| MainWindow::new(start, window, cx))
             });
             cx.spawn(async move |_| window.await.expect("the window opens"))
                 .detach();
             cx.activate(true);
         });
-    common::report_frames(&frames.borrow());
     Ok(())
 }
 
 /// Presses a key in every frame: down through the songs, and now and then a letter or Esc.
-fn hold_keys(frames: Rc<RefCell<Vec<Instant>>>, window: &Window) {
+fn hold_keys(frames: Rc<RefCell<Vec<Instant>>>, folder: PathBuf, window: &Window) {
     window.on_next_frame(move |window, cx| {
         let count = frames.borrow().len();
         frames.borrow_mut().push(Instant::now());
         if frames.borrow()[0].elapsed() > HOLD {
+            common::report_frames(&frames.borrow());
+            // The app ends the process on some systems, so nothing after it can clean up.
+            let _ = fs::remove_dir_all(&folder);
             return cx.quit();
         }
         let key = match count % 60 {
@@ -122,7 +125,7 @@ fn hold_keys(frames: Rc<RefCell<Vec<Instant>>>, window: &Window) {
             _ => "down",
         };
         window.dispatch_keystroke(Keystroke::parse(key).expect("a key"), cx);
-        hold_keys(frames, window);
+        hold_keys(frames, folder, window);
     });
 }
 
