@@ -78,15 +78,14 @@ impl Render for Fireworks {
         let sparks = self.sparks(stands_still, window.viewport_size());
         canvas(
             |_, _, _| (),
-            move |area, _, window, _| {
+            move |_, _, window, _| {
                 for Spark {
                     center,
                     size: wide,
                     color,
                 } in sparks
                 {
-                    let corner = area.origin + center - point(wide / 2., wide / 2.);
-                    let spark = Bounds::new(corner, size(wide, wide));
+                    let spark = Bounds::centered_at(center, size(wide, wide));
                     window.paint_quad(fill(spark, color).corner_radii(wide / 2.));
                 }
             },

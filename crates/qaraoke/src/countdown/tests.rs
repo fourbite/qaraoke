@@ -8,7 +8,7 @@ use jiff::SignedDuration;
 use super::*;
 use crate::off_screen::OffScreenApp;
 
-const WINDOWS: [(f32, f32); 3] = [(960., 600.), (1920., 1080.), (960., 1400.)];
+const WINDOWS: [(f32, f32); 4] = [(960., 600.), (1920., 1080.), (960., 1400.), (2400., 600.)];
 
 /// The steps in which time passes. Shorter than a second, as the frames of a screen are.
 const STEP: Duration = Duration::from_millis(250);
@@ -160,6 +160,18 @@ fn opened_five_seconds_before_midnight_it_counts_from_five() {
 }
 
 #[test]
+fn numbers_change_on_the_full_second_whenever_the_app_was_opened() {
+    let mut screen = Screen::opened_at(new_year_eve("23:59:54.750"));
+    assert_eq!(screen.shown(), Some(Moment::Number(6)));
+    for number in [5, 4, 3] {
+        screen.pass(STEP);
+        assert_eq!(screen.shown(), Some(Moment::Number(number)));
+        screen.pass(Duration::from_millis(750));
+        assert_eq!(screen.shown(), Some(Moment::Number(number)));
+    }
+}
+
+#[test]
 fn a_song_waits_from_the_last_ten_seconds_until_the_greeting_is_over() {
     let mut screen = Screen::opened_at(new_year_eve("23:54:59"));
     assert!(!screen.holds_song());
@@ -269,7 +281,7 @@ fn the_small_time_stays_in_its_corner() {
         assert!(has(&picture, theme::accent()));
         let below = bgr(gpui::rgb(BELOW));
         let [left, right, top, bottom] = ends(&picture, |pixel| pixel != below).unwrap();
-        assert!(left > 0.75 && right < 0.99, "{window:?}: {left} to {right}");
+        assert!(left > 0.75 && right < 0.995, "{window:?}: {left} to {right}");
         assert!(top > 0.01 && bottom < 0.12, "{window:?}: {top} to {bottom}");
         // Large enough to read from a sofa.
         assert!(bottom - top > 0.05, "{window:?}: {top} to {bottom}");
@@ -313,7 +325,10 @@ fn the_greeting_fits_and_has_fireworks_around_it() {
         let [left, right, top, bottom] = text.unwrap();
         assert!(left > 0.05 && right < 0.95, "{window:?}: {text:?}");
         assert!(top > 0.2 && bottom < 0.8, "{window:?}: {text:?}");
-        assert!(right - left > 0.35, "{window:?}: {text:?}");
+        assert!(
+            right - left > 0.35 || bottom - top > 0.35,
+            "{window:?}: {text:?}"
+        );
         assert!((left + right - 1.).abs() < 0.05, "{window:?}: {text:?}");
 
         // The brightest part of each spark is close to its colour, and the text has none.

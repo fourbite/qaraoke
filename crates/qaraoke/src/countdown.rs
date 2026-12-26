@@ -78,7 +78,7 @@ impl Countdown {
             self.shown = shown;
             cx.notify();
         }
-        let part = now.map_or(0, |now| now.subsec_nanosecond());
+        let part = now.map(|now| now.subsec_nanosecond()).unwrap_or_default();
         Duration::from_secs(1) - Duration::from_nanos(part as u64)
     }
 }
@@ -105,7 +105,7 @@ fn small(seconds: u32, window: Size<Pixels>) -> Div {
         .top(text_size / 2.)
         .right(text_size / 2.)
         .px(text_size / 2.)
-        .rounded(text_size / 2.)
+        .rounded_full()
         .bg(theme::background())
         .font_family(theme::FONT)
         .text_size(text_size)
