@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: เสนอไอเดีย / Suggest an idea
+    url: https://github.com/fourbite/qaraoke/discussions/new?category=ideas
+    about: อยากให้ Qaraoke ทำอะไรได้ มาคุยและโหวตกันที่นี่ / Tell us what you wish Qaraoke could do, and vote.
+  - name: ถามวิธีใช้ / Ask a question
+    url: https://github.com/fourbite/qaraoke/discussions/new?category=q-a
+    about: ถามได้ทั้งภาษาไทยและอังกฤษ / Ask in Thai or English.
   - name: แจ้งทางอีเมล / Report by email
     url: https://github.com/fourbite/qaraoke#report-a-problem
     about: ไม่ต้องใช้บัญชี GitHub เขียนถึง qaraoke@fourbite.dev / No GitHub account needed.
