@@ -12,7 +12,7 @@ use std::{
 
 use crate::{
     index::Index,
-    keeper::{Job, Keeper, Scans, Update},
+    keeper::{Job, Keeper, Update},
     queue::Queue,
     scan,
     song::{News, ScanProgress, Song, SongReader, SongSettings},
@@ -54,15 +54,7 @@ impl Library {
             notify();
         }
 
-        let keeper = Keeper {
-            store,
-            folders: saved.folders.clone(),
-            tasks,
-            updates,
-            notify: Box::new(notify),
-            scans: Scans::default(),
-            is_broken: false,
-        };
+        let keeper = Keeper::new(store, saved.folders.clone(), tasks, updates, notify);
         let keeper = thread::spawn(move || keeper.run(job_list));
         let findings = jobs.clone();
         // It ends by itself when the storage thread does. Nobody waits for it, because a network

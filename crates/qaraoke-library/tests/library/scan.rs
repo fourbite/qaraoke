@@ -337,6 +337,25 @@ fn a_folder_that_is_added_again_during_its_scan_is_scanned_anew() {
 }
 
 #[test]
+fn removing_a_folder_that_waits_leaves_the_others_waiting() {
+    let folder = TestFolder::new();
+    let (reader, turn) = TestReader::with_turns();
+    let mut library = TestLibrary::open(&folder, &reader);
+    let inner = |name: &str| folder.songs().join(name);
+    for name in ["a", "b", "c"] {
+        folder.write_song(&format!("{name}/{name}"), name);
+        library.library.add_folder(&inner(name));
+    }
+    reader.wait_for_read();
+    library.library.remove_folder(&inner("b"));
+    library.library.flush();
+    drop(turn);
+    assert_eq!(library.wait_for_scan(), progress(2, 2, 0));
+    assert_eq!(library.titles(""), ["a", "c"]);
+    assert_eq!(reader.take_reads(), ["a", "c"]);
+}
+
+#[test]
 fn a_folder_inside_another_is_scanned_once() {
     let folder = TestFolder::new();
     folder.write_song("1", "Outer");
@@ -415,6 +434,56 @@ fn another_encoding_reads_the_song_again_and_is_kept() {
     library.library.set_song_settings(&song, settings);
     library.scan();
     assert!(reader.take_reads().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_song_that_cannot_be_opened_for_its_new_encoding_stays() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = TestFolder::new();
+    let song = folder.write_song("1", "One");
+    let mut library = TestLibrary::with_songs(&folder, &TestReader::default());
+    fs::set_permissions(&song, fs::Permissions::from_mode(0o000)).unwrap();
+    let settings = SongSettings {
+        encoding: Some("utf-8".to_owned()),
+        ..SongSettings::default()
+    };
+    library.library.set_song_settings(&song, settings);
+    library.wait_until(|library| library.song(&song).is_none_or(|song| !song.is_available));
+    assert_eq!(library.unavailable(), ["One"]);
+    assert_eq!(library.skipped(), []);
+}
+
+#[test]
+fn a_song_outside_every_folder_is_not_added() {
+    let folder = TestFolder::new();
+    let outside = folder.write_song("outside/1", "Outside");
+    folder.write_song("inside/2", "Inside");
+    let reader = TestReader::default();
+    let mut library = TestLibrary::open(&folder, &reader);
+    let settings = SongSettings {
+        encoding: Some("utf-8".to_owned()),
+        ..SongSettings::default()
+    };
+    library.library.set_song_settings(&outside, settings);
+    library.library.add_folder(&folder.songs().join("inside"));
+    assert_eq!(library.wait_for_scan(), progress(1, 1, 0));
+    assert_eq!(reader.take_reads(), ["1", "2"]);
+    assert_eq!(library.titles(""), ["Inside"]);
+}
+
+#[test]
+fn a_file_from_before_1970_is_read_once() {
+    let folder = TestFolder::new();
+    let song = folder.write_song("1", "One");
+    let file = fs::File::options().write(true).open(song).unwrap();
+    let before = SystemTime::UNIX_EPOCH - std::time::Duration::from_secs(1000);
+    file.set_modified(before).unwrap();
+    let reader = TestReader::default();
+    let mut library = TestLibrary::with_songs(&folder, &reader);
+    library.scan();
+    assert_eq!(reader.take_reads(), ["1"]);
 }
 
 #[test]

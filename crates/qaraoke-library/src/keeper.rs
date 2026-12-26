@@ -43,19 +43,19 @@ pub(crate) enum Update {
 }
 
 pub(crate) struct Keeper {
-    pub store: Store,
-    pub folders: Vec<PathBuf>,
-    pub tasks: Sender<Task>,
-    pub updates: Sender<Update>,
-    pub notify: Box<dyn Fn() + Send>,
-    pub scans: Scans,
+    store: Store,
+    folders: Vec<PathBuf>,
+    tasks: Sender<Task>,
+    updates: Sender<Update>,
+    notify: Box<dyn Fn() + Send>,
+    scans: Scans,
     /// The last change could not be saved.
-    pub is_broken: bool,
+    is_broken: bool,
 }
 
 /// One scan at a time, so that each starts from what the last one found.
 #[derive(Default)]
-pub(crate) struct Scans {
+struct Scans {
     running: Option<(Target, Arc<AtomicBool>)>,
     waiting: VecDeque<Target>,
     /// Over all folders, from the first scan until none waits.
@@ -63,6 +63,24 @@ pub(crate) struct Scans {
 }
 
 impl Keeper {
+    pub fn new(
+        store: Store,
+        folders: Vec<PathBuf>,
+        tasks: Sender<Task>,
+        updates: Sender<Update>,
+        notify: impl Fn() + Send + 'static,
+    ) -> Self {
+        Self {
+            store,
+            folders,
+            tasks,
+            updates,
+            notify: Box::new(notify),
+            scans: Scans::default(),
+            is_broken: false,
+        }
+    }
+
     pub fn run(mut self, jobs: Receiver<Job>) {
         for job in jobs {
             if matches!(job, Job::Close) {
@@ -299,15 +317,7 @@ mod tests {
         let (store, ..) = Store::open(&folder).unwrap();
         let (tasks, _tasks) = mpsc::channel();
         let (sender, updates) = mpsc::channel();
-        let mut keeper = Keeper {
-            store,
-            folders: Vec::new(),
-            tasks,
-            updates: sender,
-            notify: Box::new(|| {}),
-            scans: Scans::default(),
-            is_broken: false,
-        };
+        let mut keeper = Keeper::new(store, Vec::new(), tasks, sender, || {});
         let set = || Job::Save(Change::Setting("volume".to_owned(), "80".to_owned()));
 
         for _ in 0..2 {

@@ -89,6 +89,21 @@ fn everything_survives_a_kill() {
 }
 
 #[test]
+fn a_song_without_settings_is_sung_as_it_is() {
+    let folder = TestFolder::new();
+    let library = TestLibrary::open(&folder, &TestReader::default());
+    let as_it_is = SongSettings {
+        key: 0,
+        speed: 100,
+        has_guide_melody: true,
+        guide_channel: None,
+        lyric_offset_ms: 0,
+        encoding: None,
+    };
+    assert_eq!(library.library.song_settings(Path::new("/a.kar")), as_it_is);
+}
+
+#[test]
 fn closing_saves_everything() {
     let folder = TestFolder::new();
     let mut library = TestLibrary::open(&folder, &TestReader::default());
