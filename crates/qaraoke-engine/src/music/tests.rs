@@ -151,6 +151,28 @@ fn refuses_what_it_cannot_play() {
 }
 
 #[test]
+fn finds_frame_timing_in_every_header() {
+    let song = file(1, QUARTER, &[&[NOTE, NOTE_END]]);
+    let frames = file(1, 0x8000, &[]);
+    let after_the_song = [&song[..], &frames].concat();
+    assert_eq!(
+        Music::from_midi(&after_the_song),
+        Err(MidiError::FrameTiming)
+    );
+
+    // A MIDI file inside a RIFF file, after a chunk that only looks like one.
+    let riff = |data: &[u8]| {
+        let chunk =
+            |name: &[u8], body: &[u8]| [name, &(body.len() as u32).to_le_bytes(), body].concat();
+        let decoy = chunk(b"note", &file(1, QUARTER, &[]));
+        let body = [&b"RMID"[..], &decoy, &chunk(b"data", data)].concat();
+        Music::from_midi(&chunk(b"RIFF", &body))
+    };
+    assert_eq!(riff(&song), Music::from_midi(&song));
+    assert_eq!(riff(&frames), Err(MidiError::FrameTiming));
+}
+
+#[test]
 fn refuses_what_is_too_big() {
     let mut bytes = file(1, QUARTER, &[&[NOTE, NOTE_END]]);
     bytes.resize(MAX_BYTES, 0);

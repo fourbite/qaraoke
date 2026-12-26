@@ -130,11 +130,12 @@ impl Music {
     }
 }
 
-/// Looks at the header before `midly` does, because it overflows on some frame rates.
+/// Looks at the headers before `midly` does, because it overflows on some frame rates. It reads every
+/// header in the file, so one after the song or in a wrapper counts too.
 fn has_frame_timing(bytes: &[u8]) -> bool {
-    let header = bytes.windows(4).position(|name| name == b"MThd");
-    let division = header.and_then(|at| bytes.get(at + 12));
-    division.is_some_and(|division| division & 0x80 != 0)
+    bytes
+        .windows(13)
+        .any(|header| header.starts_with(b"MThd") && header[12] & 0x80 != 0)
 }
 
 /// Gives the ticks in a quarter note.
