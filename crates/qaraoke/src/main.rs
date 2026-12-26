@@ -14,7 +14,7 @@ use qaraoke::{
 const USAGE: &str = "usage: qaraoke [--sound-font FILE]";
 
 fn main() -> Result<(), &'static str> {
-    run(start(env::args_os().skip(1))?);
+    run(start(env::args_os())?);
     Ok(())
 }
 
@@ -41,12 +41,13 @@ fn run(start: Start) {
         });
 }
 
-/// The file after `--sound-font`, if any. Gives `None` for anything else on the command line.
+/// The file after `--sound-font`, if any. Gives `None` for anything else on the command line, which
+/// begins with the name of the app.
 fn sound_font(args: impl Iterator<Item = OsString>) -> Option<Option<PathBuf>> {
     match args.collect::<Vec<_>>().as_slice() {
-        [] => Some(None),
+        [_] => Some(None),
         // It is kept for the next start, which may be in another folder.
-        [name, file] if name == "--sound-font" => std::path::absolute(file).ok().map(Some),
+        [_, name, file] if name == "--sound-font" => std::path::absolute(file).ok().map(Some),
         _ => None,
     }
 }
@@ -72,7 +73,8 @@ mod tests {
     use super::*;
 
     fn parse(args: &[&str]) -> Option<Option<PathBuf>> {
-        sound_font(args.iter().map(OsString::from))
+        let args = std::iter::once(&"qaraoke").chain(args);
+        sound_font(args.map(OsString::from))
     }
 
     #[test]
@@ -90,12 +92,17 @@ mod tests {
         let folder = data_folder().unwrap();
         assert!(folder.is_absolute());
         assert!(folder.ends_with("Qaraoke"));
-        assert_eq!(start(std::iter::empty()).unwrap().data_folder, folder);
+        assert_eq!(
+            start(std::iter::once("qaraoke".into()))
+                .unwrap()
+                .data_folder,
+            folder
+        );
     }
 
     #[test]
     fn a_wrong_command_line_gets_the_right_one() {
-        let args = ["--help"].map(OsString::from).into_iter();
+        let args = ["qaraoke", "--help"].map(OsString::from).into_iter();
         assert_eq!(start(args).err(), Some(USAGE));
     }
 }

@@ -191,12 +191,11 @@ impl SearchBox {
         } else {
             let composing = self.line.composing().unwrap_or_default();
             let color = theme::text().into();
-            let runs = [
+            let runs = vec![
                 run(composing.start, color, false),
                 run(composing.len(), color, true),
                 run(text.len() - composing.end, color, false),
             ];
-            let runs = runs.into_iter().filter(|run| run.len > 0).collect();
             (text.to_owned(), runs)
         };
         window

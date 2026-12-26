@@ -737,6 +737,7 @@ struct Picture {
 const ACCENT: [u8; 3] = [0x24, 0xB2, 0xFF];
 const DANGER: [u8; 3] = [0x69, 0x63, 0xFF];
 const TEXT: [u8; 3] = [0xFF, 0xF3, 0xF5];
+const MUTED: [u8; 3] = [0xB8, 0xA0, 0xA3];
 const SURFACE: [u8; 3] = [0x22, 0x17, 0x17];
 const BACKGROUND: [u8; 3] = [0x12, 0x0B, 0x0B];
 
@@ -875,6 +876,13 @@ fn the_search_text_is_drawn_with_its_cursor_and_what_is_composed() {
     let (text, start) = search_places(&mut party, &mut screen);
     assert!(text.iter().all(Vec::is_empty), "the hint is less bright");
     assert!(!start.is_empty() && start.len() < 10, "{start:?}");
+    // The hint is behind the cursor and has no line below it.
+    let shown = picture(&mut party, &mut screen);
+    let search = party.cx.debug_bounds("search").unwrap();
+    let hint = shown.places(search, MUTED);
+    let hint_start = hint.iter().flatten().min().unwrap();
+    assert!(hint_start > start.last().unwrap());
+    assert!(longest_line(&hint) < (right_end(&hint) - hint_start) / 10);
 
     party.cx.simulate_input("oooo");
     let (text, cursor) = search_places(&mut party, &mut screen);
@@ -902,16 +910,22 @@ fn the_search_text_is_drawn_with_its_cursor_and_what_is_composed() {
     party.press("escape");
     party.cx.simulate_input(&"o".repeat(150));
     let (text, cursor) = search_places(&mut party, &mut screen);
-    let width = party.cx.debug_bounds("search").unwrap().size.width / px(1.);
-    let width = (width * text_scale(&mut party, &mut screen)) as usize;
-    let end = cursor.last().unwrap();
-    assert!(*end < width && *end > width * 9 / 10, "{end} of {width}");
+    // The box has a space as wide as the text is high at both ends.
+    let bounds = party.cx.debug_bounds("search").unwrap();
+    let space = theme::text_size(size(px(960.), px(600.)));
+    let scale = picture(&mut party, &mut screen).scale;
+    let width = ((bounds.size.width - space) / px(1.) * scale) as usize;
+    let end = *cursor.last().unwrap() + 1;
+    assert!(end.abs_diff(width) <= 2, "{end} of {width}");
+    // The window of an input method goes there too.
+    let last = party.cx.update(|window, cx| {
+        search.update(cx, |search, cx| {
+            search.bounds_for_range(149..150, bounds, window, cx)
+        })
+    });
+    assert!(last.unwrap().right() <= bounds.right());
     let text_end = right_end(&text);
     assert!(text_end <= cursor[0] + 2, "{text_end} {cursor:?}");
-}
-
-fn text_scale(party: &mut Party, screen: &mut OffScreenApp) -> f32 {
-    picture(party, screen).scale
 }
 
 #[test]
