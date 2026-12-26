@@ -209,6 +209,23 @@ fn a_song_cannot_hide_a_high_tuning_behind_a_reset() {
 }
 
 #[test]
+fn a_reset_does_not_hide_a_high_note_that_sounds() {
+    let mut band = Band::play(&[
+        (0, &[0xB0, 91, 0]),
+        (0, &[0x90, 127, 100]),
+        (100, &[0xB0, 121, 0]),
+        (100, &[0xB0, 101, 0]),
+        (100, &[0xB0, 100, 0]),
+        (100, &[0xB0, 6, 24]),
+        (100, &[0xE0, 127, 127]),
+        (1000, &[0x80, 127, 0]),
+    ]);
+    assert!(loudness(&band.listen(100)) > 0.01);
+    band.listen(100);
+    assert_silent(&band.listen(500));
+}
+
+#[test]
 fn only_a_note_without_room_is_left_out() {
     // The highest note has room for 11 semitones, and 4 of them are kept free.
     for (range, is_heard) in [(7, true), (8, false)] {

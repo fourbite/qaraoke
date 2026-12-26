@@ -91,10 +91,7 @@ impl Bend {
             101 => (self.setting.0, self.is_registered) = (value, true),
             100 => (self.setting.1, self.is_registered) = (value, true),
             98 | 99 => self.is_registered = false,
-            6 if self.is_registered && self.setting == (0, 0) => self.range = value,
-            6 if self.is_registered && self.setting == (0, 2) => {
-                self.tuning = value.saturating_sub(64);
-            }
+            6 if self.is_registered => self.enter(value),
             // The synthesizer forgets the chosen setting too, and keeps its range and tuning.
             RESET_CONTROLLERS => {
                 *self = Self {
@@ -104,6 +101,14 @@ impl Bend {
                     ..Self::START
                 };
             }
+            _ => {}
+        }
+    }
+
+    fn enter(&mut self, value: u8) {
+        match self.setting {
+            (0, 0) => self.range = value,
+            (0, 2) => self.tuning = value.saturating_sub(64),
             _ => {}
         }
     }
