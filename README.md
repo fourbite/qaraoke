@@ -53,6 +53,8 @@ cargo test --workspace
 | [File formats](docs/formats.md) | How `.kar` and NCN files are read |
 | [Decisions](docs/decisions.md) | Choices made and why |
 | [Roadmap](docs/roadmap.md) | What comes in which version |
+| [Contributing](CONTRIBUTING.md) | How to help, build and send a change |
+| [Accessibility](ACCESSIBILITY.md) | What we aim for, and what is missing |
 
 ## License
 
