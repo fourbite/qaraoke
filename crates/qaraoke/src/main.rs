@@ -2,7 +2,6 @@ use std::{
     env,
     ffi::OsString,
     path::{Path, PathBuf},
-    process::ExitCode,
     sync::Arc,
 };
 
@@ -14,17 +13,9 @@ use qaraoke::{
 
 const USAGE: &str = "usage: qaraoke [--sound-font FILE]";
 
-fn main() -> ExitCode {
-    match start(env::args_os().skip(1)) {
-        Ok(start) => {
-            run(start);
-            ExitCode::SUCCESS
-        }
-        Err(problem) => {
-            eprintln!("{problem}");
-            ExitCode::FAILURE
-        }
-    }
+fn main() -> Result<(), &'static str> {
+    run(start(env::args_os().skip(1))?);
+    Ok(())
 }
 
 fn start(args: impl Iterator<Item = OsString>) -> Result<Start, &'static str> {
