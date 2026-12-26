@@ -231,7 +231,8 @@ fn fingerprint(files: &[PathBuf], encoding: Option<&str>) -> io::Result<String> 
     Ok(text)
 }
 
-// Only Unix lets a test make a name that is not Unicode from bytes.
+// Only Unix lets a test make a name that is not Unicode from bytes, or move a folder that is being
+// listed.
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -269,5 +270,62 @@ mod tests {
         };
         assert_eq!(scanned.path, Path::new("/songs/\u{FFFD}.kar"));
         assert_eq!(scanned.content, Content::Skipped("name".to_owned()));
+    }
+
+    /// A reader that finds no song, because the drive goes away when it looks.
+    struct LooseDrive {
+        folder: PathBuf,
+        away: PathBuf,
+    }
+
+    impl SongReader for LooseDrive {
+        fn files(&self, _: &Path) -> Option<Result<Vec<PathBuf>, ReadError>> {
+            fs::rename(&self.folder, &self.away).unwrap();
+            None
+        }
+
+        fn read(&self, _: &Path, _: Option<&str>) -> Result<SongDetails, ReadError> {
+            unreachable!("there is no song")
+        }
+    }
+
+    #[test]
+    fn a_song_stays_when_the_drive_is_back_before_the_scan_ends() {
+        let name = format!("qaraoke-scan-{}", std::process::id());
+        let root = std::env::temp_dir().join(name);
+        let (folder, away) = (root.join("songs"), root.join("away"));
+        fs::create_dir_all(&folder).unwrap();
+        let song = folder.join("1.kar");
+        fs::write(&song, "").unwrap();
+        let known = Known {
+            fingerprint: String::new(),
+            is_song: true,
+            is_available: true,
+        };
+        let task = Task {
+            target: Target::Folder(folder.clone()),
+            others: Vec::new(),
+            known: HashMap::from([(song.clone(), known)]),
+            encodings: HashMap::new(),
+            stop: Arc::default(),
+        };
+        let reader = LooseDrive {
+            folder: folder.clone(),
+            away: away.clone(),
+        };
+
+        let mut unavailable = Vec::new();
+        let mut gone = Vec::new();
+        scan(&task, &reader, &mut |finding| match finding {
+            Finding::Unavailable(path) => {
+                fs::rename(&away, &folder).unwrap();
+                unavailable.push(path);
+            }
+            Finding::Gone(paths) => gone.extend(paths),
+            _ => {}
+        });
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(unavailable, [song]);
+        assert_eq!(gone, Vec::<PathBuf>::new());
     }
 }

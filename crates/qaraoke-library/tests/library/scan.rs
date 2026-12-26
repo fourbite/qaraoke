@@ -266,6 +266,19 @@ fn songs_without_their_second_file_stay_when_the_drive_went_away() {
 }
 
 #[test]
+fn a_song_that_really_lost_its_second_file_is_removed() {
+    let folder = TestFolder::new();
+    let song = folder.write_song("1", "One");
+    folder.write_song("2", "Two");
+    let mut reader = TestReader::default();
+    reader.is_careless = true;
+    let mut library = TestLibrary::with_songs(&folder, &reader);
+    fs::remove_file(song.with_extension("words")).unwrap();
+    assert_eq!(library.scan(), progress(1, 0, 0));
+    assert_eq!(library.titles(""), ["Two"]);
+}
+
+#[test]
 fn a_song_that_breaks_because_the_drive_went_away_is_not_skipped() {
     let folder = TestFolder::new();
     let mut library = lose_the_folder_during_a_read(&folder);
