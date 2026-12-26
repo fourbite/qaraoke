@@ -64,6 +64,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo test --locked --workspace
+      # One crate that fails or crashes must not hide the others.
+      - run: cargo test --locked --workspace --no-fail-fast
       # The tests turn on GPUI's test code. This builds the app as people get it.
       - run: cargo build --locked -p qaraoke

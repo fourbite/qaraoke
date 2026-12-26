@@ -2,9 +2,10 @@
 
 use std::{cell::Cell, rc::Rc};
 
-use gpui::{Size, TestAppContext, TextRenderingMode, VisualTestContext, WindowHandle, font, px};
+use gpui::{Size, TextRenderingMode, VisualTestContext, WindowHandle, font, px};
 
 use super::*;
+use crate::off_screen::OffScreenApp;
 
 /// Words with marks above and below, and how many separate shapes are above the letters, are
 /// letters, and are below them.
@@ -34,17 +35,14 @@ fn line(start: u64, text: &str) -> LyricLine {
 }
 
 struct Screen {
-    cx: TestAppContext,
+    cx: OffScreenApp,
     window: WindowHandle<Stage>,
     time: Rc<Cell<Duration>>,
 }
 
 impl Screen {
     fn new((width, height): (f32, f32), lyrics: Vec<LyricLine>) -> Self {
-        let cx = TestAppContext::builder()
-            .with_text_system(gpui_platform::current_text_system())
-            .with_renderer_factory(gpui_platform::current_headless_renderer)
-            .build();
+        let cx = OffScreenApp::new();
         cx.update(|cx| {
             theme::load_font(cx);
             // Coloured edges on letters would look like the wrong colour to these tests.
@@ -64,7 +62,7 @@ impl Screen {
     fn picture_at(&mut self, time: Duration) -> Picture {
         self.time.set(time);
         self.window
-            .update(&mut self.cx, |_, _, cx| cx.notify())
+            .update(&mut *self.cx, |_, _, cx| cx.notify())
             .unwrap();
         self.cx.run_until_parked();
         self.picture()
@@ -80,7 +78,7 @@ impl Screen {
 
     fn with_layout<R>(&mut self, read: impl FnOnce(&Layout) -> R) -> R {
         self.window
-            .update(&mut self.cx, |stage, _, _| {
+            .update(&mut *self.cx, |stage, _, _| {
                 read(stage.layout.as_ref().unwrap())
             })
             .unwrap()
