@@ -42,7 +42,7 @@ impl Encoding {
             .into_iter()
             .map(|piece| {
                 let room = decoder.max_utf8_buffer_length(piece.len());
-                let mut text = String::with_capacity(room.unwrap_or(0));
+                let mut text = String::with_capacity(room.unwrap_or_default());
                 // The room is enough for the whole piece, so one call reads all of it.
                 let _ = decoder.decode_to_string(piece, &mut text, false);
                 text

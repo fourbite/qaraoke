@@ -15,5 +15,5 @@ mod text;
 pub use files::SongFiles;
 pub use lyrics::{Character, LyricLine};
 pub use music::{Channel, Event, Message, MidiError, Music};
-pub use song::{Problem, Song, SongError};
+pub use song::{Part, Problem, Song, SongError};
 pub use text::Encoding;

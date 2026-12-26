@@ -1,7 +1,7 @@
 //! Reads `.kar` files: MIDI files with the lyrics in text events.
 
 use crate::{
-    Encoding, LyricLine, Problem, Song,
+    Encoding, LyricLine, Part, Problem, Song,
     music::{MidiFile, Text, TextKind, TextTrack},
     song::MAX_LYRIC_BYTES,
     text::name,
@@ -16,7 +16,7 @@ pub(crate) fn read(
     let MidiFile { music, texts } = MidiFile::read(bytes).map_err(Problem::Midi)?;
     let words = find_words(&texts).ok_or(Problem::NoLyrics)?;
     if !words.is_whole {
-        return Err(Problem::LyricsCutOff);
+        return Err(Problem::CutOff(Part::Words));
     }
     let syllables: Vec<_> = words.syllables.iter().map(|text| text.bytes).collect();
     if syllables.iter().map(|bytes| bytes.len()).sum::<usize>() > MAX_LYRIC_BYTES {

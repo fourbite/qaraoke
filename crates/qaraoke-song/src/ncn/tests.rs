@@ -57,8 +57,8 @@ fn the_caller_can_force_an_encoding() {
 
 #[test]
 fn numbers_stay_exact_when_24_does_not_divide_a_quarter() {
-    let song = read_words("ab", &[0, 25, 2401]).unwrap();
-    assert_eq!(lines(&song), [[("a", 520), ("b", 50_020)]]);
+    let song = read_words("abc", &[0, 0, 25, 2401]).unwrap();
+    assert_eq!(lines(&song), [[("a", 0), ("b", 520), ("c", 50_020)]]);
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn the_end_mark_can_be_one_or_two_bytes() {
     let lyr = windows_874(&format!("{HEADER}ab"));
     let read = |cur: &[u8]| read(music(QUARTER), &lyr, cur, None, "");
     let too_few = [0, 0, 24, 0];
-    assert_eq!(read(&too_few), Err(Problem::TimesCutOff));
+    assert_eq!(read(&too_few), Err(Problem::CutOff(Part::Times)));
     assert!(read(&[&too_few[..], b"\xFF"].concat()).is_ok());
     let marked = read(&[&too_few[..], b"\xFF\xFF\x99\x99"].concat()).unwrap();
     assert_eq!(lines(&marked), [[("a", 500), ("b", 500)]]);
@@ -113,12 +113,12 @@ fn times_that_are_cut_off_are_refused() {
     let whole = cur(&[0, 24, 48, 72, 96]);
     for end in 0..whole.len() - 1 {
         let error = read(music(QUARTER), &lyr, &whole[..end], None, "").unwrap_err();
-        assert_eq!(error, Problem::TimesCutOff, "{end} bytes");
+        assert_eq!(error, Problem::CutOff(Part::Times), "{end} bytes");
     }
     // No number at all to use again.
     assert_eq!(
         read(music(QUARTER), &lyr, b"\xFF", None, ""),
-        Err(Problem::TimesCutOff)
+        Err(Problem::CutOff(Part::Times))
     );
 }
 
@@ -127,7 +127,7 @@ fn words_that_are_cut_off_are_refused() {
     let numbers: Vec<u16> = (0..12).collect();
     let unused = |unused: usize| read_words(&"a".repeat(11 - unused), &numbers);
     assert!(unused(3).is_ok());
-    assert_eq!(unused(4), Err(Problem::LyricsCutOff));
+    assert_eq!(unused(4), Err(Problem::CutOff(Part::Words)));
 }
 
 #[test]

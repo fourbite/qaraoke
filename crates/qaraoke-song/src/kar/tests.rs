@@ -181,7 +181,7 @@ fn a_text_with_a_wrong_length_is_refused() {
     let mut bytes = song(QUARTER, &[&[WORDS, (1, TEXT, b"one"), (2, TEXT, b"two")]]);
     let at = bytes.windows(3).position(|w| w == b"one").unwrap();
     bytes[at - 1] = 0x7F;
-    assert_eq!(read(&bytes, None, ""), Err(Problem::LyricsCutOff));
+    assert_eq!(read(&bytes, None, ""), Err(Problem::CutOff(Part::Words)));
 }
 
 #[test]

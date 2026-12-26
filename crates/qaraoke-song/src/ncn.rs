@@ -1,6 +1,6 @@
 //! Reads the words (`.lyr`) and times (`.cur`) of an NCN song.
 
-use crate::{Encoding, LyricLine, Music, Problem, Song, song::MAX_LYRIC_BYTES, text::name};
+use crate::{Encoding, LyricLine, Music, Part, Problem, Song, song::MAX_LYRIC_BYTES, text::name};
 
 /// Times are counted in parts of a quarter note.
 const PARTS_PER_QUARTER: u64 = 24;
@@ -66,11 +66,11 @@ fn read_numbers(cur: &[u8], words: &[&str]) -> Result<Vec<u16>, Problem> {
 
     let needed: usize = words.iter().map(|line| 1 + line.chars().count()).sum();
     if numbers.is_empty() || (numbers.len() < needed && !is_whole) {
-        return Err(Problem::TimesCutOff);
+        return Err(Problem::CutOff(Part::Times));
     }
     // A few numbers without a letter do no harm, but so many mean that words are missing.
     if numbers.len().saturating_sub(needed) > numbers.len() / 4 {
-        return Err(Problem::LyricsCutOff);
+        return Err(Problem::CutOff(Part::Words));
     }
     Ok(numbers)
 }

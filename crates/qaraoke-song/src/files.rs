@@ -8,7 +8,7 @@ use std::{
 };
 
 use crate::{
-    Encoding, Music, Problem, Song, SongError, kar, music,
+    Encoding, Music, Part, Problem, Song, SongError, kar, music,
     ncn::{self, MAX_TIME_BYTES},
     song::MAX_LYRIC_BYTES,
 };
@@ -40,9 +40,9 @@ impl SongFiles {
         Ok(Self::Ncn {
             mid: path.to_owned(),
             lyr: find_part(path, "Lyrics", "lyr")
-                .ok_or_else(|| error(path, Problem::NoLyricFile))?,
+                .ok_or_else(|| error(path, Problem::Missing(Part::Words)))?,
             cur: find_part(path, "Cursor", "cur")
-                .ok_or_else(|| error(path, Problem::NoTimeFile))?,
+                .ok_or_else(|| error(path, Problem::Missing(Part::Times)))?,
         })
     }
 
@@ -59,7 +59,7 @@ impl SongFiles {
                 let words = read_file(lyr, MAX_LYRIC_BYTES)?;
                 let times = read_file(cur, MAX_TIME_BYTES)?;
                 ncn::read(music, &words, &times, encoding, &stem(mid)).map_err(|problem| {
-                    let is_in_times = problem == Problem::TimesCutOff;
+                    let is_in_times = problem == Problem::CutOff(Part::Times);
                     error(if is_in_times { cur } else { lyr }, problem)
                 })
             }
@@ -104,15 +104,10 @@ fn find_part(mid: &Path, folder: &str, extension: &str) -> Option<PathBuf> {
     let places = [Some(beside), parallel(&file, folder)];
     let places = || places.iter().flatten();
     // Listing a folder for each of thousands of songs is slow, so the exact names go first.
-    let exact = places().map(|(root, names)| names.iter().fold(root.to_path_buf(), join));
-    exact
-        .into_iter()
+    places()
+        .map(|(root, names)| root.join(names.iter().collect::<PathBuf>()))
         .find(|path| path.is_file())
         .or_else(|| places().find_map(|(root, names)| find_in_any_case(root, names)))
-}
-
-fn join(folder: PathBuf, name: &OsString) -> PathBuf {
-    folder.join(name)
 }
 
 /// For `Song/1/1001.lyr` and `Lyrics`: the folder that holds `Song`, and `Lyrics`, `1`, `1001.lyr`.
@@ -121,7 +116,7 @@ fn parallel<'a>(file: &'a Path, folder: &str) -> Option<(&'a Path, Vec<OsString>
         path.file_name()
             .is_some_and(|name| name.eq_ignore_ascii_case("song"))
     };
-    let song = file.ancestors().skip(1).find(is_song)?;
+    let song = file.ancestors().find(is_song)?;
     let inside = file.strip_prefix(song).ok()?;
     let names = std::iter::once(OsStr::new(folder)).chain(inside);
     Some((song.parent()?, names.map(OsStr::to_owned).collect()))
@@ -133,16 +128,18 @@ fn find_in_any_case(root: &Path, names: &[OsString]) -> Option<PathBuf> {
         if exact.exists() {
             return Some(exact);
         }
-        // The path of a file in the current folder has an empty parent.
-        let listed = if folder.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            &folder
-        };
-        let names = fs::read_dir(listed).ok()?.flatten().map(|e| e.file_name());
+        let names = names_in(&folder)?;
         Some(folder.join(match_name(names, name)?))
     })?;
     found.is_file().then_some(found)
+}
+
+fn names_in(folder: &Path) -> Option<impl Iterator<Item = OsString>> {
+    // A file in the current folder has an empty path as its parent.
+    let is_current = folder.as_os_str().is_empty();
+    let folder = if is_current { Path::new(".") } else { folder };
+    let entries = fs::read_dir(folder).ok()?;
+    Some(entries.flatten().map(|entry| entry.file_name()))
 }
 
 /// Always gives the same one when names differ only in case.

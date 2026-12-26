@@ -109,15 +109,21 @@ fn lists_folders_to_find_a_name_in_any_case() {
 }
 
 #[test]
+fn an_empty_path_is_the_current_folder() {
+    let mut names = names_in(Path::new("")).unwrap();
+    assert!(names.any(|name| name == "Cargo.toml"));
+}
+
+#[test]
 fn a_missing_part_is_named() {
     let folder = Folder::new();
     let mid = folder.add("Song/1001.mid", &song(QUARTER, &[]));
-    assert_eq!(problem(&mid), (mid.clone(), Problem::NoLyricFile));
+    assert_eq!(problem(&mid), (mid.clone(), Problem::Missing(Part::Words)));
     folder.add("Lyrics/1001.lyr", LYR);
-    assert_eq!(problem(&mid), (mid.clone(), Problem::NoTimeFile));
+    assert_eq!(problem(&mid), (mid.clone(), Problem::Missing(Part::Times)));
     // A folder with the right name is not a part.
     fs::create_dir_all(folder.0.join("Cursor/1001.cur")).unwrap();
-    assert_eq!(problem(&mid), (mid, Problem::NoTimeFile));
+    assert_eq!(problem(&mid), (mid, Problem::Missing(Part::Times)));
 }
 
 #[test]
@@ -128,7 +134,7 @@ fn an_error_names_the_file_with_the_problem() {
     let [_, lyr, cursor] = names.map(|name| folder.0.join(name));
 
     folder.add("1.cur", b"");
-    assert_eq!(problem(&mid), (cursor, Problem::TimesCutOff));
+    assert_eq!(problem(&mid), (cursor, Problem::CutOff(Part::Times)));
     folder.add("1.lyr", b"Title");
     assert_eq!(problem(&mid), (lyr, Problem::NoLyrics));
     let [kar, mid] = ["1.kar", "1.mid"].map(|name| folder.add(name, b""));
@@ -189,18 +195,21 @@ fn errors_say_what_is_wrong() {
             "the end of the file is missing",
         ),
         (
-            Problem::NoLyricFile,
-            "the .lyr file with the words is missing",
+            Problem::Missing(Part::Words),
+            "the file with the words is missing",
         ),
         (
-            Problem::NoTimeFile,
-            "the .cur file with the times is missing",
+            Problem::Missing(Part::Times),
+            "the file with the times is missing",
         ),
         (Problem::NoLyrics, "the song has no timed words"),
-        (Problem::LyricsCutOff, "the end of the words is missing"),
         (
-            Problem::TimesCutOff,
-            "the end of the times for the words is missing",
+            Problem::CutOff(Part::Words),
+            "the end of the words is missing",
+        ),
+        (
+            Problem::CutOff(Part::Times),
+            "the end of the times is missing",
         ),
     ] {
         let error = error(Path::new("a.kar"), problem);

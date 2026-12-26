@@ -36,13 +36,20 @@ pub enum Problem {
     Unreadable(io::ErrorKind),
     TooLarge,
     Midi(MidiError),
-    /// The `.lyr` file of an NCN song is missing.
-    NoLyricFile,
-    /// The `.cur` file of an NCN song is missing.
-    NoTimeFile,
     NoLyrics,
-    LyricsCutOff,
-    TimesCutOff,
+    /// A file of an NCN song is not there.
+    Missing(Part),
+    /// The end is not there.
+    CutOff(Part),
+}
+
+/// What a song has besides its music.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// The `.lyr` file of an NCN song.
+    Words,
+    /// The `.cur` file of an NCN song.
+    Times,
 }
 
 impl fmt::Display for Problem {
@@ -52,11 +59,18 @@ impl fmt::Display for Problem {
             Self::Unreadable(kind) => return write!(f, "the file cannot be opened: {kind}"),
             Self::TooLarge => "the file is too large for a song",
             Self::Midi(error) => return error.fmt(f),
-            Self::NoLyricFile => "the .lyr file with the words is missing",
-            Self::NoTimeFile => "the .cur file with the times is missing",
             Self::NoLyrics => "the song has no timed words",
-            Self::LyricsCutOff => "the end of the words is missing",
-            Self::TimesCutOff => "the end of the times for the words is missing",
+            Self::Missing(part) => return write!(f, "the file with the {part} is missing"),
+            Self::CutOff(part) => return write!(f, "the end of the {part} is missing"),
+        })
+    }
+}
+
+impl fmt::Display for Part {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Words => "words",
+            Self::Times => "times",
         })
     }
 }
