@@ -135,7 +135,7 @@ impl Store {
 
     fn open_file(path: &Path) -> Result<(Self, Saved), Fault> {
         // SQLite takes an empty file for a new database and throws its log away.
-        if fs::metadata(path).is_ok_and(|file| file.len() == 0) {
+        if fs::metadata(path).is_ok_and(|file| file.is_file() && file.len() == 0) {
             return Err(Fault::Damaged);
         }
         let mut connection = connect(path)?;
