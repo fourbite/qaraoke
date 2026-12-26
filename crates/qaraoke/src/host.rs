@@ -1,0 +1,441 @@
+//! The host of the party: has the songs and the queue, and knows which song is on.
+
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+
+use gpui::{AppContext, Context, Entity, EventEmitter, Subscription, Task};
+use qaraoke_library::{Library, News, OpenError, Queue, QueueEntry, ScanProgress, Song};
+use qaraoke_song::Problem;
+
+use crate::{
+    player::{Player, PlayerEvent, Trouble},
+    reader::Reader,
+};
+
+/// The shortest time between two looks at what a scan found. Thousands of songs come one by one, and
+/// putting them in order for each would leave no time for the keys.
+const NEWS_PAUSE: Duration = Duration::from_millis(100);
+
+pub struct Host {
+    shelf: Shelf,
+    player: Entity<Player>,
+    /// The entry of the song on the stage, which is the first of the queue.
+    on: Option<u64>,
+    opening: Option<Opening>,
+    /// Entries that could not be reached since the last song started. They keep their places.
+    tried: Vec<u64>,
+    _library_news: Task<()>,
+    _subscriptions: [Subscription; 2],
+}
+
+enum Shelf {
+    Opening,
+    Open(Library),
+    Failed(OpenError),
+}
+
+/// A song on its way to the stage. The queue changes when it is there.
+struct Opening {
+    path: PathBuf,
+    /// The entry it had in the queue.
+    entry: Option<u64>,
+    /// Nobody waits for this one song, so the next one is as good when it does not open.
+    goes_on: bool,
+}
+
+pub enum HostEvent {
+    LibraryOpened,
+    /// Songs came, went or changed.
+    SongsChanged,
+    News(News),
+    /// The song that the player has now is on.
+    Started,
+    /// The song that was on is over. Nothing is on until [`Host::sing_next`], unless
+    /// [`Host::opening_title`] has a song that is on its way already.
+    Ended,
+    /// A song did not open, or there is no sound. The song from before may still be on.
+    Failed {
+        trouble: Trouble,
+        title: Option<String>,
+    },
+}
+
+impl EventEmitter<HostEvent> for Host {}
+
+impl Host {
+    /// Opens the library in `data_folder`, in the background.
+    pub fn new(data_folder: PathBuf, player: Entity<Player>, cx: &mut Context<Self>) -> Self {
+        let subscriptions = [
+            cx.subscribe(&player, |this, _, event, cx| this.on_player(event, cx)),
+            // Dropping the library saves what is not saved yet.
+            cx.on_app_quit(|this, _| {
+                this.shelf = Shelf::Opening;
+                async {}
+            }),
+        ];
+        Self {
+            shelf: Shelf::Opening,
+            player,
+            on: None,
+            opening: None,
+            tried: Vec::new(),
+            _library_news: Self::open_library(data_folder, cx),
+            _subscriptions: subscriptions,
+        }
+    }
+
+    fn open_library(data_folder: PathBuf, cx: &Context<Self>) -> Task<()> {
+        // One signal is enough, however many things are new.
+        let (signal, news) = async_channel::bounded(1);
+        let opened = cx.background_spawn(async move {
+            Library::open(&data_folder, Reader::default(), move || {
+                let _ = signal.try_send(());
+            })
+        });
+        cx.spawn(async move |this, cx| {
+            let library = opened.await;
+            let _ = this.update(cx, |this, cx| this.library_opened(library, cx));
+            while let Ok(()) = news.recv().await {
+                if this.update(cx, Self::take_news).is_err() {
+                    return;
+                }
+                cx.background_executor().timer(NEWS_PAUSE).await;
+            }
+        })
+    }
+
+    fn library_opened(&mut self, library: Result<Library, OpenError>, cx: &mut Context<Self>) {
+        self.shelf = match library {
+            Ok(library) => {
+                // Also finishes a first scan that was cut short when the app closed.
+                library.scan();
+                cx.emit(HostEvent::LibraryOpened);
+                cx.emit(HostEvent::SongsChanged);
+                Shelf::Open(library)
+            }
+            Err(error) => Shelf::Failed(error),
+        };
+        cx.notify();
+    }
+
+    fn take_news(&mut self, cx: &mut Context<Self>) {
+        let news = self.library_mut().map(Library::update);
+        for news in news.unwrap_or_default() {
+            cx.emit(HostEvent::News(news));
+        }
+        cx.emit(HostEvent::SongsChanged);
+    }
+
+    fn library(&self) -> Option<&Library> {
+        match &self.shelf {
+            Shelf::Open(library) => Some(library),
+            _ => None,
+        }
+    }
+
+    fn library_mut(&mut self) -> Option<&mut Library> {
+        match &mut self.shelf {
+            Shelf::Open(library) => Some(library),
+            _ => None,
+        }
+    }
+
+    pub fn has_library(&self) -> bool {
+        self.library().is_some()
+    }
+
+    /// Why there are no songs, for as long as the app runs.
+    pub fn library_trouble(&self) -> Option<&OpenError> {
+        match &self.shelf {
+            Shelf::Failed(error) => Some(error),
+            _ => None,
+        }
+    }
+
+    pub fn search(&self, text: &str) -> Vec<Arc<Song>> {
+        let songs = self.library().map(|library| library.search(text));
+        songs.unwrap_or_default()
+    }
+
+    pub fn song(&self, path: &Path) -> Option<&Arc<Song>> {
+        self.library()?.song(path)
+    }
+
+    /// The files that cannot be read, each with the code of its reason.
+    pub fn skipped(&self) -> impl Iterator<Item = (&Path, &str)> {
+        self.library().into_iter().flat_map(Library::skipped)
+    }
+
+    /// `None` when no scan runs.
+    pub fn scan_progress(&self) -> Option<ScanProgress> {
+        self.library()?.scan_progress()
+    }
+
+    pub fn folders(&self) -> &[PathBuf] {
+        self.library().map_or(&[], Library::folders)
+    }
+
+    pub fn add_folder(&self, folder: &Path) {
+        if let Some(library) = self.library() {
+            library.add_folder(folder);
+        }
+    }
+
+    pub fn setting(&self, name: &str) -> Option<&str> {
+        self.library()?.setting(name)
+    }
+
+    pub fn set_setting(&mut self, name: &str, value: &str) {
+        if let Some(library) = self.library_mut() {
+            library.set_setting(name, value);
+        }
+    }
+}
+
+/// The queue.
+impl Host {
+    /// The songs that are not on yet, the next one first. After a restart that is the song that was
+    /// cut off.
+    pub fn waiting(&self) -> &[QueueEntry] {
+        let entries = self
+            .library()
+            .map_or(&[][..], |library| library.queue().entries());
+        entries.get(self.first_waiting()..).unwrap_or_default()
+    }
+
+    fn first_waiting(&self) -> usize {
+        usize::from(self.on.is_some())
+    }
+
+    fn edit_queue(&mut self, edit: impl FnOnce(&mut Queue), cx: &mut Context<Self>) {
+        if let Some(library) = self.library_mut() {
+            library.edit_queue(edit);
+            cx.notify();
+        }
+    }
+
+    /// Whether no song is on, and none is on its way.
+    pub fn is_silent(&self) -> bool {
+        self.on.is_none() && self.opening.is_none()
+    }
+
+    /// Whether a song that is added now is sung at once: nothing is on and nobody waits.
+    pub fn is_idle(&self) -> bool {
+        self.is_silent() && self.waiting().is_empty()
+    }
+
+    /// Puts a song at the end of the queue. Gives whether it is sung at once.
+    pub fn add(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {
+        // Somebody who saw nothing happen yet presses the key again.
+        if self.is_on_its_way(path) {
+            return false;
+        }
+        let is_idle = self.is_idle();
+        self.edit_queue(|queue| drop(queue.add(path)), cx);
+        if let Some(first) = self.waiting().first().filter(|_| is_idle) {
+            self.sing_entry(first.id, cx);
+        }
+        is_idle
+    }
+
+    /// The song itself is not touched when it is on already.
+    pub fn remove(&mut self, id: u64, cx: &mut Context<Self>) {
+        let was_opening = self.opening.take_if(|opening| opening.entry == Some(id));
+        self.edit_queue(|queue| queue.remove(id), cx);
+        if let Some(opening) = was_opening {
+            self.player.update(cx, |player, _| player.cancel());
+            if opening.goes_on {
+                self.sing_next(cx);
+                self.tell_when_silent(cx);
+            }
+        }
+    }
+
+    /// Moves a waiting song by some places, later when positive, and stops at both ends.
+    pub fn move_by(&mut self, id: u64, by: isize, cx: &mut Context<Self>) {
+        let first = self.first_waiting();
+        let place = self.waiting().iter().position(|entry| entry.id == id);
+        if let Some(place) = place {
+            let place = first + place.saturating_add_signed(by);
+            self.edit_queue(|queue| queue.move_to(id, place), cx);
+        }
+    }
+}
+
+/// What is sung.
+impl Host {
+    /// Sings a song that is not in the queue. The one that is on goes on until this one is read.
+    pub fn sing(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.tried.clear();
+        self.open(path.to_owned(), None, false, cx);
+    }
+
+    /// Sings a song from the queue before the others.
+    pub fn sing_entry(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.tried.clear();
+        self.open_entry(id, false, cx);
+    }
+
+    /// Sings the first song that waits and that opens. Does nothing while a song is on its way.
+    pub fn sing_next(&mut self, cx: &mut Context<Self>) {
+        let is_new = |entry: &&QueueEntry| !self.tried.contains(&entry.id);
+        let next = self.waiting().iter().find(is_new).map(|entry| entry.id);
+        if let Some(id) = next.filter(|_| self.opening.is_none()) {
+            self.open_entry(id, true, cx);
+        }
+    }
+
+    /// Leaves the song that is on for the next one, or for silence when nobody waits.
+    pub fn skip(&mut self, cx: &mut Context<Self>) {
+        if self.waiting().is_empty() && self.opening.is_none() {
+            self.player.update(cx, Player::stop);
+        } else {
+            self.tried.clear();
+            self.sing_next(cx);
+        }
+    }
+
+    fn open_entry(&mut self, id: u64, goes_on: bool, cx: &mut Context<Self>) {
+        let entry = self.waiting().iter().find(|entry| entry.id == id);
+        if let Some(path) = entry.map(|entry| entry.path.clone()) {
+            self.open(path, Some(id), goes_on, cx);
+        }
+    }
+
+    fn open(&mut self, path: PathBuf, entry: Option<u64>, goes_on: bool, cx: &mut Context<Self>) {
+        let Some(library) = self.library().filter(|_| !self.is_on_its_way(&path)) else {
+            return;
+        };
+        let encoding = library.song_settings(&path).encoding;
+        self.player
+            .update(cx, |player, cx| player.sing(&path, encoding, cx));
+        self.opening = Some(Opening {
+            path,
+            entry,
+            goes_on,
+        });
+        cx.notify();
+    }
+
+    fn is_on_its_way(&self, path: &Path) -> bool {
+        self.opening
+            .as_ref()
+            .is_some_and(|opening| opening.path == path)
+    }
+
+    /// The song that is on its way to the stage.
+    pub fn opening_title(&self) -> Option<String> {
+        self.opening
+            .as_ref()
+            .map(|opening| self.title(&opening.path))
+    }
+
+    /// The title of a song, or the name of its file when the library does not have it.
+    pub fn title(&self, path: &Path) -> String {
+        match self.song(path) {
+            Some(song) => song.title.clone(),
+            None => {
+                let name = path.file_stem().unwrap_or(path.as_os_str());
+                name.to_string_lossy().into_owned()
+            }
+        }
+    }
+
+    fn on_player(&mut self, event: &PlayerEvent, cx: &mut Context<Self>) {
+        match event {
+            PlayerEvent::SoundFontOpened(_) => {}
+            PlayerEvent::Started => self.started(cx),
+            PlayerEvent::Ended => {
+                if let Some(id) = self.on.take() {
+                    self.edit_queue(|queue| queue.remove(id), cx);
+                }
+                if self.opening.is_none() {
+                    self.tried.clear();
+                }
+                self.tell_when_silent(cx);
+            }
+            PlayerEvent::CutOff => {
+                self.on = None;
+                self.tell_when_silent(cx);
+            }
+            PlayerEvent::Failed(Trouble::Song(problem)) => self.did_not_open(*problem, cx),
+            PlayerEvent::Failed(trouble) => {
+                self.on = None;
+                self.keep_for_later(cx);
+                self.failed(*trouble, None, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn started(&mut self, cx: &mut Context<Self>) {
+        let Some(opening) = self.opening.take() else {
+            return;
+        };
+        let before = self.on.take();
+        self.tried.clear();
+        let Some(library) = self.library_mut() else {
+            return;
+        };
+        self.on = Some(library.edit_queue(|queue| {
+            if let Some(before) = before {
+                queue.remove(before);
+            }
+            match opening.entry {
+                Some(id) => {
+                    queue.move_to(id, 0);
+                    id
+                }
+                None => queue.insert(0, &opening.path),
+            }
+        }));
+        cx.emit(HostEvent::Started);
+    }
+
+    /// Without sound, the song that was asked for is the first to be sung when there is some again.
+    fn keep_for_later(&mut self, cx: &mut Context<Self>) {
+        let opening = self.opening.take();
+        let new = opening.filter(|opening| opening.entry.is_none());
+        let first = self.waiting().first().map(|entry| &entry.path);
+        // Trying again and again does not fill the queue.
+        if let Some(Opening { path, .. }) = new.filter(|new| Some(&new.path) != first) {
+            self.edit_queue(|queue| drop(queue.insert(0, &path)), cx);
+        }
+    }
+
+    /// Whoever waits for a song that is on its way now waits for any song.
+    fn tell_when_silent(&mut self, cx: &mut Context<Self>) {
+        if self.on.is_none() {
+            if let Some(opening) = &mut self.opening {
+                opening.goes_on = true;
+            }
+            cx.emit(HostEvent::Ended);
+        }
+    }
+
+    /// A broken song leaves the queue. One that cannot be reached may be back later, so it stays.
+    fn did_not_open(&mut self, problem: Problem, cx: &mut Context<Self>) {
+        let Some(opening) = self.opening.take() else {
+            return;
+        };
+        let title = self.title(&opening.path);
+        if let Some(id) = opening.entry {
+            if matches!(problem, Problem::Unreadable(_)) {
+                self.tried.push(id);
+            } else {
+                self.edit_queue(|queue| queue.remove(id), cx);
+            }
+        }
+        if opening.goes_on {
+            self.sing_next(cx);
+        }
+        self.failed(Trouble::Song(problem), Some(title), cx);
+    }
+
+    fn failed(&self, trouble: Trouble, title: Option<String>, cx: &mut Context<Self>) {
+        cx.emit(HostEvent::Failed { trouble, title });
+    }
+}

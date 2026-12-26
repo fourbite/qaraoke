@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use qaraoke_library::{News, OpenError, ScanProgress};
 
-use crate::player::Trouble;
+use crate::{player::Trouble, reader};
 
 pub const APP_NAME: &str = "Qaraoke";
 
@@ -15,14 +15,37 @@ pub const ADD_FOLDER: &str = "เพิ่มโฟลเดอร์";
 pub const SING_NOW: &str = "ร้องเลย";
 pub const CLEAR_SEARCH: &str = "ล้างคำค้น";
 pub const TO_STAGE: &str = "กลับไปร้อง";
+pub const TO_SONGS: &str = "กลับไปที่เพลง";
+pub const SONGS: &str = "เพลง";
+pub const QUEUE: &str = "คิว";
+pub const EMPTY_QUEUE: &str = "ยังไม่มีเพลงในคิว";
+pub const ADD_TO_QUEUE: &str = "เพิ่มในคิว";
+pub const SING_QUEUE: &str = "ร้องเพลงแรกในคิว";
+pub const MOVE: &str = "เลื่อน";
+pub const REMOVE: &str = "เอาออก";
+pub const SKIPPED: &str = "ไฟล์ที่ข้าม";
+pub const NOTHING_SKIPPED: &str = "ไม่มีไฟล์ที่ข้าม";
+
+/// The name of a key that is pressed together with the main modifier of the system.
+macro_rules! with_command {
+    ($key:literal) => {
+        if cfg!(target_os = "macos") {
+            concat!("Cmd+", $key)
+        } else {
+            concat!("Ctrl+", $key)
+        }
+    };
+}
 
 pub const ENTER_KEY: &str = "Enter";
 pub const ESCAPE_KEY: &str = "Esc";
-pub const ADD_FOLDER_KEY: &str = if cfg!(target_os = "macos") {
-    "Cmd+O"
-} else {
-    "Ctrl+O"
-};
+pub const TAB_KEY: &str = "Tab";
+pub const ADD_FOLDER_KEY: &str = with_command!("O");
+pub const SING_NOW_KEY: &str = with_command!("Enter");
+pub const NEXT_KEY: &str = with_command!("Right");
+pub const MOVE_KEYS: &str = with_command!("Up/Down");
+pub const REMOVE_KEY: &str = with_command!("Backspace");
+pub const SKIPPED_KEY: &str = with_command!("E");
 
 /// A place in a song, as `2:05`.
 pub fn time(time: Duration) -> String {
@@ -38,6 +61,10 @@ pub fn place(position: Duration, length: Duration, is_playing: bool) -> String {
     } else {
         format!("หยุดอยู่ {place}")
     }
+}
+
+pub fn opening(title: &str) -> String {
+    format!("กำลังเปิด {title}")
 }
 
 pub fn scanning(progress: ScanProgress) -> String {
@@ -76,9 +103,19 @@ pub fn trouble(trouble: Trouble) -> String {
             "ยังไม่มีไฟล์เสียงเครื่องดนตรี เปิด Qaraoke ด้วย --sound-font ตามด้วยไฟล์ .sf2".to_owned()
         }
         Trouble::BadSoundFont => "เปิดไฟล์เสียงเครื่องดนตรีไม่ได้ ลองใช้ไฟล์ .sf2 อื่น".to_owned(),
-        Trouble::NoOutput => "เปิดลำโพงไม่ได้ ตรวจการเชื่อมต่อแล้วเลือกเพลงอีกครั้ง".to_owned(),
-        Trouble::OutputLost => "ลำโพงหลุดการเชื่อมต่อ เลือกเพลงอีกครั้งเพื่อร้องต่อ".to_owned(),
-        Trouble::Song(code) => format!("เปิดเพลงนี้ไม่ได้ {}", reason(code)),
+        Trouble::NoOutput => format!("เปิดลำโพงไม่ได้ ตรวจการเชื่อมต่อแล้วกด {NEXT_KEY}"),
+        Trouble::OutputLost => format!("ลำโพงหลุดการเชื่อมต่อ กด {NEXT_KEY} เพื่อร้องเพลงนี้อีกครั้ง"),
+        Trouble::Song(problem) => format!("เปิดเพลงนี้ไม่ได้ {}", reason(reader::reason(problem))),
+    }
+}
+
+/// With the title of the song when there is one, because the queue goes on by itself and nobody may
+/// have asked for this song just now.
+pub fn failed(trouble: Trouble, title: Option<&str>) -> String {
+    let text = self::trouble(trouble);
+    match title {
+        Some(title) => format!("{title}: {text}"),
+        None => text,
     }
 }
 
@@ -109,6 +146,8 @@ pub fn reason(code: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use qaraoke_song::{Part, Problem};
+
     use super::*;
 
     #[test]
@@ -118,6 +157,30 @@ mod tests {
         let place = |is_playing| place(Duration::from_secs(5), Duration::from_secs(60), is_playing);
         assert_eq!(place(true), "0:05 / 1:00");
         assert_eq!(place(false), "หยุดอยู่ 0:05 / 1:00");
+    }
+
+    /// The table of texts in the design has what the app says.
+    #[test]
+    fn the_design_page_has_these_texts() {
+        let page = include_str!("../../../docs/design.md");
+        let (_, table) = page.split_once("| Moment | Text |").unwrap();
+        let progress = ScanProgress {
+            songs: 0,
+            added: 320,
+            skipped: 4,
+        };
+        let cut_off = Trouble::Song(Problem::CutOff(Part::Words));
+        let texts = [
+            NO_SONGS.to_owned(),
+            NOTHING_FOUND.to_owned(),
+            news(&News::ScanFinished(progress)),
+            opening("Moon"),
+            trouble(Trouble::OutputLost).replace("Ctrl", "Cmd"),
+            trouble(Trouble::NoOutput).replace("Ctrl", "Cmd"),
+            failed(cut_off, Some("Moon")),
+        ];
+        let in_table: Vec<_> = table.split('`').skip(1).step_by(2).collect();
+        assert_eq!(in_table, texts);
     }
 
     #[test]

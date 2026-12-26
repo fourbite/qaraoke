@@ -117,6 +117,23 @@ fn open_speaker(room: &Arc<Mutex<Room>>) -> OpenSpeaker {
     })
 }
 
+/// The lowest part of the picker.
+struct Foot {
+    said: Option<String>,
+    hints: Vec<&'static str>,
+    busy: Option<String>,
+}
+
+/// A shortcut with the main modifier of the system.
+fn command(key: &str) -> String {
+    let modifier = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    format!("{modifier}-{key}")
+}
+
 struct Party {
     cx: VisualTestContext,
     window: Entity<MainWindow>,
@@ -135,7 +152,7 @@ impl Party {
 
     fn start(folder: Folder, sound_font: Option<PathBuf>, room: Arc<Mutex<Room>>) -> Self {
         let mut party = Self::open(folder, sound_font, room);
-        party.wait_until(|party| party.picker(|picker| picker.has_library()));
+        party.wait_until(Self::has_library);
         party
     }
 
@@ -197,10 +214,58 @@ impl Party {
         self.cx.read(|cx| read(window.read(cx).picker.read(cx)))
     }
 
-    /// What the picker says about an empty list, and about the Esc key.
-    fn hints(&mut self) -> [Option<&'static str>; 2] {
+    fn has_library(&mut self) -> bool {
         let window = self.window.clone();
-        self.cx.read(|cx| window.read(cx).picker.read(cx).hints(cx))
+        self.cx
+            .read(|cx| window.read(cx).host.read(cx).has_library())
+    }
+
+    fn empty_list_text(&mut self) -> Option<&'static str> {
+        let window = self.window.clone();
+        self.cx
+            .read(|cx| window.read(cx).picker.read(cx).empty_list_text(cx))
+    }
+
+    fn foot(&mut self) -> Foot {
+        let window = self.window.clone();
+        let (said, hints, busy) = self.cx.read(|cx| window.read(cx).picker.read(cx).foot(cx));
+        Foot { said, hints, busy }
+    }
+
+    /// The songs that wait, in their order.
+    fn queue(&mut self) -> Vec<String> {
+        let window = self.window.clone();
+        self.cx.read(|cx| {
+            let host = window.read(cx).host.read(cx);
+            let waiting = host.waiting().iter();
+            waiting.map(|entry| host.title(&entry.path)).collect()
+        })
+    }
+
+    /// Searches for each song and adds it with the Enter key.
+    fn add_to_queue(&mut self, titles: &[&str]) {
+        for title in titles {
+            self.cx.simulate_input(title);
+            self.press("enter");
+        }
+    }
+
+    fn player(&mut self) -> Entity<Player> {
+        let window = self.window.clone();
+        self.cx.read(|cx| window.read(cx).player.clone())
+    }
+
+    fn use_sound_font(&mut self) {
+        let (player, font) = (self.player(), self.folder.sound_font());
+        self.cx.update(|_, cx| {
+            player.update(cx, |player, cx| player.use_sound_font(font, cx));
+        });
+    }
+
+    /// Lets the song end, and the next one start.
+    fn wait_for(&mut self, title: &str) {
+        self.wait_until(|party| party.song_on().as_deref() == Some(title));
+        self.play(ms(10));
     }
 
     fn titles(&mut self) -> Vec<String> {
@@ -235,10 +300,7 @@ impl Party {
     }
 
     fn position(&mut self) -> Duration {
-        let player = self.cx.read({
-            let window = self.window.clone();
-            move |cx| window.read(cx).player.clone()
-        });
+        let player = self.player();
         self.cx
             .update(|_, cx| player.update(cx, |player, _| player.place().position))
     }
@@ -248,11 +310,7 @@ impl Party {
     }
 
     fn add_folder(&mut self) {
-        self.press(if cfg!(target_os = "macos") {
-            "cmd-o"
-        } else {
-            "ctrl-o"
-        });
+        self.press(&command("o"));
         let songs = self.folder.songs();
         self.cx.platform().simulate_path_prompt_response(|options| {
             assert!(options.directories && options.multiple && !options.files);
@@ -284,10 +342,8 @@ impl Party {
     fn sing(&mut self, title: &str) {
         self.press("escape escape escape");
         self.cx.simulate_input(title);
-        self.press("enter");
-        let title = title.to_owned();
-        self.wait_until(|party| party.song_on().as_ref() == Some(&title));
-        self.play(ms(10));
+        self.press(&command("enter"));
+        self.wait_for(title);
     }
 }
 
@@ -376,22 +432,21 @@ fn each_key_moves_or_selects() {
 #[test]
 fn an_empty_list_says_what_to_do() {
     let mut party = Party::start(two_songs(), None, Arc::default());
-    party.wait_until(|party| party.hints() == [Some(words::NO_SONGS), None]);
+    party.wait_until(|party| party.empty_list_text() == Some(words::NO_SONGS));
+    assert!(party.foot().hints.is_empty());
     party.cx.run_until_parked_with_frame();
     assert!(party.cx.debug_bounds("add folder").is_some());
     party.cx.simulate_input("mo");
     party.cx.run_until_parked_with_frame();
     assert!(party.cx.debug_bounds("add folder").is_none());
-    assert_eq!(
-        party.hints(),
-        [Some(words::NOTHING_FOUND), Some(words::CLEAR_SEARCH)]
-    );
+    assert_eq!(party.empty_list_text(), Some(words::NOTHING_FOUND));
+    assert_eq!(party.foot().hints, [words::CLEAR_SEARCH]);
     let mut party = Party::new(two_songs());
     party.sing("Moon");
     party.press("escape");
-    assert_eq!(party.hints()[1], Some(words::CLEAR_SEARCH));
+    assert_eq!(party.foot().hints.last(), Some(&words::CLEAR_SEARCH));
     party.press("escape");
-    assert_eq!(party.hints()[1], Some(words::TO_STAGE));
+    assert_eq!(party.foot().hints.last(), Some(&words::TO_STAGE));
 }
 
 #[test]
@@ -463,7 +518,7 @@ fn the_song_chosen_last_is_the_one_that_plays() {
     let mut party = Party::new(two_songs());
     // The first song has no time to be read in between.
     let window = party.cx.windows()[0];
-    for name in ["enter", "down", "enter"] {
+    for name in [&command("enter"), "down", &command("enter")] {
         party.cx.dispatch_keystroke(window, key(name));
     }
     party.wait_until(Party::is_on_stage);
@@ -472,8 +527,8 @@ fn the_song_chosen_last_is_the_one_that_plays() {
     assert_eq!(party.position(), ms(100));
 }
 
-fn key(name: &'static str) -> gpui::Keystroke {
-    gpui::Keystroke::parse(name).unwrap()
+fn key(name: &str) -> gpui::Keystroke {
+    gpui::Keystroke::parse_with_os(name, gpui::OperatingSystem::Mac).unwrap()
 }
 
 #[test]
@@ -481,11 +536,7 @@ fn a_song_chosen_before_the_sound_is_ready_waits_for_it() {
     let folder = two_songs();
     drop_party(Party::new(folder), |folder| {
         let mut party = Party::start(folder, None, Arc::default());
-        let player = party.cx.read(|cx| party.window.read(cx).player.clone());
-        let font = party.folder.sound_font();
-        party.cx.update(|_, cx| {
-            player.update(cx, |player, cx| player.use_sound_font(font, cx));
-        });
+        party.use_sound_font();
         party.press("enter");
         party.wait_until(Party::is_on_stage);
         assert_eq!(party.song_on().as_deref(), Some("Moon"));
@@ -554,14 +605,19 @@ fn a_speaker_that_is_back_is_used_again() {
     party.play(ms(300));
     assert!(!party.is_on_stage());
     assert_eq!(party.notice(), Some(words::trouble(Trouble::OutputLost)));
-    party.press("enter");
+    // The key that the sentence names. The song is still the first one.
+    party.press(&command("right"));
     let text = words::trouble(Trouble::NoOutput);
     party.wait_until(|party| party.notice().as_ref() == Some(&text));
+    assert_eq!(party.queue(), ["Moon"]);
 
     party.room.lock().unwrap().is_unplugged = false;
-    party.sing("Sun");
+    party.press(&command("right"));
+    party.wait_for("Moon");
     party.play(ms(100));
     assert_eq!(party.position(), ms(110));
+    assert!(party.is_on_stage());
+    assert_eq!(party.queue(), Vec::<String>::new());
 }
 
 #[test]
@@ -583,10 +639,10 @@ fn a_song_that_cannot_be_read_leaves_the_one_before_on() {
     fs::write(party.folder.songs().join("Sun.kar"), "broken").unwrap();
     party.press("escape escape");
     party.cx.simulate_input("sun");
-    party.press("enter");
+    party.press(&command("enter"));
     party.wait_until(|party| party.notice().is_some());
-    let text = words::trouble(Trouble::Song("not-midi"));
-    assert_eq!(party.notice(), Some(text));
+    let text = "Sun: เปิดเพลงนี้ไม่ได้ ไฟล์ดนตรีเสียหาย";
+    assert_eq!(party.notice().as_deref(), Some(text));
     assert!(party.picker(Picker::has_trouble));
     party.play(ms(100));
     assert_eq!(party.song_on().as_deref(), Some("Moon"));
@@ -619,10 +675,6 @@ fn the_selection_stays_on_its_song_when_others_come() {
 
 #[test]
 fn the_search_is_edited_with_the_keyboard_alone() {
-    let command = |key: &str| match cfg!(target_os = "macos") {
-        true => format!("cmd-{key}"),
-        false => format!("ctrl-{key}"),
-    };
     let mut party = Party::new(Folder::new());
     party.cx.simulate_input("ที่รัก");
     // Two marks go one by one, and the arrows move over a letter with all of its marks.
@@ -689,16 +741,7 @@ fn a_click_selects_a_song_and_a_second_one_sings_it() {
     party.cx.simulate_click(row, gpui::Modifiers::none());
     assert_eq!(party.selected().as_deref(), Some("Sun"));
     assert_eq!(party.song_on(), None);
-    party.cx.simulate_event(gpui::MouseDownEvent {
-        position: row,
-        click_count: 2,
-        ..Default::default()
-    });
-    party.cx.simulate_event(gpui::MouseUpEvent {
-        position: row,
-        click_count: 2,
-        ..Default::default()
-    });
+    second_click(&mut party, row);
     party.wait_until(Party::is_on_stage);
     assert_eq!(party.song_on().as_deref(), Some("Sun"));
 }
@@ -710,9 +753,12 @@ fn a_second_window_says_that_the_first_has_the_library() {
     let data = Folder(first.folder.0.clone());
     let mut second = Party::open(data, None, Arc::default());
     let text = words::library_trouble(&error);
-    second.wait_until(|party| party.notice().as_deref() == Some(text));
+    second.wait_until(|party| party.foot().said.as_deref() == Some(text));
     second.press("enter");
     assert_eq!(second.song_on(), None);
+    // It is still the reason after a letter.
+    second.cx.simulate_input("m");
+    assert_eq!(second.foot().said.as_deref(), Some(text));
 }
 
 #[test]
@@ -727,6 +773,491 @@ fn a_file_with_a_missing_part_is_counted() {
     };
     let text = words::news(&News::ScanFinished(progress));
     assert_eq!(party.notice(), Some(text));
+}
+
+fn four_songs() -> Folder {
+    let folder = Folder::new();
+    for title in ["Moon", "Rain", "Star"] {
+        folder.add_song(title, "", 60_000);
+    }
+    folder.add_song("Sun", "", 1000);
+    folder
+}
+
+/// Makes the file of a song useless.
+fn break_song(folder: &Folder, title: &str) {
+    fs::write(folder.songs().join(title).with_extension("kar"), "broken").unwrap();
+}
+
+/// A song that is still there for the library and cannot be opened.
+fn take_away(folder: &Folder, title: &str) {
+    fs::remove_file(folder.songs().join(title).with_extension("kar")).unwrap();
+}
+
+#[test]
+fn the_first_song_is_sung_at_once_and_the_others_wait() {
+    let mut party = Party::new(four_songs());
+    assert_eq!(party.foot().hints, [words::SING_NOW]);
+    party.add_to_queue(&["Moon"]);
+    party.wait_for("Moon");
+    assert!(party.is_on_stage());
+    assert_eq!(party.queue(), Vec::<String>::new());
+
+    // The next letter is a new search after each of them.
+    party.add_to_queue(&["Star", "Rain", "Star"]);
+    assert!(!party.is_on_stage());
+    assert_eq!(party.queue(), ["Star", "Rain", "Star"]);
+    let hints = party.foot().hints;
+    assert_eq!(hints[..2], [words::ADD_TO_QUEUE, words::SING_NOW]);
+    party.play(ms(500));
+    assert_eq!(party.song_on().as_deref(), Some("Moon"));
+    assert_eq!(party.position(), ms(510));
+}
+
+#[test]
+fn the_queue_changes_with_the_keyboard_while_a_song_plays() {
+    let mut party = Party::new(four_songs());
+    party.sing("Moon");
+    // There is no queue to go to, and nothing to take out of it.
+    party.press("escape tab");
+    party.press(&format!("{} {}", command("backspace"), command("down")));
+    party.add_to_queue(&["Star", "Rain", "Sun"]);
+    assert_eq!(party.queue(), ["Star", "Rain", "Sun"]);
+
+    // Outside the queue, its keys do nothing.
+    party.press(&format!("{} {}", command("backspace"), command("down")));
+    assert_eq!(party.queue(), ["Star", "Rain", "Sun"]);
+    party.press("tab");
+    party.press(&command("up"));
+    assert_eq!(
+        party.queue(),
+        ["Star", "Rain", "Sun"],
+        "nothing goes before the first"
+    );
+    party.press(&command("down"));
+    assert_eq!(party.queue(), ["Rain", "Star", "Sun"]);
+    // The selection went with it.
+    party.press(&format!("{0} {0}", command("down")));
+    assert_eq!(party.queue(), ["Rain", "Sun", "Star"]);
+    party.press("up");
+    party.press(&command("backspace"));
+    assert_eq!(party.queue(), ["Rain", "Star"]);
+    // The one behind it is selected now.
+    party.press(&command("up"));
+    assert_eq!(party.queue(), ["Star", "Rain"]);
+    party.press(&format!("{0} {0}", command("backspace")));
+    assert_eq!(party.queue(), Vec::<String>::new());
+
+    // The keys are back at the songs.
+    party.press("escape");
+    party.press("down enter");
+    assert_eq!(party.queue(), ["Rain"]);
+    party.play(ms(500));
+    assert_eq!(party.song_on().as_deref(), Some("Moon"));
+    assert_eq!(party.position(), ms(510));
+}
+
+#[test]
+fn a_song_from_the_queue_can_be_sung_now() {
+    let mut party = Party::new(four_songs());
+    party.sing("Moon");
+    party.add_to_queue(&["Star", "Rain", "Sun"]);
+    party.press("tab down enter");
+    party.wait_for("Rain");
+    assert!(party.is_on_stage());
+    assert_eq!(party.queue(), ["Star", "Sun"]);
+    party.press("escape");
+    party.press(&command("enter"));
+    party.wait_for("Sun");
+    assert_eq!(party.queue(), ["Star"]);
+}
+
+#[test]
+fn typing_leaves_the_queue_for_the_search() {
+    let mut party = Party::new(four_songs());
+    party.sing("Moon");
+    party.add_to_queue(&["Star"]);
+    party.press("tab");
+    assert!(party.foot().hints.contains(&words::REMOVE));
+    party.cx.simulate_input("ร");
+    assert_eq!(party.searched(), "ร");
+    assert!(!party.foot().hints.contains(&words::REMOVE));
+    party.press("tab tab");
+    assert!(!party.foot().hints.contains(&words::REMOVE));
+}
+
+#[test]
+fn the_next_song_starts_by_itself_and_keeps_the_screen() {
+    let mut party = Party::new(four_songs());
+    party.sing("Sun");
+    party.add_to_queue(&["Sun", "Star"]);
+    party.press("escape escape");
+    assert!(party.is_on_stage());
+    party.play(ms(1400));
+    party.wait_until(|party| party.queue() == ["Star"]);
+    assert_eq!(party.song_on().as_deref(), Some("Sun"));
+    assert!(party.is_on_stage());
+
+    // Somebody who looks for a song goes on with that, and their text stays.
+    party.cx.simulate_input("mo");
+    party.play(ms(1400));
+    party.wait_for("Star");
+    assert!(!party.is_on_stage());
+    party.cx.simulate_input("o");
+    assert_eq!(party.searched(), "moo");
+    assert_eq!(party.queue(), Vec::<String>::new());
+    party.press("escape escape");
+    assert!(party.is_on_stage());
+}
+
+#[test]
+fn a_key_skips_to_the_next_song_on_both_screens() {
+    let mut party = Party::new(four_songs());
+    // There is nothing to skip.
+    party.press(&command("right"));
+    assert!(!party.is_on_stage());
+    party.sing("Moon");
+    party.add_to_queue(&["Star", "Rain"]);
+    party.press(&command("right"));
+    party.wait_for("Star");
+    assert!(party.is_on_stage());
+    party.press(&command("right"));
+    party.wait_for("Rain");
+    assert_eq!(party.queue(), Vec::<String>::new());
+    // The last one ends.
+    party.press(&command("right"));
+    assert_eq!(party.song_on(), None);
+    assert!(!party.is_on_stage());
+}
+
+#[test]
+fn a_key_that_is_held_down_takes_one_song_from_the_queue() {
+    let mut party = Party::new(four_songs());
+    party.sing("Moon");
+    party.add_to_queue(&["Star", "Rain", "Sun"]);
+    party.press("tab");
+    let hold = |party: &mut Party, name| {
+        for is_held in [false, true, true, true] {
+            party.cx.simulate_event(KeyDownEvent {
+                keystroke: key(&command(name)),
+                is_held,
+                prefer_character_input: false,
+            });
+            std::thread::sleep(ms(20));
+            party.play(ms(20));
+        }
+    };
+    hold(&mut party, "backspace");
+    assert_eq!(party.queue(), ["Rain", "Sun"]);
+    hold(&mut party, "right");
+    party.wait_for("Rain");
+    assert_eq!(party.queue(), ["Sun"]);
+}
+
+#[test]
+fn the_party_goes_on_after_songs_that_do_not_open() {
+    let mut party = Party::new(four_songs());
+    party.sing("Sun");
+    party.add_to_queue(&["Moon", "Rain", "Star"]);
+    party.press("escape escape");
+    break_song(&party.folder, "Moon");
+    take_away(&party.folder, "Rain");
+    party.play(ms(1400));
+    party.wait_for("Star");
+    assert!(party.is_on_stage());
+    // The broken one is gone. The other one may be back later.
+    assert_eq!(party.queue(), ["Rain"]);
+    party.press("escape");
+    let text = party.notice().unwrap();
+    assert!(text.starts_with("Rain: "), "{text}");
+
+    // Nothing opens, so the song that is on goes on.
+    party.press(&command("right"));
+    party.wait_until(|party| party.foot().busy.is_none());
+    party.play(ms(100));
+    assert_eq!(party.song_on().as_deref(), Some("Star"));
+    party.folder.add_song("Rain", "", 60_000);
+    party.press(&command("right"));
+    party.wait_for("Rain");
+}
+
+#[test]
+fn the_queue_ends_when_none_of_its_songs_opens() {
+    let mut party = Party::new(four_songs());
+    party.sing("Sun");
+    party.add_to_queue(&["Moon", "Rain"]);
+    party.press("escape escape");
+    take_away(&party.folder, "Moon");
+    take_away(&party.folder, "Rain");
+    party.play(ms(1400));
+    party.wait_until(|party| party.notice().is_some_and(|text| text.starts_with("Rain")));
+    party.wait_until(|party| !party.is_on_stage());
+    assert_eq!(party.song_on(), None);
+    assert_eq!(party.queue(), ["Moon", "Rain"]);
+}
+
+#[test]
+fn a_song_that_ends_while_another_opens_leaves_the_queue_to_that_one() {
+    let mut party = Party::new(four_songs());
+    party.sing("Sun");
+    party.add_to_queue(&["Moon"]);
+    party.cx.simulate_input("rain");
+    // The file is read only when the test lets the app work again.
+    let window = party.cx.windows()[0];
+    let end = |party: &mut Party| {
+        let player = party.player();
+        party
+            .cx
+            .update(|_, cx| player.update(cx, |player, cx| player.stop(cx)));
+    };
+    party.cx.dispatch_keystroke(window, key(&command("enter")));
+    end(&mut party);
+    party.wait_for("Rain");
+    assert!(party.is_on_stage());
+    assert_eq!(party.queue(), ["Moon"]);
+
+    // When it does not open, the queue goes on.
+    break_song(&party.folder, "Star");
+    party.cx.simulate_input("star");
+    party.cx.dispatch_keystroke(window, key(&command("enter")));
+    end(&mut party);
+    party.wait_for("Moon");
+}
+
+#[test]
+fn the_queue_comes_back_with_the_song_that_was_cut_off() {
+    let mut party = Party::new(four_songs());
+    party.sing("Moon");
+    party.add_to_queue(&["Star", "Rain", "Sun"]);
+    party.press(&command("right"));
+    party.wait_for("Star");
+    drop_party(party, |folder| {
+        let room = Arc::<Mutex<Room>>::default();
+        let mut party = Party::start(folder, None, room.clone());
+        party.wait_until(|_| room.lock().unwrap().opened == 1);
+        assert_eq!(party.queue(), ["Star", "Rain", "Sun"]);
+        assert_eq!(party.song_on(), None);
+        let hints = party.foot().hints;
+        assert_eq!(hints[..2], [words::SING_QUEUE, words::ADD_TO_QUEUE]);
+        party.play(ms(500));
+        assert_eq!(party.song_on(), None);
+
+        // Another song now does not lose the first one.
+        party.sing("Moon");
+        assert_eq!(party.queue(), ["Star", "Rain", "Sun"]);
+        party.press(&command("right"));
+        party.wait_for("Star");
+        assert_eq!(party.queue(), ["Rain", "Sun"]);
+    });
+}
+
+#[test]
+fn a_song_that_waits_without_its_file_shows_its_name_and_can_go() {
+    let mut party = Party::new(four_songs());
+    party.sing("Moon");
+    party.add_to_queue(&["Star", "Rain"]);
+    take_away(&party.folder, "Star");
+    party.press("escape");
+    party.add_folder();
+    assert_eq!(party.titles(), ["Moon", "Rain", "Sun"]);
+    assert_eq!(party.queue(), ["Star", "Rain"]);
+    party.press("tab");
+    party.press(&command("backspace"));
+    assert_eq!(party.queue(), ["Rain"]);
+}
+
+#[test]
+fn a_song_chosen_without_sound_waits_once() {
+    let mut party = Party::start(four_songs(), None, Arc::default());
+    party.add_folder();
+    let text = words::trouble(Trouble::NoSoundFont);
+    for _ in 0..3 {
+        party.press(&command("enter"));
+        party.wait_until(|party| party.notice().as_ref() == Some(&text));
+        assert_eq!(party.queue(), ["Moon"]);
+    }
+    party.use_sound_font();
+    party.press(&command("right"));
+    party.wait_for("Moon");
+}
+
+/// The keys come while the song is still being read, so nothing is there to see yet.
+#[test]
+fn a_song_that_opens_is_named_and_not_started_again() {
+    let mut party = Party::new(four_songs());
+    let window = party.cx.windows()[0];
+    for name in ["enter", "enter", &command("enter")] {
+        party.cx.dispatch_keystroke(window, key(name));
+    }
+    assert_eq!(party.foot().busy, Some(words::opening("Moon")));
+    party.wait_for("Moon");
+    assert_eq!(party.foot().busy, None);
+    assert_eq!(party.queue(), Vec::<String>::new());
+
+    // The first of two is still on its way, so the second one waits.
+    party.press(&command("right"));
+    party.press("home");
+    party.cx.dispatch_keystroke(window, key("enter"));
+    party.cx.dispatch_keystroke(window, key("down"));
+    party.cx.dispatch_keystroke(window, key("enter"));
+    party.wait_for("Moon");
+    assert_eq!(party.queue(), ["Rain"]);
+}
+
+#[test]
+fn a_song_does_not_take_the_screen_from_someone_who_types_again() {
+    let mut party = Party::new(four_songs());
+    let window = party.cx.windows()[0];
+    party.cx.dispatch_keystroke(window, key("enter"));
+    party.cx.dispatch_keystroke(window, key("s"));
+    party.wait_for("Moon");
+    assert!(!party.is_on_stage());
+    party.cx.simulate_input("u");
+    assert_eq!(party.searched(), "su");
+}
+
+#[test]
+fn removing_the_song_that_opens_leads_to_the_next_one() {
+    let mut party = Party::new(four_songs());
+    party.sing("Sun");
+    party.add_to_queue(&["Moon", "Star"]);
+    party.press("tab");
+    let (window, player) = (party.cx.windows()[0], party.player());
+    party
+        .cx
+        .update(|_, cx| player.update(cx, |player, cx| player.stop(cx)));
+    assert_eq!(party.foot().busy, Some(words::opening("Moon")));
+    party
+        .cx
+        .dispatch_keystroke(window, key(&command("backspace")));
+    party.wait_for("Star");
+    assert_eq!(party.queue(), Vec::<String>::new());
+}
+
+#[test]
+fn there_is_no_way_to_the_stage_of_a_song_that_was_cut_off() {
+    let mut party = Party::new(four_songs());
+    party.sing("Moon");
+    party.press("space");
+    party.play(ms(500));
+    party.press("escape escape");
+    party.room.lock().unwrap().is_lost = true;
+    let speakers = party.room.clone();
+    let held = speakers.lock().unwrap().opened;
+    // The song is read, and finds that the speaker is gone.
+    party.press("down");
+    party.press(&command("enter"));
+    party.wait_until(|party| party.room.lock().unwrap().opened > held);
+    party.wait_for("Rain");
+    assert!(party.is_on_stage());
+    // The one that was cut off is not lost.
+    assert_eq!(party.queue(), ["Moon"]);
+}
+
+#[test]
+fn a_double_click_sings_the_song_of_the_first_click() {
+    let folder = Folder::new();
+    folder.add_song("M", "", 60_000);
+    folder.add_song("Z", "", 60_000);
+    let mut party = Party::new(folder);
+    party.cx.run_until_parked_with_frame();
+    let row = party.cx.debug_bounds("song 0").unwrap().center();
+    party.cx.simulate_click(row, gpui::Modifiers::none());
+    // A scan finds a song that goes above it.
+    party.folder.add_song("A", "", 60_000);
+    party.add_folder();
+    party.cx.run_until_parked_with_frame();
+    assert_eq!(party.titles(), ["A", "M", "Z"]);
+    second_click(&mut party, row);
+    party.wait_for("M");
+}
+
+#[test]
+fn the_queue_works_with_the_mouse() {
+    let mut party = Party::new(four_songs());
+    party.sing("Moon");
+    party.add_to_queue(&["Star", "Rain"]);
+    party.cx.run_until_parked_with_frame();
+    let row = party.cx.debug_bounds("queued 1").unwrap().center();
+    party.cx.simulate_click(row, gpui::Modifiers::none());
+    assert!(party.foot().hints.contains(&words::REMOVE));
+    second_click(&mut party, row);
+    party.wait_for("Rain");
+    assert_eq!(party.queue(), ["Star"]);
+}
+
+fn second_click(party: &mut Party, position: gpui::Point<Pixels>) {
+    party.cx.simulate_event(gpui::MouseDownEvent {
+        position,
+        click_count: 2,
+        ..Default::default()
+    });
+    party.cx.simulate_event(gpui::MouseUpEvent {
+        position,
+        click_count: 2,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn skipped_files_are_listed_with_their_reasons() {
+    let folder = two_songs();
+    fs::write(folder.songs().join("1001.mid"), "").unwrap();
+    break_song(&folder, "Bad");
+    let mut party = Party::new(folder);
+    let skipped = |party: &mut Party| party.picker(Picker::skipped_files);
+    assert_eq!(skipped(&mut party), None);
+    party.press(&command("e"));
+    let file = |name: &str, code| (name.to_owned(), words::reason(code));
+    let files = [
+        file("1001.mid", "words-missing"),
+        file("Bad.kar", "not-midi"),
+    ];
+    assert_eq!(skipped(&mut party).unwrap(), files);
+    assert_eq!(party.foot().hints, [words::TO_SONGS]);
+    // Nothing here can be sung.
+    party.press("down enter");
+    party.press(&command("enter"));
+    assert_eq!(party.foot().busy, None);
+
+    // The list follows the next scan.
+    fs::remove_file(party.folder.songs().join("1001.mid")).unwrap();
+    party.add_folder();
+    assert_eq!(skipped(&mut party).unwrap(), files[1..]);
+    party.press("escape");
+    assert_eq!(skipped(&mut party), None);
+    party.cx.run_until_parked_with_frame();
+    let hint = party.cx.debug_bounds("show skipped").unwrap().center();
+    party.cx.simulate_click(hint, gpui::Modifiers::none());
+    assert!(skipped(&mut party).is_some());
+    party.cx.simulate_input("m");
+    assert_eq!(skipped(&mut party), None);
+}
+
+#[test]
+fn full_screen_turns_on_and_off_on_both_screens() {
+    let mut party = Party::new(two_songs());
+    let is_full = |party: &mut Party| {
+        party.cx.run_until_parked();
+        party.cx.update(|window, _| window.is_fullscreen())
+    };
+    assert!(!is_full(&mut party));
+    party.press(FULL_SCREEN);
+    assert!(is_full(&mut party));
+    party.sing("Moon");
+    assert!(party.is_on_stage() && is_full(&mut party));
+    party.press(FULL_SCREEN);
+    assert!(party.is_on_stage() && !is_full(&mut party));
+}
+
+#[test]
+fn nothing_is_said_about_the_sound_before_the_library_is_open() {
+    let mut party = Party::open(two_songs(), None, Arc::default());
+    let has_library = party.has_library();
+    assert_eq!(party.foot().said.is_some(), has_library);
+    party.wait_until(Party::has_library);
+    let text = words::trouble(Trouble::NoSoundFont);
+    assert_eq!(party.foot().said, Some(text));
 }
 
 /// The window as it is drawn.
@@ -768,7 +1299,7 @@ impl Picture {
 fn drawn_party(folder: Folder) -> (Party, OffScreenApp) {
     let screen = OffScreenApp::new();
     let mut party = Party::open_in(&screen, folder, None, Arc::default());
-    party.wait_until(|party| party.picker(Picker::has_library));
+    party.wait_until(Party::has_library);
     party.cx.simulate_resize(size(px(960.), px(600.)));
     (party, screen)
 }
@@ -793,11 +1324,7 @@ fn the_picker_shows_the_songs_and_the_one_that_is_on() {
     assert!(shown.count(foot, DANGER) > 0);
     assert_eq!(shown.count(foot, TEXT), 0);
 
-    let font = party.folder.sound_font();
-    let player = party.cx.read(|cx| party.window.read(cx).player.clone());
-    party.cx.update(|_, cx| {
-        player.update(cx, |player, cx| player.use_sound_font(font, cx));
-    });
+    party.use_sound_font();
     party.add_folder();
     party.sing("Moon");
     party.play(ms(15_000));
