@@ -66,6 +66,7 @@ pub struct TestReader {
     /// When there is one, each read waits for a turn.
     turns: Option<Arc<Mutex<Receiver<()>>>>,
     waiting: Arc<AtomicU32>,
+    scans: Arc<AtomicU32>,
     /// It takes a file that is out of reach for a mistake in the song: without its words a song is
     /// none, and every read that fails is a broken file.
     pub is_careless: bool,
@@ -91,6 +92,11 @@ impl TestReader {
         }
     }
 
+    /// How many scans started.
+    pub fn scans(&self) -> u32 {
+        self.scans.load(Ordering::Acquire)
+    }
+
     /// The names of the songs read since the last call.
     pub fn take_reads(&self) -> Vec<String> {
         let reads = std::mem::take(&mut *self.reads.lock().unwrap());
@@ -100,6 +106,10 @@ impl TestReader {
 }
 
 impl SongReader for TestReader {
+    fn scan_starts(&self) {
+        self.scans.fetch_add(1, Ordering::Release);
+    }
+
     fn files(&self, path: &Path) -> Option<Result<Vec<PathBuf>, ReadError>> {
         let extension = path.extension()?;
         assert_ne!(extension, "panic", "a mistake in the reader");

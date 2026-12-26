@@ -67,6 +67,7 @@ pub(crate) enum Finding {
 
 /// Tells what it finds, one file at a time.
 pub(crate) fn scan(task: &Task, reader: &dyn SongReader, tell: &mut dyn FnMut(Finding)) {
+    let _ = ask(|| Ok(reader.scan_starts()));
     match &task.target {
         Target::Song(path) => {
             if let Some(finding) = check(path, task, reader) {
