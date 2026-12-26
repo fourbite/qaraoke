@@ -52,3 +52,28 @@ account.
 The number of downloads for each release and the visitors of the repository, which GitHub counts, are
 enough to see interest. Sending crash reports automatically can be looked at again after 1.0, and only
 as something people turn on themselves.
+
+## 8. Tests that draw take turns
+
+2026-12-27. On Windows, the app's tests now and then ended with an access violation
+(`0xc0000005`). The fault is in GPUI, at the commit of decision 1, and only in debug builds. When a renderer closes, it
+asks the debug layer of Direct3D to list all live objects (`report_live_objects` in
+`gpui_renderer_d3d11`). That list covers the whole process, so it crashes when another thread is opening
+or closing a renderer at that moment.
+
+The app's tests, repeated on a GitHub runner with 4 cores:
+
+| Renderers | Runs | Crashes |
+|---|---|---|
+| One at a time in each process, 1 or 4 processes | 120 | 0 |
+| Up to 2 at once in one process | 60 | 4 |
+| Up to 4 | 60 | 9 |
+| Up to 8 | 60 | 17 |
+| Up to 16 | 60 | 18 |
+
+All 8 crashes caught in a debugger were in that call. So each test that draws waits for the one before
+it, in `off_screen.rs`, and the other tests run as before.
+
+People who use the app cannot meet this. A release build does not contain the call, and the app draws
+all its windows on one thread, also when the countdown gets a second one. GPUI has no report of it yet.
+When a later commit has a fix, the turns can go.

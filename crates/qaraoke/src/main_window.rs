@@ -47,15 +47,13 @@ impl Render for MainWindow {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{AnyWindowHandle, TestAppContext, VisualTestContext};
+    use gpui::{AnyWindowHandle, VisualTestContext};
 
     use super::*;
+    use crate::off_screen::OffScreenApp;
 
-    fn opened() -> (TestAppContext, AnyWindowHandle) {
-        let cx = TestAppContext::builder()
-            .with_text_system(gpui_platform::current_text_system())
-            .with_renderer_factory(gpui_platform::current_headless_renderer)
-            .build();
+    fn opened() -> (OffScreenApp, AnyWindowHandle) {
+        let cx = OffScreenApp::new();
         cx.update(|cx| open(cx, |_, cx| cx.new(|_| MainWindow)))
             .detach();
         cx.run_until_parked();
