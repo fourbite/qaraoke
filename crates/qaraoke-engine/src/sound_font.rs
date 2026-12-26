@@ -9,7 +9,7 @@ use std::{
     sync::Arc,
 };
 
-use crate::music::{Channel, Message};
+use qaraoke_song::{Channel, Message};
 use rustysynth::{
     InstrumentRegion, LoopMode, PresetRegion, Synthesizer, SynthesizerError, SynthesizerSettings,
 };

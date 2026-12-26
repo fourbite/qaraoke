@@ -1,9 +1,7 @@
+use qaraoke_song::{Channel, Message};
+
 use super::*;
-use crate::{
-    music::{Channel, Message},
-    player::Speed,
-    sounds::midi,
-};
+use crate::{player::Speed, sounds::midi};
 
 const RATE: u32 = 48_000;
 

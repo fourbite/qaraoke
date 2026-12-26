@@ -2,7 +2,7 @@
 
 use std::{fmt, time::Duration};
 
-use crate::music::Music;
+use qaraoke_song::Music;
 use rtrb::{Consumer, Producer, RingBuffer};
 use rustysynth::SynthesizerError;
 

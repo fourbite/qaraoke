@@ -4193,7 +4193,6 @@ name = "qaraoke-engine"
 version = "0.1.0"
 dependencies = [
  "cpal",
- "midly",
  "qaraoke-song",
  "rtrb",
  "rustysynth",
@@ -4210,6 +4209,7 @@ dependencies = [
 name = "qaraoke-song"
 version = "0.1.0"
 dependencies = [
+ "midly",
  "unicode-segmentation",
 ]
 

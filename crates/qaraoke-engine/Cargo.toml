@@ -13,7 +13,6 @@ workspace = true
 
 [dependencies]
 cpal.workspace = true
-midly.workspace = true
 qaraoke-song.workspace = true
 rtrb.workspace = true
 rustysynth.workspace = true

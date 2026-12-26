@@ -9,7 +9,8 @@ use std::{
 };
 
 use common::{RATE, midi, sound_font_bytes};
-use qaraoke_engine::{Channel, Command, Key, Music, SoundFont, Speed, State, connect};
+use qaraoke_engine::{Command, Key, SoundFont, Speed, State, connect};
+use qaraoke_song::{Channel, Music};
 
 /// The memory of the system, with a count of what each thread asks of it.
 struct Counting;

@@ -12,9 +12,6 @@ user of it appears.
 | `qaraoke-library` | Folder scan, search, queue, per-song settings, storage | `qaraoke-song` |
 | `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above |
 
-The MIDI reader (`Music`) is in `qaraoke-engine` for now. It moves to `qaraoke-song` with the song
-readers, which need its tempo map.
-
 The first three have no GPUI in them, so their tests run fast and on any system.
 
 ## Threads
