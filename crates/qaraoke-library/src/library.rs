@@ -16,7 +16,7 @@ use crate::{
     queue::Queue,
     scan,
     song::{News, ScanProgress, Song, SongReader, SongSettings},
-    store::{OpenError, Saved, Store},
+    store::{Change, OpenError, Saved, Store},
 };
 
 /// The songs, the queue and what the user chose.
@@ -61,6 +61,7 @@ impl Library {
             updates,
             notify: Box::new(notify),
             scans: Scans::default(),
+            is_broken: false,
         };
         let keeper = thread::spawn(move || keeper.run(job_list));
         let findings = jobs.clone();
@@ -71,7 +72,6 @@ impl Library {
                 scan::scan(&task, &reader, &mut |finding| {
                     let _ = findings.send(Job::Found(finding));
                 });
-                let _ = findings.send(Job::ScanDone);
             }
         });
         Ok(Self::new(saved, jobs, update_list, keeper))
@@ -177,11 +177,10 @@ impl Library {
         let path = path.to_owned();
         let old = self.song_settings.insert(path.clone(), settings.clone());
         let must_read = old.unwrap_or_default().encoding != settings.encoding;
-        self.send(Job::SetSongSettings {
-            path,
-            settings,
-            must_read,
-        });
+        self.send(Job::Save(Change::SongSettings(path.clone(), settings)));
+        if must_read {
+            self.send(Job::Read(path));
+        }
     }
 
     /// A setting of the app, as the app wrote it.
@@ -191,7 +190,8 @@ impl Library {
 
     pub fn set_setting(&mut self, name: &str, value: &str) {
         self.settings.insert(name.to_owned(), value.to_owned());
-        self.send(Job::SetSetting(name.to_owned(), value.to_owned()));
+        let change = Change::Setting(name.to_owned(), value.to_owned());
+        self.send(Job::Save(change));
     }
 
     pub fn queue(&self) -> &Queue {
@@ -203,7 +203,7 @@ impl Library {
         let result = edit(&mut self.queue);
         let entries = self.queue.entries().iter();
         let paths = entries.map(|entry| entry.path.clone()).collect();
-        self.send(Job::SetQueue(paths));
+        self.send(Job::Save(Change::Queue(paths)));
         result
     }
 

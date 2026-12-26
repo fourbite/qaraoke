@@ -12,7 +12,7 @@ use std::{
 
 use crate::{
     scan::{Finding, Known, Target, Task},
-    song::{News, ScanProgress, SongSettings},
+    song::{News, ScanProgress},
     store::{Change, Content, Scanned, Store},
 };
 
@@ -22,16 +22,10 @@ pub(crate) enum Job {
     RemoveFolder(PathBuf),
     /// Looks for changes in every folder.
     Scan,
-    SetSongSettings {
-        path: PathBuf,
-        settings: SongSettings,
-        /// The encoding is another one, so the song must be read again.
-        must_read: bool,
-    },
-    SetSetting(String, String),
-    SetQueue(Vec<PathBuf>),
+    /// Reads one song again.
+    Read(PathBuf),
+    Save(Change),
     Found(Finding),
-    ScanDone,
     /// Answers when everything before it is saved.
     Flush(Sender<()>),
     Close,
@@ -55,6 +49,8 @@ pub(crate) struct Keeper {
     pub updates: Sender<Update>,
     pub notify: Box<dyn Fn() + Send>,
     pub scans: Scans,
+    /// The last change could not be saved.
+    pub is_broken: bool,
 }
 
 /// One scan at a time, so that each starts from what the last one found.
@@ -64,7 +60,6 @@ pub(crate) struct Scans {
     waiting: VecDeque<Target>,
     /// Over all folders, from the first scan until none waits.
     progress: Option<ScanProgress>,
-    is_save_broken: bool,
 }
 
 impl Keeper {
@@ -83,30 +78,15 @@ impl Keeper {
             Job::AddFolder(folder) => self.add_folder(folder),
             Job::RemoveFolder(folder) => self.remove_folder(&folder),
             Job::Scan => {
-                for folder in self.folders.clone() {
-                    self.request(Target::Folder(folder));
-                }
+                let folders = self.folders.clone().into_iter();
+                folders.for_each(|folder| self.request(Target::Folder(folder)));
             }
-            Job::SetSongSettings {
-                path,
-                settings,
-                must_read,
-            } => {
-                self.save(&[Change::SongSettings(path.clone(), settings)]);
-                if must_read {
-                    self.request(Target::Song(path));
-                }
-            }
-            Job::SetSetting(name, value) => self.save(&[Change::Setting(name, value)]),
-            Job::SetQueue(paths) => self.save(&[Change::Queue(paths)]),
+            Job::Read(path) => self.request(Target::Song(path)),
+            Job::Save(change) => self.save(&[change]),
             Job::Found(finding) => self.take(finding),
-            Job::ScanDone => {
-                self.scans.running = None;
-                self.start_next();
-            }
+            Job::Close => {}
             // Nobody waits any more when this fails.
             Job::Flush(done) => drop(done.send(())),
-            Job::Close => unreachable!("the loop ends with it"),
         }
     }
 
@@ -215,23 +195,17 @@ impl Keeper {
     }
 
     fn take(&mut self, finding: Finding) {
-        // What a removed folder had in it does not come back.
-        if self.is_stopped() {
-            return;
-        }
         match finding {
+            Finding::Done => {
+                self.scans.running = None;
+                self.start_next();
+            }
+            // What a removed folder had in it does not come back.
+            _ if self.is_stopped() => {}
             Finding::Changed {
                 scanned,
                 is_new_song,
-            } => {
-                // The folder of a single song may be gone by now.
-                if self.owner(&scanned.path).is_some() {
-                    let is_song = matches!(scanned.content, Content::Song(_));
-                    self.save(&[Change::Scanned(scanned.clone())]);
-                    self.tell(Update::Scanned(scanned));
-                    self.count(is_song, is_new_song);
-                }
-            }
+            } => self.take_changed(scanned, is_new_song),
             Finding::Same {
                 path,
                 is_song,
@@ -248,6 +222,16 @@ impl Keeper {
                 self.save(&[Change::Gone(paths.clone())]);
                 self.tell(Update::Gone(paths));
             }
+        }
+    }
+
+    fn take_changed(&mut self, scanned: Scanned, is_new_song: bool) {
+        // The folder of a single song may be gone by now.
+        if self.owner(&scanned.path).is_some() {
+            let is_song = matches!(scanned.content, Content::Song(_));
+            self.save(&[Change::Scanned(scanned.clone())]);
+            self.tell(Update::Scanned(scanned));
+            self.count(is_song, is_new_song);
         }
     }
 
@@ -275,14 +259,15 @@ impl Keeper {
 
     fn save(&mut self, changes: &[Change]) {
         let result = self.store.save(changes);
+        let is_saved = result.is_ok();
         self.or_report(result);
+        self.is_broken &= !is_saved;
     }
 
-    /// The party goes on with what is in memory when the disk is full.
+    /// The party goes on with what is in memory when the disk is full. The user hears it once.
     fn or_report<T: Default>(&mut self, result: rusqlite::Result<T>) -> T {
-        let was_broken = std::mem::replace(&mut self.scans.is_save_broken, result.is_err());
         result.unwrap_or_else(|error| {
-            if !was_broken {
+            if !std::mem::replace(&mut self.is_broken, true) {
                 self.tell(Update::News(News::NotSaved(error.to_string())));
             }
             T::default()
@@ -293,5 +278,51 @@ impl Keeper {
         // It fails only when the library is being closed.
         let _ = self.updates.send(update);
         (self.notify)();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, sync::mpsc};
+
+    use super::*;
+
+    fn not_saved(updates: &Receiver<Update>) -> usize {
+        let is_not_saved = |update: &Update| matches!(update, Update::News(News::NotSaved(_)));
+        updates.try_iter().filter(is_not_saved).count()
+    }
+
+    #[test]
+    fn trouble_with_saving_is_told_once_until_it_works_again() {
+        let name = format!("qaraoke-keeper-{}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        let (store, ..) = Store::open(&folder).unwrap();
+        let (tasks, _tasks) = mpsc::channel();
+        let (sender, updates) = mpsc::channel();
+        let mut keeper = Keeper {
+            store,
+            folders: Vec::new(),
+            tasks,
+            updates: sender,
+            notify: Box::new(|| {}),
+            scans: Scans::default(),
+            is_broken: false,
+        };
+        let set = || Job::Save(Change::Setting("volume".to_owned(), "80".to_owned()));
+
+        for _ in 0..2 {
+            keeper.store.refuse_changes(true);
+            keeper.handle(set());
+            assert_eq!(not_saved(&updates), 1);
+            // Reading still works, which says nothing about saving.
+            keeper.handle(Job::Read("/a.kar".into()));
+            keeper.handle(set());
+            assert_eq!(not_saved(&updates), 0);
+            keeper.store.refuse_changes(false);
+            keeper.handle(set());
+            assert_eq!(not_saved(&updates), 0);
+        }
+        drop(keeper);
+        fs::remove_dir_all(folder).unwrap();
     }
 }

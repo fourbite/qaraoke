@@ -158,6 +158,17 @@ fn a_cut_off_database_is_replaced() {
 }
 
 #[test]
+fn a_database_with_a_broken_page_is_replaced() {
+    check_replaced(|database| {
+        let mut bytes = fs::read(database).unwrap();
+        // The last page of 4096 bytes. The first one, with the list of tables, is fine.
+        let last = bytes.len() - 4096;
+        bytes[last..].fill(0xA5);
+        fs::write(database, bytes).unwrap();
+    });
+}
+
+#[test]
 fn a_database_without_one_of_its_tables_is_replaced() {
     check_replaced(|database| {
         let connection = rusqlite::Connection::open(database).unwrap();
@@ -176,6 +187,8 @@ fn a_database_from_a_newer_version_stays() {
 
     let error = TestLibrary::try_open(&folder.data(), &TestReader::default()).err();
     assert!(matches!(error, Some(OpenError::Newer)), "{error:?}");
+    let text = "the library was made by a newer version of the app";
+    assert_eq!(error.unwrap().to_string(), text);
     assert!(database.exists());
     assert!(!folder.data().join("library-damaged-1.db").exists());
 }
@@ -186,9 +199,23 @@ fn a_database_in_use_stays() {
     let mut library = TestLibrary::open(&folder, &TestReader::default());
     let error = TestLibrary::try_open(&folder.data(), &TestReader::default()).err();
     assert!(matches!(error, Some(OpenError::InUse)), "{error:?}");
+    let text = "the library is open in another window of the app";
+    assert_eq!(error.unwrap().to_string(), text);
     choose_things(&mut library.library);
     drop(library);
     check_things(&TestLibrary::open(&folder, &TestReader::default()).library);
+}
+
+#[test]
+fn a_database_that_cannot_be_opened_stays() {
+    let folder = TestFolder::new();
+    let database = folder.data().join(DATABASE);
+    fs::create_dir_all(database.join("a folder")).unwrap();
+    let error = TestLibrary::try_open(&folder.data(), &TestReader::default()).err();
+    assert!(matches!(error, Some(OpenError::Database(_))), "{error:?}");
+    let text = error.unwrap().to_string();
+    assert!(text.starts_with("the library cannot be opened: "));
+    assert!(database.join("a folder").exists());
 }
 
 #[test]
@@ -198,4 +225,6 @@ fn a_data_folder_that_cannot_be_made_is_an_error() {
     fs::write(&file, "").unwrap();
     let error = TestLibrary::try_open(&file.join("data"), &TestReader::default()).err();
     assert!(matches!(error, Some(OpenError::Io(_))), "{error:?}");
+    let text = error.unwrap().to_string();
+    assert!(text.starts_with("the folder of the library cannot be used: "));
 }

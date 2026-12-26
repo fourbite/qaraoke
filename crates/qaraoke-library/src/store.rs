@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use rusqlite::{Connection, ErrorCode, Row, config::DbConfig, params};
+use rusqlite::{Connection, ErrorCode, Row, ToSql, config::DbConfig, params};
 
 use crate::song::{SongDetails, SongSettings};
 
@@ -138,30 +138,17 @@ impl Store {
         if fs::metadata(path).is_ok_and(|file| file.len() == 0) {
             return Err(Fault::Damaged);
         }
-        let mut connection = Connection::open(path)?;
-        // Closing would write the log into a database that turns out to be damaged.
-        connection.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
-        // Time for a Qaraoke that is closing. The user waits too.
-        connection.busy_timeout(Duration::from_secs(1))?;
-        connection.pragma_update(None, "locking_mode", "EXCLUSIVE")?;
-        connection.pragma_update(None, "journal_mode", "WAL")?;
-        // A kill loses nothing. When the power fails, the last changes may be lost.
-        connection.pragma_update(None, "synchronous", "NORMAL")?;
-        connection.pragma_update(None, "checkpoint_fullfsync", true)?;
-
-        let check: String = connection.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
-        if check != "ok" {
-            return Err(Fault::Damaged);
-        }
+        let mut connection = connect(path)?;
         update_schema(&mut connection)?;
-        let mut store = Self { connection };
+        let store = Self { connection };
         let saved = store.load()?;
-        let checkpoint = DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE;
-        store.connection.set_db_config(checkpoint, false)?;
+        // The database is fine, so closing may write the log into it.
+        let no_checkpoint = DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE;
+        store.connection.set_db_config(no_checkpoint, false)?;
         Ok((store, saved))
     }
 
-    fn load(&mut self) -> rusqlite::Result<Saved> {
+    fn load(&self) -> rusqlite::Result<Saved> {
         Ok(Saved {
             folders: self.rows("SELECT path FROM folders ORDER BY id", path)?,
             scanned: self.scanned()?,
@@ -199,67 +186,115 @@ impl Store {
         }
         transaction.commit()
     }
+
+    /// Makes saving fail, as a full disk does.
+    #[cfg(test)]
+    pub fn refuse_changes(&self, refuse: bool) {
+        let pragma = self.connection.pragma_update(None, "query_only", refuse);
+        pragma.unwrap();
+    }
+}
+
+/// Opens the file and checks that SQLite can read all of it.
+fn connect(path: &Path) -> Result<Connection, Fault> {
+    let connection = Connection::open(path)?;
+    // Closing would write the log into a database that turns out to be damaged.
+    connection.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+    // Time for a Qaraoke that is closing. The user waits too.
+    connection.busy_timeout(Duration::from_secs(1))?;
+    // A kill loses nothing. When the power fails, the last changes may be lost.
+    connection.execute_batch(
+        "PRAGMA locking_mode = EXCLUSIVE;
+         PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA checkpoint_fullfsync = ON;",
+    )?;
+    let check: String = connection.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
+    if check == "ok" {
+        Ok(connection)
+    } else {
+        Err(Fault::Damaged)
+    }
 }
 
 fn save(db: &Connection, change: &Change) -> rusqlite::Result<()> {
-    let run =
-        |sql: &str, values: &[&dyn rusqlite::ToSql]| db.prepare(sql)?.execute(values).map(|_| ());
     match change {
-        Change::AddFolder(path) => run(
-            "INSERT OR IGNORE INTO folders (path) VALUES (?)",
-            params![text(path)],
-        ),
+        Change::AddFolder(path) => {
+            let sql = "INSERT OR IGNORE INTO folders (path) VALUES (?)";
+            run(db, sql, params![text(path)])
+        }
         Change::RemoveFolder(path) => {
-            run("DELETE FROM folders WHERE path = ?", params![text(path)])
+            let sql = "DELETE FROM folders WHERE path = ?";
+            run(db, sql, params![text(path)])
         }
-        Change::Scanned(scanned) => {
-            let (details, reason) = match &scanned.content {
-                Content::Song(details) => (Some(details), None),
-                Content::Skipped(reason) => (None, Some(reason)),
-            };
-            run(
-                "INSERT OR REPLACE INTO scanned VALUES (?, ?, ?, ?, ?, ?, ?)",
-                params![
-                    text(&scanned.path),
-                    scanned.fingerprint,
-                    scanned.is_available,
-                    details.map(|details| &details.title),
-                    details.and_then(|details| details.artist.as_ref()),
-                    details.and_then(|details| details.code.as_ref()),
-                    reason,
-                ],
-            )
+        Change::Scanned(scanned) => save_scanned(db, scanned),
+        Change::Available(path, is_available) => {
+            let sql = "UPDATE scanned SET is_available = ? WHERE path = ?";
+            run(db, sql, params![is_available, text(path)])
         }
-        Change::Available(path, is_available) => run(
-            "UPDATE scanned SET is_available = ? WHERE path = ?",
-            params![is_available, text(path)],
-        ),
-        Change::Gone(paths) => paths
-            .iter()
-            .try_for_each(|path| run("DELETE FROM scanned WHERE path = ?", params![text(path)])),
-        Change::SongSettings(path, settings) => run(
-            "INSERT OR REPLACE INTO song_settings VALUES (?, ?, ?, ?, ?, ?, ?)",
-            params![
-                text(path),
-                settings.key,
-                settings.speed,
-                settings.has_guide_melody,
-                settings.guide_channel,
-                settings.lyric_offset_ms,
-                settings.encoding,
-            ],
-        ),
-        Change::Setting(name, value) => run(
-            "INSERT OR REPLACE INTO settings VALUES (?, ?)",
-            params![name, value],
-        ),
-        Change::Queue(paths) => {
-            run("DELETE FROM queue", params![])?;
-            paths.iter().try_for_each(|path| {
-                run("INSERT INTO queue (path) VALUES (?)", params![text(path)])
-            })
+        Change::Gone(paths) => {
+            let sql = "DELETE FROM scanned WHERE path = ?";
+            let mut paths = paths.iter();
+            paths.try_for_each(|path| run(db, sql, params![text(path)]))
         }
+        Change::SongSettings(path, settings) => save_song_settings(db, path, settings),
+        Change::Setting(name, value) => {
+            let sql = "INSERT OR REPLACE INTO settings VALUES (?, ?)";
+            run(db, sql, params![name, value])
+        }
+        Change::Queue(paths) => save_queue(db, paths),
     }
+}
+
+fn run(db: &Connection, sql: &str, values: &[&dyn ToSql]) -> rusqlite::Result<()> {
+    db.execute(sql, values).map(|_| ())
+}
+
+fn save_scanned(db: &Connection, scanned: &Scanned) -> rusqlite::Result<()> {
+    let (details, reason) = match &scanned.content {
+        Content::Song(details) => (Some(details), None),
+        Content::Skipped(reason) => (None, Some(reason)),
+    };
+    run(
+        db,
+        "INSERT OR REPLACE INTO scanned VALUES (?, ?, ?, ?, ?, ?, ?)",
+        params![
+            text(&scanned.path),
+            scanned.fingerprint,
+            scanned.is_available,
+            details.map(|details| &details.title),
+            details.and_then(|details| details.artist.as_ref()),
+            details.and_then(|details| details.code.as_ref()),
+            reason,
+        ],
+    )
+}
+
+fn save_song_settings(
+    db: &Connection,
+    path: &Path,
+    settings: &SongSettings,
+) -> rusqlite::Result<()> {
+    run(
+        db,
+        "INSERT OR REPLACE INTO song_settings VALUES (?, ?, ?, ?, ?, ?, ?)",
+        params![
+            text(path),
+            settings.key,
+            settings.speed,
+            settings.has_guide_melody,
+            settings.guide_channel,
+            settings.lyric_offset_ms,
+            settings.encoding,
+        ],
+    )
+}
+
+fn save_queue(db: &Connection, paths: &[PathBuf]) -> rusqlite::Result<()> {
+    run(db, "DELETE FROM queue", params![])?;
+    let sql = "INSERT INTO queue (path) VALUES (?)";
+    let mut paths = paths.iter();
+    paths.try_for_each(|path| run(db, sql, params![text(path)]))
 }
 
 /// A scan skips names that are not Unicode, so nothing is lost here for a song.
@@ -274,17 +309,21 @@ fn path(row: &Row) -> rusqlite::Result<PathBuf> {
 fn scanned(row: &Row) -> rusqlite::Result<Scanned> {
     let content = match row.get("skip_reason")? {
         Some(reason) => Content::Skipped(reason),
-        None => Content::Song(SongDetails {
-            title: row.get("title")?,
-            artist: row.get("artist")?,
-            code: row.get("code")?,
-        }),
+        None => Content::Song(details(row)?),
     };
     Ok(Scanned {
         path: path(row)?,
         fingerprint: row.get("fingerprint")?,
         is_available: row.get("is_available")?,
         content,
+    })
+}
+
+fn details(row: &Row) -> rusqlite::Result<SongDetails> {
+    Ok(SongDetails {
+        title: row.get("title")?,
+        artist: row.get("artist")?,
+        code: row.get("code")?,
     })
 }
 

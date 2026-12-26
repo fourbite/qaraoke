@@ -58,6 +58,8 @@ pub(crate) enum Finding {
     Unavailable(PathBuf),
     /// No longer there.
     Gone(Vec<PathBuf>),
+    /// The scan ended. Always the last one.
+    Done,
 }
 
 /// Tells what it finds, one file at a time.
@@ -70,6 +72,7 @@ pub(crate) fn scan(task: &Task, reader: &dyn SongReader, tell: &mut dyn FnMut(Fi
         }
         Target::Folder(folder) => scan_folder(folder, task, reader, tell),
     }
+    tell(Finding::Done);
 }
 
 fn scan_folder(folder: &Path, task: &Task, reader: &dyn SongReader, tell: &mut dyn FnMut(Finding)) {
@@ -130,39 +133,47 @@ fn check(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<Finding> {
         let path = PathBuf::from(path.to_string_lossy().into_owned());
         return Some(changed(path, String::new(), Content::Skipped(reason), task));
     }
-    let encoding = task.encodings.get(path).map(String::as_str);
     let known = task.known.get(path);
-    let result = files.and_then(|files| {
-        let fingerprint = fingerprint(&files, encoding)
-            .map_err(|error| ReadError::Unreadable(error.to_string()))?;
-        if known.is_some_and(|known| known.fingerprint == fingerprint) {
-            return Ok(None);
-        }
-        match reader.read(path, encoding) {
-            Ok(details) => Ok(Some((fingerprint, Content::Song(details)))),
-            Err(ReadError::Broken(reason)) => Ok(Some((fingerprint, Content::Skipped(reason)))),
-            Err(error) => Err(error),
-        }
-    });
-    let path = path.to_owned();
-    // Without its first file nothing can be said about a song. The drive may be gone.
-    if result.as_ref().ok().is_none_or(Option::is_some) && fs::metadata(&path).is_err() {
-        return Some(Finding::Unavailable(path));
-    }
     let is_song = known.is_some_and(|known| known.is_song);
+    let result = files.and_then(|files| read_if_changed(path, &files, task, reader));
+    let path = path.to_owned();
     Some(match result {
         Ok(None) => Finding::Same {
             path,
             is_song,
             was_available: known.is_some_and(|known| known.is_available),
         },
-        Ok(Some((fingerprint, content))) => changed(path, fingerprint, content, task),
+        // Without its first file nothing can be said about a song. The drive may be gone.
+        Err(_) if fs::metadata(&path).is_err() => Finding::Unavailable(path),
         Err(ReadError::Unreadable(_)) if is_song => Finding::Unavailable(path),
+        Ok(Some((fingerprint, content))) => changed(path, fingerprint, content, task),
         // Without a fingerprint, the next scan tries again.
         Err(ReadError::Unreadable(reason) | ReadError::Broken(reason)) => {
             changed(path, String::new(), Content::Skipped(reason), task)
         }
     })
+}
+
+/// Gives `None` when nothing changed since the last scan.
+fn read_if_changed(
+    path: &Path,
+    files: &[PathBuf],
+    task: &Task,
+    reader: &dyn SongReader,
+) -> Result<Option<(String, Content)>, ReadError> {
+    let encoding = task.encodings.get(path).map(String::as_str);
+    let fingerprint =
+        fingerprint(files, encoding).map_err(|error| ReadError::Unreadable(error.to_string()))?;
+    let known = task.known.get(path);
+    if known.is_some_and(|known| known.fingerprint == fingerprint) {
+        return Ok(None);
+    }
+    let content = match reader.read(path, encoding) {
+        Ok(details) => Content::Song(details),
+        Err(ReadError::Broken(reason)) => Content::Skipped(reason),
+        Err(error) => return Err(error),
+    };
+    Ok(Some((fingerprint, content)))
 }
 
 fn changed(path: PathBuf, fingerprint: String, content: Content, task: &Task) -> Finding {
@@ -228,7 +239,7 @@ mod tests {
         };
         let mut findings = Vec::new();
         scan(&task, &AnyPath, &mut |finding| findings.push(finding));
-        let [Finding::Changed { scanned, .. }] = &findings[..] else {
+        let [Finding::Changed { scanned, .. }, Finding::Done] = &findings[..] else {
             panic!("{findings:?}");
         };
         assert_eq!(scanned.path, Path::new("/songs/\u{FFFD}.kar"));
