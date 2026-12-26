@@ -12,6 +12,9 @@ user of it appears.
 | `qaraoke-library` | Folder scan, search, queue, per-song settings, storage | `qaraoke-song` |
 | `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above |
 
+The MIDI reader (`Music`) is in `qaraoke-engine` for now. It moves to `qaraoke-song` with the song
+readers, which need its tempo map.
+
 The first three have no GPUI in them, so their tests run fast and on any system.
 
 ## Threads
@@ -38,12 +41,18 @@ The synthesizer (RustySynth) turns notes into sound. The player around it is our
 sequencer that comes with RustySynth has no key change, no seek and no lyrics.
 
 - The song becomes one list of events in time order, with a tempo map from ticks to seconds.
-- **Speed** scales the time between events, so the key does not move.
+- **Speed** scales the time between events, so the key does not move. The position is a whole number of
+  hundredths of a frame, so that a speed in percent never drifts.
 - **Key** adds semitones to each note, but not on the drum channel (10). A note that would leave the
   range 0 to 127 moves by octaves until it fits. Each note that is on remembers the key it started
   with, so its note-off always matches after a change.
+- **Pause** and a silenced channel let go of their notes and lift the sustain pedal. The song gets its
+  pedal back when the channel is heard again.
 - **Seek** stops all sound, then replays programs, controllers and pitch bends up to the new place
   without playing the notes in between.
+- **Too high to play:** the synthesizer panics when one step through a looped sample is longer than the
+  loop, and a song can cause that with a wide pitch bend. How high each note can go is worked out when
+  the SoundFont is loaded, and a note that could go higher is left out. Nobody can hear one that high.
 - **Guide melody** is a channel that can be silenced. The guess compares each channel's notes with
   the lyric times: one note at a time and starting where syllables start scores high. The user's
   choice always wins.
@@ -52,9 +61,14 @@ sequencer that comes with RustySynth has no key change, no seek and no lyrics.
 
 `lyric time = time of the last sample sent - output delay + the user's setting`
 
-The callback publishes how many frames it has rendered along with the time of that report. The
-interface estimates between two reports and never moves backwards. The output delay comes from the
-audio system when it reports one.
+After each buffer, the callback publishes the place in the song after its last frame and when that
+frame is heard. The output delay is part of that time, when the audio system reports one. The
+interface counts back from there, so it never runs ahead of the audio, and it never moves backwards
+without a jump.
+
+A wireless speaker still plays old audio for a moment after a change of speed or a pause, so the
+report also holds the stretch of audio before the last change. After a jump, the new place shows at
+once and waits until it is heard.
 
 ## Lyrics on screen
 
