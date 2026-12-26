@@ -14,7 +14,7 @@ use rustysynth::{
     InstrumentRegion, LoopMode, PresetRegion, Synthesizer, SynthesizerError, SynthesizerSettings,
 };
 
-use crate::player::Synth;
+use crate::player::{RESET_CONTROLLERS, Synth};
 
 /// The sounds of all instruments.
 pub struct SoundFont(Arc<rustysynth::SoundFont>);
@@ -94,6 +94,15 @@ impl Bend {
             6 if self.is_registered && self.setting == (0, 0) => self.range = value,
             6 if self.is_registered && self.setting == (0, 2) => {
                 self.tuning = value.saturating_sub(64);
+            }
+            // The synthesizer forgets the chosen setting too, and keeps its range and tuning.
+            RESET_CONTROLLERS => {
+                *self = Self {
+                    range: self.range,
+                    tuning: self.tuning,
+                    lowest: self.lowest,
+                    ..Self::START
+                };
             }
             _ => {}
         }
@@ -322,5 +331,10 @@ mod tests {
         assert_eq!(highest(&[(100, 0), (99, 0), (6, 127)]), 12);
         assert_eq!(highest(&[(101, 0), (98, 0), (6, 127)]), 12);
         assert_eq!(highest(&[(101, 0), (6, 127)]), 127);
+        // A reset keeps both, and the setting has to be chosen again.
+        let tuned = [(6, 20), (100, 2), (6, 70), (121, 0), (6, 64)];
+        assert_eq!(highest(&tuned), 26);
+        assert_eq!(highest(&[(100, 0), (6, 0)]), 26);
+        assert_eq!(highest(&[(101, 0), (6, 0)]), 6);
     }
 }

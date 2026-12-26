@@ -180,6 +180,34 @@ fn a_song_cannot_push_a_note_past_the_sample() {
     assert_note(&Band::play(&[&octave[..], &end].concat()).listen(500), 72.0);
 }
 
+/// The highest note, bent all the way up. The song chooses a setting, makes it wide, resets all
+/// controllers and then asks for a narrow one. The synthesizer keeps the wide one: the reset makes it
+/// forget which setting "data entry" changes, and nothing else.
+fn wide_bend_behind_a_reset(setting: u8, wide: u8, narrow: u8) -> Vec<f32> {
+    Band::play(&[
+        (0, &[0xB0, 91, 0]),
+        (0, &[0xB0, 101, 0]),
+        (0, &[0xB0, 100, setting]),
+        (0, &[0xB0, 6, wide]),
+        (0, &[0xB0, 121, 0]),
+        (0, &[0xB0, 6, narrow]),
+        (0, &[0xE0, 127, 127]),
+        (0, &[0x90, 127, 100]),
+        (1000, &[0x80, 127, 0]),
+    ])
+    .listen(500)
+}
+
+#[test]
+fn a_song_cannot_hide_a_wide_bend_range_behind_a_reset() {
+    assert_silent(&wide_bend_behind_a_reset(0, 24, 0));
+}
+
+#[test]
+fn a_song_cannot_hide_a_high_tuning_behind_a_reset() {
+    assert_silent(&wide_bend_behind_a_reset(2, 88, 64));
+}
+
 #[test]
 fn only_a_note_without_room_is_left_out() {
     // The highest note has room for 11 semitones, and 4 of them are kept free.

@@ -9,7 +9,7 @@ use crate::music::{Channel, Event, Message, Music};
 /// The sustain pedal: at 64 or more, notes ring on after they end.
 const HOLD: u8 = 64;
 const SOUND_OFF: u8 = 120;
-const RESET_CONTROLLERS: u8 = 121;
+pub(crate) const RESET_CONTROLLERS: u8 = 121;
 const NOTES: usize = 128;
 
 /// What the player needs from a synthesizer.
