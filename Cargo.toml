@@ -1,0 +1,25 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+repository = "https://github.com/fourbite/qaraoke"
+publish = false
+
+[workspace.dependencies]
+qaraoke-engine = { path = "crates/qaraoke-engine" }
+qaraoke-library = { path = "crates/qaraoke-library" }
+qaraoke-song = { path = "crates/qaraoke-song" }
+
+# Decision 1 in docs/decisions.md says why this is a commit and not a release. Change both together.
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "9b5c8f975d1888f4d4c343af726f7a463d027bba" }
+gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "9b5c8f975d1888f4d4c343af726f7a463d027bba" }
+
+[workspace.lints.cargo]
+# The crates depend on each other as in docs/architecture.md from the start, before the code that
+# uses it exists. Remove this once every one of these dependencies is used.
+unused_dependencies = "allow"

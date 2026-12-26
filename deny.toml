@@ -1,0 +1,30 @@
+[graph]
+# The systems a release is built for. Add Linux here when it gets one.
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc"]
+
+[licenses]
+private = { ignore = true }
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "MIT",
+    # Asks for changes to its own files to be shared, not for ours.
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = [
+    "https://github.com/zed-industries/gpui",
+    # GPUI depends on these two.
+    "https://github.com/Veykril/async-task",
+    "https://github.com/zed-industries/font-kit",
+]

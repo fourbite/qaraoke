@@ -21,6 +21,18 @@ fully offline, and is written in Rust with [GPUI](https://github.com/zed-industr
 Qaraoke comes with no commercial songs and never links to any. You point it at a folder of songs
 you already have the right to use. See [decision 4](docs/decisions.md#4-songs-and-copyright).
 
+## Build it
+
+You need [Rust](https://rustup.rs); it installs the version in `rust-toolchain.toml` by itself.
+
+- **macOS:** Xcode, and its Metal compiler: `xcodebuild -downloadComponent MetalToolchain`
+- **Windows:** Visual Studio Build Tools with the C++ workload and the Windows SDK
+
+```sh
+cargo run -p qaraoke
+cargo test --workspace
+```
+
 ## Documents
 
 | Document | What it settles |

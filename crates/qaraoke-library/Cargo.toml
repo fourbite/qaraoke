@@ -1,0 +1,15 @@
+[package]
+name = "qaraoke-library"
+description = "Folder scan, search, queue, per-song settings and storage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+qaraoke-song.workspace = true
