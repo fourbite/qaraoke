@@ -25,7 +25,7 @@ people who want to mix: other players already serve musicians well.
 
 - Selling, streaming, finding or downloading songs
 - Mixing consoles, audio plug-ins and chord editing
-- Required accounts, advertising, or usage statistics
+- Required accounts, advertising, or statistics that leave the computer
 
 ## 2. Words used here
 
@@ -96,6 +96,16 @@ people who want to mix: other players already serve musicians well.
 | F-1 | On first launch the user can sing the demo song at once, or add a folder |
 | F-2 | No question is asked that has a good default |
 
+### When something goes wrong
+
+| Id | Requirement |
+|---|---|
+| D-1 | A log on the computer says which version ran on which system, what went wrong and when. It never grows past 5 MB; the oldest part goes first |
+| D-2 | When our code panics, a problem file keeps the version, the system, the place in the code and a short problem code such as `QK-7F3A`. The same place in the same version gives the same code |
+| D-3 | The next start notices that the last run did not end normally, also when the system, the graphics driver or a power cut ended it, and writes that in the log |
+| D-4 | The log and the problem files never hold a song title, an artist, lyrics, a singer's name, or the name of a file or folder. A song is written as its number in the library |
+| D-5 | When the log cannot be written, singing goes on |
+
 ## 4. Quality targets
 
 These are targets until the first measurements. Measure a release build with a generated library of
@@ -113,6 +123,12 @@ These are targets until the first measurements. Measure a release build with a g
 
 ## 5. Privacy
 
-Nothing leaves the computer. There are no statistics and no crash uploads. A later version may offer
-updates, a phone remote on the home network, and optional sign-in to sync favourites; each can be
-turned off, and singing never depends on them.
+Nothing leaves the computer by itself. There are no usage statistics and no crash uploads. The queue,
+the settings, the log and, in a later version, the history of songs stay on the computer, and the user
+can delete them.
+
+A person can choose to report a problem. They see the whole report first and send it themselves, from
+their own mail program or browser.
+
+A later version may offer updates, a phone remote on the home network, and optional sign-in to sync
+favourites; each can be turned off, and singing never depends on them.

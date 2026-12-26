@@ -94,6 +94,20 @@ rebuilt from the folders; settings cannot, so a damaged database is moved aside,
 
 Search runs on an in-memory copy of the index, so that a key press never waits for the disk.
 
+## Log and problem files
+
+They are plain text in the place the system has for logs: `~/Library/Logs/Qaraoke` on macOS and
+`%LOCALAPPDATA%\Qaraoke\logs` on Windows. SRS D-1 to D-5 say what goes in.
+
+- Only our own crates write to the log. What a dependency logs can hold a path or a text.
+- A panic message is never kept, because it can quote the text that was being read. The place in the
+  code is enough. It is written from the name of the crate, without the folders of the computer that
+  built it.
+- The panic hook also runs in the audio callback and for a panic that is caught. In the callback it
+  only stores the place for another thread to write, and a caught panic does not count as a crash.
+- A small file exists while the app runs and is removed when it closes. Finding it at the start means
+  that the last run did not end normally. This also covers what a panic hook never sees.
+
 ## Tests
 
 | What | How |
@@ -102,6 +116,7 @@ Search runs on an in-memory copy of the index, so that a key press never waits f
 | Player | Render to memory without a device; compare events and timing, not audio bytes |
 | Clock, breaks, countdown | A fake clock |
 | Thai text | A picture or the glyph positions of words such as ที่ น้ำ ผู้ ปิ่น เก็บ ก๋วยเตี๋ยว |
+| Problem files | A second process that panics on purpose, with a song title and lyrics that must not appear in any file |
 | Long play | Two hours in real time before each release, counting dropouts |
 
 ## Packaging

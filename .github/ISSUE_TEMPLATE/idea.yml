@@ -1,0 +1,16 @@
+name: เสนอไอเดีย / Suggest an idea
+description: สิ่งที่อยากให้ Qaraoke ทำได้ / Something you wish Qaraoke could do.
+type: Feature
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: อยากทำอะไร แล้วตอนนี้ติดตรงไหน / What do you want to do, and what stops you now?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: อยากให้เป็นแบบไหน / How should it work?
+    validations:
+      required: false
