@@ -8,8 +8,13 @@ that names the file and the reason.
 Formats 0 and 1 with ticks per quarter note. Tempo changes anywhere in the song must be followed.
 Files timed in frames per second (SMPTE) are refused with a clear message.
 
-A file that ends before the number of tracks in its header is cut off, and refused. What follows the
-last track does not matter.
+A file that stops in the middle of a track is cut off, and refused. Two small mistakes are fine, because
+other players sing such files too:
+
+- Fewer tracks than the header says, when the file ends right after a whole one.
+- A last track that is shorter than it says, when the file ends with its end mark (`FF 2F 00`).
+
+What follows the last track does not matter.
 
 ## KAR (`.kar`)
 
@@ -23,8 +28,9 @@ A MIDI file with lyrics in its text events.
 | starts with `/` | A new line |
 | anything else | A syllable, sung from this tick |
 
-- Lyrics are usually text events on a track called `Words`. Without one, use the lyric events, then
-  the track with the most timed text. Timed means after the first tick, where the comments are.
+- Lyrics are usually text events on a track called `Words`. Without one, use the text events or the
+  lyric events, whichever has more timed text in one track. Lyric events win a tie. Timed means after
+  the first tick, where the comments are.
 - The words come from one track only. When several could have them, the one with the most timed text
   counts, because a song for two singers can hold the same words twice.
 - Some files use lyric events with a carriage return or line feed as the line break. It can also be in
@@ -45,8 +51,9 @@ Lyrics/1/1001.lyr
 Cursor/1/1001.cur
 ```
 
-Folder and file names may differ in case. The file name without its extension is the song code. A part
-beside the `.mid` goes first, then the folder that is parallel to the nearest `Song`.
+Folder and file names may differ in case, unless a name is not valid Unicode. The file name without its
+extension is the song code. A part beside the `.mid` goes first, then the folder that is parallel to the
+nearest `Song`.
 
 **`.lyr`** is text, usually Windows-874: line 1 title, line 2 artist, line 3 musical key, line 4
 blank, then the lyrics. A song without a title uses its code.
@@ -59,10 +66,10 @@ writes the end mark as `0xFFFF`, so that is read too.
 - The number of the line itself is read past. It is not the time of a letter.
 - `tick = value * ticks_per_quarter / 24`. Multiply before dividing: with an integer division first,
   resolutions that 24 does not divide drift.
-- Too few numbers: reuse the last one. When the end mark is missing as well, the file is cut off, and
-  the song is refused.
+- Too few numbers: reuse the last one. When the end mark is missing as well, or more than a quarter of
+  the needed numbers, the file is cut off, and the song is refused.
 - More than a quarter of the numbers left over: the end of the lyrics is missing, and the song is
-  refused. The quarter is our choice and is not checked against real files.
+  refused. Both quarters are our choice and are not checked against real files.
 - A number lower than the one before it: use the one before.
 - Fill a consonant and its marks together, at the time of the last of them.
 

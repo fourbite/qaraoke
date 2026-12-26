@@ -60,8 +60,8 @@ fn the_words_track_goes_first() {
 }
 
 #[test]
-fn without_words_the_lyric_events_go_first() {
-    let text_events: &[Text] = &[(1, TEXT, b"a"), (2, TEXT, b"b"), (3, TEXT, b"c")];
+fn without_words_the_lyric_events_win_a_tie() {
+    let text_events: &[Text] = &[(0, TEXT, b"by me"), (1, TEXT, b"a"), (2, TEXT, b"b")];
     let lyrics: &[Text] = &[(1, LYRIC, b"lyric"), (2, LYRIC, b"s")];
     assert_eq!(text(&[text_events, lyrics]), ["lyrics"]);
 
@@ -70,6 +70,15 @@ fn without_words_the_lyric_events_go_first() {
         let words: &[Text] = &[WORDS, (0, TEXT, b"\\"), (5, TEXT, empty)];
         assert_eq!(text(&[words, text_events, lyrics]), ["lyrics"]);
     }
+}
+
+#[test]
+fn without_words_the_kind_with_more_timed_text_counts() {
+    let words: &[Text] = &[(0, TEXT, b"by me"), (1, TEXT, b"la"), (2, TEXT, b"la")];
+    let stray: &[Text] = &[(1, LYRIC, b"x")];
+    assert_eq!(text(&[stray, words]), ["lala"]);
+    // Also when both are in one track.
+    assert_eq!(text(&[&[words, &[(3, LYRIC, b"x")]].concat()]), ["lala"]);
 }
 
 #[test]
@@ -170,9 +179,16 @@ fn the_caller_can_force_an_encoding() {
 #[test]
 fn a_file_that_is_cut_off_is_refused() {
     let whole = song(QUARTER, &[&[WORDS, (1, TEXT, b"la"), (2, TEXT, b"la")]]);
+    // The first track is the music, and it can be played without the rest.
+    let words_start = whole.windows(4).rposition(|w| w == b"MTrk").unwrap();
     for end in 0..whole.len() {
         let error = read(&whole[..end], None, "").unwrap_err();
-        assert!(matches!(error, Problem::Midi(_)), "{end} bytes: {error}");
+        let is_expected = if end == words_start {
+            error == Problem::NoLyrics
+        } else {
+            matches!(error, Problem::Midi(_))
+        };
+        assert!(is_expected, "{end} bytes: {error}");
     }
 }
 

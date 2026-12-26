@@ -91,13 +91,15 @@ impl<'a> Words<'a> {
 fn find_words<'a>(tracks: &'a [TextTrack]) -> Option<Words<'a>> {
     let is_words = |track: &&TextTrack| track.name.trim_ascii().eq_ignore_ascii_case(b"words");
     let named = tracks.iter().filter(is_words);
-    most_timed(named, TextKind::Text)
-        .or_else(|| most_timed(tracks.iter(), TextKind::Lyric))
-        .or_else(|| {
-            let mut words = most_timed(tracks.iter(), TextKind::Text)?;
+    most_timed(named, TextKind::Text).or_else(|| {
+        let mut texts = most_timed(tracks.iter(), TextKind::Text);
+        if let Some(words) = &mut texts {
             words.syllables.retain(|text| text.tick > 0);
-            Some(words)
-        })
+        }
+        let lyrics = most_timed(tracks.iter(), TextKind::Lyric);
+        // One stray event must not replace the words. The last one wins when both have the same number.
+        texts.into_iter().chain(lyrics).max_by_key(Words::timed)
+    })
 }
 
 fn most_timed<'a>(

@@ -167,22 +167,31 @@ impl<'a> MidiFile<'a> {
     }
 }
 
-/// Whether the file ends before the number of tracks in its header. `midly` plays what is left.
+/// Whether the file stops in the middle of a chunk that is needed. `midly` plays what is left. Some
+/// files have fewer tracks than their header says, and other players sing them.
 fn is_cut_off(mut chunks: &[u8], tracks: usize) -> bool {
     let mut found = 0;
-    while found < tracks {
+    while found < tracks && !chunks.is_empty() {
         let Some((header, rest)) = chunks.split_first_chunk::<8>() else {
             return true;
         };
         let [name @ .., a, b, c, d] = header;
         let length = u32::from_be_bytes([*a, *b, *c, *d]);
         let Some(rest) = usize::try_from(length).ok().and_then(|n| rest.get(n..)) else {
-            return true;
+            return name != b"MTrk" || !ends_with_its_mark(rest);
         };
         found += usize::from(name == b"MTrk");
         chunks = rest;
     }
     false
+}
+
+/// Whether the end mark of a track is the last thing in the file. One before that means that the track
+/// runs over the ones after it.
+fn ends_with_its_mark(track: &[u8]) -> bool {
+    let mark = b"\xFF\x2F\0";
+    let first = track.windows(mark.len()).position(|bytes| bytes == mark);
+    first.is_some_and(|at| at + mark.len() == track.len())
 }
 
 /// Looks at the headers before `midly` does, because it overflows on some frame rates. It reads every
