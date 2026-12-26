@@ -206,7 +206,8 @@ fn fingerprint(files: &[PathBuf], encoding: Option<&str>) -> io::Result<String> 
     Ok(text)
 }
 
-#[cfg(test)]
+// Only Unix lets a test make a name that is not Unicode from bytes.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::song::SongDetails;
@@ -224,7 +225,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_name_that_is_not_unicode_is_skipped() {
         use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
