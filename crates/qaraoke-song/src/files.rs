@@ -142,11 +142,16 @@ fn names_in(folder: &Path) -> Option<impl Iterator<Item = OsString>> {
     Some(entries.flatten().map(|entry| entry.file_name()))
 }
 
-/// Always gives the same one when names differ only in case.
+/// Always gives the same one when names differ only in case. Case means nothing in a name that is not
+/// valid text, and a lossy conversion would make different names the same.
 fn match_name(names: impl Iterator<Item = OsString>, wanted: &OsStr) -> Option<OsString> {
-    let lower = |name: &OsStr| name.to_string_lossy().to_lowercase();
-    let wanted = lower(wanted);
-    names.filter(|name| lower(name) == wanted).min()
+    let lower = |name: &OsStr| name.to_str().map(str::to_lowercase);
+    let wanted_lower = lower(wanted);
+    let is_same = |name: &OsString| match lower(name) {
+        Some(name) => Some(name) == wanted_lower,
+        None => name == wanted,
+    };
+    names.filter(is_same).min()
 }
 
 #[cfg(test)]

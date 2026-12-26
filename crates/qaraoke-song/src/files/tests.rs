@@ -97,6 +97,20 @@ fn matches_names_in_any_case() {
     assert_eq!(find(&["LYRICS"], "Lyrics").unwrap(), "LYRICS");
 }
 
+/// Linux allows such names. They would look the same after a lossy conversion.
+#[cfg(unix)]
+#[test]
+fn names_that_are_not_text_must_be_the_same() {
+    use std::os::unix::ffi::OsStringExt;
+
+    let name = |bytes: &[u8]| OsString::from_vec(bytes.to_vec());
+    let names = [name(b"\xFE.lyr"), name(b"\xFF.lyr")];
+    let find = |wanted: &[u8]| match_name(names.iter().cloned(), &name(wanted));
+    assert_eq!(find(b"\xFF.lyr"), Some(name(b"\xFF.lyr")));
+    assert_eq!(find(b"\xFD.lyr"), None);
+    assert_eq!(find("\u{FFFD}.lyr".as_bytes()), None);
+}
+
 #[test]
 fn lists_folders_to_find_a_name_in_any_case() {
     let folder = Folder::new();
