@@ -153,7 +153,7 @@ impl Line {
     }
 
     /// A place that is not in the text becomes the nearest one that is.
-    pub fn from_utf16(&self, range: &Range<usize>) -> Range<usize> {
+    pub fn in_utf8(&self, range: &Range<usize>) -> Range<usize> {
         from_utf16(&self.text, range)
     }
 }
@@ -291,8 +291,8 @@ mod tests {
         // This old letter takes two units in UTF-16 and four bytes.
         let line = line("ก\u{10380}b|");
         assert_eq!(line.to_utf16(&(3..7)), 1..3);
-        assert_eq!(line.from_utf16(&(1..3)), 3..7);
-        assert_eq!(line.from_utf16(&(2..99)), 7..8);
-        assert_eq!(line.from_utf16(&(3..1)), 7..7);
+        assert_eq!(line.in_utf8(&(1..3)), 3..7);
+        assert_eq!(line.in_utf8(&(2..99)), 7..8);
+        assert_eq!(line.in_utf8(&Range { start: 3, end: 1 }), 7..7);
     }
 }

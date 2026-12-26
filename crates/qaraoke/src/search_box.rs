@@ -213,7 +213,7 @@ impl EntityInputHandler for SearchBox {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<String> {
-        let range = self.line.from_utf16(&range);
+        let range = self.line.in_utf8(&range);
         *adjusted = Some(self.line.to_utf16(&range));
         Some(self.line.text()[range].to_owned())
     }
@@ -248,7 +248,7 @@ impl EntityInputHandler for SearchBox {
     ) {
         self.edit(cx, |line| match range {
             Some(range) => {
-                line.replace(line.from_utf16(&range), text);
+                line.replace(line.in_utf8(&range), text);
             }
             None => line.insert(text),
         });
@@ -263,7 +263,7 @@ impl EntityInputHandler for SearchBox {
         cx: &mut Context<Self>,
     ) {
         self.edit(cx, |line| {
-            let range = range.map(|range| line.from_utf16(&range));
+            let range = range.map(|range| line.in_utf8(&range));
             let new = line.compose(range, text);
             // The selection is given inside the new text.
             if let Some(selected) = selected {
@@ -281,7 +281,7 @@ impl EntityInputHandler for SearchBox {
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
         let (drawn, left) = self.drawn.as_ref()?;
-        let range = self.line.from_utf16(&range);
+        let range = self.line.in_utf8(&range);
         let x = |at| bounds.left() + *left + drawn.x_for_index(at);
         Some(Bounds::from_corners(
             point(x(range.start), bounds.top()),
