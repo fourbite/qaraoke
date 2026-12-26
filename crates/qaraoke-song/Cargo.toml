@@ -12,5 +12,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+encoding_rs.workspace = true
 midly.workspace = true
 unicode-segmentation.workspace = true
+
+[dev-dependencies]
+fastrand.workspace = true

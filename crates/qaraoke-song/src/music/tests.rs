@@ -1,28 +1,7 @@
 use super::*;
+use crate::test_files::file;
 
 const QUARTER: u16 = 480;
-
-/// Bytes of a file with these tracks. Each event has its distance in ticks and its raw bytes.
-fn file(format: u16, division: u16, tracks: &[&[(u32, &[u8])]]) -> Vec<u8> {
-    let mut bytes = b"MThd\0\0\0\x06".to_vec();
-    for number in [format, tracks.len() as u16, division] {
-        bytes.extend(number.to_be_bytes());
-    }
-    for track in tracks {
-        let mut body = Vec::new();
-        for (distance, event) in *track {
-            for shift in [21, 14, 7] {
-                body.push((distance >> shift) as u8 | 0x80);
-            }
-            body.push(*distance as u8 & 0x7F);
-            body.extend(*event);
-        }
-        bytes.extend(b"MTrk");
-        bytes.extend((body.len() as u32).to_be_bytes());
-        bytes.extend(body);
-    }
-    bytes
-}
 
 fn read(tracks: &[&[(u32, &[u8])]]) -> Music {
     Music::from_midi(&file(1, QUARTER, tracks)).unwrap()
@@ -225,10 +204,35 @@ fn broken_files_never_panic() {
 }
 
 #[test]
+fn a_file_without_its_end_is_refused() {
+    let whole = file(1, QUARTER, &[&[NOTE, NOTE_END], &[NOTE, NOTE_END]]);
+    for end in 0..whole.len() {
+        let error = Music::from_midi(&whole[..end]).unwrap_err();
+        // The header takes 14 bytes.
+        let is_expected = if end < 14 {
+            matches!(error, MidiError::NotMidi(_))
+        } else {
+            error == MidiError::CutOff
+        };
+        assert!(is_expected, "{end} bytes: {error}");
+    }
+
+    // Other chunks do not count as tracks, and what follows the last track does not matter.
+    let more = |bytes: &[u8]| {
+        let (header, tracks) = whole.split_at(14);
+        [header, b"XFIH\0\0\0\x02ab", tracks, bytes].concat()
+    };
+    assert_eq!(Music::from_midi(&more(b"\0\0")), Music::from_midi(&whole));
+    let cut = &more(b"")[..whole.len()];
+    assert_eq!(Music::from_midi(cut), Err(MidiError::CutOff));
+}
+
+#[test]
 fn errors_say_what_is_wrong() {
     let errors = [
         (MidiError::TooLarge, "the file is too large for a song"),
         (MidiError::TooLong, "the song is longer than a day"),
+        (MidiError::CutOff, "the end of the file is missing"),
         (
             MidiError::NotMidi("no header"),
             "not a readable MIDI file: no header",

@@ -5,7 +5,7 @@ use std::{fmt, time::Duration};
 use midly::{Format, Header, MetaMessage, MidiMessage, Timing, TrackEventKind, TrackIter};
 
 /// Karaoke songs are under 1 MB. This leaves room and still bounds the memory for the events.
-const MAX_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_BYTES: usize = 4 * 1024 * 1024;
 const MAX_LENGTH: Duration = Duration::from_secs(24 * 60 * 60);
 /// A seek goes through the events in the audio callback, so there cannot be any number of them. Large
 /// songs have some 30,000.
@@ -74,41 +74,7 @@ pub struct Music {
 impl Music {
     /// Reads a Standard MIDI file. What cannot be read inside a track is left out.
     pub fn from_midi(bytes: &[u8]) -> Result<Self, MidiError> {
-        if bytes.len() > MAX_BYTES {
-            return Err(MidiError::TooLarge);
-        }
-        if has_frame_timing(bytes) {
-            return Err(MidiError::FrameTiming);
-        }
-        let (header, tracks) = midly::parse(bytes).map_err(not_midi)?;
-        let ticks_per_quarter = check_header(header)?;
-        let Tracks {
-            mut messages,
-            mut tempos,
-        } = Tracks::read(tracks)?;
-
-        // Both sorts keep the order of the file for events on the same tick.
-        messages.sort_by_key(|(tick, ..)| *tick);
-        tempos.sort_by_key(|(tick, _)| *tick);
-
-        // Some files end long after the music, so the song ends with its last note.
-        let last_note = messages.iter().rposition(|(.., message)| message.is_note());
-        messages.truncate(last_note.ok_or(MidiError::NoNotes)? + 1);
-
-        let tempo = TempoMap::new(ticks_per_quarter, &tempos);
-        let events = messages
-            .into_iter()
-            .map(|(tick, channel, message)| Event {
-                time: tempo.time_at(tick),
-                channel,
-                message,
-            })
-            .collect();
-        let music = Self { events, tempo };
-        if music.duration() > MAX_LENGTH {
-            return Err(MidiError::TooLong);
-        }
-        Ok(music)
+        MidiFile::read(bytes).map(|file| file.music)
     }
 
     pub fn events(&self) -> &[Event] {
@@ -130,6 +96,95 @@ impl Music {
     }
 }
 
+/// A Standard MIDI file with the texts that can hold lyrics.
+pub(crate) struct MidiFile<'a> {
+    pub music: Music,
+    pub texts: Vec<TextTrack<'a>>,
+}
+
+/// The texts of one track, in time order.
+#[derive(Default)]
+pub(crate) struct TextTrack<'a> {
+    pub name: &'a [u8],
+    pub texts: Vec<Text<'a>>,
+    /// Whether the end mark of the track was found. Without it, texts can be missing.
+    pub is_whole: bool,
+}
+
+pub(crate) struct Text<'a> {
+    pub tick: u64,
+    pub kind: TextKind,
+    pub bytes: &'a [u8],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TextKind {
+    Text,
+    Lyric,
+}
+
+impl<'a> MidiFile<'a> {
+    pub fn read(bytes: &'a [u8]) -> Result<Self, MidiError> {
+        if bytes.len() > MAX_BYTES {
+            return Err(MidiError::TooLarge);
+        }
+        if has_frame_timing(bytes) {
+            return Err(MidiError::FrameTiming);
+        }
+        let (header, tracks) = midly::parse(bytes).map_err(not_midi)?;
+        let ticks_per_quarter = check_header(header)?;
+        if is_cut_off(tracks.unread(), tracks.size_hint().0) {
+            return Err(MidiError::CutOff);
+        }
+        let Tracks {
+            mut messages,
+            mut tempos,
+            texts,
+        } = Tracks::read(tracks)?;
+
+        // Both sorts keep the order of the file for events on the same tick.
+        messages.sort_by_key(|(tick, ..)| *tick);
+        tempos.sort_by_key(|(tick, _)| *tick);
+
+        // Some files end long after the music, so the song ends with its last note.
+        let last_note = messages.iter().rposition(|(.., message)| message.is_note());
+        messages.truncate(last_note.ok_or(MidiError::NoNotes)? + 1);
+
+        let tempo = TempoMap::new(ticks_per_quarter, &tempos);
+        let events = messages
+            .into_iter()
+            .map(|(tick, channel, message)| Event {
+                time: tempo.time_at(tick),
+                channel,
+                message,
+            })
+            .collect();
+        let music = Music { events, tempo };
+        if music.duration() > MAX_LENGTH {
+            return Err(MidiError::TooLong);
+        }
+        Ok(Self { music, texts })
+    }
+}
+
+/// Whether the file ends before the number of tracks in its header. `midly` plays what is left.
+fn is_cut_off(mut chunks: &[u8], tracks: usize) -> bool {
+    let mut found = 0;
+    while found < tracks {
+        let Some((header, rest)) = chunks.split_first_chunk::<8>() else {
+            return true;
+        };
+        let [name @ .., a, b, c, d] = header;
+        let length = u32::from_be_bytes([*a, *b, *c, *d]);
+        let Some(rest) = usize::try_from(length).ok().and_then(|n| rest.get(n..)) else {
+            return true;
+        };
+        found += usize::from(name == b"MTrk");
+        chunks = rest;
+    }
+    false
+}
+
 /// Looks at the headers before `midly` does, because it overflows on some frame rates. It reads every
 /// header in the file, so one after the song or in a wrapper counts too.
 fn has_frame_timing(bytes: &[u8]) -> bool {
@@ -149,41 +204,53 @@ fn check_header(header: Header) -> Result<u16, MidiError> {
     }
 }
 
-/// What the player needs from all tracks, each with its tick.
+/// What the player needs from all tracks, each with its tick, and the texts of each track.
 #[derive(Default)]
-struct Tracks {
+struct Tracks<'a> {
     messages: Vec<(u64, Channel, Message)>,
     tempos: Vec<(u64, u32)>,
+    texts: Vec<TextTrack<'a>>,
 }
 
-impl Tracks {
-    fn read(tracks: TrackIter) -> Result<Self, MidiError> {
+impl<'a> Tracks<'a> {
+    fn read(tracks: TrackIter<'a>) -> Result<Self, MidiError> {
         let mut all = Self::default();
         for track in tracks {
+            let mut texts = TextTrack::default();
             let mut tick = 0;
             for event in track.map_err(not_midi)? {
                 let event = event.map_err(not_midi)?;
                 tick += u64::from(event.delta.as_int());
-                all.add(tick, event.kind);
+                match event.kind {
+                    TrackEventKind::Meta(message) => all.add_meta(tick, message, &mut texts),
+                    kind => all.add(tick, kind),
+                }
                 if all.messages.len() > MAX_EVENTS {
                     return Err(MidiError::TooLarge);
                 }
             }
+            all.texts.push(texts);
         }
         Ok(all)
     }
 
     fn add(&mut self, tick: u64, event: TrackEventKind) {
-        match event {
-            TrackEventKind::Midi { channel, message } => {
-                let channel = Channel(channel.as_int());
-                let message = read_message(message);
-                self.messages
-                    .extend(message.map(|message| (tick, channel, message)));
-            }
-            TrackEventKind::Meta(MetaMessage::Tempo(tempo)) => {
-                self.tempos.push((tick, tempo.as_int()));
-            }
+        if let TrackEventKind::Midi { channel, message } = event {
+            let channel = Channel(channel.as_int());
+            let message = read_message(message);
+            self.messages
+                .extend(message.map(|message| (tick, channel, message)));
+        }
+    }
+
+    fn add_meta(&mut self, tick: u64, message: MetaMessage<'a>, track: &mut TextTrack<'a>) {
+        let mut add_text = |kind, bytes| track.texts.push(Text { tick, kind, bytes });
+        match message {
+            MetaMessage::Tempo(tempo) => self.tempos.push((tick, tempo.as_int())),
+            MetaMessage::Text(bytes) => add_text(TextKind::Text, bytes),
+            MetaMessage::Lyric(bytes) => add_text(TextKind::Lyric, bytes),
+            MetaMessage::TrackName(name) => track.name = name,
+            MetaMessage::EndOfTrack => track.is_whole = true,
             _ => {}
         }
     }
@@ -270,6 +337,8 @@ impl TempoMap {
 pub enum MidiError {
     TooLarge,
     TooLong,
+    /// The end of the file is missing.
+    CutOff,
     /// The reason is for a log, not for the singer.
     NotMidi(&'static str),
     /// Timed in film frames instead of beats.
@@ -288,6 +357,7 @@ impl fmt::Display for MidiError {
         f.write_str(match self {
             Self::TooLarge => "the file is too large for a song",
             Self::TooLong => "the song is longer than a day",
+            Self::CutOff => "the end of the file is missing",
             Self::NotMidi(reason) => return write!(f, "not a readable MIDI file: {reason}"),
             Self::FrameTiming => "the file is timed in frames per second, not in beats",
             Self::ManySongs => "the file holds several separate songs",
