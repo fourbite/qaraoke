@@ -50,7 +50,8 @@ Dark only in 0.1. Colours are tokens in one file.
 +--------------------------------------------------------------+
 ```
 
-The cursor is always in the search box. While a song plays, its name and progress stay in a bar at
+The cursor is always in the search box. After a song was chosen, the next letter starts a new search,
+also on the stage. While a song plays, its name and progress stay in a bar at
 the bottom.
 
 ### Stage
@@ -101,6 +102,7 @@ Ctrl takes the place of Cmd.
 | Tab | Between songs and queue | Guide melody on, off |
 | Cmd + Right | Next song | Next song |
 | Cmd + Backspace | Remove from the queue | |
+| Cmd + O | Add a folder | |
 | Esc | Clear the search, then go to the stage | Back to the picker; the song goes on |
 | Cmd + Ctrl + F | Full screen | Full screen |
 | Cmd + , | Settings | Settings |

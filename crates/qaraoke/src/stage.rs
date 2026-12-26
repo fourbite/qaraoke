@@ -10,39 +10,56 @@ use std::time::Duration;
 
 use gpui::{
     App, Bounds, Context, DecorationRun, Hsla, LineLayout, Pixels, Render, Rgba, TextAlign, Window,
-    canvas, div, fill, point, prelude::*, size, transparent_black,
+    canvas, div, fill, point, prelude::*, relative, size, transparent_black,
 };
 use qaraoke_song::LyricLine;
 
-use crate::theme;
+use crate::{player::Place, theme};
 use layout::{Layout, PlacedRow};
 use timing::moment;
 
 /// Diameter of a count-in dot, for one unit of text size. The space between two is the same.
 const DOT: f32 = 0.25;
 
+/// How long the title and the artist show.
+const TITLE_TIME: Duration = Duration::from_secs(5);
+
 pub struct Stage {
+    title: String,
+    artist: Option<String>,
     lyrics: Vec<LyricLine>,
-    clock: Box<dyn Fn() -> Duration>,
+    place: Box<dyn Fn(&mut App) -> Place>,
     layout: Option<Layout>,
 }
 
 impl Stage {
-    /// `clock` gives the position in the song, and is read once for each frame.
-    pub fn new(lyrics: Vec<LyricLine>, clock: impl Fn() -> Duration + 'static) -> Self {
+    /// `place` says where the song is, and is asked once for each frame. When the song stops moving,
+    /// so do the frames, until something else draws the window.
+    pub fn new(
+        title: String,
+        artist: Option<String>,
+        lyrics: Vec<LyricLine>,
+        place: impl Fn(&mut App) -> Place + 'static,
+    ) -> Self {
         Self {
+            title,
+            artist,
             lyrics,
-            clock: Box::new(clock),
+            place: Box::new(place),
             layout: None,
         }
     }
 }
 
 impl Render for Stage {
-    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        window.request_animation_frame();
-
-        let position = (self.clock)();
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Place {
+            position,
+            is_moving,
+        } = (self.place)(cx);
+        if is_moving {
+            window.request_animation_frame();
+        }
         let viewport = window.viewport_size();
         let layout = match self.layout.take() {
             Some(layout) if layout.window == viewport => layout,
@@ -63,7 +80,11 @@ impl Render for Stage {
             )
         });
 
-        div().size_full().bg(theme::background()).child(
+        let screen = div().size_full().relative().bg(theme::background());
+        let screen = screen.when(position < TITLE_TIME, |screen| {
+            screen.child(self.render_title(theme::text_size(viewport)))
+        });
+        screen.child(
             canvas(
                 |_, _, _| (),
                 move |bounds, _, window, cx| {
@@ -79,6 +100,27 @@ impl Render for Stage {
             )
             .size_full(),
         )
+    }
+}
+
+impl Stage {
+    /// At the top, where no lyrics are.
+    fn render_title(&self, text_size: Pixels) -> impl IntoElement + use<> {
+        let artist = self.artist.clone();
+        div()
+            .absolute()
+            .top_0()
+            .w_full()
+            .p(text_size)
+            .text_center()
+            .font_family(theme::FONT)
+            .text_size(text_size)
+            .line_height(relative(theme::LINE_HEIGHT))
+            .text_color(theme::text())
+            .child(div().truncate().child(self.title.clone()))
+            .children(
+                artist.map(|artist| div().truncate().text_color(theme::muted()).child(artist)),
+            )
     }
 }
 

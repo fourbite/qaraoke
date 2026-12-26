@@ -1,15 +1,96 @@
-use gpui::{AppContext, QuitMode};
-use qaraoke::main_window::{self, MainWindow};
+use std::{
+    env,
+    ffi::OsString,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    sync::Arc,
+};
 
-fn main() {
+use gpui::{AppContext, QuitMode};
+use qaraoke::{
+    main_window::{self, MainWindow, Start},
+    player::open_default_speaker,
+};
+
+const USAGE: &str = "usage: qaraoke [--sound-font FILE]";
+
+fn main() -> ExitCode {
+    let Some(sound_font) = sound_font(env::args_os().skip(1)) else {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    };
+    let Some(data_folder) = data_folder() else {
+        eprintln!("there is no home folder to keep the library in");
+        return ExitCode::FAILURE;
+    };
+    let start = Start {
+        data_folder,
+        sound_font,
+        open_speaker: Arc::new(open_default_speaker),
+    };
     gpui_platform::application()
         // One window is the whole app, so closing it ends the app on macOS too.
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx| {
-            let window = main_window::open(cx, |_, cx| cx.new(|_| MainWindow));
+            let window = main_window::open(cx, |window, cx| {
+                cx.new(|cx| MainWindow::new(start, window, cx))
+            });
             // Without its window the app would run on with nothing to see or close.
             cx.spawn(async move |_| window.await.expect("the main window opens"))
                 .detach();
             cx.activate(true);
         });
+    ExitCode::SUCCESS
+}
+
+/// The file after `--sound-font`, if any. Gives `None` for anything else on the command line.
+fn sound_font(args: impl Iterator<Item = OsString>) -> Option<Option<PathBuf>> {
+    match args.collect::<Vec<_>>().as_slice() {
+        [] => Some(None),
+        // It is kept for the next start, which may be in another folder.
+        [name, file] if name == "--sound-font" => std::path::absolute(file).ok().map(Some),
+        _ => None,
+    }
+}
+
+/// The place that the system has for the data of an app.
+fn data_folder() -> Option<PathBuf> {
+    let home = env::home_dir();
+    let in_home = |folder: &str| Some(home.as_deref()?.join(folder));
+    let folder = if cfg!(target_os = "macos") {
+        in_home("Library/Application Support")
+    } else if cfg!(windows) {
+        env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else {
+        in_home(".local/share")
+    };
+    folder
+        .as_deref()
+        .map(|folder: &Path| folder.join("Qaraoke"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Option<Option<PathBuf>> {
+        sound_font(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn takes_a_sound_font_and_nothing_else() {
+        assert_eq!(parse(&[]), Some(None));
+        let file = env::current_dir().unwrap().join("a.sf2");
+        assert_eq!(parse(&["--sound-font", "a.sf2"]), Some(Some(file)));
+        assert_eq!(parse(&["--sound-font"]), None);
+        assert_eq!(parse(&["a.sf2"]), None);
+        assert_eq!(parse(&["--sound-fonts", "a.sf2"]), None);
+    }
+
+    #[test]
+    fn keeps_the_library_in_a_folder_of_its_own() {
+        let folder = data_folder().unwrap();
+        assert!(folder.is_absolute());
+        assert!(folder.ends_with("Qaraoke"));
+    }
 }

@@ -8,8 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{AppContext, QuitMode};
-use qaraoke::{main_window, stage::Stage};
+use gpui::{App, AppContext, QuitMode};
+use qaraoke::{main_window, player::Place, stage::Stage};
 use qaraoke_song::LyricLine;
 
 /// When each line starts and how long one character takes, in milliseconds.
@@ -34,15 +34,18 @@ fn main() {
             let drawn = frames.clone();
             // Stands in for the player, which counts the audio it has played.
             let start = Instant::now();
-            let clock = move || {
+            let place = move |_: &mut App| {
                 drawn.borrow_mut().push(Instant::now());
-                start.elapsed()
+                Place {
+                    position: start.elapsed(),
+                    is_moving: true,
+                }
             };
             let window = main_window::open(cx, move |window, cx| {
                 if full_screen {
                     window.toggle_fullscreen();
                 }
-                cx.new(|_| Stage::new(lyrics, clock))
+                cx.new(|_| Stage::new("เพลงที่แต่งขึ้น".to_owned(), None, lyrics, place))
             });
             cx.spawn(async move |cx| {
                 let window = window.await.expect("the window opens");

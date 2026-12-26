@@ -52,7 +52,13 @@ impl Screen {
         let clock = time.clone();
         let window = cx
             .open_headless_window(size(px(width), px(height)), |_, cx| {
-                cx.new(|_| Stage::new(lyrics, move || clock.get()))
+                cx.new(|_| {
+                    let place = move |_: &mut App| Place {
+                        position: clock.get(),
+                        is_moving: true,
+                    };
+                    Stage::new(String::new(), None, lyrics, place)
+                })
             })
             .unwrap();
         cx.run_until_parked();

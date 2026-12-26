@@ -65,6 +65,10 @@ frame is heard. The output delay is part of that time, when the audio system rep
 interface counts back from there, so it never runs ahead of the audio, and it never moves backwards
 without a jump.
 
+The stage asks for the next frame only while that place can still change: while the song plays, and
+after a pause until the last sound is heard. A new song is at its start until the callback has taken it,
+because the report before that is about the song it replaces.
+
 A wireless speaker still plays old audio for a moment after a change of speed or a pause, so the
 report also holds the stretch of audio before the last change. After a jump, the new place shows at
 once and waits until it is heard.
@@ -97,7 +101,11 @@ waits for a disk. Two threads work behind it:
 What is new comes back in order, and the interface takes it in with `update`. When saving fails, for
 example on a full disk, the app goes on with what is in memory and says so.
 
-The app hands in the reader. A scan asks it which files make up each song. It reads the song only when
+The picker takes in what is new at most ten times a second. Each time it puts the songs in order and
+searches again, which would hold up the keys if it happened for every song of a scan.
+
+The app hands in the reader. It remembers the folders it listed until the next scan starts, because the
+words of a song can be in another folder, with a name that differs in case. A scan asks it which files make up each song. It reads the song only when
 a size, a change time, the list of files or the chosen encoding is not the same as last time.
 
 - **Out of reach is not gone.** A folder that cannot be listed to its end keeps its songs as unavailable,
