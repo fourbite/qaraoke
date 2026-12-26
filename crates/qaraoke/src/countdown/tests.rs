@@ -8,7 +8,13 @@ use jiff::SignedDuration;
 use super::*;
 use crate::off_screen::OffScreenApp;
 
-const WINDOWS: [(f32, f32); 4] = [(960., 600.), (1920., 1080.), (960., 1400.), (2400., 600.)];
+const WINDOWS: [(f32, f32); 5] = [
+    (960., 600.),
+    (1920., 1080.),
+    (960., 1400.),
+    (2400., 600.),
+    (3840., 2160.),
+];
 
 /// The steps in which time passes. Shorter than a second, as the frames of a screen are.
 const STEP: Duration = Duration::from_millis(250);
@@ -53,7 +59,12 @@ impl Screen {
         Self::sized(WINDOWS[0], now)
     }
 
-    fn sized((width, height): (f32, f32), now: Option<ZonedDateTime>) -> Self {
+    fn sized(window: (f32, f32), now: Option<ZonedDateTime>) -> Self {
+        Self::scaled(window, 2., now)
+    }
+
+    /// `scale` is how many pixels of the screen one pixel of the window has along each side.
+    fn scaled((width, height): (f32, f32), scale: f32, now: Option<ZonedDateTime>) -> Self {
         let cx = OffScreenApp::new();
         cx.update(|cx| {
             theme::load_font(cx);
@@ -71,6 +82,10 @@ impl Screen {
         let window = cx
             .open_headless_window(size(px(width), px(height)), |_, cx| cx.new(|_| Below(root)))
             .unwrap();
+        cx.platform()
+            .window(window.into())
+            .unwrap()
+            .simulate_scale_factor_change(scale);
         cx.run_until_parked();
         Self {
             cx,
@@ -301,24 +316,20 @@ fn the_small_time_stays_in_its_corner() {
 #[test]
 fn a_number_fills_the_screen() {
     for window in WINDOWS {
-        for number in [10, 1] {
+        for (number, scale) in [(10, 1.), (10, 2.), (1, 1.), (1, 2.)] {
             let now = new_year_eve(&format!("23:59:{}", 60 - number));
-            let picture = Screen::sized(window, now).picture();
+            let picture = Screen::scaled(window, scale, now).picture();
             assert!(!has(&picture, gpui::rgb(BELOW)));
             let color = bgr(theme::accent());
+            let case = format!("{number} in {window:?} at {scale}");
             let text = ends(&picture, |pixel| pixel == color);
-            let [left, right, top, bottom] = text.unwrap();
-            assert!(left > 0.02 && right < 0.98, "{window:?} {number}: {text:?}");
-            assert!(top > 0.02 && bottom < 0.98, "{window:?} {number}: {text:?}");
-            assert!(
-                (top + bottom - 1.).abs() < 0.1,
-                "{window:?} {number}: {text:?}"
-            );
+            let [left, right, top, bottom] = text.unwrap_or_else(|| panic!("no {case}"));
+            assert!(left > 0.02 && right < 0.98, "{case}: {text:?}");
+            assert!(top > 0.02 && bottom < 0.98, "{case}: {text:?}");
+            assert!((left + right - 1.).abs() < 0.1, "{case}: {text:?}");
+            assert!((top + bottom - 1.).abs() < 0.02, "{case}: {text:?}");
             let is_large = bottom - top > 0.6 || (number == 10 && right - left > 0.7);
-            assert!(
-                is_large || window.1 > window.0,
-                "{window:?} {number}: {text:?}"
-            );
+            assert!(is_large || window.1 > window.0, "{case}: {text:?}");
         }
     }
 }

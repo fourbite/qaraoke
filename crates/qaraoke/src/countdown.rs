@@ -2,6 +2,7 @@
 
 mod fireworks;
 mod moment;
+mod number;
 
 #[cfg(test)]
 mod tests;
@@ -17,6 +18,7 @@ use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
 use crate::{theme, words};
 use fireworks::Fireworks;
 use moment::{Moment, moment};
+use number::number;
 
 type Clock = dyn Fn() -> Option<ZonedDateTime>;
 
@@ -89,7 +91,7 @@ impl Render for Countdown {
         match self.shown {
             None => div(),
             Some(Moment::Small { seconds }) => small(seconds, window),
-            Some(Moment::Number(number)) => full_screen().child(large(number, window)),
+            Some(Moment::Number(left)) => full_screen().child(number(left)),
             Some(Moment::Greeting { year }) => full_screen()
                 .child(self.fireworks.clone())
                 .child(greeting(year, window)),
@@ -125,19 +127,6 @@ fn full_screen() -> Div {
         .justify_center()
         .bg(theme::background())
         .font_family(theme::FONT)
-}
-
-fn large(number: u32, window: Size<Pixels>) -> Div {
-    // As large as the window is high, or less when 10 would be too wide.
-    let text_size = window.height.min(window.width * 0.75);
-    div()
-        // The font leaves room for marks below the line, so a number sits a little high.
-        .pt(text_size * 0.1)
-        .text_size(text_size)
-        // No marks above or below need more.
-        .line_height(relative(1.))
-        .text_color(theme::accent())
-        .child(number.to_string())
 }
 
 fn greeting(year: i16, window: Size<Pixels>) -> Div {

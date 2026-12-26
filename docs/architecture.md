@@ -92,7 +92,8 @@ changed. When the system does not say its time zone, there is no countdown.
 
 `Countdown` is a view that goes on top of any screen. It tells its observers when it changes, and says
 whether a song has to wait at that moment. It does not touch the player itself. The fireworks are a view
-of their own, so that their frames reach nobody else.
+of their own, so that their frames reach nobody else. The last ten numbers are drawn as shapes, because
+Windows does not draw text that large (decision 9).
 
 `cargo run --release -p qaraoke --example new_year -- 23:59:45` shows it as if it were that time.
 

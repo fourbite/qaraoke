@@ -1,0 +1,87 @@
+//! One of the last seconds, as large as the window.
+
+use gpui::{Bounds, PathBuilder, Pixels, Point, canvas, point, prelude::*};
+use ttf_parser::{Face, GlyphId, OutlineBuilder};
+
+use crate::theme;
+
+/// Draws the number in the middle, as a shape and not as text.
+///
+/// Windows gives an empty picture, and no error, for a letter of more than about half a million
+/// pixels. A digit on a television is larger than that. Decision 9 in docs/decisions.md has the sizes.
+pub fn number(number: u32) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            if let Ok(shape) = shape(number, bounds).build() {
+                window.paint_path(shape, theme::accent());
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+fn shape(number: u32, bounds: Bounds<Pixels>) -> PathBuilder {
+    let font = Face::parse(theme::FONT_FILE, 0).expect("the bundled font is a font");
+    let digits: Vec<_> = number
+        .to_string()
+        .chars()
+        .filter_map(|digit| font.glyph_index(digit))
+        .collect();
+    let width = |digit: GlyphId| f32::from(font.glyph_hor_advance(digit).unwrap_or_default());
+
+    // As large as the window is high, or less when 10 would be too wide.
+    let text_size = bounds.size.height.min(bounds.size.width * 0.75);
+    let scale = text_size / f32::from(font.units_per_em());
+    let wide: f32 = digits.iter().copied().map(width).sum();
+    let high = f32::from(font.capital_height().unwrap_or_default());
+    let mut pen = Pen {
+        shape: PathBuilder::fill(),
+        start: bounds.center() + point(scale * (-wide / 2.), scale * (high / 2.)),
+        scale,
+    };
+    for digit in digits {
+        font.outline_glyph(digit, &mut pen);
+        pen.start.x += scale * width(digit);
+    }
+    pen.shape
+}
+
+/// Takes the outline of a digit from the font, where up is more, to the window, where it is less.
+struct Pen {
+    shape: PathBuilder,
+    /// Where the digit starts on its base line.
+    start: Point<Pixels>,
+    /// The size of one unit of the font.
+    scale: Pixels,
+}
+
+impl Pen {
+    fn at(&self, x: f32, y: f32) -> Point<Pixels> {
+        self.start + point(self.scale * x, self.scale * -y)
+    }
+}
+
+impl OutlineBuilder for Pen {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.shape.move_to(self.at(x, y));
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.shape.line_to(self.at(x, y));
+    }
+
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        self.shape.curve_to(self.at(x, y), self.at(x1, y1));
+    }
+
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        self.shape
+            .cubic_bezier_to(self.at(x, y), self.at(x1, y1), self.at(x2, y2));
+    }
+
+    fn close(&mut self) {
+        self.shape.close();
+    }
+}

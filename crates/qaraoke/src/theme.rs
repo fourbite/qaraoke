@@ -7,14 +7,16 @@ use gpui::{App, Rgba, rgb};
 /// The family name inside the bundled font file.
 pub const FONT: &str = "Noto Sans Thai";
 
+/// The bundled font file.
+pub const FONT_FILE: &[u8] = include_bytes!("../assets/fonts/NotoSansThai-Regular.ttf");
+
 /// Line height for one unit of text size. Thai stacks marks above and below.
 pub const LINE_HEIGHT: f32 = 1.5;
 
 /// Makes [`FONT`] available, so that every computer shows the same letters.
 pub fn load_font(cx: &App) {
-    let font = include_bytes!("../assets/fonts/NotoSansThai-Regular.ttf");
     cx.text_system()
-        .add_fonts(vec![Cow::Borrowed(font)])
+        .add_fonts(vec![Cow::Borrowed(FONT_FILE)])
         .expect("the bundled font is a font");
 }
 
