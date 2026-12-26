@@ -102,8 +102,7 @@ pub(crate) struct Player<S> {
     /// In hundredths of a frame of the song at its own speed, so that one frame moves it by the
     /// speed in percent. Whole numbers do not drift.
     position: u64,
-    /// Where the last jump went, and how many there were.
-    jump_target: u64,
+    /// How many times the position moved without playing.
     jumps: u64,
     state: State,
     key: Key,
@@ -137,7 +136,6 @@ impl<S: Synth> Player<S> {
             music: None,
             next: 0,
             position: 0,
-            jump_target: 0,
             jumps: 0,
             state: State::Paused,
             key: Key::default(),
@@ -274,7 +272,6 @@ impl<S: Synth> Player<S> {
     fn seek(&mut self, to: Duration) {
         let end = self.music.as_ref().map_or(Duration::ZERO, |m| m.duration());
         self.position = self.position_at(to.min(end));
-        self.jump_target = self.position;
         self.jumps += 1;
 
         self.synth.reset();
@@ -402,10 +399,6 @@ impl<S: Synth> Player<S> {
 
     pub(crate) fn position(&self) -> Duration {
         self.time_at(self.position)
-    }
-
-    pub(crate) fn jump_target(&self) -> Duration {
-        self.time_at(self.jump_target)
     }
 
     pub(crate) fn jumps(&self) -> u64 {

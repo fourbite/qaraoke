@@ -177,6 +177,33 @@ fn the_clock_follows_what_is_heard_through_every_change() {
 }
 
 #[test]
+fn a_jump_shows_at_once_in_both_directions() {
+    let (mut device, mut controls) = Device::new(ms(200));
+    let song = [(0, &[0x90, 60, 1][..]), (60_000, &[0x80, 60, 0])];
+    controls.send(load(&song)).unwrap();
+    controls
+        .send(Command::Seek(Duration::from_secs(20)))
+        .unwrap();
+    device.play(480);
+    // Paused, so there is no sound that brings it along.
+    assert_eq!(controls.position(device.now), ms(20_000));
+
+    controls.send(Command::Play).unwrap();
+    (0..50).for_each(|_| device.play(480));
+    assert_eq!(controls.position(device.now), ms(20_300));
+
+    for (to, state) in [(5000, Command::Play), (3000, Command::Pause)] {
+        controls.send(state).unwrap();
+        controls.send(Command::Seek(ms(to))).unwrap();
+        device.play(480);
+        assert_eq!(controls.position(device.now), ms(to));
+    }
+    controls.send(Command::Stop).unwrap();
+    device.play(480);
+    assert_eq!(controls.position(device.now), ms(0));
+}
+
+#[test]
 fn the_state_reaches_the_interface() {
     let (mut device, mut controls) = Device::new(ms(0));
     assert_eq!(controls.state(), State::Paused);

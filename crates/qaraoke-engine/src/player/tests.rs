@@ -272,7 +272,6 @@ fn a_seek_gives_every_channel_what_it_would_have_there() {
         assert_eq!(settings(&jumped), settings(&there)[16..], "to {to}");
         assert!(jumped.synth.starts().is_empty());
         assert_eq!(jumped.position(), ms(to));
-        assert_eq!(jumped.jump_target(), ms(to));
         assert_eq!(jumped.state(), State::Playing);
     }
 }

@@ -35,8 +35,7 @@ pub(crate) struct Report {
     /// What came before it. With a slow speaker this is still being heard for a moment after a
     /// change of speed or a pause.
     pub before: Stretch,
-    /// Where the last jump went, and how many there were.
-    pub jump_target: Duration,
+    /// How many times the song went to another place without playing.
     pub jumps: u64,
     pub state: State,
 }
@@ -44,12 +43,11 @@ pub(crate) struct Report {
 impl Report {
     /// The place in the song that is heard at `now`.
     fn heard(&self, now: Duration) -> Duration {
-        let mut position = self.latest.heard(now);
+        let position = self.latest.heard(now);
         if position < self.before.position {
-            position = self.before.heard(now);
+            return self.before.heard(now);
         }
-        // The place of a jump shows at once, and waits for its sound.
-        position.max(self.jump_target)
+        position
     }
 
     fn to_words(self) -> [u64; WORDS] {
@@ -61,7 +59,6 @@ impl Report {
             nanos(self.before.position),
             nanos(self.before.heard_at),
             self.before.speed.percent().into(),
-            nanos(self.jump_target),
             self.jumps,
             self.state as u64,
         ]
@@ -76,14 +73,13 @@ impl Report {
         Self {
             latest: stretch(0),
             before: stretch(3),
-            jump_target: Duration::from_nanos(words[6]),
-            jumps: words[7],
-            state: [State::Paused, State::Playing, State::Ended][words[8] as usize],
+            jumps: words[6],
+            state: [State::Paused, State::Playing, State::Ended][words[7] as usize],
         }
     }
 }
 
-const WORDS: usize = 9;
+const WORDS: usize = 8;
 
 /// The latest report, for one writer and one reader. Neither ever waits for the other.
 #[derive(Default)]
@@ -172,7 +168,6 @@ mod tests {
         Report {
             latest: stretch(10_000, 1000, 50),
             before: stretch(0, 0, 100),
-            jump_target: ms(0),
             jumps: 1,
             state: State::Playing,
         }
@@ -216,8 +211,7 @@ mod tests {
 
         writer.write(Report {
             latest: stretch(3010, 1200, 50),
-            before: stretch(3000, 1000, 50),
-            jump_target: ms(3000),
+            before: stretch(3000, 0, 50),
             jumps: 2,
             ..report()
         });
@@ -244,7 +238,6 @@ mod tests {
         let same = |n: u64| Report {
             latest: stretch(n, n, 100),
             before: stretch(n, n, 100),
-            jump_target: ms(n),
             jumps: n,
             state: State::Playing,
         };
@@ -268,7 +261,6 @@ mod tests {
             let report = Report {
                 latest: stretch(1, 2, 50),
                 before: stretch(3, 4, 150),
-                jump_target: ms(5),
                 jumps: 6,
                 state,
             };

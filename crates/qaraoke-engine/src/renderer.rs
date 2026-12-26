@@ -52,6 +52,7 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
         latest: Stretch::default(),
         before: Stretch::default(),
         has_moved: false,
+        jumps: 0,
         left: [0.0; CHUNK],
         right: [0.0; CHUNK],
     };
@@ -73,6 +74,8 @@ struct Ends<S> {
     before: Stretch,
     /// Whether the song moved in the buffer before.
     has_moved: bool,
+    /// The jumps of the player that the stretches know about.
+    jumps: u64,
     left: [f32; CHUNK],
     right: [f32; CHUNK],
 }
@@ -88,6 +91,17 @@ impl<S: Synth> Ends<S> {
         }
 
         let start = self.player.position();
+        if self.jumps != self.player.jumps() {
+            self.jumps = self.player.jumps();
+            // The new place shows at once, and waits for its sound.
+            self.latest = Stretch {
+                position: start,
+                heard_at: Duration::ZERO,
+                speed: self.player.speed(),
+            };
+            self.before = self.latest;
+            self.has_moved = false;
+        }
         let channels = usize::from(channels.max(1));
         let mut done: u64 = 0;
         // Up to the last frame in which the song moved.
@@ -113,8 +127,7 @@ impl<S: Synth> Ends<S> {
         self.reports.write(Report {
             latest: self.latest,
             before: self.before,
-            jump_target: self.player.jump_target(),
-            jumps: self.player.jumps(),
+            jumps: self.jumps,
             state: self.player.state(),
         });
     }
