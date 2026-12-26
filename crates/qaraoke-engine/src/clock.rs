@@ -249,6 +249,7 @@ mod tests {
             state: State::Playing,
         };
         writer.write(same(1));
+        assert_eq!(clock.report(), same(1));
         std::thread::scope(|scope| {
             scope.spawn(move || (2..200_000).for_each(|n| writer.write(same(n))));
             let mut last = 0;

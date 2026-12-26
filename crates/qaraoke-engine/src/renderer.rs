@@ -3,7 +3,6 @@
 use std::{fmt, time::Duration};
 
 use crate::music::Music;
-use cpal::{FromSample, Sample};
 use rtrb::{Consumer, Producer, RingBuffer};
 use rustysynth::SynthesizerError;
 
@@ -33,12 +32,7 @@ pub struct Renderer(Ends<Sounds>);
 impl Renderer {
     /// Fills `samples`, which holds `channels` samples for each frame. `heard_at` is when its first
     /// frame is heard.
-    pub fn render<T: Sample + FromSample<f32>>(
-        &mut self,
-        samples: &mut [T],
-        channels: u16,
-        heard_at: Duration,
-    ) {
+    pub fn render(&mut self, samples: &mut [f32], channels: u16, heard_at: Duration) {
         self.0.render(samples, channels, heard_at);
     }
 }
@@ -84,19 +78,12 @@ struct Ends<S> {
 }
 
 impl<S: Synth> Ends<S> {
-    fn render<T: Sample + FromSample<f32>>(
-        &mut self,
-        samples: &mut [T],
-        channels: u16,
-        heard_at: Duration,
-    ) {
+    fn render(&mut self, samples: &mut [f32], channels: u16, heard_at: Duration) {
         while let Ok(command) = self.commands.pop() {
             if let Some(old) = self.player.apply(command) {
                 // Freeing memory here could make the sound stop. The queue has room, and if it ever
                 // did not, a lost song costs less than a dropout.
-                if let Err(rtrb::PushError::Full(old)) = self.old.push(old) {
-                    std::mem::forget(old);
-                }
+                let _ = self.old.push(old).map_err(std::mem::forget);
             }
         }
 
@@ -150,15 +137,12 @@ impl<S: Synth> Ends<S> {
 }
 
 /// Left and right go to the first two speakers. One speaker gets both.
-fn write_frame<T: Sample + FromSample<f32>>(frame: &mut [T], left: f32, right: f32) {
-    match frame {
-        [only] => *only = T::from_sample((left + right) / 2.0),
-        [first, second, rest @ ..] => {
-            *first = T::from_sample(left);
-            *second = T::from_sample(right);
-            rest.fill(T::EQUILIBRIUM);
-        }
-        [] => {}
+fn write_frame(frame: &mut [f32], left: f32, right: f32) {
+    if let [first, second, rest @ ..] = frame {
+        (*first, *second) = (left, right);
+        rest.fill(0.0);
+    } else {
+        frame.fill((left + right) / 2.0);
     }
 }
 

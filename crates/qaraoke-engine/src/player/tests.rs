@@ -1,5 +1,5 @@
 use super::*;
-use crate::midi::midi;
+use crate::sounds::midi;
 
 /// With this rate, one frame at the song's own speed is one millisecond and one tick.
 const RATE: u32 = 1000;

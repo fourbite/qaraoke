@@ -1,8 +1,8 @@
 use super::*;
 use crate::{
-    midi::midi,
     music::{Channel, Message},
     player::Speed,
+    sounds::midi,
 };
 
 const RATE: u32 = 48_000;
@@ -200,6 +200,7 @@ fn old_songs_come_back_and_commands_can_run_out() {
         controls.send(song()).unwrap();
     }
     assert_eq!(controls.send(Command::Play), Err(Busy));
+    assert!(Busy.to_string().contains("stopped taking commands"));
     device.play(1);
     // The first one replaced nothing, and the last one is still loaded.
     assert_eq!(controls.old.slots(), COMMANDS - 1);
@@ -211,19 +212,17 @@ fn old_songs_come_back_and_commands_can_run_out() {
 
 #[test]
 fn sound_goes_to_the_first_two_speakers() {
-    fn render<T: Sample + FromSample<f32>>(channels: u16, samples: usize, fill: T) -> Vec<T> {
+    let render = |channels: u16, samples: usize| {
         let (mut ends, _controls) = connect_synth(Notes::default(), RATE);
-        let mut buffer = vec![fill; samples];
+        let mut buffer = vec![9.0; samples];
         ends.render(&mut buffer, channels, Duration::ZERO);
         buffer
-    }
-    assert_eq!(render(1, 2, 9.0f32), [0.75, 0.75]);
-    assert_eq!(render(2, 4, 9.0f32), [1.0, 0.5, 1.0, 0.5]);
-    assert_eq!(render(4, 4, 9.0f32), [1.0, 0.5, 0.0, 0.0]);
-    assert_eq!(render(2, 2, 9i16), [i16::MAX, 16_384]);
-    assert_eq!(render(3, 3, 9u16)[2], 32_768);
+    };
+    assert_eq!(render(1, 2), [0.75, 0.75]);
+    assert_eq!(render(2, 4), [1.0, 0.5, 1.0, 0.5]);
+    assert_eq!(render(4, 4), [1.0, 0.5, 0.0, 0.0]);
 
     // Longer than the buffers inside.
-    let long = render(2, CHUNK * 5, 9.0f32);
+    let long = render(2, CHUNK * 5);
     assert!(long.chunks(2).all(|frame| frame == [1.0, 0.5]));
 }

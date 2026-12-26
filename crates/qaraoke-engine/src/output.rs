@@ -11,7 +11,7 @@ use std::{
 };
 
 use cpal::{
-    Device, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig, StreamInstant,
+    Device, ErrorKind, Stream, StreamConfig, StreamInstant,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 use rustysynth::SynthesizerError;
@@ -36,14 +36,7 @@ impl Output {
         let (renderer, controls) = connect(sound_font, config.sample_rate())?;
 
         let is_lost = Arc::new(AtomicBool::new(false));
-        let build = match config.sample_format() {
-            SampleFormat::F32 => build_stream::<f32>,
-            SampleFormat::I16 => build_stream::<i16>,
-            SampleFormat::I32 => build_stream::<i32>,
-            SampleFormat::U16 => build_stream::<u16>,
-            other => return Err(OutputError::SampleFormat(other.to_string())),
-        };
-        let stream = build(&device, config.into(), renderer, &is_lost)?;
+        let stream = build_stream(&device, config.into(), renderer, &is_lost)?;
         stream.play()?;
         Ok((Self { stream, is_lost }, controls))
     }
@@ -59,7 +52,7 @@ impl Output {
     }
 }
 
-fn build_stream<T: SizedSample + FromSample<f32>>(
+fn build_stream(
     device: &Device,
     config: StreamConfig,
     mut renderer: Renderer,
@@ -68,26 +61,27 @@ fn build_stream<T: SizedSample + FromSample<f32>>(
     let (has_failed, has_ended) = (Arc::clone(is_lost), Arc::clone(is_lost));
     device.build_output_stream(
         config,
-        move |samples: &mut [T], info| {
-            if has_failed.load(Ordering::Relaxed) {
-                return samples.fill(T::EQUILIBRIUM);
-            }
+        move |samples: &mut [f32], info| {
             let heard_at = since_start(info.timestamp().playback);
-            // Our code does not panic, but a strange SoundFont can still make the synthesizer do
-            // it. The party goes on: silence, and the interface can open the output again.
-            let render = || renderer.render(samples, config.channels, heard_at);
-            if catch_unwind(AssertUnwindSafe(render)).is_err() {
-                has_failed.store(true, Ordering::Relaxed);
-                samples.fill(T::EQUILIBRIUM);
-            }
+            fill(samples, &has_failed, |samples| {
+                renderer.render(samples, config.channels, heard_at);
+            });
         },
         move |error| {
-            if ends_stream(error.kind()) {
-                has_ended.store(true, Ordering::Relaxed);
-            }
+            has_ended.fetch_or(ends_stream(error.kind()), Ordering::Relaxed);
         },
         None,
     )
+}
+
+/// Our code does not panic, and notes that make the synthesizer panic are left out. If one is missed,
+/// the party goes on: silence, and the interface can open the output again.
+fn fill(samples: &mut [f32], is_lost: &AtomicBool, render: impl FnOnce(&mut [f32])) {
+    let render = AssertUnwindSafe(|| render(samples));
+    if is_lost.load(Ordering::Relaxed) || catch_unwind(render).is_err() {
+        is_lost.store(true, Ordering::Relaxed);
+        samples.fill(0.0);
+    }
 }
 
 /// The other kinds are notes about a stream that plays on.
@@ -106,8 +100,6 @@ fn since_start(instant: StreamInstant) -> Duration {
 pub enum OutputError {
     NoDevice,
     Device(cpal::Error),
-    /// The device works with samples of a kind we do not write.
-    SampleFormat(String),
     /// The device works at a rate the synthesizer cannot follow.
     Synthesizer(SynthesizerError),
 }
@@ -129,10 +121,91 @@ impl fmt::Display for OutputError {
         match self {
             Self::NoDevice => f.write_str("there is no audio device"),
             Self::Device(error) => write!(f, "the audio device does not work: {error}"),
-            Self::SampleFormat(format) => write!(f, "the audio device wants {format} samples"),
             Self::Synthesizer(error) => write!(f, "the synthesizer cannot start: {error}"),
         }
     }
 }
 
 impl std::error::Error for OutputError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Command, Music, State,
+        sounds::{midi, sound_font_bytes},
+    };
+
+    #[test]
+    fn a_panic_becomes_silence_and_a_lost_output() {
+        let is_lost = AtomicBool::new(false);
+        let mut samples = [9.0; 4];
+        fill(&mut samples, &is_lost, |samples| samples.fill(0.5));
+        assert_eq!(samples, [0.5; 4]);
+        assert!(!is_lost.load(Ordering::Relaxed));
+
+        fill(&mut samples, &is_lost, |_| panic!("made by the test"));
+        assert_eq!(samples, [0.0; 4]);
+        assert!(is_lost.load(Ordering::Relaxed));
+
+        // What panicked is not asked again.
+        fill(&mut samples, &is_lost, |samples| samples.fill(0.5));
+        assert_eq!(samples, [0.0; 4]);
+    }
+
+    #[test]
+    fn only_some_errors_end_the_sound() {
+        assert!(ends_stream(ErrorKind::DeviceNotAvailable));
+        assert!(ends_stream(ErrorKind::StreamInvalidated));
+        assert!(!ends_stream(ErrorKind::DeviceChanged));
+        assert!(!ends_stream(ErrorKind::Xrun));
+        assert!(!ends_stream(ErrorKind::RealtimeDenied));
+    }
+
+    #[test]
+    fn errors_say_what_is_wrong() {
+        let device = cpal::Error::from(ErrorKind::DeviceBusy);
+        let errors = [
+            (OutputError::NoDevice, "there is no audio device"),
+            (device.into(), "the audio device does not work: "),
+            (
+                SynthesizerError::SampleRateOutOfRange(8000).into(),
+                "the synthesizer cannot start: ",
+            ),
+        ];
+        for (error, text) in errors {
+            assert!(error.to_string().starts_with(text), "{error}");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs an audio device: run it by hand with --ignored"]
+    fn plays_through_the_default_device() {
+        let bytes = sound_font_bytes();
+        let sound_font = SoundFont::read(&bytes[..]).unwrap();
+        let (output, mut controls) = Output::open_default(&sound_font).unwrap();
+        // As quiet as it gets.
+        let song = midi(&[(0, &[0x90, 60, 1]), (500, &[0x80, 60, 0])]);
+        let music = Music::from_midi(&song).unwrap();
+        let music_length = music.duration();
+        controls.send(Command::Load(Box::new(music))).unwrap();
+        controls.send(Command::Play).unwrap();
+
+        let mut last = Duration::ZERO;
+        let mut places = 0;
+        for _ in 0..500 {
+            std::thread::sleep(Duration::from_millis(10));
+            let position = controls.position(output.now());
+            assert!(position >= last);
+            places += usize::from(position > last);
+            last = position;
+            if controls.state() == State::Ended && last == music_length {
+                break;
+            }
+        }
+        assert_eq!(last, music_length);
+        assert!(places > 10, "only {places} places on the way");
+        assert_eq!(controls.state(), State::Ended);
+        assert!(!output.is_lost());
+    }
+}

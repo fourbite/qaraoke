@@ -4,7 +4,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::{RATE, midi, sound_font, sound_font_bytes};
+use common::{RATE, midi, sound_font_bytes};
 use qaraoke_engine::{
     Channel, Command, Controls, Key, Music, Renderer, SoundFont, SoundFontError, Speed, connect,
 };
@@ -17,7 +17,8 @@ struct Band {
 impl Band {
     /// Plays a song from its start.
     fn play(events: &[(u32, &[u8])]) -> Self {
-        let (renderer, controls) = connect(&sound_font(), RATE).unwrap();
+        let (renderer, controls) =
+            connect(&SoundFont::read(&sound_font_bytes()[..]).unwrap(), RATE).unwrap();
         let mut band = Self { renderer, controls };
         let music = Music::from_midi(&midi(events)).unwrap();
         band.send(Command::Load(Box::new(music)));
@@ -200,6 +201,48 @@ fn a_broken_sound_font_gives_an_error() {
 
 #[test]
 fn a_rate_the_synthesizer_cannot_follow_gives_an_error() {
-    assert!(connect(&sound_font(), 8000).is_err());
-    assert!(connect(&sound_font(), u32::MAX).is_err());
+    assert!(connect(&SoundFont::read(&sound_font_bytes()[..]).unwrap(), 8000).is_err());
+    assert!(connect(&SoundFont::read(&sound_font_bytes()[..]).unwrap(), u32::MAX).is_err());
+}
+
+#[test]
+fn sound_font_errors_say_what_is_wrong() {
+    let file = SoundFont::open("no such file.sf2".as_ref()).err().unwrap();
+    let start = "the SoundFont cannot be opened: ";
+    assert!(file.to_string().starts_with(start), "{file}");
+    let broken = SoundFont::read(&b""[..]).err().unwrap();
+    let start = "not a usable SoundFont: ";
+    assert!(broken.to_string().starts_with(start), "{broken}");
+}
+
+#[test]
+fn a_damaged_sound_font_never_breaks_the_player() {
+    let whole = sound_font_bytes();
+    // The settings of the instruments are at the end, after the samples.
+    let settings = whole.len() - 760;
+    let song: [(u32, &[u8]); 4] = [
+        (0, &[0x90, 60, 100]),
+        (0, &[0x90, 127, 100]),
+        (0, &[0x99, 38, 100]),
+        (30, &[0x80, 60, 0]),
+    ];
+    let music = Music::from_midi(&midi(&song)).unwrap();
+    let mut playable = 0;
+    for at in (0..64).chain(settings..whole.len()) {
+        for value in [0, 0x7F, 0xFF] {
+            let mut bytes = whole.clone();
+            bytes[at] = value;
+            let Ok(font) = SoundFont::read(&bytes[..]) else {
+                continue;
+            };
+            playable += 1;
+            let (mut renderer, mut controls) = connect(&font, RATE).unwrap();
+            controls
+                .send(Command::Load(Box::new(music.clone())))
+                .unwrap();
+            controls.send(Command::Play).unwrap();
+            renderer.render(&mut [0.0; 2 * 256], 2, Duration::ZERO);
+        }
+    }
+    assert!(playable > 500, "only {playable} could be played");
 }

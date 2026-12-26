@@ -31,8 +31,7 @@ impl SoundFont {
         // The reader of RustySynth panics on some broken files. Nothing of it is used after that.
         let read = AssertUnwindSafe(|| rustysynth::SoundFont::new(&mut reader));
         match catch_unwind(read) {
-            Ok(Ok(font)) if !font.get_presets().is_empty() => Ok(Self(Arc::new(font))),
-            Ok(Ok(_)) => Err(SoundFontError::Broken("it has no instruments".into())),
+            Ok(Ok(font)) => Ok(Self(Arc::new(font))),
             Ok(Err(error)) => Err(SoundFontError::Broken(error.to_string())),
             Err(_) => Err(SoundFontError::Broken("it cannot be read".into())),
         }

@@ -156,12 +156,7 @@ impl<S: Synth> Player<S> {
                 self.state = State::Paused;
                 self.seek(Duration::ZERO);
             }
-            Command::Seek(to) => {
-                if self.state == State::Ended {
-                    self.state = State::Paused;
-                }
-                self.seek(to);
-            }
+            Command::Seek(to) => self.seek_by_hand(to),
             Command::Key(key) => self.key = key,
             Command::Speed(speed) => self.speed = speed,
             Command::Mute(channel, is_muted) => self.mute(channel, is_muted),
@@ -264,6 +259,14 @@ impl<S: Synth> Player<S> {
             value,
         };
         self.synth.send(channel, hold);
+    }
+
+    /// After the end, the song waits at the new place.
+    fn seek_by_hand(&mut self, to: Duration) {
+        if self.state == State::Ended {
+            self.state = State::Paused;
+        }
+        self.seek(to);
     }
 
     /// Jumps without playing what is in between. Every channel gets the instrument, controllers and

@@ -1,12 +1,13 @@
 use super::*;
-use crate::midi::midi;
+use crate::sounds::midi;
 
 /// Start, length and note.
 type Played = (u32, u32, u8);
 
 /// Reads the notes of each channel as a song.
 fn song(channels: &[(u8, &[Played])]) -> Music {
-    let mut bytes = Vec::new();
+    // Neither a setting nor an end without a start is a note.
+    let mut bytes = vec![(0, [0xB3, 7, 100]), (0, [0x83, 1, 0])];
     for (number, notes) in channels {
         for (start, length, note) in *notes {
             bytes.push((*start, [0x90 + number - 1, *note, 100]));

@@ -2,7 +2,7 @@
 
 use std::{fmt, time::Duration};
 
-use midly::{Format, MetaMessage, MidiMessage, Timing, TrackEventKind};
+use midly::{Format, Header, MetaMessage, MidiMessage, Timing, TrackEventKind, TrackIter};
 
 /// Karaoke songs are under 1 MB. This leaves room and still bounds the memory for the events.
 const MAX_BYTES: usize = 4 * 1024 * 1024;
@@ -81,37 +81,11 @@ impl Music {
             return Err(MidiError::FrameTiming);
         }
         let (header, tracks) = midly::parse(bytes).map_err(not_midi)?;
-        if header.format == Format::Sequential {
-            return Err(MidiError::ManySongs);
-        }
-        let ticks_per_quarter = match header.timing {
-            Timing::Metrical(ticks) if ticks.as_int() > 0 => ticks.as_int(),
-            _ => return Err(MidiError::FrameTiming),
-        };
-
-        let mut messages = Vec::new();
-        let mut tempos = Vec::new();
-        for track in tracks {
-            let mut tick = 0;
-            for event in track.map_err(not_midi)? {
-                let event = event.map_err(not_midi)?;
-                tick += u64::from(event.delta.as_int());
-                match event.kind {
-                    TrackEventKind::Midi { channel, message } => {
-                        if let Some(message) = read_message(message) {
-                            messages.push((tick, Channel(channel.as_int()), message));
-                            if messages.len() > MAX_EVENTS {
-                                return Err(MidiError::TooLarge);
-                            }
-                        }
-                    }
-                    TrackEventKind::Meta(MetaMessage::Tempo(tempo)) => {
-                        tempos.push((tick, tempo.as_int()));
-                    }
-                    _ => {}
-                }
-            }
-        }
+        let ticks_per_quarter = check_header(header)?;
+        let Tracks {
+            mut messages,
+            mut tempos,
+        } = Tracks::read(tracks)?;
 
         // Both sorts keep the order of the file for events on the same tick.
         messages.sort_by_key(|(tick, ..)| *tick);
@@ -130,7 +104,6 @@ impl Music {
                 message,
             })
             .collect();
-
         let music = Self { events, tempo };
         if music.duration() > MAX_LENGTH {
             return Err(MidiError::TooLong);
@@ -162,6 +135,57 @@ fn has_frame_timing(bytes: &[u8]) -> bool {
     let header = bytes.windows(4).position(|name| name == b"MThd");
     let division = header.and_then(|at| bytes.get(at + 12));
     division.is_some_and(|division| division & 0x80 != 0)
+}
+
+/// Gives the ticks in a quarter note.
+fn check_header(header: Header) -> Result<u16, MidiError> {
+    if header.format == Format::Sequential {
+        return Err(MidiError::ManySongs);
+    }
+    match header.timing {
+        Timing::Metrical(ticks) if ticks.as_int() > 0 => Ok(ticks.as_int()),
+        _ => Err(MidiError::FrameTiming),
+    }
+}
+
+/// What the player needs from all tracks, each with its tick.
+#[derive(Default)]
+struct Tracks {
+    messages: Vec<(u64, Channel, Message)>,
+    tempos: Vec<(u64, u32)>,
+}
+
+impl Tracks {
+    fn read(tracks: TrackIter) -> Result<Self, MidiError> {
+        let mut all = Self::default();
+        for track in tracks {
+            let mut tick = 0;
+            for event in track.map_err(not_midi)? {
+                let event = event.map_err(not_midi)?;
+                tick += u64::from(event.delta.as_int());
+                all.add(tick, event.kind);
+                if all.messages.len() > MAX_EVENTS {
+                    return Err(MidiError::TooLarge);
+                }
+            }
+        }
+        Ok(all)
+    }
+
+    fn add(&mut self, tick: u64, event: TrackEventKind) {
+        match event {
+            TrackEventKind::Midi { channel, message } => {
+                let channel = Channel(channel.as_int());
+                let message = read_message(message);
+                self.messages
+                    .extend(message.map(|message| (tick, channel, message)));
+            }
+            TrackEventKind::Meta(MetaMessage::Tempo(tempo)) => {
+                self.tempos.push((tick, tempo.as_int()));
+            }
+            _ => {}
+        }
+    }
 }
 
 fn read_message(message: MidiMessage) -> Option<Message> {

@@ -18,6 +18,8 @@ pub use player::{Command, Key, Speed, State};
 pub use renderer::{Busy, Controls, Renderer, connect};
 pub use sound_font::{SoundFont, SoundFontError};
 
+/// The tests of the crate and the ones in `tests` share the songs and sounds they make.
 #[cfg(test)]
-#[path = "../tests/common/midi.rs"]
-mod midi;
+#[path = "../tests/common/mod.rs"]
+#[allow(dead_code)]
+mod sounds;

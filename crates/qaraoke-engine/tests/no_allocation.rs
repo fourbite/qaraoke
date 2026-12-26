@@ -8,8 +8,8 @@ use std::{
     time::Duration,
 };
 
-use common::{RATE, midi, sound_font};
-use qaraoke_engine::{Channel, Command, Key, Music, Speed, State, connect};
+use common::{RATE, midi, sound_font_bytes};
+use qaraoke_engine::{Channel, Command, Key, Music, SoundFont, Speed, State, connect};
 
 /// The memory of the system, with a count of what each thread asks of it.
 struct Counting;
@@ -74,7 +74,8 @@ fn busy_song() -> Box<Music> {
 fn the_callback_neither_allocates_nor_frees() {
     assert_eq!(calls(|| drop(std::hint::black_box(Box::new(1)))), 2);
 
-    let (mut renderer, mut controls) = connect(&sound_font(), RATE).unwrap();
+    let (mut renderer, mut controls) =
+        connect(&SoundFont::read(&sound_font_bytes()[..]).unwrap(), RATE).unwrap();
     let melody = Channel::from_number(1).unwrap();
     let commands = [
         Command::Play,

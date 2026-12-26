@@ -204,9 +204,24 @@ fn broken_files_never_panic() {
 
 #[test]
 fn errors_say_what_is_wrong() {
-    assert_eq!(MidiError::NoNotes.to_string(), "the file has no notes");
-    assert_eq!(
-        MidiError::NotMidi("no header").to_string(),
-        "not a readable MIDI file: no header"
-    );
+    let errors = [
+        (MidiError::TooLarge, "the file is too large for a song"),
+        (MidiError::TooLong, "the song is longer than a day"),
+        (
+            MidiError::NotMidi("no header"),
+            "not a readable MIDI file: no header",
+        ),
+        (
+            MidiError::FrameTiming,
+            "the file is timed in frames per second, not in beats",
+        ),
+        (
+            MidiError::ManySongs,
+            "the file holds several separate songs",
+        ),
+        (MidiError::NoNotes, "the file has no notes"),
+    ];
+    for (error, text) in errors {
+        assert_eq!(error.to_string(), text);
+    }
 }
