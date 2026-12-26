@@ -219,6 +219,10 @@ mod tests {
         assert_eq!(line.text().len(), LONGEST);
         line.insert("ก");
         assert_eq!(line.text().len(), LONGEST);
+        // What is replaced makes room.
+        line.select(0..2);
+        line.insert("cde");
+        assert!(line.text().starts_with("cdก"), "{}", line.text());
     }
 
     #[test]
@@ -228,6 +232,7 @@ mod tests {
         assert_eq!(go("ที่|น้ำ", Move::Left), "|ที่น้ำ");
         assert_eq!(go("|ที่น้ำ", Move::Left), "|ที่น้ำ");
         assert_eq!(go("|ที่น้ำ", Move::Right), "ที่|น้ำ");
+        assert_eq!(go("ที่|น้ำ", Move::Right), "ที่น้ำ|");
         assert_eq!(go("ที่น้ำ|", Move::Right), "ที่น้ำ|");
         assert_eq!(go("a|b", Move::Start), "|ab");
         assert_eq!(go("a|b", Move::End), "ab|");
@@ -239,6 +244,10 @@ mod tests {
         line.go(Move::Left, true);
         line.go(Move::Left, true);
         assert_eq!(shown(&line), "|ab|cd");
+        assert!(line.is_reversed());
+        line.go(Move::End, false);
+        assert!(!line.is_reversed());
+        line.select(Range { start: 2, end: 0 });
         assert!(line.is_reversed());
         line.go(Move::Right, true);
         assert_eq!(shown(&line), "a|b|cd");
