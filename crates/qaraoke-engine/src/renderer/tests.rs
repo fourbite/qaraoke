@@ -177,6 +177,17 @@ fn the_clock_follows_what_is_heard_through_every_change() {
 }
 
 #[test]
+fn the_clock_moves_with_buffers_of_a_single_frame() {
+    let (mut device, mut controls) = Device::new(ms(100));
+    let song = [(0, &[0x90, 60, 1][..]), (60_000, &[0x80, 60, 0])];
+    controls.send(load(&song)).unwrap();
+    controls.send(Command::Play).unwrap();
+    (0..4800).for_each(|_| device.play(1));
+    device.now += ms(50);
+    assert_eq!(controls.position(device.now).as_millis(), 50);
+}
+
+#[test]
 fn a_jump_shows_at_once_in_both_directions() {
     let (mut device, mut controls) = Device::new(ms(200));
     let song = [(0, &[0x90, 60, 1][..]), (60_000, &[0x80, 60, 0])];
@@ -246,6 +257,7 @@ fn sound_goes_to_the_first_two_speakers() {
         buffer
     };
     assert_eq!(render(1, 2), [0.75, 0.75]);
+    assert_eq!(render(0, 2), [0.75, 0.75]);
     assert_eq!(render(2, 4), [1.0, 0.5, 1.0, 0.5]);
     assert_eq!(render(4, 4), [1.0, 0.5, 0.0, 0.0]);
 

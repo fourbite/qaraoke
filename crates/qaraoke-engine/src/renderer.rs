@@ -100,23 +100,17 @@ impl<S: Synth> Ends<S> {
                 speed: self.player.speed(),
             };
             self.before = self.latest;
-            self.has_moved = false;
         }
         let channels = usize::from(channels.max(1));
-        let mut done: u64 = 0;
-        // Up to the last frame in which the song moved.
+        // The song starts to move with a buffer, so these are always the first frames.
         let mut moved: u64 = 0;
         for part in samples.chunks_mut(CHUNK * channels) {
             let frames = part.len().div_ceil(channels);
             let (left, right) = (&mut self.left[..frames], &mut self.right[..frames]);
-            let moved_here = self.player.render(left, right) as u64;
+            moved += self.player.render(left, right) as u64;
             for ((frame, left), right) in part.chunks_mut(channels).zip(left).zip(right) {
                 write_frame(frame, *left, *right);
             }
-            if moved_here > 0 {
-                moved = done + moved_here;
-            }
-            done += frames as u64;
         }
 
         if moved > 0 {
