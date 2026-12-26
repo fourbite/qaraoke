@@ -8,8 +8,8 @@ use crate::music::{Channel, Message, Music};
 const NEAR: Duration = Duration::from_millis(80);
 /// Notes sung one after the other may overlap by this much.
 const SLUR: Duration = Duration::from_millis(60);
-/// Under this, no channel plays the melody. A melody that is a little loose scores about 0.7.
-const MIN_SCORE: f64 = 0.4;
+/// Under this, no channel plays the melody. A steady bass scores about 0.4 by chance.
+const MIN_SCORE: f64 = 0.5;
 
 /// The channel whose notes start where syllables start, one at a time.
 ///

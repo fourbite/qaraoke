@@ -8,7 +8,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use rustysynth::SynthesizerError;
 
 use crate::{
-    clock::{Clock, Report, ReportWriter, report_channel},
+    clock::{Clock, Report, ReportWriter, Stretch, report_channel},
     player::{Command, Player, State, Synth},
     sound_font::{SoundFont, Sounds},
 };
@@ -55,7 +55,9 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
         commands,
         old: old_sender,
         reports,
-        heard_at: Duration::ZERO,
+        latest: Stretch::default(),
+        before: Stretch::default(),
+        has_moved: false,
         left: [0.0; CHUNK],
         right: [0.0; CHUNK],
     };
@@ -73,8 +75,10 @@ struct Ends<S> {
     commands: Consumer<Command>,
     old: Producer<Box<Music>>,
     reports: ReportWriter,
-    /// When the last frame that moved the song is heard.
-    heard_at: Duration,
+    latest: Stretch,
+    before: Stretch,
+    /// Whether the song moved in the buffer before.
+    has_moved: bool,
     left: [f32; CHUNK],
     right: [f32; CHUNK],
 }
@@ -96,31 +100,52 @@ impl<S: Synth> Ends<S> {
             }
         }
 
+        let start = self.player.position();
         let channels = usize::from(channels.max(1));
         let mut done: u64 = 0;
+        // Up to the last frame in which the song moved.
+        let mut moved: u64 = 0;
         for part in samples.chunks_mut(CHUNK * channels) {
             let frames = part.len().div_ceil(channels);
             let (left, right) = (&mut self.left[..frames], &mut self.right[..frames]);
-            let moved = self.player.render(left, right);
+            let moved_here = self.player.render(left, right) as u64;
             for ((frame, left), right) in part.chunks_mut(channels).zip(left).zip(right) {
                 write_frame(frame, *left, *right);
             }
-            if moved > 0 {
-                let nanos = (done + moved as u64) * 1_000_000_000 / u64::from(self.sample_rate);
-                self.heard_at = heard_at + Duration::from_nanos(nanos);
+            if moved_here > 0 {
+                moved = done + moved_here;
             }
             done += frames as u64;
         }
 
+        if moved > 0 {
+            let nanos = moved * 1_000_000_000 / u64::from(self.sample_rate);
+            self.extend(start, heard_at + Duration::from_nanos(nanos));
+        }
+        self.has_moved = moved > 0;
         self.reports.write(Report {
-            position: self.player.position(),
-            heard_at: self.heard_at,
+            latest: self.latest,
+            before: self.before,
             jump_target: self.player.jump_target(),
             jumps: self.player.jumps(),
-            speed: self.player.speed(),
-            speed_change: self.player.speed_change(),
             state: self.player.state(),
         });
+    }
+
+    /// Notes that the song moved from `start` to where it is now, which is heard at `heard_at`.
+    fn extend(&mut self, start: Duration, heard_at: Duration) {
+        let speed = self.player.speed();
+        if !self.has_moved || speed != self.latest.speed {
+            self.before = Stretch {
+                position: start,
+                ..self.latest
+            };
+        }
+        self.latest = Stretch {
+            position: self.player.position(),
+            heard_at,
+            speed,
+        };
     }
 }
 

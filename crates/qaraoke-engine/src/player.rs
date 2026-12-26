@@ -108,8 +108,6 @@ pub(crate) struct Player<S> {
     state: State,
     key: Key,
     speed: Speed,
-    /// Where the speed last changed, and what it was before.
-    speed_change: (u64, Speed),
     channels: [ChannelState; Channel::COUNT],
 }
 
@@ -144,7 +142,6 @@ impl<S: Synth> Player<S> {
             state: State::Paused,
             key: Key::default(),
             speed: Speed::default(),
-            speed_change: (0, Speed::default()),
             channels: [ChannelState::START; Channel::COUNT],
         }
     }
@@ -166,10 +163,7 @@ impl<S: Synth> Player<S> {
                 self.seek(to);
             }
             Command::Key(key) => self.key = key,
-            Command::Speed(speed) => {
-                self.speed_change = (self.position, self.speed);
-                self.speed = speed;
-            }
+            Command::Speed(speed) => self.speed = speed,
             Command::Mute(channel, is_muted) => self.mute(channel, is_muted),
         }
         None
@@ -278,7 +272,6 @@ impl<S: Synth> Player<S> {
         let end = self.music.as_ref().map_or(Duration::ZERO, |m| m.duration());
         self.position = self.position_at(to.min(end));
         self.jump_target = self.position;
-        self.speed_change = (self.position, self.speed);
         self.jumps += 1;
 
         self.synth.reset();
@@ -399,6 +392,11 @@ impl<S: Synth> Player<S> {
         Some(distance.div_ceil(self.speed.0.into()) as usize)
     }
 
+    #[cfg(test)]
+    pub(crate) fn synth(&self) -> &S {
+        &self.synth
+    }
+
     pub(crate) fn position(&self) -> Duration {
         self.time_at(self.position)
     }
@@ -417,10 +415,6 @@ impl<S: Synth> Player<S> {
 
     pub(crate) fn speed(&self) -> Speed {
         self.speed
-    }
-
-    pub(crate) fn speed_change(&self) -> (Duration, Speed) {
-        (self.time_at(self.speed_change.0), self.speed_change.1)
     }
 }
 

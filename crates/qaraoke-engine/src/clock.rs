@@ -10,83 +10,80 @@ use std::{
 
 use crate::player::{Speed, State};
 
-/// What the audio callback says after each buffer.
+/// Audio in which the song moved without a break at one speed, known by its end.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Report {
-    /// The place in the song after the last frame that moved it.
+pub(crate) struct Stretch {
+    /// The place in the song after its last frame.
     pub position: Duration,
     /// When that frame is heard, on the clock of the audio device.
     pub heard_at: Duration,
+    pub speed: Speed,
+}
+
+impl Stretch {
+    fn heard(&self, now: Duration) -> Duration {
+        let ahead = self.heard_at.saturating_sub(now);
+        let ahead_in_song = ahead * u32::from(self.speed.percent()) / 100;
+        self.position.saturating_sub(ahead_in_song)
+    }
+}
+
+/// What the audio callback says after each buffer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Report {
+    pub latest: Stretch,
+    /// What came before it. With a slow speaker this is still being heard for a moment after a
+    /// change of speed or a pause.
+    pub before: Stretch,
     /// Where the last jump went, and how many there were.
     pub jump_target: Duration,
     pub jumps: u64,
-    pub speed: Speed,
-    /// Where the speed last changed, and what it was before.
-    pub speed_change: (Duration, Speed),
     pub state: State,
 }
 
 impl Report {
     /// The place in the song that is heard at `now`.
     fn heard(&self, now: Duration) -> Duration {
-        let ahead = self.heard_at.saturating_sub(now);
-        let (changed_at, speed_before) = self.speed_change;
-        // How long ago, on the way to the speaker, the speed changed.
-        let since_change =
-            self.position.saturating_sub(changed_at) * 100 / self.speed.percent().into();
-        let position = match ahead.checked_sub(since_change) {
-            None => self.position.saturating_sub(in_song(ahead, self.speed)),
-            Some(before) => changed_at.saturating_sub(in_song(before, speed_before)),
-        };
+        let mut position = self.latest.heard(now);
+        if position < self.before.position {
+            position = self.before.heard(now);
+        }
+        // The place of a jump shows at once, and waits for its sound.
         position.max(self.jump_target)
     }
 
     fn to_words(self) -> [u64; WORDS] {
         let nanos = |time: Duration| u64::try_from(time.as_nanos()).unwrap_or(u64::MAX);
         [
-            nanos(self.position),
-            nanos(self.heard_at),
+            nanos(self.latest.position),
+            nanos(self.latest.heard_at),
+            self.latest.speed.percent().into(),
+            nanos(self.before.position),
+            nanos(self.before.heard_at),
+            self.before.speed.percent().into(),
             nanos(self.jump_target),
             self.jumps,
-            self.speed.percent().into(),
-            nanos(self.speed_change.0),
-            self.speed_change.1.percent().into(),
             self.state as u64,
         ]
     }
 
     fn from_words(words: [u64; WORDS]) -> Self {
-        let [
-            position,
-            heard_at,
-            jump_target,
-            jumps,
-            speed,
-            changed_at,
-            speed_before,
-            state,
-        ] = words;
+        let stretch = |at: usize| Stretch {
+            position: Duration::from_nanos(words[at]),
+            heard_at: Duration::from_nanos(words[at + 1]),
+            speed: Speed::new(words[at + 2] as u8),
+        };
         Self {
-            position: Duration::from_nanos(position),
-            heard_at: Duration::from_nanos(heard_at),
-            jump_target: Duration::from_nanos(jump_target),
-            jumps,
-            speed: Speed::new(speed as u8),
-            speed_change: (
-                Duration::from_nanos(changed_at),
-                Speed::new(speed_before as u8),
-            ),
-            state: [State::Paused, State::Playing, State::Ended][state as usize],
+            latest: stretch(0),
+            before: stretch(3),
+            jump_target: Duration::from_nanos(words[6]),
+            jumps: words[7],
+            state: [State::Paused, State::Playing, State::Ended][words[8] as usize],
         }
     }
 }
 
-const WORDS: usize = 8;
-
-/// How far the song goes in `time`.
-fn in_song(time: Duration, speed: Speed) -> Duration {
-    time * u32::from(speed.percent()) / 100
-}
+const WORDS: usize = 9;
 
 /// The latest report, for one writer and one reader. Neither ever waits for the other.
 #[derive(Default)]
@@ -162,15 +159,21 @@ mod tests {
         Duration::from_millis(ms)
     }
 
+    fn stretch(position: u64, heard_at: u64, percent: u8) -> Stretch {
+        Stretch {
+            position: ms(position),
+            heard_at: ms(heard_at),
+            speed: Speed::new(percent),
+        }
+    }
+
     /// 10 seconds into the song, heard at 1 second on the device clock.
     fn report() -> Report {
         Report {
-            position: ms(10_000),
-            heard_at: ms(1000),
+            latest: stretch(10_000, 1000, 50),
+            before: stretch(0, 0, 100),
             jump_target: ms(0),
             jumps: 1,
-            speed: Speed::new(50),
-            speed_change: (ms(0), Speed::new(100)),
             state: State::Playing,
         }
     }
@@ -187,14 +190,15 @@ mod tests {
     }
 
     #[test]
-    fn a_new_speed_counts_from_when_it_is_heard() {
+    fn a_change_counts_from_when_it_is_heard() {
         let (mut writer, mut clock) = report_channel();
-        // The song went from 150% to 50% at 9.9 seconds, 200 ms before the end of the audio.
+        // At 150% up to 9.9 seconds, 50 ms of pause, then 200 ms at 50%.
         writer.write(Report {
-            speed_change: (ms(9900), Speed::new(150)),
+            before: stretch(9900, 750, 150),
             ..report()
         });
-        assert_eq!(clock.position(ms(700)), ms(9750));
+        assert_eq!(clock.position(ms(650)), ms(9750));
+        assert_eq!(clock.position(ms(750)), ms(9900));
         assert_eq!(clock.position(ms(800)), ms(9900));
         assert_eq!(clock.position(ms(900)), ms(9950));
     }
@@ -204,21 +208,21 @@ mod tests {
         let (mut writer, mut clock) = report_channel();
         writer.write(report());
         assert_eq!(clock.position(ms(1000)), ms(10_000));
-        let late = Report {
-            heard_at: ms(1200),
+        writer.write(Report {
+            latest: stretch(10_000, 1200, 50),
             ..report()
-        };
-        writer.write(late);
+        });
         assert_eq!(clock.position(ms(1000)), ms(10_000));
 
         writer.write(Report {
-            position: ms(3010),
+            latest: stretch(3010, 1200, 50),
+            before: stretch(3000, 1000, 50),
             jump_target: ms(3000),
             jumps: 2,
-            ..late
+            ..report()
         });
         // The new place waits until it is heard.
-        assert_eq!(clock.position(ms(1000)), ms(3000));
+        assert_eq!(clock.position(ms(900)), ms(3000));
         assert_eq!(clock.position(ms(1190)), ms(3005));
     }
 
@@ -238,11 +242,11 @@ mod tests {
     fn a_report_is_never_half_old_and_half_new() {
         let (mut writer, mut clock) = report_channel();
         let same = |n: u64| Report {
-            position: Duration::from_nanos(n),
-            heard_at: Duration::from_nanos(n),
-            jump_target: Duration::from_nanos(n),
+            latest: stretch(n, n, 100),
+            before: stretch(n, n, 100),
+            jump_target: ms(n),
             jumps: n,
-            ..report()
+            state: State::Playing,
         };
         writer.write(same(1));
         std::thread::scope(|scope| {
@@ -258,17 +262,16 @@ mod tests {
     }
 
     #[test]
-    fn every_state_and_speed_arrives() {
+    fn every_part_of_a_report_arrives() {
         for state in [State::Paused, State::Playing, State::Ended] {
-            for percent in [50, 100, 150] {
-                let report = Report {
-                    state,
-                    speed: Speed::new(percent),
-                    speed_change: (ms(7), Speed::new(200 - percent)),
-                    ..report()
-                };
-                assert_eq!(Report::from_words(report.to_words()), report);
-            }
+            let report = Report {
+                latest: stretch(1, 2, 50),
+                before: stretch(3, 4, 150),
+                jump_target: ms(5),
+                jumps: 6,
+                state,
+            };
+            assert_eq!(Report::from_words(report.to_words()), report);
         }
     }
 }

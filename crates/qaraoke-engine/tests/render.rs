@@ -1,0 +1,205 @@
+//! Plays songs with the real synthesizer into memory, and listens.
+
+mod common;
+
+use std::time::Duration;
+
+use common::{RATE, midi, sound_font, sound_font_bytes};
+use qaraoke_engine::{
+    Channel, Command, Controls, Key, Music, Renderer, SoundFont, SoundFontError, Speed, connect,
+};
+
+struct Band {
+    renderer: Renderer,
+    controls: Controls,
+}
+
+impl Band {
+    /// Plays a song from its start.
+    fn play(events: &[(u32, &[u8])]) -> Self {
+        let (renderer, controls) = connect(&sound_font(), RATE).unwrap();
+        let mut band = Self { renderer, controls };
+        let music = Music::from_midi(&midi(events)).unwrap();
+        band.send(Command::Load(Box::new(music)));
+        band.send(Command::Play);
+        band
+    }
+
+    fn send(&mut self, command: Command) {
+        self.controls.send(command).unwrap();
+    }
+
+    /// The left side of the next milliseconds.
+    fn listen(&mut self, ms: usize) -> Vec<f32> {
+        let mut samples = vec![0.0; ms * RATE as usize / 1000 * 2];
+        for buffer in samples.chunks_mut(2 * 480) {
+            self.renderer.render(buffer, 2, Duration::ZERO);
+        }
+        samples.into_iter().step_by(2).collect()
+    }
+}
+
+/// The pitch as a MIDI note, from how often the wave goes up through zero.
+fn note(samples: &[f32]) -> f32 {
+    let ups: Vec<_> = (1..samples.len())
+        .filter(|i| samples[i - 1] < 0.0 && samples[*i] >= 0.0)
+        .collect();
+    let rounds = (ups.len() - 1) as f32;
+    let frames = (ups[ups.len() - 1] - ups[0]) as f32;
+    69.0 + 12.0 * (rounds / frames * RATE as f32 / 440.0).log2()
+}
+
+fn loudness(samples: &[f32]) -> f32 {
+    samples
+        .iter()
+        .fold(0.0, |most, sample| most.max(sample.abs()))
+}
+
+#[track_caller]
+fn assert_note(samples: &[f32], expected: f32) {
+    let heard = note(samples);
+    assert!((heard - expected).abs() < 0.3, "{heard}, not {expected}");
+}
+
+#[track_caller]
+fn assert_silent(samples: &[f32]) {
+    let loudness = loudness(samples);
+    assert!(loudness < 0.001, "{loudness}");
+}
+
+/// One long note with nothing else.
+const NOTE: [(u32, &[u8]); 3] = [
+    // No reverb, so that silence is silent.
+    (0, &[0xB0, 91, 0]),
+    (0, &[0x90, 72, 100]),
+    (5000, &[0x80, 72, 0]),
+];
+
+#[test]
+fn a_note_has_its_pitch_at_every_speed_and_key() {
+    for (key, speed) in [(0, 100), (0, 50), (0, 150), (-12, 100), (7, 80), (12, 100)] {
+        let mut band = Band::play(&NOTE);
+        band.send(Command::Key(Key::new(key)));
+        band.send(Command::Speed(Speed::new(speed)));
+        assert_note(&band.listen(500), 72.0 + f32::from(key));
+    }
+}
+
+#[test]
+fn the_song_after_a_seek_sounds_like_the_song_played_there() {
+    let song: [(u32, &[u8]); 9] = [
+        (0, &[0xB0, 91, 0]),
+        (0, &[0xC0, 0]),
+        (0, &[0xB0, 7, 100]),
+        (1000, &[0xC0, 1]),
+        (1100, &[0xB0, 7, 50]),
+        // Half of the bend range of two semitones.
+        (1200, &[0xE0, 0, 96]),
+        (2000, &[0x90, 60, 100]),
+        (3000, &[0x80, 60, 0]),
+        (4000, &[0x80, 60, 0]),
+    ];
+    let mut played = Band::play(&song);
+    played.listen(2000);
+    let played = played.listen(500);
+    assert_note(&played, 73.0);
+
+    let mut band = Band::play(&song);
+    band.listen(3500);
+    band.send(Command::Seek(Duration::from_millis(2000)));
+    let jumped = band.listen(500);
+    assert_note(&jumped, 73.0);
+    assert!((loudness(&jumped) - loudness(&played)).abs() < 0.001);
+}
+
+#[test]
+fn nothing_sounds_after_a_note_is_cut_short() {
+    let melody = Channel::from_number(1).unwrap();
+    let silence: [fn(Channel) -> Command; 4] = [
+        |_| Command::Pause,
+        |_| Command::Stop,
+        |_| Command::Seek(Duration::from_millis(4999)),
+        |channel| Command::Mute(channel, true),
+    ];
+    for silence in silence {
+        // With the pedal down, which would hold the note.
+        let mut band = Band::play(&[&NOTE[..], &[(0, &[0xB0, 64, 127])]].concat());
+        assert!(loudness(&band.listen(500)) > 0.01);
+        band.send(silence(melody));
+        band.listen(100);
+        assert_silent(&band.listen(500));
+    }
+}
+
+#[test]
+fn the_pedal_does_not_catch_a_note_when_it_comes_back_at_once() {
+    let melody = Channel::from_number(1).unwrap();
+    let pairs = [
+        (Command::Pause, Command::Play),
+        (Command::Mute(melody, true), Command::Mute(melody, false)),
+    ];
+    for (silent, back) in pairs {
+        let mut band = Band::play(&[&NOTE[..], &[(0, &[0xB0, 64, 127])]].concat());
+        band.listen(500);
+        band.send(silent);
+        band.send(back);
+        band.listen(100);
+        assert_silent(&band.listen(500));
+    }
+}
+
+/// Chooses a wide bend range and bends all the way up, on a high note that goes on.
+#[test]
+fn a_song_cannot_push_a_note_past_the_sample() {
+    let wide: [(u32, &[u8]); 7] = [
+        (0, &[0xB0, 101, 0]),
+        (0, &[0xB0, 100, 0]),
+        (100, &[0xB0, 6, 127]),
+        (100, &[0xB0, 100, 2]),
+        (100, &[0xB0, 6, 127]),
+        (100, &[0xE0, 127, 127]),
+        (5000, &[0x80, 127, 0]),
+    ];
+    // Before the bend, and after it.
+    for start in [0, 200] {
+        let note: [(u32, &[u8]); 1] = [(start, &[0x90, 127, 100])];
+        let mut band = Band::play(&[&wide[..], &note].concat());
+        band.listen(4000);
+    }
+
+    // The bend that songs use stays: an octave up on a normal note.
+    let octave: [(u32, &[u8]); 5] = [
+        (0, &[0xB0, 101, 0]),
+        (0, &[0xB0, 100, 0]),
+        (0, &[0xB0, 6, 12]),
+        (0, &[0xE0, 127, 127]),
+        (0, &[0x90, 60, 100]),
+    ];
+    let end: [(u32, &[u8]); 1] = [(1000, &[0x80, 60, 0])];
+    assert_note(&Band::play(&[&octave[..], &end].concat()).listen(500), 72.0);
+}
+
+#[test]
+fn a_broken_sound_font_gives_an_error() {
+    let whole = sound_font_bytes();
+    assert!(SoundFont::read(&whole[..]).is_ok());
+    for bytes in [
+        &b""[..],
+        b"RIFF",
+        b"not a SoundFont",
+        &whole[..whole.len() / 2],
+    ] {
+        assert!(matches!(
+            SoundFont::read(bytes),
+            Err(SoundFontError::Broken(_))
+        ));
+    }
+    let missing = SoundFont::open("no such file.sf2".as_ref());
+    assert!(matches!(missing, Err(SoundFontError::File(_))));
+}
+
+#[test]
+fn a_rate_the_synthesizer_cannot_follow_gives_an_error() {
+    assert!(connect(&sound_font(), 8000).is_err());
+    assert!(connect(&sound_font(), u32::MAX).is_err());
+}

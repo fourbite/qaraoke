@@ -1,1 +1,229 @@
+use super::*;
+use crate::{
+    midi::midi,
+    music::{Channel, Message},
+    player::Speed,
+};
 
+const RATE: u32 = 48_000;
+
+/// Counts frames and remembers when notes start. The left side is 1.0 and the right side 0.5.
+#[derive(Default)]
+struct Notes {
+    frame: u64,
+    starts: Vec<u64>,
+}
+
+impl Synth for Notes {
+    fn send(&mut self, _: Channel, message: Message) {
+        if let Message::NoteOn { .. } = message {
+            self.starts.push(self.frame);
+        }
+    }
+
+    fn reset(&mut self) {}
+
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.frame += left.len() as u64;
+        left.fill(1.0);
+        right.fill(0.5);
+    }
+}
+
+fn load(events: &[(u32, &[u8])]) -> Command {
+    Command::Load(Box::new(Music::from_midi(&midi(events)).unwrap()))
+}
+
+fn ms(ms: u64) -> Duration {
+    Duration::from_millis(ms)
+}
+
+fn seconds(frames: u64) -> f64 {
+    frames as f64 / f64::from(RATE)
+}
+
+/// An audio device with a delay, and a clock that only moves when it plays.
+struct Device {
+    ends: Ends<Notes>,
+    delay: Duration,
+    now: Duration,
+}
+
+impl Device {
+    fn new(delay: Duration) -> (Self, Controls) {
+        let (ends, controls) = connect_synth(Notes::default(), RATE);
+        let device = Self {
+            ends,
+            delay,
+            now: ms(5),
+        };
+        (device, controls)
+    }
+
+    fn play(&mut self, frames: usize) {
+        let heard_at = self.now + self.delay;
+        self.ends.render(&mut vec![0.0; frames * 2], 2, heard_at);
+        self.now += Duration::from_secs_f64(seconds(frames as u64));
+    }
+}
+
+#[test]
+fn lyrics_stay_with_the_music_for_five_minutes() {
+    // A note on every beat of 500 ticks. The tempo changes every 7 beats.
+    let tempos: Vec<_> = (0..100)
+        .map(|i| {
+            let micros = 350_000 + i * 7919 % 500_000;
+            let [_, a, b, c] = u32::to_be_bytes(micros);
+            (micros, [0xFF, 0x51, 3, a, b, c])
+        })
+        .collect();
+    let mut events: Vec<(u32, &[u8])> = Vec::new();
+    let mut beats = Vec::new();
+    let mut time = 0.0;
+    for (i, (micros, bytes)) in (0..).zip(&tempos) {
+        events.push((i * 3500, bytes));
+        for beat in 0..7 {
+            events.push((i * 3500 + beat * 500, &[0x90, 60, 100]));
+            beats.push(time);
+            time += f64::from(*micros) / 1e6;
+        }
+    }
+
+    let (mut device, mut controls) = Device::new(ms(120));
+    controls.send(load(&events)).unwrap();
+    controls.send(Command::Speed(Speed::new(80))).unwrap();
+    controls.send(Command::Play).unwrap();
+    let start = device.now + device.delay;
+
+    let mut worst: f64 = 0.0;
+    let five_minutes = u64::from(RATE) * 300;
+    for size in [512, 480, 37, 1024, 441].into_iter().cycle() {
+        if device.ends.player_frames() >= five_minutes {
+            break;
+        }
+        device.play(size);
+        let heard = device.now.saturating_sub(start).as_secs_f64() * 0.8;
+        let shown = controls.position(device.now).as_secs_f64();
+        worst = worst.max((heard - shown).abs());
+    }
+    // The target is 50 ms. In a test there is nothing that could take even one.
+    assert!(worst < 0.001, "the clock is off by {worst} s");
+
+    // The clock could be right and the notes wrong, so they are checked against the same beats.
+    let starts = device.ends.player_starts();
+    assert!(starts.len() > 350, "only {} notes", starts.len());
+    for (start, beat) in starts.iter().zip(&beats) {
+        let late = seconds(*start) - beat / 0.8;
+        assert!((-0.0001..0.0001).contains(&late), "{late} s at {beat} s");
+    }
+}
+
+impl Ends<Notes> {
+    fn player_frames(&self) -> u64 {
+        self.player.synth().frame
+    }
+
+    fn player_starts(&self) -> &[u64] {
+        &self.player.synth().starts
+    }
+}
+
+#[test]
+fn the_clock_follows_what_is_heard_through_every_change() {
+    let (mut device, mut controls) = Device::new(ms(200));
+    controls
+        .send(load(&[(0, &[0x90, 60, 1]), (60_000, &[0x80, 60, 0])]))
+        .unwrap();
+
+    // What each buffer of 10 ms plays, worked out here: the place at its start and the speed.
+    let mut place = 0.0;
+    let mut heard = Vec::new();
+    let mut speed = 0.0;
+    for step in 0..400 {
+        let command = match step {
+            0 => Some((Command::Play, 1.0)),
+            50 => Some((Command::Speed(Speed::new(50)), 0.5)),
+            100 => Some((Command::Speed(Speed::new(150)), 1.5)),
+            150 => Some((Command::Pause, 0.0)),
+            160 => Some((Command::Play, 1.5)),
+            250 => Some((Command::Seek(ms(30_000)), 1.5)),
+            _ => None,
+        };
+        if let Some((command, new_speed)) = command {
+            controls.send(command).unwrap();
+            speed = new_speed;
+        }
+        if step == 250 {
+            place = 30.0;
+        }
+        heard.push(place);
+        place += speed * 0.01;
+        device.play(480);
+
+        // 20 buffers are on their way to the speaker.
+        let Some(at) = (step + 1usize).checked_sub(20) else {
+            continue;
+        };
+        let expected = match heard.get(at) {
+            // The new place shows at once and waits for its sound.
+            Some(_) if (250..270).contains(&step) => 30.0,
+            Some(place) => *place,
+            None => continue,
+        };
+        let shown = controls.position(device.now).as_secs_f64();
+        let error = (shown - expected).abs();
+        assert!(error < 0.001, "step {step}: {shown} and not {expected}");
+    }
+}
+
+#[test]
+fn the_state_reaches_the_interface() {
+    let (mut device, mut controls) = Device::new(ms(0));
+    assert_eq!(controls.state(), State::Paused);
+    controls
+        .send(load(&[(0, &[0x90, 60, 1]), (10, &[0x80, 60, 0])]))
+        .unwrap();
+    controls.send(Command::Play).unwrap();
+    device.play(100);
+    assert_eq!(controls.state(), State::Playing);
+    device.play(1000);
+    assert_eq!(controls.state(), State::Ended);
+    // The song ended inside that buffer: later audio does not move the lyrics.
+    assert_eq!(controls.position(device.now + ms(1000)), ms(10));
+}
+
+#[test]
+fn old_songs_come_back_and_commands_can_run_out() {
+    let (mut device, mut controls) = Device::new(ms(0));
+    let song = || load(&[(0, &[0x90, 60, 1])]);
+    for _ in 0..COMMANDS {
+        controls.send(song()).unwrap();
+    }
+    assert_eq!(controls.send(Command::Play), Err(Busy));
+    device.play(1);
+    // The first one replaced nothing, and the last one is still loaded.
+    assert_eq!(controls.old.slots(), COMMANDS - 1);
+    controls.send(song()).unwrap();
+    assert_eq!(controls.old.slots(), 0);
+    device.play(1);
+    assert_eq!(controls.old.slots(), 1);
+}
+
+#[test]
+fn sound_goes_to_the_first_two_speakers() {
+    fn render<T: Sample + FromSample<f32>>(channels: u16, samples: usize, fill: T) -> Vec<T> {
+        let (mut ends, _controls) = connect_synth(Notes::default(), RATE);
+        let mut buffer = vec![fill; samples];
+        ends.render(&mut buffer, channels, Duration::ZERO);
+        buffer
+    }
+    assert_eq!(render(1, 2, 9.0f32), [0.75, 0.75]);
+    assert_eq!(render(2, 4, 9.0f32), [1.0, 0.5, 1.0, 0.5]);
+    assert_eq!(render(4, 4, 9.0f32), [1.0, 0.5, 0.0, 0.0]);
+    assert_eq!(render(2, 2, 9i16), [i16::MAX, 16_384]);
+    assert_eq!(render(3, 3, 9u16)[2], 32_768);
+
+    // Longer than the buffers inside.
+    let long = render(2, CHUNK * 5, 9.0f32);
+    assert!(long.chunks(2).all(|frame| frame == [1.0, 0.5]));
+}
