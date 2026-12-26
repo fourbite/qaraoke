@@ -56,9 +56,10 @@ pub fn sound_font_bytes() -> Vec<u8> {
         b"pdta",
         &[
             (b"phdr", presets.concat()),
-            (b"pbag", words(&[0, 0, 1, 0, 2, 0, 3, 0])),
+            (b"pbag", words(&[0, 0, 1, 0, 3, 0, 4, 0])),
             (b"pmod", vec![0; 10]),
-            (b"pgen", words(&[41, 0, 41, 1, 41, 2, 0, 0])),
+            // The instrument of each program. The second one has a setting that changes nothing.
+            (b"pgen", words(&[41, 0, 52, 0, 41, 1, 41, 2, 0, 0])),
             (b"inst", instruments.concat()),
             (b"ibag", words(&[0, 0, 2, 0, 5, 0, 8, 0])),
             (b"imod", vec![0; 10]),

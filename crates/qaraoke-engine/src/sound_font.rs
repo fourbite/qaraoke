@@ -221,15 +221,30 @@ mod tests {
     use super::*;
     use crate::sounds::{RATE, sound_font_bytes};
 
-    /// The room of the note 60 when the second instrument has another setting in place of its
-    /// octave. The first one always leaves 90 semitones.
-    fn room_with(setting: u8, value: i16) -> u8 {
+    /// The bytes of the SoundFont of the tests with another setting in place of this one.
+    fn replace(bytes: &mut [u8], (setting, value): (u8, i16), new: (u8, i16)) {
+        let bytes_of = |(setting, value): (u8, i16)| {
+            let [low, high] = value.to_le_bytes();
+            [setting, 0, low, high]
+        };
+        let old = bytes_of((setting, value));
+        let at = bytes.windows(4).position(|b| b == old).unwrap();
+        bytes[at..at + 4].copy_from_slice(&bytes_of(new));
+    }
+
+    const OCTAVE: (u8, i16) = (51, 12);
+
+    /// The room of the note 60 when program 1 has these settings, one in its instrument in place of
+    /// its octave and one in the program. Program 0 always leaves 90 semitones.
+    fn room_of(instrument: (u8, i16), program: (u8, i16)) -> u8 {
         let mut bytes = sound_font_bytes();
-        let octave = [51, 0, 12, 0];
-        let at = bytes.windows(4).position(|b| b == octave).unwrap();
-        bytes[at] = setting;
-        bytes[at + 2..at + 4].copy_from_slice(&value.to_le_bytes());
+        replace(&mut bytes, OCTAVE, instrument);
+        replace(&mut bytes, (52, 0), program);
         headroom(&SoundFont::read(&bytes[..]).unwrap().0, RATE)[60]
+    }
+
+    fn room_with(setting: u8, value: i16) -> u8 {
+        room_of((setting, value), (52, 0))
     }
 
     #[test]
@@ -249,6 +264,14 @@ mod tests {
             assert_eq!(room_with(own, -300), 87);
         }
 
+        // The settings of a program come on top.
+        assert_eq!(room_of(OCTAVE, (51, 5)), 73);
+        assert_eq!(room_of((52, 50), (52, 60)), 88);
+        assert_eq!(room_of(OCTAVE, (56, 100)), 50);
+        for own in [5, 6, 7] {
+            assert_eq!(room_of((own, 300), (own, 300)), 84);
+        }
+
         let font = SoundFont::read(&sound_font_bytes()[..]).unwrap();
         let room = headroom(&font.0, RATE);
         assert_eq!([room[0], room[38], room[127]], [138, 100, 11]);
@@ -258,12 +281,25 @@ mod tests {
     #[test]
     fn a_sample_without_a_loop_has_no_limit() {
         let mut bytes = sound_font_bytes();
-        let has_loop = [54, 0, 1, 0];
-        while let Some(at) = bytes.windows(4).position(|b| b == has_loop) {
-            bytes[at + 2] = 0;
+        for _ in 0..3 {
+            replace(&mut bytes, (54, 1), (54, 0));
         }
         let font = SoundFont::read(&bytes[..]).unwrap();
         assert_eq!(headroom(&font.0, RATE), [u8::MAX; 128]);
+    }
+
+    #[test]
+    fn an_empty_loop_is_no_loop() {
+        let room = |end: u8| {
+            let mut bytes = sound_font_bytes();
+            let from_48_to_96 = [48, 0, 0, 0, 96, 0, 0, 0];
+            let at = bytes.windows(8).position(|b| b == from_48_to_96).unwrap();
+            bytes[at + 4] = end;
+            headroom(&SoundFont::read(&bytes[..]).unwrap().0, RATE)[60]
+        };
+        assert_eq!([room(47), room(48)], [u8::MAX; 2]);
+        // One sample: program 1 can go up 11 semitones, from 60 to 71.
+        assert_eq!(room(49), 11);
     }
 
     #[test]

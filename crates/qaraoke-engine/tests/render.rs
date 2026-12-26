@@ -181,6 +181,27 @@ fn a_song_cannot_push_a_note_past_the_sample() {
 }
 
 #[test]
+fn only_a_note_without_room_is_left_out() {
+    // The highest note has room for 11 semitones, and 4 of them are kept free.
+    for (range, is_heard) in [(7, true), (8, false)] {
+        let range = [0xB0, 6, range];
+        for (start, bend_at) in [(100, 0), (0, 100)] {
+            let mut band = Band::play(&[
+                (0, &[0xB0, 91, 0]),
+                (0, &[0xB0, 101, 0]),
+                (0, &[0xB0, 100, 0]),
+                (bend_at, &range),
+                (start, &[0x90, 127, 100]),
+                (1000, &[0x80, 127, 0]),
+            ]);
+            band.listen(200);
+            let loudness = loudness(&band.listen(200));
+            assert_eq!(loudness > 0.01, is_heard, "{range:?} at {bend_at}");
+        }
+    }
+}
+
+#[test]
 fn a_broken_sound_font_gives_an_error() {
     let whole = sound_font_bytes();
     assert!(SoundFont::read(&whole[..]).is_ok());
