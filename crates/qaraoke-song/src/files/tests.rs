@@ -87,8 +87,9 @@ fn finds_ncn_songs_in_both_layouts() {
 #[test]
 fn matches_names_in_any_case() {
     let find = |names: &[&str], wanted: &str| {
-        let names = names.iter().map(OsString::from);
-        match_name(names, OsStr::new(wanted)).map(|name| name.into_string().unwrap())
+        let names: Names = names.iter().map(OsString::from).collect();
+        let name = names.get(OsStr::new(wanted));
+        name.map(|name| name.to_str().unwrap().to_owned())
     };
     let find_lyr = |names: &[&str]| find(names, "1001.lyr");
     assert_eq!(find_lyr(&["1002.LYR", "1001.LYR"]).unwrap(), "1001.LYR");
@@ -97,16 +98,19 @@ fn matches_names_in_any_case() {
     assert_eq!(find(&["LYRICS"], "Lyrics").unwrap(), "LYRICS");
 }
 
-/// Linux allows such names. They would look the same after a lossy conversion.
+/// Linux allows such names. They would look the same after a lossy conversion. One that is exactly
+/// right is found before any folder is listed.
 #[cfg(unix)]
 #[test]
-fn names_that_are_not_text_must_be_the_same() {
+fn a_name_that_is_not_text_never_stands_for_another() {
     use std::os::unix::ffi::OsStringExt;
 
     let name = |bytes: &[u8]| OsString::from_vec(bytes.to_vec());
-    let names = [name(b"\xFE.lyr"), name(b"\xFF.lyr")];
-    let find = |wanted: &[u8]| match_name(names.iter().cloned(), &name(wanted));
-    assert_eq!(find(b"\xFF.lyr"), Some(name(b"\xFF.lyr")));
+    let names: Names = [b"\xFE.lyr", b"\xFF.lyr"]
+        .map(|n| name(n))
+        .into_iter()
+        .collect();
+    let find = |wanted: &[u8]| names.get(&name(wanted)).cloned();
     assert_eq!(find(b"\xFD.lyr"), None);
     assert_eq!(find("\u{FFFD}.lyr".as_bytes()), None);
 }
@@ -116,16 +120,34 @@ fn lists_folders_to_find_a_name_in_any_case() {
     let folder = Folder::new();
     folder.add("LYRICS/1/1001.LYR", LYR);
     let names = ["lyrics", "1", "1001.lyr"].map(OsString::from);
-    let found = find_in_any_case(&folder.0, &names).unwrap();
-    assert_eq!(fs::read(found).unwrap(), LYR);
-    assert_eq!(find_in_any_case(&folder.0, &names[..2]), None);
-    assert_eq!(find_in_any_case(&folder.0, &names[1..]), None);
+    let find = |names| SongFinder::default().find_in_any_case(&folder.0, names);
+    assert_eq!(fs::read(find(&names).unwrap().unwrap()).unwrap(), LYR);
+    assert_eq!(find(&names[..2]).unwrap(), None);
+    assert_eq!(find(&names[1..]).unwrap(), None);
 }
 
 #[test]
 fn an_empty_path_is_the_current_folder() {
-    let mut names = names_in(Path::new("")).unwrap();
-    assert!(names.any(|name| name == "Cargo.toml"));
+    let names = list(Path::new("")).unwrap();
+    assert!(names.get(OsStr::new("cargo.TOML")).is_some());
+}
+
+/// Listing a folder of thousands of files again for each of them takes minutes.
+#[test]
+fn a_finder_lists_a_folder_once() {
+    let folder = Folder::new();
+    let name = OsStr::new("1.lyr");
+    let mut finder = SongFinder::default();
+    // A drive that is away for a moment is asked again.
+    assert!(finder.names_in(&folder.0.join("songs")).is_err());
+    let path = folder.add("songs/1.LYR", LYR);
+    let songs = path.parent().unwrap();
+    assert!(finder.names_in(songs).unwrap().get(name).is_some());
+
+    fs::remove_file(&path).unwrap();
+    assert!(finder.names_in(songs).unwrap().get(name).is_some());
+    let mut new = SongFinder::default();
+    assert!(new.names_in(songs).unwrap().get(name).is_none());
 }
 
 #[test]
@@ -138,6 +160,27 @@ fn a_missing_part_is_named() {
     // A folder with the right name is not a part.
     fs::create_dir_all(folder.0.join("Cursor/1001.cur")).unwrap();
     assert_eq!(problem(&mid), (mid, Problem::Missing(Part::Times)));
+}
+
+/// A drive can fail for a moment. The words may well be there.
+#[cfg(unix)]
+#[test]
+fn a_part_in_a_folder_that_cannot_be_listed_is_not_missing() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = Folder::new();
+    let mid = add_ncn(
+        &folder,
+        ["Song/1001.mid", "Lyrics/1001.lyr", "Cursor/1001.cur"],
+    );
+    let lyrics = folder.0.join("Lyrics");
+    let set_mode = |mode| fs::set_permissions(&lyrics, fs::Permissions::from_mode(mode)).unwrap();
+    set_mode(0o000);
+    let found = SongFiles::find(&mid);
+    set_mode(0o755);
+    let denied = Problem::Unreadable(io::ErrorKind::PermissionDenied);
+    assert_eq!(found.unwrap_err().problem, denied);
+    assert!(SongFiles::find(&mid).is_ok());
 }
 
 #[test]
