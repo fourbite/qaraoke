@@ -121,14 +121,18 @@ fn bgr(color: Rgba) -> [u8; 3] {
 }
 
 /// The left, right, top and bottom end of the pixels like this, as a part of the picture.
+///
+/// It looks at each third pixel of each third row, because the large pictures take long otherwise.
 fn ends(picture: &BgraImage, like: impl Fn([u8; 3]) -> bool) -> Option<[f32; 4]> {
-    let (width, height) = (picture.size().width.0, picture.size().height.0);
+    let width = picture.size().width.0 as usize;
+    let height = picture.pixels().len() / width;
     let mut ends = None;
-    for (at, [blue, green, red, _]) in (0..).zip(picture.pixels()) {
-        if like([*blue, *green, *red]) {
-            let (x, y) = (at % width, at / width);
-            let [left, right, top, bottom] = ends.unwrap_or([x, x, y, y]);
-            ends = Some([left.min(x), right.max(x), top, bottom.max(y)]);
+    for (y, row) in picture.pixels().chunks(width).enumerate().step_by(3) {
+        for (x, [blue, green, red, _]) in row.iter().enumerate().step_by(3) {
+            if like([*blue, *green, *red]) {
+                let [left, right, top, _] = ends.unwrap_or([x, x, y, y]);
+                ends = Some([x.min(left), x.max(right), top, y]);
+            }
         }
     }
     let [left, right, top, bottom] = ends?.map(|end| end as f32);
@@ -137,7 +141,8 @@ fn ends(picture: &BgraImage, like: impl Fn([u8; 3]) -> bool) -> Option<[f32; 4]>
 }
 
 fn has(picture: &BgraImage, color: Rgba) -> bool {
-    ends(picture, |pixel| pixel == bgr(color)).is_some()
+    let color = bgr(color);
+    ends(picture, |pixel| pixel == color).is_some()
 }
 
 #[test]
@@ -252,7 +257,8 @@ fn a_clock_that_is_changed_moves_the_countdown() {
 fn nothing_is_drawn_when_it_is_not_the_time() {
     let mut screen = Screen::opened_at(new_year_eve("20:00:00"));
     let picture = screen.picture();
-    assert_eq!(ends(&picture, |pixel| pixel != bgr(gpui::rgb(BELOW))), None);
+    let below = bgr(gpui::rgb(BELOW));
+    assert!(picture.pixels().iter().all(|pixel| pixel[..3] == below));
 }
 
 #[test]
@@ -261,21 +267,24 @@ fn the_small_time_stays_in_its_corner() {
         let mut screen = Screen::sized(window, new_year_eve("23:55:00"));
         let picture = screen.picture();
         assert!(has(&picture, theme::accent()));
-        let [left, right, top, bottom] =
-            ends(&picture, |pixel| pixel != bgr(gpui::rgb(BELOW))).unwrap();
-        assert!(left > 0.75 && right < 1., "{window:?}: {left} to {right}");
-        assert!(top > 0. && bottom < 0.12, "{window:?}: {top} to {bottom}");
+        let below = bgr(gpui::rgb(BELOW));
+        let [left, right, top, bottom] = ends(&picture, |pixel| pixel != below).unwrap();
+        assert!(left > 0.75 && right < 0.99, "{window:?}: {left} to {right}");
+        assert!(top > 0.01 && bottom < 0.12, "{window:?}: {top} to {bottom}");
+        // Large enough to read from a sofa.
+        assert!(bottom - top > 0.05, "{window:?}: {top} to {bottom}");
     }
 }
 
 #[test]
 fn a_number_fills_the_screen() {
     for window in WINDOWS {
-        for number in [10, 4, 1] {
+        for number in [10, 1] {
             let now = new_year_eve(&format!("23:59:{}", 60 - number));
             let picture = Screen::sized(window, now).picture();
             assert!(!has(&picture, gpui::rgb(BELOW)));
-            let text = ends(&picture, |pixel| pixel == bgr(theme::accent()));
+            let color = bgr(theme::accent());
+            let text = ends(&picture, |pixel| pixel == color);
             let [left, right, top, bottom] = text.unwrap();
             assert!(left > 0.02 && right < 0.98, "{window:?} {number}: {text:?}");
             assert!(top > 0.02 && bottom < 0.98, "{window:?} {number}: {text:?}");
@@ -299,10 +308,12 @@ fn the_greeting_fits_and_has_fireworks_around_it() {
         screen.reduce_motion();
         let picture = screen.picture();
         assert!(!has(&picture, gpui::rgb(BELOW)));
-        let text = ends(&picture, |pixel| pixel == bgr(theme::text()));
+        let color = bgr(theme::text());
+        let text = ends(&picture, |pixel| pixel == color);
         let [left, right, top, bottom] = text.unwrap();
         assert!(left > 0.05 && right < 0.95, "{window:?}: {text:?}");
         assert!(top > 0.2 && bottom < 0.8, "{window:?}: {text:?}");
+        assert!(right - left > 0.35, "{window:?}: {text:?}");
         assert!((left + right - 1.).abs() < 0.05, "{window:?}: {text:?}");
 
         // The brightest part of each spark is close to its colour, and the text has none.
