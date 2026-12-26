@@ -127,7 +127,7 @@ impl Player {
 
     /// Opens a SoundFont, and the speaker with it.
     pub fn use_sound_font(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.sound = Sound::Opening;
+        self.set_sound(Sound::Opening, cx);
         let file = path.clone();
         let read = cx.background_spawn(async move { SoundFont::open(&file).ok() });
         self.opening = Some(cx.spawn(async move |this, cx| {
@@ -144,14 +144,14 @@ impl Player {
 
     fn open_speaker(&mut self, sound_font: SoundFont, cx: &mut Context<Self>) {
         self.sound_font = Some(sound_font.clone());
-        self.sound = Sound::Opening;
+        self.set_sound(Sound::Opening, cx);
         let open = self.open_speaker.clone();
         let opened = cx.background_spawn(async move { open(&sound_font) });
         self.opening = Some(cx.spawn(async move |this, cx| {
             let speaker = opened.await;
             let _ = this.update(cx, |this, cx| match speaker {
                 Ok(speaker) => {
-                    this.sound = Sound::Ready(speaker);
+                    this.set_sound(Sound::Ready(speaker), cx);
                     this.start_next(cx);
                     cx.notify();
                 }
@@ -160,9 +160,18 @@ impl Player {
         }));
     }
 
+    /// Letting go of a device takes about 50 ms, and nobody knows how long for one that is lost. So the
+    /// old speaker goes in the background.
+    fn set_sound(&mut self, sound: Sound, cx: &Context<Self>) {
+        let old = std::mem::replace(&mut self.sound, sound);
+        if let Sound::Ready(speaker) = old {
+            cx.background_spawn(async move { drop(speaker) }).detach();
+        }
+    }
+
     /// Nothing can be heard any more, so no song is on.
     fn fail(&mut self, trouble: Trouble, cx: &mut Context<Self>) {
-        self.sound = Sound::Missing(trouble);
+        self.set_sound(Sound::Missing(trouble), cx);
         self.cancel();
         self.song = None;
         cx.emit(PlayerEvent::Failed(trouble));

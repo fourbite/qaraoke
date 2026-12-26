@@ -85,9 +85,17 @@ struct Room {
     /// The next try to open a speaker fails.
     is_unplugged: bool,
     opened: usize,
+    /// How many speakers were let go.
+    closed: usize,
 }
 
 struct TestSpeaker(Arc<Mutex<Room>>);
+
+impl Drop for TestSpeaker {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().closed += 1;
+    }
+}
 
 impl Device for TestSpeaker {
     fn now(&self) -> Duration {
@@ -618,6 +626,20 @@ fn a_speaker_that_is_back_is_used_again() {
     assert_eq!(party.position(), ms(110));
     assert!(party.is_on_stage());
     assert_eq!(party.queue(), Vec::<String>::new());
+}
+
+#[test]
+fn the_window_does_not_wait_for_a_speaker_that_is_let_go() {
+    let mut party = Party::new(two_songs());
+    party.sing("Moon");
+    party.room.lock().unwrap().is_lost = true;
+    let (player, room) = (party.player(), party.room.clone());
+    party.cx.update(|_, cx| {
+        player.update(cx, Player::toggle_pause);
+        assert_eq!(player.read(cx).trouble(), Some(Trouble::OutputLost));
+        assert_eq!(room.lock().unwrap().closed, 0);
+    });
+    party.wait_until(|_| room.lock().unwrap().closed == 1);
 }
 
 #[test]

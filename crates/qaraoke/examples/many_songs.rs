@@ -121,11 +121,7 @@ fn hold_keys(frames: Rc<RefCell<Vec<Instant>>>, window: &Window) {
             40 => "escape",
             _ => "down",
         };
-        let mut key = Keystroke::parse(key).expect("a key");
-        if count % 60 == 20 {
-            key.key_char = Some(key.key.clone());
-        }
-        window.dispatch_keystroke(key, cx);
+        window.dispatch_keystroke(Keystroke::parse(key).expect("a key"), cx);
         hold_keys(frames, window);
     });
 }

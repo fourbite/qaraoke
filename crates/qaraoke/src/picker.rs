@@ -608,8 +608,10 @@ impl Picker {
     }
 
     fn offers_skipped(&self, cx: &App) -> bool {
-        let has_time = self.is_quiet(cx) || (self.list == List::Songs && self.notice.is_some());
-        has_time && self.host.read(cx).skipped().next().is_some()
+        // After trouble, the row is full of more useful keys.
+        let has_news = self.notice.as_ref().is_some_and(|news| !news.is_trouble);
+        let has_room = self.is_quiet(cx) || (self.list == List::Songs && has_news);
+        has_room && self.host.read(cx).skipped().next().is_some()
     }
 
     /// What goes on in the background. A song that opens matters more than a scan.

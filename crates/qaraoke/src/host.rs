@@ -33,7 +33,7 @@ pub struct Host {
 
 enum Shelf {
     Opening,
-    Open(Library),
+    Open(Box<Library>),
     Failed(OpenError),
 }
 
@@ -114,7 +114,7 @@ impl Host {
                 library.scan();
                 cx.emit(HostEvent::LibraryOpened);
                 cx.emit(HostEvent::SongsChanged);
-                Shelf::Open(library)
+                Shelf::Open(Box::new(library))
             }
             Err(error) => Shelf::Failed(error),
         };
@@ -234,7 +234,7 @@ impl Host {
             return false;
         }
         let is_idle = self.is_idle();
-        self.edit_queue(|queue| drop(queue.add(path)), cx);
+        self.edit_queue(|queue| _ = queue.add(path), cx);
         if let Some(first) = self.waiting().first().filter(|_| is_idle) {
             self.sing_entry(first.id, cx);
         }
@@ -402,7 +402,7 @@ impl Host {
         let first = self.waiting().first().map(|entry| &entry.path);
         // Trying again and again does not fill the queue.
         if let Some(Opening { path, .. }) = new.filter(|new| Some(&new.path) != first) {
-            self.edit_queue(|queue| drop(queue.insert(0, &path)), cx);
+            self.edit_queue(|queue| _ = queue.insert(0, &path), cx);
         }
     }
 
