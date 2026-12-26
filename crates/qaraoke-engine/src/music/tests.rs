@@ -1,0 +1,249 @@
+use super::*;
+
+const QUARTER: u16 = 480;
+
+/// Bytes of a file with these tracks. Each event has its distance in ticks and its raw bytes.
+fn file(format: u16, division: u16, tracks: &[&[(u32, &[u8])]]) -> Vec<u8> {
+    let mut bytes = b"MThd\0\0\0\x06".to_vec();
+    for number in [format, tracks.len() as u16, division] {
+        bytes.extend(number.to_be_bytes());
+    }
+    for track in tracks {
+        let mut body = Vec::new();
+        for (distance, event) in *track {
+            for shift in [21, 14, 7] {
+                body.push((distance >> shift) as u8 | 0x80);
+            }
+            body.push(*distance as u8 & 0x7F);
+            body.extend(*event);
+        }
+        bytes.extend(b"MTrk");
+        bytes.extend((body.len() as u32).to_be_bytes());
+        bytes.extend(body);
+    }
+    bytes
+}
+
+fn read(tracks: &[&[(u32, &[u8])]]) -> Music {
+    Music::from_midi(&file(1, QUARTER, tracks)).unwrap()
+}
+
+fn messages(music: &Music) -> Vec<Message> {
+    music.events().iter().map(|event| event.message).collect()
+}
+
+const NOTE: (u32, &[u8]) = (0, &[0x90, 60, 100]);
+const NOTE_END: (u32, &[u8]) = (480, &[0x80, 60, 0]);
+
+fn controller(controller: u8, value: u8) -> Message {
+    Message::Controller { controller, value }
+}
+
+#[test]
+fn reads_every_message_with_its_channel() {
+    let music = read(&[&[
+        (0, &[0xC3, 25]),
+        (0, &[0xB3, 7, 90]),
+        (0, &[0xE3, 0x05, 0x41]),
+        (0, &[0x93, 60, 100]),
+        (0, &[0xA3, 60, 1]),
+        (0, &[0xD3, 1]),
+        // A note with no strength ends it.
+        (0, &[0x93, 60, 0]),
+        (0, &[0x83, 61, 0]),
+    ]]);
+    assert_eq!(
+        messages(&music),
+        [
+            Message::Program(25),
+            controller(7, 90),
+            Message::PitchBend {
+                fine: 5,
+                coarse: 0x41
+            },
+            Message::NoteOn {
+                note: 60,
+                velocity: 100
+            },
+            Message::NoteOff { note: 60 },
+            Message::NoteOff { note: 61 },
+        ]
+    );
+    assert!(music.events().iter().all(|e| e.channel.number() == 4));
+}
+
+#[test]
+fn channels_have_numbers_from_1_to_16() {
+    assert_eq!(Channel::from_number(0), None);
+    assert_eq!(Channel::from_number(17), None);
+    assert_eq!(Channel::from_number(10), Some(Channel::DRUMS));
+    let numbers: Vec<_> = Channel::all().map(Channel::number).collect();
+    assert_eq!(numbers, (1..=16).collect::<Vec<_>>());
+    let indexes: Vec<_> = Channel::all().map(Channel::index).collect();
+    assert_eq!(indexes, (0..Channel::COUNT).collect::<Vec<_>>());
+}
+
+#[test]
+fn tracks_become_one_list_in_time_order() {
+    let music = read(&[
+        &[(480, &[0x90, 1, 1]), (480, &[0x90, 3, 1])],
+        &[(0, &[0x91, 0, 1]), (480, &[0x91, 2, 1])],
+    ]);
+    let events: Vec<_> = music
+        .events()
+        .iter()
+        .map(|event| match event.message {
+            Message::NoteOn { note, .. } => (event.time.as_millis(), note),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(events, [(0, 0), (500, 1), (500, 2), (1000, 3)]);
+}
+
+#[test]
+fn time_follows_every_tempo_change() {
+    let music = read(&[
+        &[
+            // 60 beats a minute after the first beat, then 240 after the third.
+            (480, &[0xFF, 0x51, 3, 0x0F, 0x42, 0x40]),
+            (960, &[0xFF, 0x51, 3, 0x03, 0xD0, 0x90]),
+        ],
+        &[NOTE, (1920, &[0x80, 60, 0])],
+    ]);
+    let at = |tick| music.time_at(tick).as_millis();
+    assert_eq!(
+        [at(0), at(480), at(720), at(1440), at(1920)],
+        [0, 500, 1000, 2500, 2750]
+    );
+    assert_eq!(music.duration().as_millis(), 2750);
+    assert_eq!(music.ticks_per_quarter(), QUARTER);
+}
+
+#[test]
+fn the_song_ends_with_its_last_note() {
+    let music = read(&[&[
+        NOTE,
+        NOTE_END,
+        (48_000, &[0xB0, 7, 0]),
+        (48_000, &[0xFF, 0x2F, 0]),
+    ]]);
+    assert_eq!(music.duration().as_millis(), 500);
+    assert_eq!(music.events().len(), 2);
+}
+
+#[test]
+fn refuses_what_it_cannot_play() {
+    let error = |bytes: &[u8]| Music::from_midi(bytes).unwrap_err();
+    let track: &[(u32, &[u8])] = &[NOTE, NOTE_END];
+
+    assert!(matches!(error(b""), MidiError::NotMidi(_)));
+    assert!(matches!(error(b"not a song at all"), MidiError::NotMidi(_)));
+    assert_eq!(error(&file(2, QUARTER, &[track])), MidiError::ManySongs);
+    // 25 frames a second with 40 parts, a rate that does not exist, then no ticks at all.
+    assert_eq!(error(&file(1, 0xE728, &[track])), MidiError::FrameTiming);
+    assert_eq!(error(&file(1, 0x8000, &[track])), MidiError::FrameTiming);
+    assert_eq!(error(&file(1, 0, &[track])), MidiError::FrameTiming);
+    assert_eq!(error(&file(1, QUARTER, &[])), MidiError::NoNotes);
+    assert_eq!(
+        error(&file(1, QUARTER, &[&[(0, &[0xC0, 1])]])),
+        MidiError::NoNotes
+    );
+}
+
+#[test]
+fn finds_frame_timing_in_every_header() {
+    let song = file(1, QUARTER, &[&[NOTE, NOTE_END]]);
+    let frames = file(1, 0x8000, &[]);
+    let after_the_song = [&song[..], &frames].concat();
+    assert_eq!(
+        Music::from_midi(&after_the_song),
+        Err(MidiError::FrameTiming)
+    );
+
+    // A MIDI file inside a RIFF file, after a chunk that only looks like one.
+    let riff = |data: &[u8]| {
+        let chunk =
+            |name: &[u8], body: &[u8]| [name, &(body.len() as u32).to_le_bytes(), body].concat();
+        let decoy = chunk(b"note", &file(1, QUARTER, &[]));
+        let body = [&b"RMID"[..], &decoy, &chunk(b"data", data)].concat();
+        Music::from_midi(&chunk(b"RIFF", &body))
+    };
+    assert_eq!(riff(&song), Music::from_midi(&song));
+    assert_eq!(riff(&frames), Err(MidiError::FrameTiming));
+}
+
+#[test]
+fn refuses_what_is_too_big() {
+    let mut bytes = file(1, QUARTER, &[&[NOTE, NOTE_END]]);
+    bytes.resize(MAX_BYTES, 0);
+    assert!(Music::from_midi(&bytes).is_ok());
+    bytes.push(0);
+    assert_eq!(Music::from_midi(&bytes), Err(MidiError::TooLarge));
+
+    let events = |count| {
+        let track = vec![(0, &[0x90, 60, 1][..]); count];
+        Music::from_midi(&file(1, QUARTER, &[&track]))
+    };
+    assert_eq!(events(MAX_EVENTS).unwrap().events().len(), MAX_EVENTS);
+    assert_eq!(events(MAX_EVENTS + 1), Err(MidiError::TooLarge));
+
+    // One tick a beat, half a second each: a day is 172,800 of them.
+    let long = |ticks| Music::from_midi(&file(1, 1, &[&[NOTE, (ticks, &[0x80, 60, 0])]]));
+    assert_eq!(long(172_800).unwrap().duration(), MAX_LENGTH);
+    assert_eq!(long(172_801), Err(MidiError::TooLong));
+
+    // The slowest tempo and the longest waits do not overflow.
+    let wait: (u32, &[u8]) = (0x0FFF_FFFF, &[0x80, 60, 0]);
+    let mut track = vec![(0, &[0xFF, 0x51, 3, 0xFF, 0xFF, 0xFF][..]), NOTE];
+    track.extend([wait; 1000]);
+    assert_eq!(
+        Music::from_midi(&file(1, 1, &[&track])),
+        Err(MidiError::TooLong)
+    );
+}
+
+#[test]
+fn broken_files_never_panic() {
+    let whole = file(
+        1,
+        QUARTER,
+        &[
+            &[(0, &[0xFF, 0x51, 3, 7, 0xA1, 0x20]), NOTE, NOTE_END],
+            &[(0, &[0xC1, 5]), (10, &[0xF0, 2, 1, 0xF7]), NOTE],
+        ],
+    );
+    for end in 0..whole.len() {
+        let _ = Music::from_midi(&whole[..end]);
+    }
+    for at in 0..whole.len() {
+        for value in [0, 1, 0x7F, 0x80, 0xFF] {
+            let mut bytes = whole.clone();
+            bytes[at] = value;
+            let _ = Music::from_midi(&bytes);
+        }
+    }
+}
+
+#[test]
+fn errors_say_what_is_wrong() {
+    let errors = [
+        (MidiError::TooLarge, "the file is too large for a song"),
+        (MidiError::TooLong, "the song is longer than a day"),
+        (
+            MidiError::NotMidi("no header"),
+            "not a readable MIDI file: no header",
+        ),
+        (
+            MidiError::FrameTiming,
+            "the file is timed in frames per second, not in beats",
+        ),
+        (
+            MidiError::ManySongs,
+            "the file holds several separate songs",
+        ),
+        (MidiError::NoNotes, "the file has no notes"),
+    ];
+    for (error, text) in errors {
+        assert_eq!(error.to_string(), text);
+    }
+}

@@ -1,0 +1,114 @@
+//! Proves that the audio callback leaves the memory alone.
+
+mod common;
+
+use std::{
+    alloc::{GlobalAlloc, Layout, System},
+    cell::Cell,
+    time::Duration,
+};
+
+use common::{RATE, midi, sound_font_bytes};
+use qaraoke_engine::{Channel, Command, Key, Music, SoundFont, Speed, State, connect};
+
+/// The memory of the system, with a count of what each thread asks of it.
+struct Counting;
+
+thread_local! {
+    static CALLS: Cell<usize> = const { Cell::new(0) };
+}
+
+fn count() {
+    CALLS.with(|calls| calls.set(calls.get() + 1));
+}
+
+// SAFETY: every call goes to the system as it came. Counting does not allocate: the counter is made
+// at compile time and has nothing to drop.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        count();
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        count();
+        unsafe { System.dealloc(pointer, layout) }
+    }
+
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        count();
+        unsafe { System.realloc(pointer, layout, size) }
+    }
+}
+
+#[global_allocator]
+static MEMORY: Counting = Counting;
+
+fn calls(work: impl FnOnce()) -> usize {
+    let before = CALLS.get();
+    work();
+    CALLS.get() - before
+}
+
+/// Chords on every channel, more than the synthesizer has voices for, with every kind of event.
+fn busy_song() -> Box<Music> {
+    let mut bytes = Vec::new();
+    for channel in 0..16 {
+        bytes.push((0, vec![0xC0 | channel, channel % 2]));
+        bytes.push((0, vec![0xB0 | channel, 93, 100]));
+        for beat in 0..20 {
+            let start = beat * 100;
+            bytes.push((start, vec![0xB0 | channel, 64, (beat % 2 * 127) as u8]));
+            bytes.push((start, vec![0xE0 | channel, 0, 60 + beat as u8]));
+            for note in [38, 50, 62, 74, 86, 98] {
+                bytes.push((start, vec![0x90 | channel, note, 100]));
+                bytes.push((start + 90, vec![0x80 | channel, note, 0]));
+            }
+        }
+    }
+    let events: Vec<_> = bytes.iter().map(|(tick, b)| (*tick, &b[..])).collect();
+    Box::new(Music::from_midi(&midi(&events)).unwrap())
+}
+
+#[test]
+fn the_callback_neither_allocates_nor_frees() {
+    assert_eq!(calls(|| drop(std::hint::black_box(Box::new(1)))), 2);
+
+    let (mut renderer, mut controls) =
+        connect(&SoundFont::read(&sound_font_bytes()[..]).unwrap(), RATE).unwrap();
+    let melody = Channel::from_number(1).unwrap();
+    let commands = [
+        Command::Play,
+        Command::Load(busy_song()),
+        Command::Play,
+        Command::Key(Key::new(5)),
+        Command::Speed(Speed::new(150)),
+        Command::Mute(melody, true),
+        Command::Pause,
+        Command::Play,
+        Command::Mute(melody, false),
+        Command::Seek(Duration::from_millis(900)),
+        Command::Stop,
+        // A second song, so that the first one has to go.
+        Command::Load(busy_song()),
+        Command::Play,
+    ];
+    let mut samples = vec![0.0f32; 2 * 512];
+    let mut now = Duration::ZERO;
+    let mut render = |buffers| {
+        let calls = calls(|| {
+            for _ in 0..buffers {
+                renderer.render(&mut samples, 2, now);
+                now += Duration::from_millis(10);
+            }
+        });
+        assert_eq!(calls, 0);
+    };
+    for command in commands {
+        controls.send(command).unwrap();
+        render(10);
+    }
+    // To the end of the song and past it.
+    render(300);
+    assert_eq!(controls.state(), State::Ended);
+}

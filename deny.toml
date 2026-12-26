@@ -12,6 +12,7 @@ allow = [
     # Asks for changes to its own files to be shared, not for ours.
     "MPL-2.0",
     "Unicode-3.0",
+    "Unlicense",
     "Zlib",
 ]
 
