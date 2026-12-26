@@ -4001,6 +4001,9 @@ dependencies = [
 [[package]]
 name = "qaraoke-song"
 version = "0.1.0"
+dependencies = [
+ "unicode-segmentation",
+]
 
 [[package]]
 name = "qoi"
