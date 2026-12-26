@@ -7,15 +7,18 @@ on:
   push:
     branches: [main]
     paths-ignore: *documents
+  # Every system on main, for example before a release.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer push cancels the run before it. A draft gets a group of its own: its skipped run could
+# A newer push to a pull request cancels the run before it. On main a run finishes, because it may be
+# the one that saves the cache. A draft gets a group of its own: its skipped run could
 # otherwise start last and cancel the real one when a push and "ready for review" come together.
 concurrency:
   group: ci-${{ github.event.pull_request.draft && github.run_id || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -28,6 +31,8 @@ jobs:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      systems: ${{ steps.systems.outputs.systems }}
     env:
       CARGO_DENY: cargo-deny-0.22.3-x86_64-unknown-linux-musl
       CARGO_DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
@@ -35,6 +40,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # macOS runners are scarce, and a pull request has already passed on one. After the merge, macOS
+      # only runs when the files changed that decide the cache, which only main can save.
+      - name: Choose the systems
+        id: systems
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          systems='["macos-15", "windows-2022"]'
+          if [ "$GITHUB_EVENT_NAME" = push ] && git fetch -q --depth=1 origin "$BEFORE" &&
+            git diff --quiet "$BEFORE" HEAD -- Cargo.lock '*Cargo.toml' rust-toolchain.toml .cargo .github/workflows/ci.yml
+          then
+            systems='["windows-2022"]'
+          fi
+          echo "systems=$systems" | tee -a "$GITHUB_OUTPUT"
       - run: rustup toolchain install
       - run: cargo fmt --all --check
       - name: Install cargo-deny
@@ -54,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2022]
+        os: ${{ fromJSON(needs.checks.outputs.systems) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
