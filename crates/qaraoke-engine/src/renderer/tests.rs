@@ -230,6 +230,34 @@ fn the_state_reaches_the_interface() {
     assert_eq!(controls.position(device.now + ms(1000)), ms(10));
 }
 
+/// The end of a song is seldom a whole frame.
+#[test]
+fn the_place_after_the_end_is_the_length_of_the_song() {
+    // 500,001 microseconds a beat: the last note ends at 100.0002 ms, just after a frame.
+    let song: [(u32, &[u8]); 3] = [
+        (0, &[0xFF, 0x51, 3, 0x07, 0xA1, 0x21]),
+        (0, &[0x90, 60, 1]),
+        (100, &[0x80, 60, 0]),
+    ];
+    let length = Music::from_midi(&midi(&song)).unwrap().duration();
+    assert_eq!(length, Duration::from_nanos(100_000_200));
+    for speed in [50, 80, 100, 150] {
+        // With and without a buffer that stops right before or after the end.
+        for frames in [1, 480, 4800, 4801, 20_000] {
+            let (mut device, mut controls) = Device::new(ms(0));
+            controls.send(load(&song)).unwrap();
+            controls.send(Command::Speed(Speed::new(speed))).unwrap();
+            controls.send(Command::Play).unwrap();
+            while controls.state() != State::Ended {
+                device.play(frames);
+                assert!(controls.position(device.now) <= length);
+            }
+            let place = controls.position(device.now);
+            assert_eq!(place, length, "{speed}% in buffers of {frames}");
+        }
+    }
+}
+
 #[test]
 fn old_songs_come_back_and_commands_can_run_out() {
     let (mut device, mut controls) = Device::new(ms(0));

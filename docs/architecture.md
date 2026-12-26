@@ -42,7 +42,8 @@ sequencer that comes with RustySynth has no key change, no seek and no lyrics.
 
 - The song becomes one list of events in time order, with a tempo map from ticks to seconds.
 - **Speed** scales the time between events, so the key does not move. The position is a whole number of
-  hundredths of a frame, so that a speed in percent never drifts.
+  hundredths of a frame, so that a speed in percent never drifts. A time is rounded up to it, and after
+  the end the position is the length of the song.
 - **Key** adds semitones to each note, but not on the drum channel (10). A note that would leave the
   range 0 to 127 moves by octaves until it fits. Each note that is on remembers the key it started
   with, so its note-off always matches after a change.

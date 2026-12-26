@@ -270,8 +270,7 @@ impl<S: Synth> Player<S> {
     /// Jumps without playing what is in between. Every channel gets the instrument, controllers and
     /// pitch bend it has at the new place.
     fn seek(&mut self, to: Duration) {
-        let end = self.music.as_ref().map_or(Duration::ZERO, |m| m.duration());
-        self.position = self.position_at(to.min(end));
+        self.position = self.position_at(to.min(self.length()));
         self.jumps += 1;
 
         self.synth.reset();
@@ -287,9 +286,15 @@ impl<S: Synth> Player<S> {
         }
     }
 
+    fn length(&self) -> Duration {
+        self.music.as_ref().map_or(Duration::ZERO, |m| m.duration())
+    }
+
+    /// The first position that is not before `time`. Rounding down would leave the song just under
+    /// its length after the end.
     fn position_at(&self, time: Duration) -> u64 {
         let hundredths = time.as_nanos() * u128::from(self.sample_rate) * 100;
-        u64::try_from(hundredths / 1_000_000_000).unwrap_or(u64::MAX)
+        u64::try_from(hundredths.div_ceil(1_000_000_000)).unwrap_or(u64::MAX)
     }
 
     fn time_at(&self, position: u64) -> Duration {
@@ -397,8 +402,9 @@ impl<S: Synth> Player<S> {
         &self.synth
     }
 
+    /// The last frame can reach a little past the end, which does not count.
     pub(crate) fn position(&self) -> Duration {
-        self.time_at(self.position)
+        self.time_at(self.position).min(self.length())
     }
 
     pub(crate) fn jumps(&self) -> u64 {
