@@ -148,6 +148,18 @@ mod tests {
     }
 
     #[test]
+    fn a_time_zone_can_be_half_an_hour_off() {
+        for (time, shown) in [
+            ("2026-12-31T18:29:55Z", Some(Moment::Number(5))),
+            ("2026-12-31T18:30:00Z", greeting(2570)),
+        ] {
+            let now: jiff::Timestamp = time.parse().unwrap();
+            let now = now.in_tz("Asia/Kolkata").unwrap();
+            assert_eq!(moment(&now), shown, "{time}");
+        }
+    }
+
+    #[test]
     fn the_last_year_that_exists_does_not_panic() {
         assert_eq!(at("9999-12-30T12:00:00[UTC]"), None);
         assert_eq!(at("-009999-01-02T12:00:00[UTC]"), None);
