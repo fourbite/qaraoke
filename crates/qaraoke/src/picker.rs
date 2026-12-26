@@ -7,7 +7,7 @@ use std::{
 };
 
 use gpui::{
-    AppContext, ClickEvent, Context, Entity, EventEmitter, PathPromptOptions, Pixels, Render,
+    App, AppContext, ClickEvent, Context, Entity, EventEmitter, PathPromptOptions, Pixels, Render,
     ScrollStrategy, Subscription, Task, UniformListScrollHandle, Window, div, prelude::*, px,
     relative, uniform_list,
 };
@@ -96,7 +96,10 @@ impl Picker {
         cx.spawn(async move |this, cx| {
             let library = opened.await;
             let _ = this.update(cx, |this, cx| this.library_opened(library, cx));
-            while news.recv().await.is_ok() && this.update(cx, Self::take_news).is_ok() {
+            while let Ok(()) = news.recv().await {
+                if this.update(cx, Self::take_news).is_err() {
+                    return;
+                }
                 cx.background_executor().timer(NEWS_PAUSE).await;
             }
         })
@@ -249,6 +252,7 @@ impl Render for Picker {
             .child(
                 div()
                     .flex_none()
+                    .debug_selector(|| "search".to_owned())
                     .p(text_size)
                     .bg(theme::surface())
                     .text_size(text_size * 1.5)
@@ -283,10 +287,7 @@ impl Picker {
     }
 
     fn render_no_songs(&self, text_size: Pixels, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let is_searching = !self.search.read(cx).text().is_empty();
-        // While a scan runs, the first songs may be there in a moment.
-        let is_idle = |library: &Library| library.scan_progress().is_none();
-        let has_no_songs = !is_searching && self.library.as_ref().is_some_and(is_idle);
+        let text = self.empty_text(cx);
         div()
             .size_full()
             .flex()
@@ -296,10 +297,27 @@ impl Picker {
             .gap(text_size)
             .px(text_size)
             .text_center()
-            .when(is_searching, |list| list.child(words::NOTHING_FOUND))
-            .when(has_no_songs, |list| {
-                list.child(words::NO_SONGS).child(add_folder_hint(cx))
+            .children(text)
+            .when(text == Some(words::NO_SONGS), |list| {
+                list.child(add_folder_hint(cx))
             })
+    }
+
+    /// What to say when there is no song to show. Nothing while the library opens or a scan runs,
+    /// because the first songs may be there in a moment.
+    fn empty_text(&self, cx: &App) -> Option<&'static str> {
+        let is_scanning = |library: &Library| library.scan_progress().is_some();
+        if self.has_text(cx) {
+            Some(words::NOTHING_FOUND)
+        } else if self.library.as_ref().is_none_or(is_scanning) {
+            None
+        } else {
+            Some(words::NO_SONGS)
+        }
+    }
+
+    fn has_text(&self, cx: &App) -> bool {
+        !self.search.read(cx).text().is_empty()
     }
 
     fn render_row(
@@ -310,10 +328,12 @@ impl Picker {
     ) -> impl IntoElement + use<> {
         let song = &self.results[place];
         let is_selected = place == self.selected;
-        let (title, artist) = match (is_selected, song.is_available) {
-            (true, _) => (theme::background(), theme::background()),
-            (false, true) => (theme::text(), theme::muted()),
-            (false, false) => (theme::muted(), theme::muted()),
+        let (title, artist) = if is_selected {
+            (theme::background(), theme::background())
+        } else if song.is_available {
+            (theme::text(), theme::muted())
+        } else {
+            (theme::muted(), theme::muted())
         };
         div()
             .id(place)
@@ -363,11 +383,12 @@ impl Picker {
             ..
         } = player.song()?;
         let part = position.as_secs_f32() / length.as_secs_f32().max(f32::MIN_POSITIVE);
-        let time = format!("{} / {}", words::time(position), words::time(*length));
+        let time = words::place(position, *length, *is_playing);
         Some(
             div()
                 .flex_none()
                 .bg(theme::surface())
+                .debug_selector(|| "song on".to_owned())
                 .child(
                     div()
                         .h(px(4.))
@@ -381,7 +402,6 @@ impl Picker {
                         .px(text_size)
                         .py(text_size / 4.)
                         .child(div().flex_1().min_w_0().truncate().child(title.clone()))
-                        .when(!is_playing, |bar| bar.child(words::PAUSED))
                         .child(div().flex_none().text_color(theme::muted()).child(time)),
                 ),
         )
@@ -389,28 +409,22 @@ impl Picker {
 
     fn render_foot(&self, text_size: Pixels, cx: &Context<Self>) -> impl IntoElement + use<> {
         let scanning = self.library.as_ref().and_then(Library::scan_progress);
-        let has_text = !self.search.read(cx).text().is_empty();
-        let escape = if has_text {
-            Some(words::CLEAR_SEARCH)
-        } else {
-            let song = self.player.read(cx).song();
-            song.map(|_| words::TO_STAGE)
-        };
         div()
             .flex_none()
+            .debug_selector(|| "foot".to_owned())
             .px(text_size)
             .py(text_size / 2.)
             .children(self.render_notice(cx))
             .child(
                 div()
                     .flex()
-                    .gap(text_size * 1.5)
+                    .gap(text_size)
                     // Without songs, the empty list says how to add some.
                     .when(!self.results.is_empty(), |foot| {
                         foot.child(hint(words::ENTER_KEY, words::SING_NOW))
                             .child(add_folder_hint(cx))
                     })
-                    .children(escape.map(|does| hint(words::ESCAPE_KEY, does)))
+                    .children(self.escape(cx).map(|does| hint(words::ESCAPE_KEY, does)))
                     .child(div().flex_1())
                     .children(scanning.map(|progress| {
                         div()
@@ -418,6 +432,14 @@ impl Picker {
                             .child(words::scanning(progress))
                     })),
             )
+    }
+
+    /// What the Esc key does now, if anything.
+    fn escape(&self, cx: &App) -> Option<&'static str> {
+        if self.has_text(cx) {
+            return Some(words::CLEAR_SEARCH);
+        }
+        self.player.read(cx).song().map(|_| words::TO_STAGE)
     }
 
     fn render_notice(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
@@ -469,5 +491,18 @@ impl Picker {
 
     pub fn notice_text(&self) -> Option<String> {
         self.notice.as_ref().map(|notice| notice.text.clone())
+    }
+
+    pub fn has_trouble(&self) -> bool {
+        self.notice.as_ref().is_some_and(|notice| notice.is_trouble)
+    }
+
+    pub fn are_all_away(&self) -> bool {
+        self.results.iter().all(|song| !song.is_available)
+    }
+
+    /// What it says about an empty list, and about the Esc key.
+    pub fn hints(&self, cx: &App) -> [Option<&'static str>; 2] {
+        [self.empty_text(cx), self.escape(cx)]
     }
 }

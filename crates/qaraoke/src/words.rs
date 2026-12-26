@@ -15,7 +15,6 @@ pub const ADD_FOLDER: &str = "เพิ่มโฟลเดอร์";
 pub const SING_NOW: &str = "ร้องเลย";
 pub const CLEAR_SEARCH: &str = "ล้างคำค้น";
 pub const TO_STAGE: &str = "กลับไปร้อง";
-pub const PAUSED: &str = "หยุดอยู่";
 
 pub const ENTER_KEY: &str = "Enter";
 pub const ESCAPE_KEY: &str = "Esc";
@@ -29,6 +28,16 @@ pub const ADD_FOLDER_KEY: &str = if cfg!(target_os = "macos") {
 pub fn time(time: Duration) -> String {
     let seconds = time.as_secs();
     format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+/// Where the song is that goes on behind the picker.
+pub fn place(position: Duration, length: Duration, is_playing: bool) -> String {
+    let place = format!("{} / {}", time(position), time(length));
+    if is_playing {
+        place
+    } else {
+        format!("หยุดอยู่ {place}")
+    }
 }
 
 pub fn scanning(progress: ScanProgress) -> String {
@@ -106,6 +115,9 @@ mod tests {
     fn a_time_has_two_digits_for_the_seconds() {
         assert_eq!(time(Duration::from_millis(65_900)), "1:05");
         assert_eq!(time(Duration::from_secs(3599)), "59:59");
+        let place = |is_playing| place(Duration::from_secs(5), Duration::from_secs(60), is_playing);
+        assert_eq!(place(true), "0:05 / 1:00");
+        assert_eq!(place(false), "หยุดอยู่ 0:05 / 1:00");
     }
 
     #[test]

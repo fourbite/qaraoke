@@ -108,8 +108,14 @@ pub struct MainWindow {
     player: Entity<Player>,
     /// The stage of the song that is on.
     stage: Option<Entity<Stage>>,
-    is_on_stage: bool,
+    screen: Screen,
     _subscriptions: [Subscription; 3],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Screen {
+    Picker,
+    Stage,
 }
 
 /// What the app needs to know at its start.
@@ -135,7 +141,7 @@ impl MainWindow {
         let subscriptions = [
             // Someone types on the stage: the song goes on, and the text is in the search already.
             cx.subscribe(&search, |this, _, _: &Edited, cx| {
-                this.show_stage(false, cx)
+                this.show(Screen::Picker, cx)
             }),
             cx.subscribe(&player, |this, _, event, cx| this.on_player(event, cx)),
             cx.subscribe(&picker, move |this, _, event, cx| {
@@ -148,7 +154,7 @@ impl MainWindow {
             picker,
             player,
             stage: None,
-            is_on_stage: false,
+            screen: Screen::Picker,
             _subscriptions: subscriptions,
         }
     }
@@ -206,24 +212,24 @@ impl MainWindow {
         self.stage = Some(cx.new(|_| Stage::new(song.title, song.artist, song.lyrics, place)));
         // What is typed next is a new search.
         self.search.update(cx, |search, cx| search.select_all(cx));
-        self.show_stage(true, cx);
+        self.show(Screen::Stage, cx);
     }
 
     fn close_stage(&mut self, cx: &mut Context<Self>) {
         self.stage = None;
-        self.show_stage(false, cx);
+        self.show(Screen::Picker, cx);
     }
 
-    fn show_stage(&mut self, is_on_stage: bool, cx: &mut Context<Self>) {
-        self.is_on_stage = is_on_stage && self.stage.is_some();
+    fn show(&mut self, screen: Screen, cx: &mut Context<Self>) {
+        self.screen = screen;
         cx.notify();
     }
 
     fn leave_picker(&mut self, cx: &mut Context<Self>) {
-        if self.search.read(cx).text().is_empty() {
-            self.show_stage(true, cx);
-        } else {
+        if !self.search.read(cx).text().is_empty() {
             self.search.update(cx, SearchBox::clear);
+        } else if self.stage.is_some() {
+            self.show(Screen::Stage, cx);
         }
     }
 
@@ -273,7 +279,7 @@ impl MainWindow {
 
     fn stage_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
         screen
-            .on_action(cx.listener(|this, _: &LeaveStage, _, cx| this.show_stage(false, cx)))
+            .on_action(cx.listener(|this, _: &LeaveStage, _, cx| this.show(Screen::Picker, cx)))
             .on_action(cx.listener(|this, _: &TogglePause, _, cx| {
                 this.player.update(cx, Player::toggle_pause);
             }))
@@ -317,12 +323,12 @@ pub fn open<V: Render>(
 impl Render for MainWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let screen = div().size_full().relative().track_focus(&self.focus);
-        match self.stage.as_ref().filter(|_| self.is_on_stage) {
-            Some(stage) => self
+        match (self.screen, &self.stage) {
+            (Screen::Stage, Some(stage)) => self
                 .stage_keys(screen.key_context(STAGE), cx)
                 .child(stage.clone())
                 .child(take_typing(&self.search)),
-            None => {
+            _ => {
                 let screen = self.picker_keys(screen.key_context(PICKER), cx);
                 self.text_keys(screen, cx).child(self.picker.clone())
             }

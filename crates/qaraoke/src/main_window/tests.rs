@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{AppContext, EntityInputHandler, TestAppContext, VisualTestContext};
+use gpui::{AppContext, EntityInputHandler, Pixels, TestAppContext, VisualTestContext};
 use qaraoke_engine::{OutputError, Renderer, SoundFont, connect};
 use qaraoke_library::{News, OpenError, ScanProgress};
 
@@ -143,6 +143,15 @@ impl Party {
         let cx = TestAppContext::builder()
             .with_text_system(gpui_platform::current_text_system())
             .build();
+        Self::open_in(&cx, folder, sound_font, room)
+    }
+
+    fn open_in(
+        cx: &TestAppContext,
+        folder: Folder,
+        sound_font: Option<PathBuf>,
+        room: Arc<Mutex<Room>>,
+    ) -> Self {
         // The library works on threads of its own.
         cx.executor().allow_parking();
         let start = Start {
@@ -159,8 +168,8 @@ impl Party {
         drop(opening);
         let window = cx.windows()[0];
         let root = window.downcast::<MainWindow>().unwrap();
-        let window = root.entity(&cx).unwrap();
-        let cx = VisualTestContext::from_window(root.into(), &cx);
+        let window = root.entity(cx).unwrap();
+        let cx = VisualTestContext::from_window(root.into(), cx);
         Self {
             cx,
             window,
@@ -187,6 +196,12 @@ impl Party {
         self.cx.read(|cx| read(window.read(cx).picker.read(cx)))
     }
 
+    /// What the picker says about an empty list, and about the Esc key.
+    fn hints(&mut self) -> [Option<&'static str>; 2] {
+        let window = self.window.clone();
+        self.cx.read(|cx| window.read(cx).picker.read(cx).hints(cx))
+    }
+
     fn titles(&mut self) -> Vec<String> {
         self.picker(Picker::titles)
     }
@@ -207,7 +222,7 @@ impl Party {
 
     fn is_on_stage(&mut self) -> bool {
         let window = self.window.clone();
-        self.cx.read(|cx| window.read(cx).is_on_stage)
+        self.cx.read(|cx| window.read(cx).screen == Screen::Stage)
     }
 
     fn song_on(&mut self) -> Option<String> {
@@ -239,7 +254,7 @@ impl Party {
         });
         let songs = self.folder.songs();
         self.cx.platform().simulate_path_prompt_response(|options| {
-            assert!(options.directories && !options.files);
+            assert!(options.directories && options.multiple && !options.files);
             Some(vec![songs])
         });
         self.wait_until(|party| {
@@ -286,6 +301,7 @@ fn two_songs() -> Folder {
 fn from_a_folder_to_a_song_with_sound() {
     let mut party = Party::new(two_songs());
     assert_eq!(party.notice().as_deref(), Some("เพิ่มแล้ว 2 เพลง"));
+    assert!(!party.picker(Picker::has_trouble));
     assert_eq!(party.titles(), ["Moon", "Sun"]);
     party.cx.simulate_input("MAL");
     assert_eq!(party.titles(), ["Sun"]);
@@ -319,6 +335,23 @@ fn the_song_goes_on_behind_the_picker() {
     );
     party.press("escape");
     assert!(party.is_on_stage());
+}
+
+#[test]
+fn an_empty_list_says_what_to_do() {
+    let mut party = Party::start(two_songs(), None, Arc::default());
+    party.wait_until(|party| party.hints() == [Some(words::NO_SONGS), None]);
+    party.cx.simulate_input("mo");
+    assert_eq!(
+        party.hints(),
+        [Some(words::NOTHING_FOUND), Some(words::CLEAR_SEARCH)]
+    );
+    let mut party = Party::new(two_songs());
+    party.sing("Moon");
+    party.press("escape");
+    assert_eq!(party.hints()[1], Some(words::CLEAR_SEARCH));
+    party.press("escape");
+    assert_eq!(party.hints()[1], Some(words::TO_STAGE));
 }
 
 #[test]
@@ -438,7 +471,14 @@ fn a_sound_font_that_works_is_used_the_next_time() {
         let mut party = Party::start(folder, None, room.clone());
         // The songs are there without adding the folder again.
         assert_eq!(party.titles(), ["Moon", "Sun"]);
+        assert_eq!(party.selected().as_deref(), Some("Moon"));
         party.wait_until(|_| room.lock().unwrap().opened == 1);
+        // The look for changes at the start found none, which is not worth a word.
+        for _ in 0..50 {
+            std::thread::sleep(ms(5));
+            party.cx.advance_clock(ms(100));
+        }
+        assert_eq!(party.notice(), None);
 
         // A bad one is not kept.
         let bad = party.folder.songs().join("Moon.kar");
@@ -507,6 +547,7 @@ fn a_song_that_cannot_be_read_leaves_the_one_before_on() {
     party.wait_until(|party| party.notice().is_some());
     let text = words::trouble(Trouble::Song("not-midi"));
     assert_eq!(party.notice(), Some(text));
+    assert!(party.picker(Picker::has_trouble));
     party.play(ms(100));
     assert_eq!(party.song_on().as_deref(), Some("Moon"));
     assert_eq!(party.position(), ms(110));
@@ -648,34 +689,204 @@ fn a_file_with_a_missing_part_is_counted() {
     assert_eq!(party.notice(), Some(text));
 }
 
-/// Reads the drawn picture, because a window can open and still show nothing.
-#[test]
-fn the_window_has_a_name_and_shows_light_text_on_the_dark_background() {
-    let folder = Folder::new();
-    let mut cx = OffScreenApp::new();
-    cx.executor().allow_parking();
-    let start = Start {
-        data_folder: folder.0.join("data"),
-        sound_font: None,
-        open_speaker: open_speaker(&Arc::default()),
-    };
-    cx.update(|cx| {
-        open(cx, |window, cx| {
-            cx.new(|cx| MainWindow::new(start, window, cx))
-        })
-    })
-    .detach();
-    cx.run_until_parked();
-    let window = cx.windows()[0];
-    let title = VisualTestContext::from_window(window, &cx).window_title();
-    assert_eq!(title.as_deref(), Some("Qaraoke"));
+/// The window as it is drawn.
+struct Picture {
+    image: gpui::BgraImage,
+    scale: f32,
+}
 
-    let image = cx.capture_screenshot(window).expect("a picture");
-    let pixels = image.pixels();
-    let last = pixels.last().unwrap();
-    assert_eq!(last[..3], [0x12, 0x0B, 0x0B]);
-    // Without a SoundFont, there is a sentence in the colour of trouble.
-    for color in [[0xFF, 0xF3, 0xF5], [0x69, 0x63, 0xFF]] {
-        assert!(pixels.iter().any(|bgra| bgra[..3] == color), "{color:?}");
+const ACCENT: [u8; 3] = [0x24, 0xB2, 0xFF];
+const DANGER: [u8; 3] = [0x69, 0x63, 0xFF];
+const TEXT: [u8; 3] = [0xFF, 0xF3, 0xF5];
+const SURFACE: [u8; 3] = [0x22, 0x17, 0x17];
+const BACKGROUND: [u8; 3] = [0x12, 0x0B, 0x0B];
+
+impl Picture {
+    /// For each row of pixels in a part of the window, the places from its left that have a colour.
+    fn places(&self, part: Bounds<Pixels>, color: [u8; 3]) -> Vec<Vec<usize>> {
+        let at = |length: Pixels| (length / px(1.) * self.scale).round() as usize;
+        let width = self.image.size().width.0 as usize;
+        let rows = self.image.pixels().chunks(width);
+        let rows = rows.skip(at(part.top())).take(at(part.size.height));
+        let (left, right) = (at(part.left()), at(part.right()).min(width));
+        rows.map(|row| {
+            let row = row[left..right].iter().enumerate();
+            row.filter(|(_, bgra)| bgra[..3] == color)
+                .map(|(place, _)| place)
+                .collect()
+        })
+        .collect()
     }
+
+    fn count(&self, part: Bounds<Pixels>, color: [u8; 3]) -> usize {
+        self.places(part, color).iter().map(Vec::len).sum()
+    }
+}
+
+/// A party that is drawn, at the smallest size of the window.
+fn drawn_party(folder: Folder) -> (Party, OffScreenApp) {
+    let screen = OffScreenApp::new();
+    let mut party = Party::open_in(&screen, folder, None, Arc::default());
+    party.wait_until(|party| party.picker(Picker::has_library));
+    party.cx.simulate_resize(size(px(960.), px(600.)));
+    (party, screen)
+}
+
+fn picture(party: &mut Party, screen: &mut OffScreenApp) -> Picture {
+    party.cx.run_until_parked();
+    let window = party.cx.windows()[0];
+    let image = screen.capture_screenshot(window).expect("a picture");
+    let scale = image.size().width.0 as f32 / 960.;
+    Picture { image, scale }
+}
+
+#[test]
+fn the_picker_shows_the_songs_and_the_one_that_is_on() {
+    let (mut party, mut screen) = drawn_party(two_songs());
+    let title = party.cx.window_title();
+    assert_eq!(title.as_deref(), Some("Qaraoke"));
+    let shown = picture(&mut party, &mut screen);
+    let part = |party: &mut Party, name| party.cx.debug_bounds(name).unwrap();
+    // Without a SoundFont, there is a sentence in the colour of trouble, and nothing to sing.
+    let foot = part(&mut party, "foot");
+    assert!(shown.count(foot, DANGER) > 0);
+    assert_eq!(shown.count(foot, TEXT), 0);
+
+    let font = party.folder.sound_font();
+    let player = party.cx.read(|cx| party.window.read(cx).player.clone());
+    party.cx.update(|_, cx| {
+        player.update(cx, |player, cx| player.use_sound_font(font, cx));
+    });
+    party.add_folder();
+    party.sing("Moon");
+    party.play(ms(15_000));
+    party.press("escape escape");
+    let shown = picture(&mut party, &mut screen);
+
+    // Sizes come from the size of the text, which is a part of the height.
+    let text_size = theme::text_size(size(px(960.), px(600.)));
+    let height = |party: &mut Party, name| part(party, name).size.height / text_size;
+    let is_close = |a: f32, b: f32| assert!((a - b).abs() < 0.1, "{a} and not {b}");
+    is_close(height(&mut party, "search"), 2. + 1.5 * 1.5);
+    is_close(height(&mut party, "song 0"), 1.5 + 0.5);
+    is_close(height(&mut party, "foot"), 1.5 + 1.);
+    is_close(
+        height(&mut party, "song on"),
+        1.5 + 0.5 + px(4.) / text_size,
+    );
+    let search = part(&mut party, "search");
+    let first = part(&mut party, "song 0");
+    is_close((first.top() - search.bottom()) / text_size, 0.5);
+
+    let foot = part(&mut party, "foot");
+    assert!(shown.count(foot, TEXT) > 0);
+    // Moon is selected, and Sun is not.
+    let second = part(&mut party, "song 1");
+    let pixels = |part: Bounds<Pixels>| {
+        ((part.size.width / px(1.)) * (part.size.height / px(1.)) * shown.scale.powi(2)) as usize
+    };
+    assert!(shown.count(first, ACCENT) > pixels(first) * 8 / 10);
+    assert!(shown.count(first, BACKGROUND) > 0);
+    assert_eq!(shown.count(second, ACCENT), 0);
+    assert!(shown.count(second, TEXT) > 0);
+
+    // A quarter of the song is over.
+    let bar = part(&mut party, "song on");
+    assert!(shown.count(bar, SURFACE) > pixels(bar) * 8 / 10);
+    let progress = shown.places(bar, ACCENT)[1].len() as f32 / shown.scale;
+    is_close(progress / 960., 0.25);
+}
+
+#[test]
+fn a_song_that_is_away_is_less_bright() {
+    let folder = two_songs();
+    drop_party(Party::new(folder), |folder| {
+        fs::rename(folder.songs(), folder.0.join("away")).unwrap();
+        let (mut party, mut screen) = drawn_party(folder);
+        party.wait_until(|party| party.picker(Picker::are_all_away));
+        let shown = picture(&mut party, &mut screen);
+        let second = party.cx.debug_bounds("song 1").unwrap();
+        assert_eq!(shown.count(second, TEXT), 0);
+        assert_eq!(party.titles(), ["Moon", "Sun"]);
+    });
+}
+
+/// The places of the text and of the cursor, which has the only full column of its colour.
+fn search_places(party: &mut Party, screen: &mut OffScreenApp) -> (Vec<Vec<usize>>, Vec<usize>) {
+    let shown = picture(party, screen);
+    let search = party.cx.debug_bounds("search").unwrap();
+    let cursor = shown.places(search, ACCENT);
+    let middle = cursor[cursor.len() / 2].clone();
+    (shown.places(search, TEXT), middle)
+}
+
+fn right_end(text: &[Vec<usize>]) -> usize {
+    *text.iter().flatten().max().unwrap()
+}
+
+/// The longest line without a break. Letters have none as long as an underline.
+fn longest_line(text: &[Vec<usize>]) -> usize {
+    let lines = text.iter().flat_map(|row| row.chunk_by(|a, b| a + 1 == *b));
+    lines.map(<[usize]>::len).max().unwrap_or(0)
+}
+
+#[test]
+fn the_search_text_is_drawn_with_its_cursor_and_what_is_composed() {
+    let (mut party, mut screen) = drawn_party(Folder::new());
+    let (text, start) = search_places(&mut party, &mut screen);
+    assert!(text.iter().all(Vec::is_empty), "the hint is less bright");
+    assert!(!start.is_empty() && start.len() < 10, "{start:?}");
+
+    party.cx.simulate_input("oooo");
+    let (text, cursor) = search_places(&mut party, &mut screen);
+    let word = right_end(&text) - start[0];
+    let distance = cursor[0].abs_diff(right_end(&text));
+    assert!(distance < word / 4, "{distance} of {word}");
+    assert_eq!(cursor.len(), start.len());
+    let letter = longest_line(&text);
+    party.press("left left");
+    let (_, cursor) = search_places(&mut party, &mut screen);
+    assert!((cursor[0] - start[0]).abs_diff(word / 2) < word / 8);
+
+    // Only the composed part has a line below it.
+    let search = party.cx.read(|cx| party.window.read(cx).search.clone());
+    party.cx.update(|window, cx| {
+        search.update(cx, |search, cx| {
+            search.replace_and_mark_text_in_range(Some(1..3), "oo", None, window, cx);
+        });
+    });
+    let (text, _) = search_places(&mut party, &mut screen);
+    let line = longest_line(&text);
+    assert!(line > letter * 2 && line < word * 3 / 4, "{line} of {word}");
+
+    // A long text moves, so that its end and the cursor are there to see.
+    party.press("escape");
+    party.cx.simulate_input(&"o".repeat(150));
+    let (text, cursor) = search_places(&mut party, &mut screen);
+    let width = party.cx.debug_bounds("search").unwrap().size.width / px(1.);
+    let width = (width * text_scale(&mut party, &mut screen)) as usize;
+    let end = cursor.last().unwrap();
+    assert!(*end < width && *end > width * 9 / 10, "{end} of {width}");
+    let text_end = right_end(&text);
+    assert!(text_end <= cursor[0] + 2, "{text_end} {cursor:?}");
+}
+
+fn text_scale(party: &mut Party, screen: &mut OffScreenApp) -> f32 {
+    picture(party, screen).scale
+}
+
+#[test]
+fn selected_text_has_another_background() {
+    let (mut party, mut screen) = drawn_party(Folder::new());
+    party.cx.simulate_input("oooo");
+    let plain = picture(&mut party, &mut screen);
+    let search = party.cx.debug_bounds("search").unwrap();
+    let before = plain.count(search, SURFACE);
+    party.press("shift-left shift-left");
+    let shown = picture(&mut party, &mut screen);
+    let two = before - shown.count(search, SURFACE);
+    party.press("shift-home");
+    let shown = picture(&mut party, &mut screen);
+    let four = before - shown.count(search, SURFACE);
+    assert!(two > 0 && four.abs_diff(two * 2) < two / 4, "{two} {four}");
 }

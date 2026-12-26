@@ -52,8 +52,9 @@ impl Line {
     }
 
     /// Moves by whole characters, so the cursor never stands between a letter and its marks. Without
-    /// `selects`, a selection ends on the side of the move.
+    /// `selects`, a selection ends on the side of the move. What was being composed stays as it is.
     pub fn go(&mut self, to: Move, selects: bool) {
+        self.stop_composing();
         let selection = self.selection();
         let has_selection = !selection.is_empty() && !selects;
         self.cursor = match to {
@@ -70,6 +71,7 @@ impl Line {
     }
 
     pub fn select_all(&mut self) {
+        self.stop_composing();
         self.select(0..self.text.len());
     }
 
@@ -293,6 +295,21 @@ mod tests {
         line.compose(None, "y");
         line.stop_composing();
         assert_eq!((line.text(), line.composing()), ("y日b", None));
+    }
+
+    /// The next text would go in the place of the composed part otherwise, and Esc would clear only that.
+    #[test]
+    fn composing_ends_when_the_cursor_moves_or_all_is_selected() {
+        let mut line = line("ab|");
+        line.compose(None, "x");
+        line.select_all();
+        line.insert("");
+        assert_eq!(line.text(), "");
+
+        line.compose(None, "xy");
+        line.go(Move::Start, false);
+        line.insert("a");
+        assert_eq!(shown(&line), "a|xy");
     }
 
     #[test]
