@@ -6,7 +6,7 @@
 use gpui::{
     AppContext, Context, Entity, QuitMode, Render, Subscription, Window, div, prelude::*, relative,
 };
-use jiff::{Timestamp, civil};
+use jiff::{ZonedDateTime, civil};
 use qaraoke::{
     countdown::{Countdown, system_clock},
     main_window, theme, words,
@@ -17,20 +17,7 @@ fn main() {
     let has = |name: &str| args.iter().any(|arg| arg == name);
     let (full_screen, reduce_motion) = (has("--full-screen"), has("--reduce-motion"));
     let start = args.iter().find(|arg| !arg.starts_with("--"));
-    let start: civil::Time = start
-        .map_or("23:59:45", String::as_str)
-        .parse()
-        .expect("a time such as 23:59:45");
-
-    let now = system_clock().expect("the system says its time zone");
-    let last_day = civil::date(now.year(), 12, 31);
-    let start = last_day
-        .to_datetime(start)
-        .to_zoned_datetime(now.time_zone().clone())
-        .expect("a time on 31 December");
-    // The clock runs on from there.
-    let ahead = Timestamp::now().duration_until(start.timestamp());
-    let clock = move || system_clock()?.checked_add(ahead).ok();
+    let clock = clock_from(start.map_or("23:59:45", String::as_str));
 
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
@@ -48,6 +35,18 @@ fn main() {
         });
 }
 
+/// A clock that runs on from this time on 31 December.
+fn clock_from(start: &str) -> impl Fn() -> Option<ZonedDateTime> + use<> {
+    let start: civil::Time = start.parse().expect("a time such as 23:59:45");
+    let now = system_clock().expect("the system says its time zone");
+    let start = civil::date(now.year(), 12, 31)
+        .to_datetime(start)
+        .to_zoned_datetime(now.time_zone().clone())
+        .expect("a time on 31 December");
+    let ahead = now.duration_until(&start);
+    move || system_clock()?.checked_add(ahead).ok()
+}
+
 /// Stands in for the screens of the app.
 struct Below {
     countdown: Entity<Countdown>,
@@ -55,10 +54,7 @@ struct Below {
 }
 
 impl Below {
-    fn new(
-        clock: impl Fn() -> Option<jiff::ZonedDateTime> + 'static,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    fn new(clock: impl Fn() -> Option<ZonedDateTime> + 'static, cx: &mut Context<Self>) -> Self {
         let countdown = cx.new(|cx| Countdown::new(clock, cx));
         let mut waits = false;
         let changes = cx.observe(&countdown, move |_, countdown, cx| {
