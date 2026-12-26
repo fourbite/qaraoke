@@ -10,7 +10,7 @@ Thank you for helping. Thai and English are both fine.
 
 - **Something is wrong:** [open an issue](https://github.com/fourbite/qaraoke/issues/new/choose), or write
   to [qaraoke@fourbite.dev](mailto:qaraoke@fourbite.dev). If a song file makes the app close, report it
-  [privately](SECURITY.md).
+  [privately](SECURITY.md). [Bugs](docs/bugs.md) says how we decide what to fix first.
 - **An idea or a question:** [Discussions](https://github.com/fourbite/qaraoke/discussions).
 - **Code:** pick an issue from the [board](https://github.com/orgs/fourbite/projects/2) and say in it that
   you want to work on it, so that two people do not build the same thing. For something new, start
