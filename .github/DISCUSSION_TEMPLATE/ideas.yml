@@ -1,6 +1,3 @@
-name: เสนอไอเดีย / Suggest an idea
-description: สิ่งที่อยากให้ Qaraoke ทำได้ / Something you wish Qaraoke could do.
-type: Feature
 body:
   - type: textarea
     id: need

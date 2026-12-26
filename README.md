@@ -31,6 +31,12 @@ makes the app close, report it [privately](SECURITY.md).
 แจ้งปัญหาได้ที่ [qaraoke@fourbite.dev](mailto:qaraoke@fourbite.dev) เขียนภาษาไทยได้ ไม่ต้องมีบัญชี GitHub
 และไม่ต้องแนบไฟล์เพลง แอปไม่ส่งข้อมูลอะไรออกจากเครื่องเอง
 
+## Ideas and questions
+
+Talk to us in [Discussions](https://github.com/fourbite/qaraoke/discussions), in Thai or English.
+
+ถามวิธีใช้หรือเสนอไอเดียได้ที่ [Discussions](https://github.com/fourbite/qaraoke/discussions)
+
 ## Build it
 
 You need [Rust](https://rustup.rs); it installs the version in `rust-toolchain.toml` by itself.
