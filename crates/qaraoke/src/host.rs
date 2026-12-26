@@ -20,7 +20,8 @@ use crate::{
 const NEWS_PAUSE: Duration = Duration::from_millis(100);
 
 pub struct Host {
-    shelf: Shelf,
+    /// `None` while it opens.
+    library: Option<Result<Library, OpenError>>,
     player: Entity<Player>,
     /// The entry of the song on the stage, which is the first of the queue.
     on: Option<u64>,
@@ -29,12 +30,6 @@ pub struct Host {
     tried: Vec<u64>,
     _library_news: Task<()>,
     _subscriptions: [Subscription; 2],
-}
-
-enum Shelf {
-    Opening,
-    Open(Box<Library>),
-    Failed(OpenError),
 }
 
 /// A song on its way to the stage. The queue changes when it is there.
@@ -72,12 +67,12 @@ impl Host {
             cx.subscribe(&player, |this, _, event, cx| this.on_player(event, cx)),
             // Dropping the library saves what is not saved yet.
             cx.on_app_quit(|this, _| {
-                this.shelf = Shelf::Opening;
+                this.library = None;
                 async {}
             }),
         ];
         Self {
-            shelf: Shelf::Opening,
+            library: None,
             player,
             on: None,
             opening: None,
@@ -108,16 +103,13 @@ impl Host {
     }
 
     fn library_opened(&mut self, library: Result<Library, OpenError>, cx: &mut Context<Self>) {
-        self.shelf = match library {
-            Ok(library) => {
-                // Also finishes a first scan that was cut short when the app closed.
-                library.scan();
-                cx.emit(HostEvent::LibraryOpened);
-                cx.emit(HostEvent::SongsChanged);
-                Shelf::Open(Box::new(library))
-            }
-            Err(error) => Shelf::Failed(error),
-        };
+        if let Ok(library) = &library {
+            // Also finishes a first scan that was cut short when the app closed.
+            library.scan();
+            cx.emit(HostEvent::LibraryOpened);
+            cx.emit(HostEvent::SongsChanged);
+        }
+        self.library = Some(library);
         cx.notify();
     }
 
@@ -130,17 +122,11 @@ impl Host {
     }
 
     fn library(&self) -> Option<&Library> {
-        match &self.shelf {
-            Shelf::Open(library) => Some(library),
-            _ => None,
-        }
+        self.library.as_ref()?.as_ref().ok()
     }
 
     fn library_mut(&mut self) -> Option<&mut Library> {
-        match &mut self.shelf {
-            Shelf::Open(library) => Some(library),
-            _ => None,
-        }
+        self.library.as_mut()?.as_mut().ok()
     }
 
     pub fn has_library(&self) -> bool {
@@ -149,10 +135,7 @@ impl Host {
 
     /// Why there are no songs, for as long as the app runs.
     pub fn library_trouble(&self) -> Option<&OpenError> {
-        match &self.shelf {
-            Shelf::Failed(error) => Some(error),
-            _ => None,
-        }
+        self.library.as_ref()?.as_ref().err()
     }
 
     pub fn search(&self, text: &str) -> Vec<Arc<Song>> {

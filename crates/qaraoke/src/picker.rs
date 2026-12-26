@@ -560,7 +560,10 @@ impl Picker {
                         // Without songs, the empty list says how to add some.
                         foot.child(add_folder_hint(cx))
                     })
-                    .when(self.offers_skipped(cx), |foot| foot.child(skipped_hint(cx)))
+                    .when(self.offers_skipped(cx), |foot| {
+                        let key = hint(words::SKIPPED_KEY, words::SKIPPED);
+                        foot.child(clickable("show skipped", key, cx, Picker::toggle_skipped))
+                    })
                     .child(div().flex_1())
                     .children(self.busy_text(cx).map(|text| {
                         div()
@@ -574,32 +577,37 @@ impl Picker {
 
     /// The keys that do something now, the most useful one first.
     fn hints(&self, cx: &App) -> Vec<(&'static str, &'static str)> {
-        const SING: (&str, &str) = (words::ENTER_KEY, words::SING_NOW);
-        let host = self.host.read(cx);
-        let (has_songs, has_queue) = (!self.results.is_empty(), self.queued.is_some());
-        let mut hints = Vec::new();
-        if host.is_silent() && has_queue {
-            hints.push((words::NEXT_KEY, words::SING_QUEUE));
-        }
-        match self.list {
-            List::Songs if has_songs && host.is_idle() => hints.push(SING),
-            List::Songs if has_songs => hints.extend([
-                (words::ENTER_KEY, words::ADD_TO_QUEUE),
-                (words::SING_NOW_KEY, words::SING_NOW),
-            ]),
-            List::Queue => hints.extend([
-                SING,
+        let next = self.host.read(cx).is_silent() && self.queued.is_some();
+        let next = next.then_some((words::NEXT_KEY, words::SING_QUEUE));
+        let escape = self.escape(cx).map(|does| (words::ESCAPE_KEY, does));
+        let mut hints = Vec::from_iter(next);
+        hints.extend_from_slice(match self.list {
+            List::Songs => self.song_hints(cx),
+            List::Queue => &[
+                (words::ENTER_KEY, words::SING_NOW),
                 (words::MOVE_KEYS, words::MOVE),
                 (words::REMOVE_KEY, words::REMOVE),
                 (words::TAB_KEY, words::SONGS),
-            ]),
-            List::Songs | List::Skipped => {}
-        }
-        if self.list == List::Songs && has_queue {
-            hints.push((words::TAB_KEY, words::QUEUE));
-        }
-        hints.extend(self.escape(cx).map(|does| (words::ESCAPE_KEY, does)));
+            ],
+            List::Skipped => &[],
+        });
+        hints.extend(escape);
         hints
+    }
+
+    fn song_hints(&self, cx: &App) -> &'static [(&'static str, &'static str)] {
+        const KEYS: [(&str, &str); 3] = [
+            (words::ENTER_KEY, words::ADD_TO_QUEUE),
+            (words::SING_NOW_KEY, words::SING_NOW),
+            (words::TAB_KEY, words::QUEUE),
+        ];
+        let first = if self.results.is_empty() { 2 } else { 0 };
+        let last = if self.queued.is_some() { 3 } else { 2 };
+        if first == 0 && self.host.read(cx).is_idle() {
+            &[(words::ENTER_KEY, words::SING_NOW)]
+        } else {
+            &KEYS[first..last]
+        }
     }
 
     /// Nobody sings or waits yet, so there is room to say more.
@@ -662,18 +670,14 @@ fn empty_list(text_size: Pixels) -> gpui::Div {
         .text_center()
 }
 
-fn add_folder_hint(cx: &Context<Picker>) -> impl IntoElement + use<> {
-    clickable("add folder", cx, Picker::ask_for_folder)
-        .child(hint(words::ADD_FOLDER_KEY, words::ADD_FOLDER))
-}
-
-fn skipped_hint(cx: &Context<Picker>) -> impl IntoElement + use<> {
-    clickable("show skipped", cx, Picker::toggle_skipped)
-        .child(hint(words::SKIPPED_KEY, words::SKIPPED))
+fn add_folder_hint(cx: &Context<Picker>) -> Row {
+    let key = hint(words::ADD_FOLDER_KEY, words::ADD_FOLDER);
+    clickable("add folder", key, cx, Picker::ask_for_folder)
 }
 
 fn clickable(
     name: &'static str,
+    hint: impl IntoElement,
     cx: &Context<Picker>,
     act: impl Fn(&mut Picker, &mut Context<Picker>) + 'static,
 ) -> Row {
@@ -682,6 +686,7 @@ fn clickable(
         .debug_selector(|| name.to_owned())
         .cursor_pointer()
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| act(this, cx)))
+        .child(hint)
 }
 
 fn hint(key: &'static str, does: &'static str) -> impl IntoElement {
