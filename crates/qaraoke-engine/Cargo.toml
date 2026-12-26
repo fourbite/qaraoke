@@ -3,6 +3,7 @@ name = "qaraoke-engine"
 description = "Player: clock, key, speed, seek, guide melody, synthesizer and audio output"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
