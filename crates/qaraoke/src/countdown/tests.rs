@@ -334,6 +334,47 @@ fn a_number_fills_the_screen() {
     }
 }
 
+/// A number as text, which every system draws at this size.
+struct Text(u32);
+
+impl Render for Text {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        full_screen()
+            .text_size(window.viewport_size().height)
+            .line_height(relative(1.))
+            .text_color(theme::accent())
+            .child(self.0.to_string())
+    }
+}
+
+#[test]
+fn a_number_has_the_shape_of_the_same_text() {
+    let area = |picture: BgraImage| {
+        let half = bgr(theme::accent())[1] / 2;
+        let inside = picture.pixels().iter().filter(|pixel| pixel[1] > half);
+        inside.count() as f32
+    };
+    for number in 1..=10 {
+        let now = new_year_eve(&format!("23:59:{}", 60 - number));
+        let shape = area(Screen::scaled(WINDOWS[0], 1., now).picture());
+
+        let mut screen = Screen::scaled(WINDOWS[0], 1., None);
+        let window = screen.window.into();
+        screen
+            .cx
+            .update_window(window, |_, window, cx| {
+                window.replace_root(cx, |_, _| Text(number))
+            })
+            .unwrap();
+        let text = area(screen.cx.capture_screenshot(window).unwrap());
+        // Some systems draw text a little bolder than the font says.
+        assert!(
+            (shape / text - 1.).abs() < 0.03,
+            "{number}: {shape} and {text}"
+        );
+    }
+}
+
 #[test]
 fn the_greeting_fits_and_has_fireworks_around_it() {
     for window in WINDOWS {
