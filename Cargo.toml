@@ -18,6 +18,8 @@ qaraoke-song = { path = "crates/qaraoke-song" }
 cpal = "0.18.2"
 encoding_rs = "0.8.35"
 fastrand = "2.5"
+# The local time. GPUI uses it too.
+jiff = "1.1"
 # Without the default features it brings no thread pool along.
 midly = { version = "0.5.3", default-features = false, features = ["alloc", "std"] }
 # SQLite is built in, so that every system has the same version.
