@@ -1,0 +1,29 @@
+# Working in this repository
+
+Read `docs/SRS.md`, `docs/architecture.md` and `docs/design.md` before you change behaviour. When a
+change makes a document wrong, fix the document in the same pull request.
+
+## Rules
+
+- Offline first. No feature may need a network or an account to sing.
+- The audio callback never allocates, locks, logs, reads files or panics.
+- Song files are untrusted input. A broken file gives an error value, never a panic, an endless
+  loop or an unbounded allocation.
+- The lyric clock comes from the audio that was played, never from a wall clock or a frame count.
+- Domain crates (`qaraoke-song`, `qaraoke-engine`, `qaraoke-library`) never depend on GPUI.
+- All interface text lives in one place, Thai first, so that other languages can follow.
+- Never commit a song, lyric or SoundFont without a license entry in `THIRD_PARTY.md`. Test files
+  are made for the test, never taken from a real collection.
+- Never copy code from a GPL project. Reading one to learn a file format is fine; say so in the
+  pull request.
+- Comments say why, not what. No emoji in code.
+
+## Pull requests
+
+- One issue, one pull request, titled with Conventional Commits, with `Closes #N`.
+- `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and
+  `cargo test --workspace` pass.
+- A fix comes with a test that fails without it. Time in tests comes from a fake clock.
+- A change you can see comes with a screenshot. A change you can hear comes with a rendered-audio
+  test, or a note of what was listened to.
+- CI runs on GitHub-hosted runners only. This is a public repository: never add a self-hosted runner.

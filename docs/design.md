@@ -1,0 +1,112 @@
+# Design
+
+Qaraoke is read from a sofa, three metres from a television, in a dark room, by people who are
+laughing. Big words, few things on screen, no menus while singing.
+
+## Principles
+
+1. **The words win.** Nothing ever covers the lyrics.
+2. **One hand on the keyboard.** Every action has a key, and the common ones need no modifier.
+3. **Nothing to learn.** The screen says what the next key does, and stops saying it once you start.
+4. **Kind when things go wrong.** Say what happened and what to do, in one sentence.
+
+## Look
+
+Dark only in 0.1. Colours are tokens in one file.
+
+| Token | Value | Use |
+|---|---|---|
+| `background` | `#0B0B12` | Every screen |
+| `surface` | `#171722` | Lists, bars |
+| `text` | `#F5F3FF` | Lyrics not sung yet, titles |
+| `muted` | `#A3A0B8` | Artist, hints, next line |
+| `accent` | `#FFB224` | Sung lyrics, selection, countdown |
+| `danger` | `#FF6369` | Errors |
+
+- **Type:** Noto Sans Thai for all text, bundled, so that every computer looks the same. Line
+  height of at least 1.5, because Thai stacks marks above and below.
+- **Lyrics** are as large as fits the longest line of the song, between 6% and 12% of the window
+  height. A line that is still too long breaks at a space, never inside a word.
+- **Contrast:** text at least 4.5 to 1. The sung and not-sung colours also differ in brightness, so
+  the difference does not rest on hue alone.
+- **Motion** is short and calm. With "reduce motion" on, screens change without sliding and the
+  fireworks become a still picture.
+- **Sizes:** works from 960 x 600 to a 4K television. Lay out by the space available.
+
+## Screens
+
+### Picker
+
+```text
++--------------------------------------------------------------+
+|  Search: ร_                                                   |
++--------------------------------------+-----------------------+
+|  Song title              Artist      |  Queue                |
+|> Song title              Artist      |  1  Song title        |
+|  Song title              Artist      |  2  Song title        |
++--------------------------------------+-----------------------+
+|  Enter add to queue   Cmd+Enter sing now   Tab queue          |
++--------------------------------------------------------------+
+```
+
+The cursor is always in the search box. While a song plays, its name and progress stay in a bar at
+the bottom.
+
+### Stage
+
+The current line sits in the middle and the next line below it in `muted`. When a line ends, the next
+one moves up. Title and artist show for the first 5 seconds. Three dots count the singer in.
+A change of key or speed shows for 2 seconds at the top, for example `คีย์ +2`.
+
+### Break
+
+The next song's title in large type, a 10 second countdown, and two keys: Enter to start now,
+Space to wait.
+
+### Idle screen
+
+A large clock that moves slowly around the screen to protect the television, and one line:
+`พิมพ์ชื่อเพลงเพื่อเริ่มร้อง`.
+
+### New year
+
+From 23:55 a small time in the corner opposite the title. The last 10 seconds fill the screen with one
+number at a time. At midnight: `สวัสดีปีใหม่` and the year in the Buddhist calendar, with fireworks.
+The year comes from the date, never from a fixed text.
+
+### Settings
+
+One page: folders, sound (device, volume, lyric timing, SoundFont), countdown, and about.
+
+## Keys
+
+Keys do not use plain letters, so they work the same with a Thai or an English layout. On Windows,
+Ctrl takes the place of Cmd.
+
+| Key | Picker | Stage |
+|---|---|---|
+| Letters | Search | Open the picker and search; the song goes on |
+| Up, Down | Move in the list | Key up, key down |
+| Left, Right | Move in the text | Back, forward 5 seconds |
+| Shift + Left, Right | Select text | Slower, faster by 5% |
+| Enter | Add to the queue | Start or go on |
+| Cmd + Enter | Sing now | |
+| Space | A space in the search | Pause, go on |
+| Tab | Between songs and queue | Guide melody on, off |
+| Cmd + Right | Next song | Next song |
+| Cmd + Backspace | Remove from the queue | |
+| Esc | Clear the search, then go to the stage | Back to the picker; the song goes on |
+| Cmd + Ctrl + F | Full screen | Full screen |
+| Cmd + , | Settings | Settings |
+
+## Words
+
+Thai, friendly and short, without exclamation marks except at midnight.
+
+| Moment | Text |
+|---|---|
+| Empty library | `ยังไม่มีเพลง เพิ่มโฟลเดอร์เพลงของคุณ หรือลองร้องเพลงตัวอย่าง` |
+| Nothing found | `ไม่พบเพลงนี้ ลองพิมพ์ชื่อนักร้องหรือบางส่วนของชื่อเพลง` |
+| Scan finished | `เพิ่มแล้ว 320 เพลง ข้าม 4 ไฟล์` |
+| Output lost | `ลำโพงหลุดการเชื่อมต่อ หยุดเพลงไว้ให้แล้ว` |
+| Bad song | `เปิดเพลงนี้ไม่ได้ ไฟล์เนื้อเพลงไม่ครบ` |

@@ -1,0 +1,38 @@
+# Qaraoke
+
+Karaoke for a party at home. Open it, find a song, sing. Qaraoke plays MIDI karaoke files, works
+fully offline, and is written in Rust with [GPUI](https://github.com/zed-industries/gpui).
+
+โปรแกรมคาราโอเกะ MIDI สำหรับปาร์ตี้ที่บ้าน เปิดแล้วร้องได้เลย ทำงานแบบออฟไลน์ ฟรีและโอเพนซอร์ส
+
+> **Status:** early development. There is nothing to download yet. See the
+> [roadmap](docs/roadmap.md).
+
+## What it does (0.1, in progress)
+
+- Plays `.kar` files and NCN songs (`.mid` + `.lyr` + `.cur`)
+- Shows Thai lyrics that fill in time with the music
+- Finds songs by title, artist or code, and keeps a queue
+- Changes key and speed, turns the guide melody off, and remembers it for each song
+- Counts down to the new year
+
+## Songs
+
+Qaraoke comes with no commercial songs and never links to any. You point it at a folder of songs
+you already have the right to use. See [decision 4](docs/decisions.md#4-songs-and-copyright).
+
+## Documents
+
+| Document | What it settles |
+|---|---|
+| [Requirements](docs/SRS.md) | What the app must do, and how we measure it |
+| [Design](docs/design.md) | Screens, keys, type and motion |
+| [Architecture](docs/architecture.md) | Crates, threads, clocks and storage |
+| [File formats](docs/formats.md) | How `.kar` and NCN files are read |
+| [Decisions](docs/decisions.md) | Choices made and why |
+| [Roadmap](docs/roadmap.md) | What comes in which version |
+
+## License
+
+[Apache-2.0](LICENSE). Bundled fonts, instrument sounds and demo songs keep their own licenses,
+listed in `THIRD_PARTY.md` once they are added.

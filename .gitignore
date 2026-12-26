@@ -1,0 +1,6 @@
+/target
+.DS_Store
+.claude/
+*.sf2
+*.sf3
+/songs

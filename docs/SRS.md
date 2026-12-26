@@ -1,0 +1,118 @@
+# Qaraoke: requirements
+
+| | |
+|---|---|
+| Version | 0.1 (draft) |
+| Date | 2026-12-26 |
+| Target | 0.1 on 2026-12-31 |
+
+## 1. Purpose
+
+Qaraoke turns a computer and a television into a karaoke machine for a party at home. The host
+opens it, types a few letters, and someone is singing. It is for people who want to sing, not for
+people who want to mix: other players already serve musicians well.
+
+### Goals
+
+| # | Goal | Measured by |
+|---|---|---|
+| G1 | Singing starts fast | From launch to the first song in under 15 seconds with a library already added |
+| G2 | The words are right | Lyrics and music stay together for a whole song, and Thai marks sit where they belong |
+| G3 | The party never stops | Two hours of continuous play with no crash and no audible dropout |
+| G4 | It works anywhere | Every feature of 0.1 works with the network off |
+
+### Not in scope
+
+- Selling, streaming, finding or downloading songs
+- Mixing consoles, audio plug-ins and chord editing
+- Required accounts, advertising, or usage statistics
+
+## 2. Words used here
+
+| Word | Meaning |
+|---|---|
+| Song | One playable item: music, timed lyrics and details |
+| Stage | The full screen the singer reads |
+| Picker | The screen for finding songs and seeing the queue |
+| Guide melody | The instrument that plays what the singer should sing |
+| Break | The pause between two songs in the queue |
+| Idle screen | What shows when the queue is empty |
+
+## 3. Requirements for 0.1
+
+### Songs and library
+
+| Id | Requirement |
+|---|---|
+| L-1 | Read `.kar` and NCN songs as described in `formats.md` |
+| L-2 | The user adds one or more folders. Scanning runs in the background and shows progress; songs found so far can be sung at once |
+| L-3 | A file that cannot be read is skipped and listed with a reason a person can understand. It never stops the scan |
+| L-4 | Search by title, artist and song code, in Thai and English, ignoring case. Results follow each key press |
+| L-5 | A "scan again" action picks up new, changed and removed files, and reads only what changed |
+| L-6 | Text encoding is detected (UTF-8, otherwise Windows-874). The user can override it for one song, and the choice is kept |
+| L-7 | Qaraoke never changes, moves or deletes a song file |
+
+### Singing
+
+| Id | Requirement |
+|---|---|
+| S-1 | The stage shows the current line and the next, and fills the current line in time with the music |
+| S-2 | Filling moves by whole Thai characters: a consonant and its vowel and tone marks fill together |
+| S-3 | Key changes by semitone from -12 to +12, while playing. Drums never change key |
+| S-4 | Speed changes from 50% to 150% while playing, without changing the key |
+| S-5 | The guide melody turns on and off. Qaraoke guesses its channel; the user can pick another |
+| S-6 | Pause, go back and forward, restart, and skip to the next song. Going back or forward leaves no stuck notes and keeps the right instruments |
+| S-7 | Key, speed, guide melody and lyric timing are remembered for each song |
+| S-8 | Before the first word, and after a long instrumental part, the stage counts the singer in |
+
+### Queue and party
+
+| Id | Requirement |
+|---|---|
+| Q-1 | Add, remove and reorder songs while another song plays |
+| Q-2 | The queue survives closing the app and a crash. The song that was playing is first in the queue, stopped |
+| Q-3 | Between songs, a break shows the next song and counts down 10 seconds. It can start now or wait longer |
+| Q-4 | After one minute with an empty queue and nobody touching the app, the idle screen shows a clock and invites people to sing |
+| Q-5 | Any key leaves the idle screen. A typed letter also goes into the search box |
+| Q-6 | On 31 December, a small countdown shows from 23:55 on every screen. For the last 10 seconds it fills the screen, also during a song: the song pauses, and goes on by itself 15 seconds after midnight |
+| Q-7 | The countdown can be turned off, and can be tried at any time from settings |
+
+### Sound and system
+
+| Id | Requirement |
+|---|---|
+| A-1 | Choose the output device and volume |
+| A-2 | Move the lyrics earlier or later, up to 1 second, for each output device. Wireless speakers need this |
+| A-3 | When the output device disappears, the song pauses with a message and can go on with another device. The app never crashes |
+| A-4 | Use another SoundFont from a file. A bad one leaves the working one in place |
+| A-5 | The display does not sleep during a song, a break or the last five minutes of the countdown |
+| A-6 | Everything works from the keyboard alone, with a Thai or an English layout |
+| A-7 | Messages appear inside the app and never cover the lyrics |
+
+### First run
+
+| Id | Requirement |
+|---|---|
+| F-1 | On first launch the user can sing the demo song at once, or add a folder |
+| F-2 | No question is asked that has a good default |
+
+## 4. Quality targets
+
+These are targets until the first measurements. Measure a release build with a generated library of
+10,000 songs and write the numbers in the pull request.
+
+| Id | Target |
+|---|---|
+| N-1 | Launch to a usable picker in 2 seconds or less |
+| N-2 | Search results within 50 ms of a key press |
+| N-3 | Lyrics within 50 ms of the music after the device setting is right, also after 5 minutes at another speed |
+| N-4 | No audio dropout in two hours of play |
+| N-5 | 300 MB of memory or less with the bundled SoundFont |
+| N-6 | A steady frame rate while lyrics fill. The idle screen draws at most 30 frames a second |
+| N-7 | 0.1 opens no network connection |
+
+## 5. Privacy
+
+Nothing leaves the computer. There are no statistics and no crash uploads. A later version may offer
+updates, a phone remote on the home network, and optional sign-in to sync favourites; each can be
+turned off, and singing never depends on them.
