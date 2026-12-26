@@ -26,7 +26,8 @@ Dark only in 0.1. Colours are tokens in one file.
 - **Type:** Noto Sans Thai for all text, bundled, so that every computer looks the same. Line
   height of at least 1.5, because Thai stacks marks above and below.
 - **Lyrics** are as large as fits the longest line of the song, between 6% and 12% of the window
-  height. A line that is still too long breaks at a space, never inside a word.
+  height. A line that is still too long breaks at a space, never inside a word. When one stretch
+  without a space is too wide by itself, that line alone gets smaller, so that no word is cut off.
 - **Contrast:** text at least 4.5 to 1. The sung and not-sung colours also differ in brightness, so
   the difference does not rest on hue alone.
 - **Motion** is short and calm. With "reduce motion" on, screens change without sliding and the
@@ -54,8 +55,13 @@ the bottom.
 
 ### Stage
 
-The current line sits in the middle and the next line below it in `muted`. When a line ends, the next
-one moves up. Title and artist show for the first 5 seconds. Three dots count the singer in.
+The current line sits in the middle and the next line below it in `muted`. The next one moves up a
+second before it is sung, or halfway through a shorter gap. Title and artist show for the first 5
+seconds.
+
+Three dots above the line count the singer in, and one goes out each second. They show before the
+first word and after 5 seconds or more without words. The line then moves up together with them.
+
 A change of key or speed shows for 2 seconds at the top, for example `คีย์ +2`.
 
 ### Break

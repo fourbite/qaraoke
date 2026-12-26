@@ -1,5 +1,5 @@
 use gpui::{
-    App, Bounds, Context, Render, Result, Task, TitlebarOptions, Window, WindowAppearance,
+    App, Bounds, Context, Entity, Render, Result, Task, TitlebarOptions, Window, WindowAppearance,
     WindowBounds, WindowHandle, WindowOptions, div, prelude::*, px, relative, size,
 };
 
@@ -7,7 +7,12 @@ use crate::{theme, words};
 
 pub struct MainWindow;
 
-pub fn open(cx: &mut App) -> Task<Result<WindowHandle<MainWindow>>> {
+/// Opens the app's window with `root` in it.
+pub fn open<V: Render>(
+    cx: &mut App,
+    root: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+) -> Task<Result<WindowHandle<V>>> {
+    theme::load_font(cx);
     // The title bar follows the system otherwise, and is white above a dark screen.
     cx.set_window_appearance(Some(WindowAppearance::Dark));
 
@@ -21,7 +26,7 @@ pub fn open(cx: &mut App) -> Task<Result<WindowHandle<MainWindow>>> {
         }),
         ..Default::default()
     };
-    cx.open_window(options, |_, cx| cx.new(|_| MainWindow))
+    cx.open_window(options, root)
 }
 
 impl Render for MainWindow {
@@ -33,8 +38,9 @@ impl Render for MainWindow {
             .justify_center()
             .bg(theme::background())
             .text_color(theme::text())
+            .font_family(theme::FONT)
             .text_size(window.viewport_size().height * 0.12)
-            .line_height(relative(1.5))
+            .line_height(relative(theme::LINE_HEIGHT))
             .child(words::APP_NAME)
     }
 }
@@ -50,7 +56,8 @@ mod tests {
             .with_text_system(gpui_platform::current_text_system())
             .with_renderer_factory(gpui_platform::current_headless_renderer)
             .build();
-        cx.update(open).detach();
+        cx.update(|cx| open(cx, |_, cx| cx.new(|_| MainWindow)))
+            .detach();
         cx.run_until_parked();
         let windows = cx.windows();
         assert_eq!(windows.len(), 1);
@@ -90,7 +97,7 @@ mod tests {
         let right = text.iter().map(|i| i % width).max().unwrap();
         assert!(
             (left + right).abs_diff(width) < width / 50,
-            "text is off centre"
+            "text is off centre: {left} to {right} of {width}"
         );
     }
 }
