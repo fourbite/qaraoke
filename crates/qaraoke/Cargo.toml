@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+async-channel.workspace = true
 gpui.workspace = true
 gpui_platform = { workspace = true, features = ["font-kit"] }
 jiff.workspace = true
@@ -19,6 +20,7 @@ qaraoke-engine.workspace = true
 qaraoke-library.workspace = true
 qaraoke-song.workspace = true
 ttf-parser.workspace = true
+unicode-segmentation.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

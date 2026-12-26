@@ -12,7 +12,7 @@ mod song;
 mod test_files;
 mod text;
 
-pub use files::SongFiles;
+pub use files::{SongFiles, SongFinder};
 pub use lyrics::{Character, LyricLine};
 pub use music::{Channel, Event, Message, MidiError, Music};
 pub use song::{Part, Problem, Song, SongError};

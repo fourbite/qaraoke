@@ -16,7 +16,8 @@ use rustysynth::{
 
 use crate::player::{RESET_CONTROLLERS, Synth};
 
-/// The sounds of all instruments.
+/// The sounds of all instruments. A clone shares them.
+#[derive(Clone)]
 pub struct SoundFont(Arc<rustysynth::SoundFont>);
 
 impl SoundFont {

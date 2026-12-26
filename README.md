@@ -45,9 +45,12 @@ You need [Rust](https://rustup.rs); it installs the version in `rust-toolchain.t
 - **Windows:** Visual Studio Build Tools with the C++ workload and the Windows SDK
 
 ```sh
-cargo run -p qaraoke
+cargo run --release -p qaraoke -- --sound-font sounds.sf2
 cargo test --workspace
 ```
+
+The app has no instrument sounds of its own yet, so give it any SoundFont (`.sf2`) once. It remembers one
+that works.
 
 ## Documents
 

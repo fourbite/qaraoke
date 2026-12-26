@@ -51,7 +51,10 @@ Dark only in 0.1. Colours are tokens in one file.
 +--------------------------------------------------------------+
 ```
 
-The cursor is always in the search box. While a song plays, its name and progress stay in a bar at
+![The picker while a song goes on, before it has a queue](images/picker.png)
+
+The cursor is always in the search box. After a song was chosen, the next letter starts a new search,
+also on the stage. While a song plays, its name and progress stay in a bar at
 the bottom.
 
 ### Stage
@@ -62,6 +65,8 @@ seconds.
 
 Three dots above the line count the singer in, and one goes out each second. They show before the
 first word and after 5 seconds or more without words. The line then moves up together with them.
+
+![The stage in the first seconds of a song](images/stage.png)
 
 A change of key or speed shows for 2 seconds at the top, for example `คีย์ +2`.
 
@@ -108,6 +113,7 @@ Ctrl takes the place of Cmd.
 | Tab | Between songs and queue | Guide melody on, off |
 | Cmd + Right | Next song | Next song |
 | Cmd + Backspace | Remove from the queue | |
+| Cmd + O | Add a folder | |
 | Esc | Clear the search, then go to the stage | Back to the picker; the song goes on |
 | Cmd + Ctrl + F | Full screen | Full screen |
 | Cmd + , | Settings | Settings |

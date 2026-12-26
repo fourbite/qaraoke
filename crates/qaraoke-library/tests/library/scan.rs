@@ -55,6 +55,18 @@ fn a_scan_does_not_hold_up_what_the_user_does() {
 }
 
 #[test]
+fn the_reader_hears_when_a_scan_starts() {
+    let folder = TestFolder::new();
+    folder.write_song("a/1", "One");
+    folder.write_song("b/2", "Two");
+    let reader = TestReader::default();
+    let mut library = TestLibrary::with_songs(&folder, &reader);
+    assert_eq!(reader.scans(), 1);
+    library.scan();
+    assert_eq!(reader.scans(), 2);
+}
+
+#[test]
 fn finds_songs_in_inner_folders_and_ignores_other_files() {
     let folder = TestFolder::new();
     folder.write_song("a/b/1", "Deep");

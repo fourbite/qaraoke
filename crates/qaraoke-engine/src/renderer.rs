@@ -53,6 +53,7 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
         before: Stretch::default(),
         has_moved: false,
         jumps: 0,
+        loads: 0,
         left: [0.0; CHUNK],
         right: [0.0; CHUNK],
     };
@@ -60,6 +61,7 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
         commands: command_sender,
         old,
         clock,
+        loads: 0,
     };
     (ends, controls)
 }
@@ -76,6 +78,7 @@ struct Ends<S> {
     has_moved: bool,
     /// The jumps of the player that the stretches know about.
     jumps: u64,
+    loads: u64,
     left: [f32; CHUNK],
     right: [f32; CHUNK],
 }
@@ -83,6 +86,7 @@ struct Ends<S> {
 impl<S: Synth> Ends<S> {
     fn render(&mut self, samples: &mut [f32], channels: u16, heard_at: Duration) {
         while let Ok(command) = self.commands.pop() {
+            self.loads += u64::from(matches!(command, Command::Load(_)));
             if let Some(old) = self.player.apply(command) {
                 // Freeing memory here could make the sound stop. The queue has room, and if it ever
                 // did not, a lost song costs less than a dropout.
@@ -122,6 +126,7 @@ impl<S: Synth> Ends<S> {
             latest: self.latest,
             before: self.before,
             jumps: self.jumps,
+            loads: self.loads,
             state: self.player.state(),
         });
     }
@@ -158,24 +163,47 @@ pub struct Controls {
     commands: Producer<Command>,
     old: Consumer<Box<Music>>,
     clock: Clock,
+    /// How many songs were sent. The report is about an older one until it has counted as many.
+    loads: u64,
 }
 
 impl Controls {
     /// Asks the player to do something from the next buffer on.
     pub fn send(&mut self, command: Command) -> Result<(), Busy> {
         while self.old.pop().is_ok() {}
-        self.commands.push(command).map_err(|_| Busy)
+        let is_song = matches!(command, Command::Load(_));
+        self.commands.push(command).map_err(|_| Busy)?;
+        self.loads += u64::from(is_song);
+        Ok(())
     }
 
     /// The place in the song that is heard at `now`, on the same clock as the times given to
     /// [`Renderer::render`]. For a device, that is [`crate::Output::now`].
+    ///
+    /// A song that was just sent is at its start, also while the one before it is still heard.
     pub fn position(&mut self, now: Duration) -> Duration {
+        if self.is_waiting_for_song() {
+            return Duration::ZERO;
+        }
         self.clock.position(now)
     }
 
-    /// The state after the last buffer.
+    /// The state after the last buffer. Paused for a song that was just sent.
     pub fn state(&mut self) -> State {
+        if self.is_waiting_for_song() {
+            return State::Paused;
+        }
         self.clock.report().state
+    }
+
+    /// Whether [`Controls::position`] can be another one soon. After a pause or the end, the last
+    /// sound still has to be heard.
+    pub fn is_moving(&mut self, now: Duration) -> bool {
+        self.is_waiting_for_song() || self.clock.report().is_moving(now)
+    }
+
+    fn is_waiting_for_song(&mut self) -> bool {
+        self.clock.report().loads != self.loads
     }
 }
 

@@ -199,7 +199,7 @@ impl Library {
         result
     }
 
-    /// Waits until every change is saved. For the moment before the app ends.
+    /// Waits until every change made here is saved. What a scan found may still be waiting. For the moment before the app ends.
     pub fn flush(&self) {
         let (done, wait) = mpsc::channel();
         self.send(Job::Flush(done));

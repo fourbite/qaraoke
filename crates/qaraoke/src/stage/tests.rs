@@ -41,7 +41,11 @@ struct Screen {
 }
 
 impl Screen {
-    fn new((width, height): (f32, f32), lyrics: Vec<LyricLine>) -> Self {
+    fn new(window: (f32, f32), lyrics: Vec<LyricLine>) -> Self {
+        Self::with_title(window, "", lyrics)
+    }
+
+    fn with_title((width, height): (f32, f32), title: &str, lyrics: Vec<LyricLine>) -> Self {
         let cx = OffScreenApp::new();
         cx.update(|cx| {
             theme::load_font(cx);
@@ -52,7 +56,13 @@ impl Screen {
         let clock = time.clone();
         let window = cx
             .open_headless_window(size(px(width), px(height)), |_, cx| {
-                cx.new(|_| Stage::new(lyrics, move || clock.get()))
+                cx.new(|_| {
+                    let place = move |_: &mut App| Place {
+                        position: clock.get(),
+                        is_moving: true,
+                    };
+                    Stage::new(title.to_owned(), None, lyrics, place)
+                })
             })
             .unwrap();
         cx.run_until_parked();
@@ -411,6 +421,23 @@ fn the_stage_follows_its_clock_forward_and_back() {
         shapes.iter().filter(|shape| shape.sung > 0).count()
     };
     assert_eq!([1, 2, 1, 0].map(&mut sung_at), [3, 6, 3, 1]);
+}
+
+#[test]
+fn the_title_is_there_for_the_first_five_seconds_and_far_from_the_words() {
+    for window in WINDOWS {
+        let mut screen = Screen::with_title(window, "คืนนี้", vec![line(9, "ที่นี่")]);
+        let mut shapes_at = |time| screen.picture_at(time).shapes();
+        let title = shapes_at(secs(5) - Duration::from_millis(1));
+        let words = shapes_at(secs(5));
+        assert!(words.len() < title.len());
+        let first = words.iter().map(|shape| shape.top).min().unwrap();
+        let is_above = |shape: &&Shape| shape.bottom < first;
+        assert_eq!(
+            title.iter().filter(is_above).count(),
+            title.len() - words.len()
+        );
+    }
 }
 
 #[test]

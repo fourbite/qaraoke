@@ -113,7 +113,7 @@ fn small(seconds: u32, window: Size<Pixels>) -> Div {
         .text_size(text_size)
         .line_height(relative(theme::LINE_HEIGHT))
         .text_color(theme::accent())
-        .child(words::time_left(seconds))
+        .child(words::time(Duration::from_secs(seconds.into())))
 }
 
 /// Hides the screen below, also from the mouse.

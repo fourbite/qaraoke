@@ -1,6 +1,7 @@
 //! Finds and opens the files of a song.
 
 use std::{
+    collections::{HashMap, hash_map::Entry},
     ffi::{OsStr, OsString},
     fs::{self, File},
     io::{self, Read},
@@ -24,26 +25,140 @@ pub enum SongFiles {
     },
 }
 
-impl SongFiles {
+/// Finds the files of many songs, and lists each folder only once for all of them.
+///
+/// It does not see a file that comes later, so make a new one to look again.
+#[derive(Default)]
+pub struct SongFinder {
+    folders: HashMap<PathBuf, Names>,
+}
+
+impl SongFinder {
     /// Takes a `.kar` or `.mid` file, and looks for the other files of an NCN song.
-    pub fn find(path: &Path) -> Result<Self, SongError> {
+    pub fn find(&mut self, path: &Path) -> Result<SongFiles, SongError> {
         let is = |kind| {
             path.extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case(kind))
         };
         if is("kar") {
-            return Ok(Self::Kar(path.to_owned()));
+            return Ok(SongFiles::Kar(path.to_owned()));
         }
         if !is("mid") {
             return Err(error(path, Problem::NotASong));
         }
-        Ok(Self::Ncn {
+        let mut part = |part, folder, extension| match self.find_part(path, folder, extension) {
+            Ok(Some(found)) => Ok(found),
+            Ok(None) => Err(error(path, Problem::Missing(part))),
+            Err(failed) => Err(error(path, Problem::Unreadable(failed.kind()))),
+        };
+        Ok(SongFiles::Ncn {
             mid: path.to_owned(),
-            lyr: find_part(path, "Lyrics", "lyr")
-                .ok_or_else(|| error(path, Problem::Missing(Part::Words)))?,
-            cur: find_part(path, "Cursor", "cur")
-                .ok_or_else(|| error(path, Problem::Missing(Part::Times)))?,
+            lyr: part(Part::Words, "Lyrics", "lyr")?,
+            cur: part(Part::Times, "Cursor", "cur")?,
         })
+    }
+
+    /// Looks beside the `.mid` file, then in the folder that is parallel to the nearest `Song` folder.
+    ///
+    /// A folder that cannot be listed is an error, so that a drive that goes away for a moment does
+    /// not look like a song without its words.
+    fn find_part(
+        &mut self,
+        mid: &Path,
+        folder: &str,
+        extension: &str,
+    ) -> io::Result<Option<PathBuf>> {
+        let file = mid.with_extension(extension);
+        let (Some(root), Some(name)) = (mid.parent(), file.file_name()) else {
+            return Ok(None);
+        };
+        let beside = root.join(name);
+        let parallel = parallel(&file, folder);
+        let exact = parallel
+            .iter()
+            .map(|(root, names)| root.join(names.iter().collect::<PathBuf>()));
+        // Most names are exactly right, and then no folder has to be listed.
+        if let Some(path) = std::iter::once(beside).chain(exact).find(|p| p.is_file()) {
+            return Ok(Some(path));
+        }
+        if let Some(path) = self.find_in_any_case(root, &[name.to_owned()])? {
+            return Ok(Some(path));
+        }
+        let Some((root, names)) = parallel else {
+            return Ok(None);
+        };
+        match self.find_in_any_case(root, &names) {
+            // A collection does not need to have parallel folders.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            found => found,
+        }
+    }
+
+    fn find_in_any_case(&mut self, root: &Path, names: &[OsString]) -> io::Result<Option<PathBuf>> {
+        let mut path = root.to_path_buf();
+        for name in names {
+            let exact = path.join(name);
+            path = if exact.exists() {
+                exact
+            } else if let Some(name) = self.names_in(&path)?.get(name) {
+                path.join(name)
+            } else {
+                return Ok(None);
+            };
+        }
+        Ok(path.is_file().then_some(path))
+    }
+
+    /// A list that failed is not kept, because the drive may be back for the next song.
+    fn names_in(&mut self, folder: &Path) -> io::Result<&Names> {
+        match self.folders.entry(folder.to_owned()) {
+            Entry::Occupied(names) => Ok(names.into_mut()),
+            Entry::Vacant(place) => Ok(place.insert(list(folder)?)),
+        }
+    }
+}
+
+fn list(folder: &Path) -> io::Result<Names> {
+    // A file in the current folder has an empty path as its parent.
+    let is_current = folder.as_os_str().is_empty();
+    let folder = if is_current { Path::new(".") } else { folder };
+    let entries = fs::read_dir(folder)?;
+    entries.map(|entry| Ok(entry?.file_name())).collect()
+}
+
+/// The names in a folder, by their form in lower case.
+///
+/// One that is not valid text is left out. Case means nothing in it, and a lossy conversion would make
+/// different names the same.
+struct Names(HashMap<String, OsString>);
+
+impl Names {
+    fn get(&self, wanted: &OsStr) -> Option<&OsString> {
+        self.0.get(&wanted.to_str()?.to_lowercase())
+    }
+}
+
+impl FromIterator<OsString> for Names {
+    /// Always keeps the same one when names differ only in case.
+    fn from_iter<T: IntoIterator<Item = OsString>>(names: T) -> Self {
+        let mut by_lower: HashMap<String, OsString> = HashMap::new();
+        for name in names {
+            let Some(lower) = name.to_str().map(str::to_lowercase) else {
+                continue;
+            };
+            let kept = by_lower.entry(lower).or_insert_with(|| name.clone());
+            if name < *kept {
+                *kept = name;
+            }
+        }
+        Self(by_lower)
+    }
+}
+
+impl SongFiles {
+    /// Finds the files of one song. For many, use one [`SongFinder`].
+    pub fn find(path: &Path) -> Result<Self, SongError> {
+        SongFinder::default().find(path)
     }
 
     /// Reads the song. Without an encoding, it is detected.
@@ -97,19 +212,6 @@ fn read_file(path: &Path, limit: usize) -> Result<Vec<u8>, SongError> {
     Ok(bytes)
 }
 
-/// Looks beside the `.mid` file, then in the folder that is parallel to the nearest `Song` folder.
-fn find_part(mid: &Path, folder: &str, extension: &str) -> Option<PathBuf> {
-    let file = mid.with_extension(extension);
-    let beside = (mid.parent()?, vec![file.file_name()?.to_owned()]);
-    let places = [Some(beside), parallel(&file, folder)];
-    let places = || places.iter().flatten();
-    // Listing a folder for each of thousands of songs is slow, so the exact names go first.
-    places()
-        .map(|(root, names)| root.join(names.iter().collect::<PathBuf>()))
-        .find(|path| path.is_file())
-        .or_else(|| places().find_map(|(root, names)| find_in_any_case(root, names)))
-}
-
 /// For `Song/1/1001.lyr` and `Lyrics`: the folder that holds `Song`, and `Lyrics`, `1`, `1001.lyr`.
 fn parallel<'a>(file: &'a Path, folder: &str) -> Option<(&'a Path, Vec<OsString>)> {
     let is_song = |path: &&Path| {
@@ -120,38 +222,6 @@ fn parallel<'a>(file: &'a Path, folder: &str) -> Option<(&'a Path, Vec<OsString>
     let inside = file.strip_prefix(song).ok()?;
     let names = std::iter::once(OsStr::new(folder)).chain(inside);
     Some((song.parent()?, names.map(OsStr::to_owned).collect()))
-}
-
-fn find_in_any_case(root: &Path, names: &[OsString]) -> Option<PathBuf> {
-    let found = names.iter().try_fold(root.to_path_buf(), |folder, name| {
-        let exact = folder.join(name);
-        if exact.exists() {
-            return Some(exact);
-        }
-        let names = names_in(&folder)?;
-        Some(folder.join(match_name(names, name)?))
-    })?;
-    found.is_file().then_some(found)
-}
-
-fn names_in(folder: &Path) -> Option<impl Iterator<Item = OsString>> {
-    // A file in the current folder has an empty path as its parent.
-    let is_current = folder.as_os_str().is_empty();
-    let folder = if is_current { Path::new(".") } else { folder };
-    let entries = fs::read_dir(folder).ok()?;
-    Some(entries.flatten().map(|entry| entry.file_name()))
-}
-
-/// Always gives the same one when names differ only in case. Case means nothing in a name that is not
-/// valid text, and a lossy conversion would make different names the same.
-fn match_name(names: impl Iterator<Item = OsString>, wanted: &OsStr) -> Option<OsString> {
-    let lower = |name: &OsStr| name.to_str().map(str::to_lowercase);
-    let wanted_lower = lower(wanted);
-    let is_same = |name: &OsString| match lower(name) {
-        Some(name) => Some(name) == wanted_lower,
-        None => name == wanted,
-    };
-    names.filter(is_same).min()
 }
 
 #[cfg(test)]

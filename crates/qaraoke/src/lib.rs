@@ -4,6 +4,10 @@ pub mod countdown;
 pub mod main_window;
 #[cfg(test)]
 mod off_screen;
+pub mod picker;
+pub mod player;
+pub mod reader;
+pub mod search_box;
 pub mod stage;
 pub mod theme;
 pub mod words;

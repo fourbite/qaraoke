@@ -37,6 +37,8 @@ pub(crate) struct Report {
     pub before: Stretch,
     /// How many times the song went to another place without playing.
     pub jumps: u64,
+    /// How many songs were loaded, so that nobody takes the place in one song for that in the next.
+    pub loads: u64,
     pub state: State,
 }
 
@@ -50,6 +52,10 @@ impl Report {
         position
     }
 
+    pub(crate) fn is_moving(&self, now: Duration) -> bool {
+        self.state == State::Playing || now < self.latest.heard_at
+    }
+
     fn to_words(self) -> [u64; WORDS] {
         let nanos = |time: Duration| u64::try_from(time.as_nanos()).unwrap_or(u64::MAX);
         [
@@ -60,6 +66,7 @@ impl Report {
             nanos(self.before.heard_at),
             self.before.speed.percent().into(),
             self.jumps,
+            self.loads,
             self.state as u64,
         ]
     }
@@ -74,12 +81,13 @@ impl Report {
             latest: stretch(0),
             before: stretch(3),
             jumps: words[6],
-            state: [State::Paused, State::Playing, State::Ended][words[7] as usize],
+            loads: words[7],
+            state: [State::Paused, State::Playing, State::Ended][words[8] as usize],
         }
     }
 }
 
-const WORDS: usize = 8;
+const WORDS: usize = 9;
 
 /// The latest report, for one writer and one reader. Neither ever waits for the other.
 #[derive(Default)]
@@ -169,6 +177,7 @@ mod tests {
             latest: stretch(10_000, 1000, 50),
             before: stretch(0, 0, 100),
             jumps: 1,
+            loads: 1,
             state: State::Playing,
         }
     }
@@ -239,6 +248,7 @@ mod tests {
             latest: stretch(n, n, 100),
             before: stretch(n, n, 100),
             jumps: n,
+            loads: n,
             state: State::Playing,
         };
         writer.write(same(1));
@@ -262,6 +272,7 @@ mod tests {
                 latest: stretch(1, 2, 50),
                 before: stretch(3, 4, 150),
                 jumps: 6,
+                loads: 7,
                 state,
             };
             assert_eq!(Report::from_words(report.to_words()), report);
