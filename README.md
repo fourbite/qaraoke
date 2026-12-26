@@ -47,4 +47,4 @@ cargo test --workspace
 ## License
 
 [Apache-2.0](LICENSE). Bundled fonts, instrument sounds and demo songs keep their own licenses,
-listed in `THIRD_PARTY.md` once they are added.
+listed in [`THIRD_PARTY.md`](THIRD_PARTY.md).

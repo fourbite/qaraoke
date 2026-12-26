@@ -73,10 +73,18 @@ once and waits until it is heard.
 
 ## Lyrics on screen
 
-A line is shaped once, as a whole, so that Thai marks are placed by the font. It is then drawn twice:
-the base colour, and the sung colour clipped to the width that has been sung. Never shape or draw a
-line letter by letter. The clip edge moves between the edges of whole characters (grapheme
-clusters), taken from the shaped line.
+A line is shaped once for a window size, as a whole, so that Thai marks are placed by the font. It is
+then drawn from that one shape, with the sung colour on the characters that are sung and the base
+colour on the rest. Never shape or draw a line letter by letter.
+
+The colour changes between whole characters (grapheme clusters), and not at a place on the screen. A
+mark can reach over the next letter, as in รัก, and an edge there would cut it in two.
+
+![Words with marks above and below, half sung](images/thai-marks.png)
+
+What the stage shows depends only on the lyrics, the position and the window size, so seeking needs
+nothing special. `cargo run --release -p qaraoke --example stage` shows it with a made-up song and
+prints the frame times.
 
 ## Storage
 
