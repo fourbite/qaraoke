@@ -150,9 +150,11 @@ impl Render for SearchBox {
                 let selected = x(selection.end) - x(selection.start);
                 let accent = Hsla::from(theme::accent());
                 window.paint_quad(mark(x(selection.start), selected, accent.opacity(0.35)));
+                // The hint starts behind the cursor, which would cover its first letter.
+                let hint = if is_empty { cursor_width * 2. } else { px(0.) };
                 // A letter that the system cannot draw must not end the app.
                 let _ = shaped.paint(
-                    origin,
+                    origin + point(hint, px(0.)),
                     bounds.size.height,
                     TextAlign::Left,
                     None,

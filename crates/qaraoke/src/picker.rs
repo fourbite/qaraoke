@@ -284,8 +284,9 @@ impl Picker {
 
     fn render_no_songs(&self, text_size: Pixels, cx: &Context<Self>) -> impl IntoElement + use<> {
         let is_searching = !self.search.read(cx).text().is_empty();
-        let library = self.library.as_ref();
-        let has_no_folder = library.is_some_and(|library| library.folders().is_empty());
+        // While a scan runs, the first songs may be there in a moment.
+        let is_idle = |library: &Library| library.scan_progress().is_none();
+        let has_no_songs = !is_searching && self.library.as_ref().is_some_and(is_idle);
         div()
             .size_full()
             .flex()
@@ -295,12 +296,9 @@ impl Picker {
             .gap(text_size)
             .px(text_size)
             .text_center()
-            .when(is_searching && !has_no_folder, |list| {
-                list.child(words::NOTHING_FOUND)
-            })
-            .when(has_no_folder, |list| {
-                list.child(words::NO_SONGS)
-                    .child(add_folder_hint("add-first-folder", cx))
+            .when(is_searching, |list| list.child(words::NOTHING_FOUND))
+            .when(has_no_songs, |list| {
+                list.child(words::NO_SONGS).child(add_folder_hint(cx))
             })
     }
 
@@ -401,10 +399,11 @@ impl Picker {
                 div()
                     .flex()
                     .gap(text_size * 1.5)
+                    // Without songs, the empty list says how to add some.
                     .when(!self.results.is_empty(), |foot| {
                         foot.child(hint(words::ENTER_KEY, words::SING_NOW))
+                            .child(add_folder_hint(cx))
                     })
-                    .child(add_folder_hint("add-folder", cx))
                     .children(escape.map(|does| hint(words::ESCAPE_KEY, does)))
                     .child(div().flex_1())
                     .children(scanning.map(|progress| {
@@ -430,9 +429,9 @@ impl Picker {
     }
 }
 
-fn add_folder_hint(id: &'static str, cx: &Context<Picker>) -> impl IntoElement + use<> {
+fn add_folder_hint(cx: &Context<Picker>) -> impl IntoElement + use<> {
     div()
-        .id(id)
+        .id("add-folder")
         .cursor_pointer()
         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ask_for_folder(cx)))
         .child(hint(words::ADD_FOLDER_KEY, words::ADD_FOLDER))

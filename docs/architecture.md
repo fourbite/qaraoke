@@ -96,7 +96,8 @@ waits for a disk. Two threads work behind it:
 - The **storage thread** owns the database and is its only writer. It also starts the scans, one folder
   at a time, so that each starts from what the last one found.
 - The **scan thread** looks at files and reports one at a time. A song can be found as soon as it is
-  read, and a long scan does not hold up saving the queue.
+  read, and a long scan does not hold up saving the queue. What the user does is saved before what a scan
+  has found, because only the scan can be done again.
 
 What is new comes back in order, and the interface takes it in with `update`. When saving fails, for
 example on a full disk, the app goes on with what is in memory and says so.

@@ -6,7 +6,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{Receiver, Sender},
+        mpsc::{Receiver, Sender, TryRecvError},
     },
 };
 
@@ -16,7 +16,8 @@ use crate::{
     store::{Change, Content, Scanned, Store},
 };
 
-/// What the storage thread is asked to do, in this order.
+/// What the storage thread is asked to do. It is done in this order, but what a scan found waits until
+/// nothing else does.
 pub(crate) enum Job {
     AddFolder(PathBuf),
     RemoveFolder(PathBuf),
@@ -26,7 +27,7 @@ pub(crate) enum Job {
     Read(PathBuf),
     Save(Change),
     Found(Finding),
-    /// Answers when everything before it is saved.
+    /// Answers when every change by the user before it is saved.
     Flush(Sender<()>),
     Close,
 }
@@ -82,10 +83,8 @@ impl Keeper {
     }
 
     pub fn run(mut self, jobs: Receiver<Job>) {
-        for job in jobs {
-            if matches!(job, Job::Close) {
-                break;
-            }
+        let mut found = VecDeque::new();
+        while let Some(job) = next_job(&jobs, &mut found) {
             self.handle(job);
         }
         self.stop_scan();
@@ -299,6 +298,26 @@ impl Keeper {
     }
 }
 
+/// What the user did goes first, because it cannot be found again after a crash. A scan can have
+/// thousands of findings waiting. Gives `None` when the library closes, and the next scan finds what
+/// is left then.
+fn next_job(jobs: &Receiver<Job>, found: &mut VecDeque<Finding>) -> Option<Job> {
+    loop {
+        let job = match jobs.try_recv() {
+            Ok(Job::Found(finding)) => {
+                found.push_back(finding);
+                continue;
+            }
+            Err(TryRecvError::Empty) => match found.pop_front() {
+                Some(finding) => Some(Job::Found(finding)),
+                None => jobs.recv().ok(),
+            },
+            job => job.ok(),
+        };
+        return job.filter(|job| !matches!(job, Job::Close));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::{fs, sync::mpsc};
@@ -308,6 +327,31 @@ mod tests {
     fn not_saved(updates: &Receiver<Update>) -> usize {
         let is_not_saved = |update: &Update| matches!(update, Update::News(News::NotSaved(_)));
         updates.try_iter().filter(is_not_saved).count()
+    }
+
+    #[test]
+    fn what_the_user_did_goes_before_what_a_scan_found() {
+        let (sender, jobs) = mpsc::channel();
+        let find = |name: &str| Job::Found(Finding::Unavailable(name.into()));
+        let mut waiting = VecDeque::new();
+        for job in [find("a"), find("b"), Job::Scan, find("c")] {
+            sender.send(job).unwrap();
+        }
+        let mut next = || match next_job(&jobs, &mut waiting) {
+            Some(Job::Found(Finding::Unavailable(path))) => path.to_str().unwrap().to_owned(),
+            Some(Job::Scan) => "scan".to_owned(),
+            Some(_) => "another".to_owned(),
+            None => "end".to_owned(),
+        };
+        assert_eq!([next(), next()], ["scan", "a"]);
+        sender.send(Job::Scan).unwrap();
+        assert_eq!([next(), next(), next()], ["scan", "b", "c"]);
+        // With nothing waiting, it waits for the next one.
+        sender.send(find("d")).unwrap();
+        assert_eq!(next(), "d");
+        sender.send(find("e")).unwrap();
+        sender.send(Job::Close).unwrap();
+        assert_eq!(next(), "end");
     }
 
     #[test]

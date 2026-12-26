@@ -37,15 +37,15 @@ fn measure(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
     for (name, folder) in [("songs", &songs), ("plain .mid files", &plain)] {
         library.add_folder(folder);
         let start = Instant::now();
-        let saves = scan(&mut library, &changed);
+        let times = scan(&mut library, &changed);
         println!("{count} {name}: first scan in {:.2?}", start.elapsed());
-        report("a change of the queue is saved after", saves);
+        times.report();
     }
     library.scan();
     let start = Instant::now();
-    let saves = scan(&mut library, &changed);
+    let times = scan(&mut library, &changed);
     println!("both again: {:.2?}", start.elapsed());
-    report("a change of the queue is saved after", saves);
+    times.report();
 
     let searches = ["", "เ", "เพลง 99", "no such song"].map(|text| {
         let start = Instant::now();
@@ -60,13 +60,32 @@ fn measure(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Changes the queue again and again until the scan ends, and gives how long each took to be saved.
-fn scan(library: &mut Library, changed: &Receiver<()>) -> Vec<Duration> {
-    let mut saves = Vec::new();
+#[derive(Default)]
+struct Times {
+    /// To save a change of the queue.
+    saves: Vec<Duration>,
+    /// To take in what is new and search again, as the picker does.
+    updates: Vec<Duration>,
+}
+
+impl Times {
+    fn report(self) {
+        report("a change of the queue is saved after", self.saves);
+        report("the interface takes in what is new in", self.updates);
+    }
+}
+
+/// Changes the queue again and again until the scan ends.
+fn scan(library: &mut Library, changed: &Receiver<()>) -> Times {
+    let mut times = Times::default();
     loop {
         let is_over = |news: &News| matches!(news, News::ScanFinished(_));
-        if library.update().iter().any(is_over) {
-            return saves;
+        let start = Instant::now();
+        let is_over = library.update().iter().any(is_over);
+        library.search("");
+        times.updates.push(start.elapsed());
+        if is_over {
+            return times;
         }
         let start = Instant::now();
         library.edit_queue(|queue| {
@@ -74,7 +93,7 @@ fn scan(library: &mut Library, changed: &Receiver<()>) -> Vec<Duration> {
             queue.remove(first);
         });
         library.flush();
-        saves.push(start.elapsed());
+        times.saves.push(start.elapsed());
         let _ = changed.recv_timeout(Duration::from_millis(20));
         while changed.try_recv().is_ok() {}
     }
