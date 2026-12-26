@@ -4,6 +4,7 @@ use std::{
     collections::{HashMap, HashSet},
     fmt::Write,
     fs, io,
+    panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -19,6 +20,8 @@ use crate::{
 
 /// The reason for a file whose name is not Unicode. It could not be kept under its path.
 const UNREADABLE_NAME: &str = "name";
+/// The reason for a file on which the reader panics.
+const PANIC: &str = "panic";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
@@ -77,6 +80,7 @@ pub(crate) fn scan(task: &Task, reader: &dyn SongReader, tell: &mut dyn FnMut(Fi
 
 fn scan_folder(folder: &Path, task: &Task, reader: &dyn SongReader, tell: &mut dyn FnMut(Finding)) {
     let mut seen = HashSet::new();
+    let mut listed = Vec::new();
     let mut unlisted = Vec::new();
     let mut folders = vec![folder.to_owned()];
     while let Some(folder) = folders.pop() {
@@ -97,8 +101,11 @@ fn scan_folder(folder: &Path, task: &Task, reader: &dyn SongReader, tell: &mut d
                 tell(finding);
             }
         }
+        listed.push(folder);
     }
 
+    // A drive that went away meanwhile may have given a list that only looked complete.
+    unlisted.extend(listed.into_iter().filter(|folder| !is_reachable(folder)));
     let unseen = task.known.keys().filter(|path| !seen.contains(*path));
     let (unavailable, gone): (Vec<_>, Vec<_>) = unseen
         .cloned()
@@ -125,9 +132,24 @@ fn list(folder: &Path) -> io::Result<Vec<(PathBuf, bool)>> {
     Ok(entries)
 }
 
+fn is_reachable(path: &Path) -> bool {
+    fs::metadata(path).is_ok()
+}
+
+/// Asks the reader. One bad file must not end the thread that all scans run on.
+fn ask<T>(question: impl FnOnce() -> Result<T, ReadError>) -> Result<T, ReadError> {
+    // The panic hook of the app has already kept the place in the code.
+    catch_unwind(AssertUnwindSafe(question))
+        .unwrap_or_else(|_| Err(ReadError::Broken(PANIC.to_owned())))
+}
+
 /// Gives `None` when no song starts at this path.
 fn check(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<Finding> {
-    let files = reader.files(path)?;
+    let Some(files) = ask(|| reader.files(path).transpose()).transpose() else {
+        // Its other files may be missing only because the drive went away.
+        let is_lost = task.known.contains_key(path) && !is_reachable(path);
+        return is_lost.then(|| Finding::Unavailable(path.to_owned()));
+    };
     if path.to_str().is_none() {
         let reason = UNREADABLE_NAME.to_owned();
         let path = PathBuf::from(path.to_string_lossy().into_owned());
@@ -144,7 +166,7 @@ fn check(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<Finding> {
             was_available: known.is_some_and(|known| known.is_available),
         },
         // Without its first file nothing can be said about a song. The drive may be gone.
-        Err(_) if fs::metadata(&path).is_err() => Finding::Unavailable(path),
+        Err(_) if !is_reachable(&path) => Finding::Unavailable(path),
         Err(ReadError::Unreadable(_)) if is_song => Finding::Unavailable(path),
         Ok(Some((fingerprint, content))) => changed(path, fingerprint, content, task),
         // Without a fingerprint, the next scan tries again.
@@ -168,9 +190,12 @@ fn read_if_changed(
     if known.is_some_and(|known| known.fingerprint == fingerprint) {
         return Ok(None);
     }
-    let content = match reader.read(path, encoding) {
+    let content = match ask(|| reader.read(path, encoding)) {
         Ok(details) => Content::Song(details),
-        Err(ReadError::Broken(reason)) => Content::Skipped(reason),
+        // With a file out of reach, the reader could not know. The next scan tries again.
+        Err(ReadError::Broken(reason)) if files.iter().all(|file| is_reachable(file)) => {
+            Content::Skipped(reason)
+        }
         Err(error) => return Err(error),
     };
     Ok(Some((fingerprint, content)))

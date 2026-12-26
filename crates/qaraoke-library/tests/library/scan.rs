@@ -235,6 +235,122 @@ fn a_drive_that_goes_away_during_the_scan_keeps_its_songs() {
     assert_eq!(library.unavailable(), Vec::<String>::new());
 }
 
+/// Two songs that did not change and one that did. The folder goes away while that one is read, by a
+/// reader that takes this for a mistake in the songs.
+fn lose_the_folder_during_a_read(folder: &TestFolder) -> TestLibrary {
+    let changed = folder.write_song("1", "One");
+    folder.write_song("2", "Two");
+    folder.write_song("3", "Three");
+    drop(TestLibrary::with_songs(folder, &TestReader::default()));
+    fs::write(&changed, "Changed").unwrap();
+
+    let (mut reader, turn) = TestReader::with_turns();
+    reader.is_careless = true;
+    let mut library = TestLibrary::open(folder, &reader);
+    library.library.scan();
+    reader.wait_for_read();
+    fs::rename(folder.songs(), folder.path().join("away")).unwrap();
+    drop(turn);
+    library.wait_for_scan();
+    library
+}
+
+#[test]
+fn songs_without_their_second_file_stay_when_the_drive_went_away() {
+    let folder = TestFolder::new();
+    let library = lose_the_folder_during_a_read(&folder);
+    for name in ["2.song", "3.song"] {
+        let song = library.library.song(&folder.songs().join(name));
+        assert!(song.is_some_and(|song| !song.is_available), "{name}");
+    }
+}
+
+#[test]
+fn a_song_that_breaks_because_the_drive_went_away_is_not_skipped() {
+    let folder = TestFolder::new();
+    let mut library = lose_the_folder_during_a_read(&folder);
+    assert_eq!(library.skipped(), []);
+    let song = library.library.song(&folder.songs().join("1.song"));
+    assert!(song.is_some_and(|song| !song.is_available));
+
+    fs::rename(folder.path().join("away"), folder.songs()).unwrap();
+    assert_eq!(library.scan(), progress(3, 0, 0));
+    assert_eq!(library.titles(""), ["Changed", "Three", "Two"]);
+    assert_eq!(library.unavailable(), Vec::<String>::new());
+}
+
+#[test]
+fn a_song_that_loses_its_second_file_during_the_read_is_tried_again() {
+    let folder = TestFolder::new();
+    let words = folder.write_song("1", "One").with_extension("words");
+    let (mut reader, turn) = TestReader::with_turns();
+    reader.is_careless = true;
+    let mut library = TestLibrary::open(&folder, &reader);
+    library.library.add_folder(&folder.songs());
+    reader.wait_for_read();
+    let away = folder.path().join("away");
+    fs::rename(&words, &away).unwrap();
+    drop(turn);
+    library.wait_for_scan();
+    assert_eq!(library.skipped(), [("1".to_owned(), "broken".to_owned())]);
+
+    // The same file as before, so nothing but the failed read tells the two scans apart.
+    fs::rename(&away, &words).unwrap();
+    assert_eq!(library.scan(), progress(1, 1, 0));
+    assert_eq!(library.skipped(), []);
+}
+
+#[test]
+fn a_song_that_is_not_listed_stays_when_its_folder_went_away() {
+    let folder = TestFolder::new();
+    let changed = folder.write_song("inner/1", "One");
+    let removed = folder.write_song("inner/2", "Two");
+    drop(TestLibrary::with_songs(&folder, &TestReader::default()));
+    fs::write(&changed, "Changed").unwrap();
+    fs::remove_file(removed).unwrap();
+
+    let (reader, turn) = TestReader::with_turns();
+    let mut library = TestLibrary::open(&folder, &reader);
+    library.library.scan();
+    reader.wait_for_read();
+    let (inner, away) = (folder.songs().join("inner"), folder.path().join("away"));
+    fs::rename(&inner, &away).unwrap();
+    drop(turn);
+    library.wait_for_scan();
+    assert_eq!(library.unavailable(), ["One", "Two"]);
+
+    fs::rename(&away, &inner).unwrap();
+    library.scan();
+    assert_eq!(library.titles(""), ["Changed"]);
+}
+
+#[test]
+fn a_reader_that_panics_skips_one_file_and_goes_on() {
+    let folder = TestFolder::new();
+    folder.write_song("a/1", "One");
+    let bad = folder.write_song("a/2", "panic");
+    folder.write_song("a/3", "Three");
+    fs::write(folder.songs().join("a/4.panic"), "").unwrap();
+    folder.write_song("b/5", "Five");
+    let reader = TestReader::default();
+    let mut library = TestLibrary::open(&folder, &reader);
+    library.library.add_folder(&folder.songs().join("a"));
+    assert_eq!(library.wait_for_scan(), progress(2, 2, 2));
+    let skipped = |name: &str| (name.to_owned(), "panic".to_owned());
+    assert_eq!(library.skipped(), [skipped("2"), skipped("4")]);
+
+    library.library.add_folder(&folder.songs().join("b"));
+    assert_eq!(library.wait_for_scan(), progress(1, 1, 0));
+    assert_eq!(library.titles(""), ["Five", "One", "Three"]);
+    assert_eq!(reader.take_reads(), ["1", "2", "3", "5"]);
+
+    // It would panic again, so it is not read again before it changes.
+    assert_eq!(library.scan(), progress(3, 0, 2));
+    assert!(reader.take_reads().is_empty());
+    fs::write(&bad, "Two").unwrap();
+    assert_eq!(library.scan(), progress(4, 1, 1));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_file_that_cannot_be_opened_for_a_while_is_tried_again() {

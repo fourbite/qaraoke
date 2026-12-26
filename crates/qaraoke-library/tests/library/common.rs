@@ -8,7 +8,7 @@ use std::{
         atomic::{AtomicU32, Ordering},
         mpsc::{self, Receiver},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use qaraoke_library::{Library, News, OpenError, ReadError, ScanProgress, SongDetails, SongReader};
@@ -66,6 +66,9 @@ pub struct TestReader {
     /// When there is one, each read waits for a turn.
     turns: Option<Arc<Mutex<Receiver<()>>>>,
     waiting: Arc<AtomicU32>,
+    /// It takes a file that is out of reach for a mistake in the song: without its words a song is
+    /// none, and every read that fails is a broken file.
+    pub is_careless: bool,
 }
 
 impl TestReader {
@@ -81,7 +84,9 @@ impl TestReader {
 
     /// Until a read waits for its turn.
     pub fn wait_for_read(&self) {
+        let end = Instant::now() + PATIENCE;
         while self.waiting.load(Ordering::Acquire) == 0 {
+            assert!(Instant::now() < end, "nothing was read");
             std::thread::yield_now();
         }
     }
@@ -96,12 +101,16 @@ impl TestReader {
 
 impl SongReader for TestReader {
     fn files(&self, path: &Path) -> Option<Result<Vec<PathBuf>, ReadError>> {
-        if path.extension()? != "song" {
+        let extension = path.extension()?;
+        assert_ne!(extension, "panic", "a mistake in the reader");
+        if extension != "song" {
             return None;
         }
         let words = path.with_extension("words");
         Some(if words.exists() {
             Ok(vec![path.to_owned(), words])
+        } else if self.is_careless {
+            return None;
         } else {
             Err(ReadError::Broken("no words".to_owned()))
         })
@@ -113,8 +122,13 @@ impl SongReader for TestReader {
             let _ = turns.lock().unwrap().recv();
         }
         self.reads.lock().unwrap().push(path.to_owned());
-        let unreadable = |_| ReadError::Unreadable("unreadable".to_owned());
+        let unreadable = |_| match self.is_careless {
+            true => ReadError::Broken("broken".to_owned()),
+            false => ReadError::Unreadable("unreadable".to_owned()),
+        };
         let text = fs::read_to_string(path).map_err(unreadable)?;
+        fs::read(path.with_extension("words")).map_err(unreadable)?;
+        assert_ne!(text, "panic", "a mistake in the reader");
         let mut lines = text.lines().map(str::to_owned);
         let title = lines.next().ok_or(ReadError::Broken("empty".to_owned()))?;
         Ok(SongDetails {

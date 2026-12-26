@@ -3,6 +3,8 @@
 use std::path::{Path, PathBuf};
 
 /// Reads the files of songs, in the background.
+///
+/// A panic in it skips the file with the reason `panic`, and the scan goes on with the same reader.
 pub trait SongReader: Send + 'static {
     /// The files of the song that starts at this path, or `None` when no song does.
     ///

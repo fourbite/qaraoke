@@ -192,6 +192,42 @@ fn a_database_without_one_of_its_tables_is_replaced() {
 }
 
 #[test]
+fn a_database_without_one_of_its_columns_is_replaced() {
+    check_replaced(|database| {
+        let connection = rusqlite::Connection::open(database).unwrap();
+        let sql = "ALTER TABLE scanned DROP COLUMN artist";
+        connection.execute_batch(sql).unwrap();
+    });
+    check_replaced(|database| {
+        let connection = rusqlite::Connection::open(database).unwrap();
+        let sql = "ALTER TABLE settings RENAME COLUMN value TO other";
+        connection.execute_batch(sql).unwrap();
+    });
+}
+
+#[test]
+fn a_database_with_an_error_that_is_no_damage_stays() {
+    let folder = TestFolder::new();
+    let mut library = TestLibrary::open(&folder, &TestReader::default());
+    choose_things(&mut library.library);
+    drop(library);
+    let database = folder.data().join(DATABASE);
+    let set_version = |version| {
+        let connection = rusqlite::Connection::open(&database).unwrap();
+        let result = connection.pragma_update(None, "user_version", version);
+        result.unwrap();
+    };
+
+    // Making the tables again fails, with the code that SQLite has for everything without its own.
+    set_version(0);
+    let error = TestLibrary::try_open(&folder.data(), &TestReader::default()).err();
+    assert!(matches!(error, Some(OpenError::Database(_))), "{error:?}");
+    assert!(!folder.data().join("library-damaged-1.db").exists());
+    set_version(1);
+    check_things(&TestLibrary::open(&folder, &TestReader::default()).library);
+}
+
+#[test]
 fn a_database_from_a_newer_version_stays() {
     let folder = TestFolder::new();
     drop(TestLibrary::open(&folder, &TestReader::default()));

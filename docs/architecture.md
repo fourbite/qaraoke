@@ -101,8 +101,11 @@ The app hands in the reader. A scan asks it which files make up each song. It re
 a size, a change time, the list of files or the chosen encoding is not the same as last time.
 
 - **Out of reach is not gone.** A folder that cannot be listed to its end keeps its songs as unavailable,
-  and so does a known song that cannot be read this time. Only a file that is missing from a complete
-  list is removed.
+  and so does a known song that cannot be read this time. Before a song counts as gone or broken, the
+  scan looks once more whether its files and folders can be reached, because a drive can go away at any
+  moment. Only a file that is missing from a complete list is removed.
+- **One bad file never stops a scan.** When the reader panics, that file is skipped with the reason
+  `panic`, and the scan goes on.
 - Links to folders are not followed, so a scan always ends. `._` files from macOS are ignored.
 - When folders of the library lie inside each other, the nearest one around a song looks after it.
 
@@ -121,8 +124,8 @@ rebuilt from the folders, and what the user chose for a song waits until it come
 - One Qaraoke at a time can have the database open. A kill loses nothing that was saved. When the power
   fails, the last changes may be lost.
 - Settings cannot be rebuilt, so a damaged database is moved aside with its log, never deleted. The app
-  hears its new name. A database that is in use, cannot be opened or comes from a newer version is an
-  error and stays where it is.
+  hears its new name. Damaged means that SQLite says so, or that a table or column is missing. Every
+  other error, such as a database that is in use or comes from a newer version, leaves it where it is.
 - The first entry of the queue is the song on the stage. That makes it first after a crash.
 
 ## Log and problem files

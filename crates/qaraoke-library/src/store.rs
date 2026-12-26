@@ -364,18 +364,20 @@ impl From<rusqlite::Error> for Fault {
             Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => {
                 Self::Other(OpenError::InUse)
             }
-            // Trouble around the file says nothing about what is in it.
-            Some(
-                ErrorCode::CannotOpen
-                | ErrorCode::SystemIoFailure
-                | ErrorCode::DiskFull
-                | ErrorCode::ReadOnly
-                | ErrorCode::PermissionDenied
-                | ErrorCode::OutOfMemory,
-            ) => Self::Other(OpenError::Database(error.into())),
-            _ => Self::Damaged,
+            Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt) => Self::Damaged,
+            _ if is_part_missing(&error) => Self::Damaged,
+            // What the user chose is in there, so without a sure sign of damage it stays.
+            _ => Self::Other(OpenError::Database(error.into())),
         }
     }
+}
+
+/// Whether a table or a column is not there. SQLite has no code of its own for this, only the text.
+fn is_part_missing(error: &rusqlite::Error) -> bool {
+    let text = error.to_string();
+    matches!(error, rusqlite::Error::InvalidColumnName(_))
+        || text.starts_with("no such table: ")
+        || text.starts_with("no such column: ")
 }
 
 /// Renames the database and its log to a name that is free.
