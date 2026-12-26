@@ -33,11 +33,8 @@ pub struct Line {
 pub struct PlacedRow {
     /// Where the whole shaped line starts, so that this row of it is in place.
     pub origin: Point<Pixels>,
-    /// From left to right, the part of the window that belongs to this row.
-    pub left: Pixels,
-    pub right: Pixels,
-    /// The right edge of the last character sung.
-    pub sung: Pixels,
+    /// The part of the line on this row.
+    pub bytes: Range<usize>,
 }
 
 impl Layout {
@@ -75,15 +72,15 @@ impl Layout {
     }
 
     /// The rows of the current line in the middle of the window, and those of the next below it.
-    pub fn place(&self, line: usize, sung_bytes: usize) -> (Vec<PlacedRow>, Vec<PlacedRow>) {
+    pub fn place(&self, line: usize) -> (Vec<PlacedRow>, Vec<PlacedRow>) {
         let current = &self.lines[line];
         let top = (self.window.height - current.height()) / 2.;
         let next = self.lines.get(line + 1).map(|next| {
             let gap = current.shaped.font_size * LINE_GAP;
-            next.place(top + current.height() + gap, 0, self.window.width)
+            next.place(top + current.height() + gap, self.window.width)
         });
         (
-            current.place(top, sung_bytes, self.window.width),
+            current.place(top, self.window.width),
             next.unwrap_or_default(),
         )
     }
@@ -98,16 +95,13 @@ impl Line {
         self.row_height() * self.rows.len() as f32
     }
 
-    fn place(&self, top: Pixels, sung_bytes: usize, window_width: Pixels) -> Vec<PlacedRow> {
+    fn place(&self, top: Pixels, window_width: Pixels) -> Vec<PlacedRow> {
         let place = |(row, bytes): (usize, &Range<usize>)| {
             let left = (window_width - width(&self.shaped, bytes)) / 2.;
-            let origin_x = left - self.shaped.x_for_index(bytes.start);
-            let sung_bytes = sung_bytes.clamp(bytes.start, bytes.end);
+            let line_left = left - self.shaped.x_for_index(bytes.start);
             PlacedRow {
-                origin: point(origin_x, top + self.row_height() * row as f32),
-                left,
-                right: left + width(&self.shaped, bytes),
-                sung: origin_x + self.shaped.x_for_index(sung_bytes),
+                origin: point(line_left, top + self.row_height() * row as f32),
+                bytes: bytes.clone(),
             }
         };
         self.rows.iter().enumerate().map(place).collect()

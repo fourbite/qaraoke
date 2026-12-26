@@ -2,19 +2,22 @@
 
 use std::{cell::Cell, rc::Rc};
 
-use gpui::{Size, TestAppContext, TextRenderingMode, VisualTestContext, WindowHandle, font};
+use gpui::{Size, TestAppContext, TextRenderingMode, VisualTestContext, WindowHandle, font, px};
 
 use super::*;
 
 /// Words with marks above and below, and how many separate shapes are above the letters, are
 /// letters, and are below them.
-const WORDS: [(&str, [usize; 3]); 6] = [
+const WORDS: [(&str, [usize; 3]); 8] = [
     ("ที่", [2, 1, 0]),
     ("น้ำ", [2, 2, 0]),
     ("ผู้", [1, 1, 1]),
     ("ปิ่น", [2, 2, 0]),
     ("เก็บ", [1, 3, 0]),
     ("ก๋วยเตี๋ยว", [3, 7, 0]),
+    // In these the mark reaches over the letter after its own.
+    ("รัก", [1, 2, 0]),
+    ("ครั้งนั้น", [4, 5, 0]),
 ];
 
 const WINDOWS: [(f32, f32); 4] = [(960., 600.), (1280., 800.), (1920., 1080.), (3840., 2160.)];
@@ -95,6 +98,7 @@ struct Shape {
     top: usize,
     bottom: usize,
     left: usize,
+    right: usize,
     sung: usize,
     not_sung: usize,
 }
@@ -114,6 +118,7 @@ impl Picture {
                 top: y,
                 bottom: y,
                 left: x,
+                right: x,
                 sung: 0,
                 not_sung: 0,
             };
@@ -122,6 +127,7 @@ impl Picture {
                 shape.top = shape.top.min(y);
                 shape.bottom = shape.bottom.max(y);
                 shape.left = shape.left.min(x);
+                shape.right = shape.right.max(x);
                 let [blue, green, ..] = self.pixels[y * self.width + x];
                 if green > blue {
                     shape.sung += 1;
@@ -185,7 +191,7 @@ fn thai_marks_sit_apart_above_and_below_their_letters() {
         let baseline = screen.with_layout(|layout| {
             let line = &layout.lines[0];
             let space = line.row_height() - line.shaped.ascent - line.shaped.descent;
-            layout.place(0, 0).0[0].origin.y + space / 2. + line.shaped.ascent
+            layout.place(0).0[0].origin.y + space / 2. + line.shaped.ascent
         });
         let baseline = f32::from(baseline) * scale;
         let size = f32::from(screen.with_layout(|layout| layout.lines[0].shaped.font_size)) * scale;
@@ -210,17 +216,16 @@ fn thai_marks_sit_apart_above_and_below_their_letters() {
     }
 }
 
-/// A mark that reaches past the edge of its character would show in two colours here.
+/// A mark cut off at the edge of its letter would show in two colours here.
 #[test]
 fn a_letter_and_its_marks_fill_together() {
     for (word, shapes) in WORDS {
         let lyrics = line(1, word);
         let mut screen = Screen::new(WINDOWS[0], vec![lyrics.clone()]);
-        // How many shapes each character is made of. The font draws ำ as two.
-        let parts = lyrics.characters().iter().map(|character| {
-            let text = &lyrics.text()[character.bytes.clone()];
-            text.chars().count() + text.matches('ำ').count()
-        });
+        let parts = lyrics
+            .characters()
+            .iter()
+            .map(|c| shapes_in(&lyrics.text()[c.bytes.clone()]));
         let mut expected = 0;
         for (time, parts) in (1..).zip(parts) {
             expected += parts;
@@ -259,6 +264,9 @@ fn the_line_is_in_the_middle_and_the_next_below_it() {
         let picture = screen.picture_at(secs(50));
         assert!(picture.has(theme::accent()) && picture.has(theme::muted()));
         assert!(!picture.has(theme::text()));
+        let shapes = picture.shapes();
+        let of_next = shapes.iter().filter(|shape| shape.not_sung > 0).count();
+        assert_eq!(of_next, shapes_in("คืนนี้"));
 
         let sung = picture.rows_with(|[b, g, ..]| g > 0x58 && g > b).unwrap();
         let next = picture.rows_with(|[b, g, ..]| g > 0x58 && b >= g).unwrap();
@@ -285,9 +293,9 @@ fn text_size_follows_the_longest_line_and_the_window() {
                 assert_eq!(size, layout.lines[1].shaped.font_size);
                 sizes.push(f32::from(size) / window.1);
                 for index in [0, 1] {
-                    for row in layout.place(index, 0).0 {
-                        assert!(row.left >= px(0.) && row.right <= px(window.0));
-                        let off_centre = row.left + row.right - px(window.0);
+                    for (left, right) in row_ends(layout, index) {
+                        assert!(left >= px(0.) && right <= px(window.0));
+                        let off_centre = left + right - px(window.0);
                         assert!(off_centre.abs() < px(0.5));
                     }
                 }
@@ -300,47 +308,56 @@ fn text_size_follows_the_longest_line_and_the_window() {
     }
 }
 
-/// In thousandths, so that rounding does not show.
-fn filled_part(row: &PlacedRow) -> i32 {
-    ((row.sung - row.left) / (row.right - row.left) * 1000.).round() as i32
-}
-
 #[test]
 fn a_long_line_breaks_at_spaces_and_fills_row_by_row() {
     let text = "ร้องเพลงด้วยกัน ทั้งคืนจนฟ้าสาง ".repeat(3);
-    let lyrics = line(1, &text);
+    let lyrics = line(10, &text);
     let mut screen = Screen::new(WINDOWS[0], vec![lyrics.clone()]);
-    screen.with_layout(|layout| {
-        let rows = &layout.lines[0].rows;
-        assert!(rows.len() > 1);
-        let words: Vec<_> = rows
-            .iter()
-            .flat_map(|row| lyrics.text()[row.clone()].split(' '))
-            .collect();
-        assert_eq!(words, lyrics.text().split(' ').collect::<Vec<_>>());
+    let rows = screen.with_layout(|layout| layout.lines[0].rows.clone());
+    assert_eq!(rows.len(), 2);
+    let words = rows
+        .iter()
+        .flat_map(|row| lyrics.text()[row.clone()].split(' '));
+    assert!(words.eq(lyrics.text().split(' ')));
 
-        let filled = |sung_bytes| {
-            let placed = layout.place(0, sung_bytes).0;
-            [&placed[0], &placed[1]].map(|row| filled_part(row))
-        };
-        assert_eq!(filled(0), [0, 0]);
-        let [first, second] = filled(rows[0].end - 3);
-        assert!(first > 800 && first < 1000 && second == 0);
-        assert_eq!(filled(rows[0].end), [1000, 0]);
-        let mut characters = lyrics.characters().iter();
-        let on_second_row = characters.find(|c| c.bytes.start == rows[1].start).unwrap();
-        let [first, second] = filled(on_second_row.bytes.end);
-        assert!(first == 1000 && second > 0 && second < 200);
-    });
+    // The rows do not reach the middle of the window, and one is above it and one below.
+    let mut sung_and_not = |bytes: usize| {
+        let character = lyrics.characters().iter().find(|c| c.bytes.end == bytes);
+        let picture = screen.picture_at(character.unwrap().start);
+        let middle = picture.pixels.len() / picture.width / 2;
+        let shapes = picture.shapes();
+        let (above, below): (Vec<_>, Vec<_>) = shapes.iter().partition(|s| s.bottom < middle);
+        [above, below].map(|row| {
+            let sung = row.iter().filter(|shape| shape.sung > 0).count();
+            (sung, row.len() - sung)
+        })
+    };
+    let [first, second] = sung_and_not(rows[0].end);
+    assert!(first.0 > 0 && first.1 == 0, "{first:?}");
+    assert!(second.0 == 0 && second.1 > 0, "{second:?}");
+    // Every shape of the line is on one row only: hiding the rest of the line works.
+    assert_eq!(first.0 + second.1, shapes_in(lyrics.text()));
+    let in_first_row = lyrics.characters()[3].bytes.end;
+    let [first, second] = sung_and_not(in_first_row);
+    assert!(first.0 > 0 && first.1 > 0 && second.0 == 0);
+    assert_eq!(first.0 + first.1 + second.1, shapes_in(lyrics.text()));
+    let [first, second] = sung_and_not(rows[1].end);
+    assert_eq!((first.1, second.1), (0, 0));
+}
 
-    // The two rows are one below the other, and both are drawn.
-    let sung = secs(1 + text.chars().count() as u64);
-    let (top, bottom) = screen
-        .picture_at(sung)
-        .rows_with(|[b, g, ..]| g > 0x58 && g > b)
-        .unwrap();
-    assert!(bottom - top > 0.06 * 1.5);
-    assert!((top + bottom - 1.).abs() < 0.06);
+/// The left and right end of each row, with the line as the current one.
+fn row_ends(layout: &Layout, line: usize) -> Vec<(Pixels, Pixels)> {
+    let shaped = &layout.lines[line].shaped;
+    let ends = |row: &PlacedRow| {
+        let x = |byte| row.origin.x + shaped.x_for_index(byte);
+        (x(row.bytes.start), x(row.bytes.end))
+    };
+    layout.place(line).0.iter().map(ends).collect()
+}
+
+/// How many shapes a text is made of. The font draws ำ as two.
+fn shapes_in(text: &str) -> usize {
+    text.chars().filter(|c| *c != ' ').count() + text.matches('ำ').count()
 }
 
 #[test]
@@ -350,26 +367,39 @@ fn only_a_line_that_cannot_break_gets_smaller_than_the_rest() {
     screen.with_layout(|layout| {
         let sizes = [0, 1].map(|line| f32::from(layout.lines[line].shaped.font_size));
         assert!((sizes[0] - 36.).abs() < 0.01 && sizes[1] < 36., "{sizes:?}");
-        let row = &layout.place(1, 0).0[0];
-        assert!(row.left >= px(0.) && row.right <= px(960.));
+        let [(left, right)] = row_ends(layout, 1)[..] else {
+            panic!("the line cannot break");
+        };
+        assert!(left >= px(0.) && right <= px(960.));
     });
 }
 
 #[test]
 fn dots_above_the_line_count_the_singer_in() {
     let mut screen = Screen::new(WINDOWS[0], vec![line(10, "กกก")]);
-    let mut dots_at = |time| {
-        let shapes = screen.picture_at(secs(time)).shapes();
-        let dots: Vec<_> = shapes.iter().filter(|shape| shape.sung > 0).collect();
-        let letters_top = shapes
-            .iter()
-            .filter(|s| s.not_sung > 0)
-            .map(|s| s.top)
-            .min();
-        assert!(dots.iter().all(|dot| Some(dot.bottom) < letters_top));
-        dots.len()
-    };
-    assert_eq!([6, 7, 8, 9].map(&mut dots_at), [0, 3, 2, 1]);
+    for (time, count) in [(6, 0), (7, 3), (8, 2), (9, 1)] {
+        let picture = screen.picture_at(secs(time));
+        let (dots, letters): (Vec<_>, Vec<_>) =
+            picture.shapes().into_iter().partition(|s| s.sung > 0);
+        assert_eq!((dots.len(), letters.len()), (count, 3), "at {time}");
+
+        let [Some(first), Some(last)] = [dots.first(), dots.last()] else {
+            continue;
+        };
+        assert!((first.left + last.right).abs_diff(picture.width) <= 2);
+        // Each dot is round, as far from the next as it is wide, and close to the letters.
+        let wide = first.right - first.left + 1;
+        for dot in &dots {
+            assert!((dot.bottom - dot.top + 1).abs_diff(wide) <= 1);
+        }
+        for pair in dots.windows(2) {
+            assert!((pair[1].left - pair[0].right - 1).abs_diff(wide) <= 1);
+        }
+        let line_top = screen.with_layout(|layout| layout.place(0).0[0].origin.y);
+        let line_top = (line_top / px(WINDOWS[0].0)) * picture.width as f32;
+        let space = line_top - first.bottom as f32;
+        assert!(space > 0. && space < 2. * wide as f32, "{space} {wide}");
+    }
 }
 
 #[test]

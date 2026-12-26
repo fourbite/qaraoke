@@ -9,8 +9,8 @@ mod tests;
 use std::time::Duration;
 
 use gpui::{
-    App, Bounds, ContentMask, Context, DecorationRun, LineLayout, Pixels, Render, Rgba, TextAlign,
-    Window, canvas, div, fill, point, prelude::*, px, size,
+    App, Bounds, Context, DecorationRun, Hsla, LineLayout, Pixels, Render, Rgba, TextAlign, Window,
+    canvas, div, fill, point, prelude::*, size, transparent_black,
 };
 use qaraoke_song::LyricLine;
 
@@ -52,11 +52,12 @@ impl Render for Stage {
 
         let scene = moment(&self.lyrics, position).map(|moment| {
             let sung_bytes = self.lyrics[moment.line].sung_bytes(position);
-            let (current, next) = layout.place(moment.line, sung_bytes);
+            let (current, next) = layout.place(moment.line);
             let line = |line: usize| layout.lines[line].shaped.clone();
             (
                 line(moment.line),
                 current,
+                sung_bytes,
                 (!next.is_empty()).then(|| (line(moment.line + 1), next)),
                 moment.dots,
             )
@@ -66,13 +67,13 @@ impl Render for Stage {
             canvas(
                 |_, _, _| (),
                 move |bounds, _, window, cx| {
-                    let Some((current, rows, next, dots)) = scene else {
+                    let Some((current, rows, sung_bytes, next, dots)) = scene else {
                         return;
                     };
                     paint_dots(dots, current.font_size, rows[0].origin.y, bounds, window);
-                    paint_line(&current, &rows, theme::text(), window, cx);
+                    paint_line(&current, &rows, sung_bytes, theme::text(), window, cx);
                     if let Some((next, rows)) = next {
-                        paint_line(&next, &rows, theme::muted(), window, cx);
+                        paint_line(&next, &rows, 0, theme::muted(), window, cx);
                     }
                 },
             )
@@ -81,70 +82,50 @@ impl Render for Stage {
     }
 }
 
-/// Draws the one shaped line twice for each row: sung up to the edge, and not sung after it.
+/// Draws a line from its one shape, with the first `sung_bytes` in the sung colour.
 ///
-/// Each colour stops at the edge. With the sung colour on top of the other, a pale rim shows.
+/// The colour changes between two characters and not at a place on the screen, because a mark can
+/// reach over the next letter, as in รัก. An edge there would cut the mark in two.
 fn paint_line(
     line: &LineLayout,
     rows: &[PlacedRow],
+    sung_bytes: usize,
     not_sung: Rgba,
     window: &mut Window,
     cx: &mut App,
 ) {
-    // A letter may reach a little outside its row. At the ends of a row there is only space.
-    let slack = line.font_size * 0.1;
-    for row in rows {
-        let (from, to) = (row.left - slack, row.right + slack);
-        let edge = if row.sung <= row.left {
-            from
-        } else if row.sung >= row.right {
-            to
-        } else {
-            row.sung
-        };
-        for (color, left, right) in [(theme::accent(), from, edge), (not_sung, edge, to)] {
-            if left < right {
-                paint_part(line, row, color, left, right, window, cx);
-            }
-        }
-    }
-}
-
-fn paint_part(
-    line: &LineLayout,
-    row: &PlacedRow,
-    color: Rgba,
-    left: Pixels,
-    right: Pixels,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let color = DecorationRun {
-        len: line.len as u32,
-        color: color.into(),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    let height = window.viewport_size().height;
-    let mask = ContentMask {
-        bounds: Bounds::from_corners(point(left, px(0.)), point(right, height)),
-        ..Default::default()
-    };
     let row_height = line.font_size * theme::LINE_HEIGHT;
-    let painted = window.with_content_mask(Some(mask), |window| {
-        line.paint(
-            row.origin,
+    for PlacedRow { origin, bytes } in rows {
+        let sung_end = sung_bytes.clamp(bytes.start, bytes.end);
+        let colors = [
+            // Each row draws the whole line and hides what is on the other rows.
+            run(bytes.start, transparent_black()),
+            run(sung_end - bytes.start, theme::accent().into()),
+            run(bytes.end - sung_end, not_sung.into()),
+            run(line.len - bytes.end, transparent_black()),
+        ];
+        let painted = line.paint(
+            *origin,
             row_height,
             TextAlign::Left,
             None,
-            &[color],
+            &colors,
             window,
             cx,
-        )
-    });
-    // A letter that the system cannot draw must not end the song.
-    painted.ok();
+        );
+        // A letter that the system cannot draw must not end the song.
+        painted.ok();
+    }
+}
+
+fn run(len: usize, color: Hsla) -> DecorationRun {
+    DecorationRun {
+        len: len as u32,
+        color,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    }
 }
 
 /// Draws the count-in just above the line, one dot for each second left.

@@ -155,6 +155,7 @@ mod tests {
     fn sung_bytes_stop_at_whole_characters() {
         let line = LyricLine::new([(ms(100), "ที่"), (ms(200), "นี่")]).unwrap();
         let sung = |at| &line.text()[..line.sung_bytes(ms(at))];
+        assert_eq!(line.first_start(), ms(100));
         assert_eq!(sung(99), "");
         assert_eq!(sung(100), "ที่");
         assert_eq!(sung(199), "ที่");
