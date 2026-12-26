@@ -361,6 +361,11 @@ fn a_paused_stage_asks_for_no_frames() {
 
     // Enter goes on, and does nothing to a song that plays.
     party.press("enter enter");
+    // Also while the speaker has not heard of it yet.
+    for _ in 0..3 {
+        assert!(party.cx.run_frame());
+        party.cx.run_until_parked();
+    }
     party.play(ms(500));
     assert!(party.cx.run_frame());
     assert_eq!(party.position(), position + ms(500));

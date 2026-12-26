@@ -356,7 +356,12 @@ impl Picker {
     ) -> Option<impl IntoElement + use<>> {
         let position = self.player.update(cx, |player, _| player.place().position);
         let player = self.player.read(cx);
-        let SongOn { title, length, .. } = player.song()?;
+        let SongOn {
+            title,
+            length,
+            is_playing,
+            ..
+        } = player.song()?;
         let part = position.as_secs_f32() / length.as_secs_f32().max(f32::MIN_POSITIVE);
         let time = format!("{} / {}", words::time(position), words::time(*length));
         Some(
@@ -376,7 +381,7 @@ impl Picker {
                         .px(text_size)
                         .py(text_size / 4.)
                         .child(div().flex_1().min_w_0().truncate().child(title.clone()))
-                        .when(!player.is_playing(), |bar| bar.child(words::PAUSED))
+                        .when(!is_playing, |bar| bar.child(words::PAUSED))
                         .child(div().flex_none().text_color(theme::muted()).child(time)),
                 ),
         )

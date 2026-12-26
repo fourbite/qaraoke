@@ -7,7 +7,7 @@ use std::{
 };
 
 use gpui::{AppContext, Context, EventEmitter, Task};
-use qaraoke_engine::{Busy, Command, Controls, Output, OutputError, SoundFont, State};
+use qaraoke_engine::{Busy, Command, Controls, Output, OutputError, SoundFont};
 use qaraoke_song::{LyricLine, Song};
 
 use crate::reader;
@@ -77,6 +77,8 @@ pub struct SongOn {
     pub artist: Option<String>,
     pub lyrics: Vec<LyricLine>,
     pub length: Duration,
+    /// What the user wants. The speaker is a little behind.
+    pub is_playing: bool,
 }
 
 /// The place in the song that is heard now.
@@ -102,8 +104,6 @@ pub struct Player {
     /// Read, and starts as soon as there is a speaker.
     next: Option<Song>,
     song: Option<SongOn>,
-    /// What the user wants. The device is a little behind.
-    is_playing: bool,
     ticking: Option<Task<()>>,
 }
 
@@ -119,7 +119,6 @@ impl Player {
             reading: None,
             next: None,
             song: None,
-            is_playing: false,
             ticking: None,
         }
     }
@@ -163,7 +162,7 @@ impl Player {
     fn fail(&mut self, trouble: Trouble, cx: &mut Context<Self>) {
         self.sound = Sound::Missing(trouble);
         self.next = None;
-        self.end();
+        self.song = None;
         cx.emit(PlayerEvent::Failed(trouble));
         cx.notify();
     }
@@ -217,7 +216,7 @@ impl Player {
     fn open_speaker_again(&mut self, cx: &mut Context<Self>) {
         match self.sound_font.clone() {
             Some(sound_font) => {
-                self.end();
+                self.song = None;
                 self.open_speaker(sound_font, cx);
             }
             None => self.fail(self.trouble().unwrap_or(Trouble::NoSoundFont), cx),
@@ -230,8 +229,8 @@ impl Player {
             artist: song.artist,
             lyrics: song.lyrics,
             length: song.music.duration(),
+            is_playing: false,
         });
-        self.is_playing = false;
         if self.send(Command::Load(Box::new(song.music)), cx) {
             self.play(cx);
         }
@@ -257,39 +256,44 @@ impl Player {
         self.song.as_ref()
     }
 
-    pub fn is_playing(&self) -> bool {
-        self.is_playing
+    fn is_playing(&self) -> bool {
+        self.song.as_ref().is_some_and(|song| song.is_playing)
     }
 
     /// Goes on with a paused song.
     pub fn play(&mut self, cx: &mut Context<Self>) {
-        if self.song.is_some() && !self.is_playing && self.send(Command::Play, cx) {
-            self.is_playing = true;
+        if !self.is_playing() && self.send(Command::Play, cx) {
+            self.set_playing(true, cx);
             self.tick_while_moving(cx);
-            cx.notify();
         }
     }
 
     pub fn toggle_pause(&mut self, cx: &mut Context<Self>) {
-        if !self.is_playing {
+        if !self.is_playing() {
             self.play(cx);
         } else if self.send(Command::Pause, cx) {
-            self.is_playing = false;
-            cx.notify();
+            self.set_playing(false, cx);
         }
+    }
+
+    fn set_playing(&mut self, is_playing: bool, cx: &mut Context<Self>) {
+        if let Some(song) = &mut self.song {
+            song.is_playing = is_playing;
+        }
+        cx.notify();
     }
 
     /// Where the singer is, from the audio that was heard.
     pub fn place(&mut self) -> Place {
-        let Sound::Ready(speaker) = &mut self.sound else {
+        let (Some(song), Sound::Ready(speaker)) = (&self.song, &mut self.sound) else {
             return Place::default();
         };
         let now = speaker.device.now();
-        // The device may not have heard yet that the song should play.
-        let is_moving = self.is_playing || speaker.controls.is_moving(now);
+        // The speaker may not know yet that the song should play.
+        let is_moving = song.is_playing || speaker.controls.is_moving(now);
         Place {
             position: speaker.controls.position(now),
-            is_moving: is_moving && self.song.is_some() && !speaker.device.is_lost(),
+            is_moving: is_moving && !speaker.device.is_lost(),
         }
     }
 
@@ -297,34 +301,31 @@ impl Player {
         self.ticking = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
-                if !this.update(cx, Self::tick).unwrap_or(false) {
+                let Ok(Place {
+                    is_moving: true, ..
+                }) = this.update(cx, Self::tick)
+                else {
                     return;
-                }
+                };
             }
         }));
     }
 
-    /// Gives whether there will be more to see.
-    fn tick(&mut self, cx: &mut Context<Self>) -> bool {
-        let place = self.place();
-        let (Some(song), Sound::Ready(speaker)) = (&self.song, &mut self.sound) else {
-            return false;
-        };
-        if speaker.device.is_lost() {
+    /// Notices what nobody pressed a key for: the end of the song, or of the speaker.
+    fn tick(&mut self, cx: &mut Context<Self>) -> Place {
+        let position = self.place().position;
+        let is_lost = matches!(&self.sound, Sound::Ready(speaker) if speaker.device.is_lost());
+        if is_lost {
             self.fail(Trouble::OutputLost, cx);
-            return false;
-        }
-        let is_over = speaker.controls.state() == State::Ended && place.position >= song.length;
-        if is_over {
-            self.end();
+        } else if self
+            .song
+            .as_ref()
+            .is_some_and(|song| position >= song.length)
+        {
+            self.song = None;
             cx.emit(PlayerEvent::Ended);
         }
         cx.notify();
-        place.is_moving && !is_over
-    }
-
-    fn end(&mut self) {
-        self.song = None;
-        self.is_playing = false;
+        self.place()
     }
 }
