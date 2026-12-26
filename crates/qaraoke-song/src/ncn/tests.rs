@@ -50,7 +50,9 @@ fn reads_utf_8_with_and_without_its_mark() {
 fn the_caller_can_force_an_encoding() {
     let lyr = format!("{HEADER}ก");
     let forced = Some(Encoding::Windows874);
-    let song = read(music(QUARTER), lyr.as_bytes(), &cur(&[0, 24]), forced, "").unwrap();
+    // The three bytes of the letter become three letters.
+    let numbers = cur(&[0, 24, 48, 72]);
+    let song = read(music(QUARTER), lyr.as_bytes(), &numbers, forced, "").unwrap();
     assert_eq!(song.encoding, Encoding::Windows874);
     assert_ne!(song.lyrics[0].text(), "ก");
 }
@@ -84,27 +86,33 @@ fn time_never_goes_back() {
 
 #[test]
 fn the_last_number_is_used_again_when_there_are_too_few() {
-    let song = read_words("abc\r\nd", &[0, 24, 48]).unwrap();
+    let song = read_words("abcde\r\nf", &[0, 24, 48, 72, 96, 120]).unwrap();
     assert_eq!(
         lines(&song),
         [
-            vec![("a", 500), ("b", 1000), ("c", 1000)],
-            vec![("d", 1000)]
+            vec![
+                ("a", 500),
+                ("b", 1000),
+                ("c", 1500),
+                ("d", 2000),
+                ("e", 2500)
+            ],
+            vec![("f", 2500)]
         ]
     );
 }
 
 #[test]
 fn the_end_mark_can_be_one_or_two_bytes() {
-    let lyr = windows_874(&format!("{HEADER}ab"));
+    let lyr = windows_874(&format!("{HEADER}abc"));
     let read = |cur: &[u8]| read(music(QUARTER), &lyr, cur, None, "");
-    let too_few = [0, 0, 24, 0];
+    let too_few = [0, 0, 24, 0, 48, 0];
     assert_eq!(read(&too_few), Err(Problem::CutOff(Part::Times)));
     assert!(read(&[&too_few[..], b"\xFF"].concat()).is_ok());
     let marked = read(&[&too_few[..], b"\xFF\xFF\x99\x99"].concat()).unwrap();
-    assert_eq!(lines(&marked), [[("a", 500), ("b", 500)]]);
+    assert_eq!(lines(&marked), [[("a", 500), ("b", 1000), ("c", 1000)]]);
     // Without the mark, but with a number for every letter.
-    assert!(read(&[0, 0, 24, 0, 48, 0]).is_ok());
+    assert!(read(&[0, 0, 24, 0, 48, 0, 72, 0]).is_ok());
 }
 
 #[test]
@@ -120,6 +128,17 @@ fn times_that_are_cut_off_are_refused() {
         read(music(QUARTER), &lyr, b"\xFF", None, ""),
         Err(Problem::CutOff(Part::Times))
     );
+}
+
+#[test]
+fn times_that_are_far_too_few_are_refused_with_their_end_mark() {
+    let cut_off = Err(Problem::CutOff(Part::Times));
+    assert_eq!(read_words(&"la\r\n".repeat(100), &[0, 24]), cut_off);
+    // Twelve are needed, so a quarter is three.
+    let numbers: Vec<u16> = (0..12).collect();
+    let missing = |missing: usize| read_words(&"a".repeat(11), &numbers[missing..]);
+    assert!(missing(3).is_ok());
+    assert_eq!(missing(4), cut_off);
 }
 
 #[test]

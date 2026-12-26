@@ -65,7 +65,9 @@ fn read_numbers(cur: &[u8], words: &[&str]) -> Result<Vec<u16>, Problem> {
     numbers.truncate(end.unwrap_or(numbers.len()));
 
     let needed: usize = words.iter().map(|line| 1 + line.chars().count()).sum();
-    if numbers.is_empty() || (numbers.len() < needed && !is_whole) {
+    let missing = needed.saturating_sub(numbers.len());
+    // The last number can stand in for a few. For more, the words would be out of time.
+    if missing > needed / 4 || (missing > 0 && !is_whole) {
         return Err(Problem::CutOff(Part::Times));
     }
     // A few numbers without a letter do no harm, but so many mean that words are missing.
