@@ -148,11 +148,6 @@ impl Picker {
         cx.notify();
     }
 
-    pub fn clear_notice(&mut self, cx: &mut Context<Self>) {
-        self.notice = None;
-        cx.notify();
-    }
-
     pub fn setting(&self, name: &str) -> Option<&str> {
         self.library.as_ref()?.setting(name)
     }
@@ -206,8 +201,9 @@ impl Picker {
         if let (Some(song), Some(library)) = (self.results.get(self.selected), &self.library) {
             let path = song.path.clone();
             let encoding = library.song_settings(&path).encoding;
-            self.clear_notice(cx);
+            self.notice = None;
             cx.emit(PickerEvent::Sing { path, encoding });
+            cx.notify();
         }
     }
 
@@ -232,7 +228,8 @@ impl Picker {
             let folders = folders.iter().map(PathBuf::as_path);
             folders.for_each(|folder: &Path| library.add_folder(folder));
             self.is_adding = true;
-            self.clear_notice(cx);
+            self.notice = None;
+            cx.notify();
         }
     }
 }

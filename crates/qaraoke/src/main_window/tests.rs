@@ -140,6 +140,7 @@ impl Party {
     }
 
     fn open(folder: Folder, sound_font: Option<PathBuf>, room: Arc<Mutex<Room>>) -> Self {
+        // Nothing is drawn here, so there is no renderer that must wait for its turn.
         let cx = TestAppContext::builder()
             .with_text_system(gpui_platform::current_text_system())
             .build();
