@@ -30,7 +30,8 @@ flowchart LR
   or SoundFont is prepared elsewhere and handed over whole. The old one is handed back to be freed
   outside the callback.
 - **Interface thread:** draws and takes input. It never waits for a file, a device or the callback.
-- **Background work:** scanning, reading songs, loading a SoundFont, saving.
+- **Background work:** scanning, reading songs, loading a SoundFont, saving. Scanning and saving have a
+  thread each, see Library.
 
 ## Player
 
@@ -83,13 +84,49 @@ What the stage shows depends only on the lyrics, the position and the window siz
 nothing special. `cargo run --release -p qaraoke --example stage` shows it with a made-up song and
 prints the frame times.
 
+## Library
+
+`Library` holds the songs, the folders, the queue and all settings in memory, so the interface never
+waits for a disk. Two threads work behind it:
+
+- The **storage thread** owns the database and is its only writer. It also starts the scans, one folder
+  at a time, so that each starts from what the last one found.
+- The **scan thread** looks at files and reports one at a time. A song can be found as soon as it is
+  read, and a long scan does not hold up saving the queue.
+
+What is new comes back in order, and the interface takes it in with `update`. When saving fails, for
+example on a full disk, the app goes on with what is in memory and says so.
+
+The app hands in the reader. A scan asks it which files make up each song. It reads the song only when
+a size, a change time, the list of files or the chosen encoding is not the same as last time.
+
+- **Out of reach is not gone.** A folder that cannot be listed to its end keeps its songs as unavailable,
+  and so does a known song that cannot be read this time. Before a song counts as gone or broken, the
+  scan looks once more whether its files and folders can be reached, because a drive can go away at any
+  moment. Only a file that is missing from a complete list is removed.
+- **One bad file never stops a scan.** When the reader panics, that file is skipped with the reason
+  `panic`, and the scan goes on.
+- Links to folders are not followed, so a scan always ends. `._` files from macOS are ignored.
+- When folders of the library lie inside each other, the nearest one around a song looks after it.
+
+Search runs on the copy in memory. It compares texts in one form: no upper case, single spaces, nothing
+invisible, and one way to write ำ and แ, which can be typed in two. The exact song code goes first, then
+titles that start with the text, then the rest by title.
+
 ## Storage
 
-One SQLite database in the user's application data folder holds the song index, settings, per-song
-settings and the queue. Schema changes are numbered and run at start. The index can always be
-rebuilt from the folders; settings cannot, so a damaged database is moved aside, never deleted.
+One SQLite database, `library.db` in the user's application data folder, holds the song index, settings,
+per-song settings and the queue. Songs are known by their path everywhere, so the index can always be
+rebuilt from the folders, and what the user chose for a song waits until it comes back.
 
-Search runs on an in-memory copy of the index, so that a key press never waits for the disk.
+- Schema changes are numbered and run at start. When a reader understands more than before, a schema
+  change empties the fingerprints, and the next scan reads every song again.
+- One Qaraoke at a time can have the database open. A kill loses nothing that was saved. When the power
+  fails, the last changes may be lost.
+- Settings cannot be rebuilt, so a damaged database is moved aside with its log, never deleted. The app
+  hears its new name. Damaged means that SQLite says so, or that a table or column is missing. Every
+  other error, such as a database that is in use or comes from a newer version, leaves it where it is.
+- The first entry of the queue is the song on the stage. That makes it first after a crash.
 
 ## Log and problem files
 
@@ -111,6 +148,7 @@ They are plain text in the place the system has for logs: `~/Library/Logs/Qaraok
 |---|---|
 | Readers | Small files made in the test, plus random and cut-off input |
 | Player | Render to memory without a device; compare events and timing, not audio bytes |
+| Library | Made-up songs in a folder of the test, and a second process that is killed |
 | Clock, breaks, countdown | A fake clock |
 | Thai text | A picture or the glyph positions of words such as ที่ น้ำ ผู้ ปิ่น เก็บ ก๋วยเตี๋ยว |
 | Problem files | A second process that panics on purpose, with a song title and lyrics that must not appear in any file |

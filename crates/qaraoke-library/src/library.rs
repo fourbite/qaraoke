@@ -1,0 +1,229 @@
+//! The library as the interface sees it.
+
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        mpsc::{self, Receiver, Sender},
+    },
+    thread::{self, JoinHandle},
+};
+
+use crate::{
+    index::Index,
+    keeper::{Job, Keeper, Update},
+    queue::Queue,
+    scan,
+    song::{News, ScanProgress, Song, SongReader, SongSettings},
+    store::{Change, OpenError, Saved, Store},
+};
+
+/// The songs, the queue and what the user chose.
+///
+/// It is all in memory, and other threads read and write the files. So nothing here waits for a disk,
+/// except [`Library::open`], [`Library::flush`] and dropping it.
+pub struct Library {
+    index: Index,
+    folders: Vec<PathBuf>,
+    scan_progress: Option<ScanProgress>,
+    song_settings: HashMap<PathBuf, SongSettings>,
+    settings: HashMap<String, String>,
+    queue: Queue,
+    jobs: Sender<Job>,
+    updates: Receiver<Update>,
+    keeper: Option<JoinHandle<()>>,
+}
+
+impl Library {
+    /// Opens the library in the data folder of the app, or makes one. `notify` is called from another
+    /// thread when there is something for [`Library::update`].
+    ///
+    /// Call it outside the interface thread.
+    pub fn open(
+        folder: &Path,
+        reader: impl SongReader,
+        notify: impl Fn() + Send + 'static,
+    ) -> Result<Self, OpenError> {
+        let (store, saved, moved) = Store::open(folder)?;
+        let (jobs, job_list) = mpsc::channel();
+        let (tasks, task_list) = mpsc::channel::<scan::Task>();
+        let (updates, update_list) = mpsc::channel();
+        if let Some(path) = moved {
+            let _ = updates.send(Update::News(News::DatabaseReplaced(path)));
+            notify();
+        }
+
+        let keeper = Keeper::new(store, saved.folders.clone(), tasks, updates, notify);
+        let keeper = thread::spawn(move || keeper.run(job_list));
+        let findings = jobs.clone();
+        // It ends by itself when the storage thread does. Nobody waits for it, because a network
+        // drive can hold it for minutes.
+        thread::spawn(move || {
+            for task in task_list {
+                scan::scan(&task, &reader, &mut |finding| {
+                    let _ = findings.send(Job::Found(finding));
+                });
+            }
+        });
+        Ok(Self::new(saved, jobs, update_list, keeper))
+    }
+
+    fn new(
+        saved: Saved,
+        jobs: Sender<Job>,
+        updates: Receiver<Update>,
+        keeper: JoinHandle<()>,
+    ) -> Self {
+        let mut index = Index::default();
+        for scanned in saved.scanned {
+            index.put(scanned);
+        }
+        index.sort();
+        Self {
+            index,
+            folders: saved.folders,
+            scan_progress: None,
+            song_settings: saved.song_settings,
+            settings: saved.settings,
+            queue: Queue::new(saved.queue),
+            jobs,
+            updates,
+            keeper: Some(keeper),
+        }
+    }
+
+    /// Takes in what the other threads found, and gives what the user should hear about.
+    pub fn update(&mut self) -> Vec<News> {
+        let mut news = Vec::new();
+        let mut has_new_songs = false;
+        for update in self.updates.try_iter() {
+            match update {
+                Update::Folders(folders) => self.folders = folders,
+                Update::Progress(progress) => self.scan_progress = progress,
+                Update::News(one) => news.push(one),
+                Update::Scanned(scanned) => {
+                    self.index.put(scanned);
+                    has_new_songs = true;
+                }
+                Update::Available(path, is_available) => {
+                    has_new_songs |= self.index.set_available(&path, is_available);
+                }
+                Update::Gone(paths) => {
+                    has_new_songs |= !paths.is_empty();
+                    paths.iter().for_each(|path| self.index.remove(path));
+                }
+            }
+        }
+        if has_new_songs {
+            self.index.sort();
+        }
+        news
+    }
+
+    /// The songs that have every word of the text in their title, artist or code, the best first.
+    /// Without a word, all songs.
+    pub fn search(&self, text: &str) -> Vec<Arc<Song>> {
+        self.index.search(text)
+    }
+
+    pub fn song(&self, path: &Path) -> Option<&Arc<Song>> {
+        self.index.song(path)
+    }
+
+    /// The files that cannot be read, each with the reason that the reader gave.
+    pub fn skipped(&self) -> impl Iterator<Item = (&Path, &str)> {
+        self.index.skipped()
+    }
+
+    pub fn folders(&self) -> &[PathBuf] {
+        &self.folders
+    }
+
+    /// Adds a folder and scans it. One that is already there is scanned again.
+    pub fn add_folder(&self, folder: &Path) {
+        self.send(Job::AddFolder(tidy(folder)));
+    }
+
+    /// Forgets the folder and its songs. Its files, and the settings of its songs, stay.
+    pub fn remove_folder(&self, folder: &Path) {
+        self.send(Job::RemoveFolder(tidy(folder)));
+    }
+
+    /// Looks for new, changed and removed files in every folder.
+    pub fn scan(&self) {
+        self.send(Job::Scan);
+    }
+
+    /// `None` when no scan runs.
+    pub fn scan_progress(&self) -> Option<ScanProgress> {
+        self.scan_progress
+    }
+
+    pub fn song_settings(&self, path: &Path) -> SongSettings {
+        self.song_settings.get(path).cloned().unwrap_or_default()
+    }
+
+    /// Another encoding also reads the song again.
+    pub fn set_song_settings(&mut self, path: &Path, settings: SongSettings) {
+        let path = path.to_owned();
+        let old = self.song_settings.insert(path.clone(), settings.clone());
+        let must_read = old.unwrap_or_default().encoding != settings.encoding;
+        self.send(Job::Save(Change::SongSettings(path.clone(), settings)));
+        if must_read {
+            self.send(Job::Read(path));
+        }
+    }
+
+    /// A setting of the app, as the app wrote it.
+    pub fn setting(&self, name: &str) -> Option<&str> {
+        self.settings.get(name).map(String::as_str)
+    }
+
+    pub fn set_setting(&mut self, name: &str, value: &str) {
+        self.settings.insert(name.to_owned(), value.to_owned());
+        let change = Change::Setting(name.to_owned(), value.to_owned());
+        self.send(Job::Save(change));
+    }
+
+    pub fn queue(&self) -> &Queue {
+        &self.queue
+    }
+
+    /// Changes the queue and saves it.
+    pub fn edit_queue<T>(&mut self, edit: impl FnOnce(&mut Queue) -> T) -> T {
+        let result = edit(&mut self.queue);
+        let entries = self.queue.entries().iter();
+        let paths = entries.map(|entry| entry.path.clone()).collect();
+        self.send(Job::Save(Change::Queue(paths)));
+        result
+    }
+
+    /// Waits until every change is saved. For the moment before the app ends.
+    pub fn flush(&self) {
+        let (done, wait) = mpsc::channel();
+        self.send(Job::Flush(done));
+        // An error means that the thread ended, and then there is nothing to wait for.
+        let _ = wait.recv();
+    }
+
+    fn send(&self, job: Job) {
+        // The storage thread runs until the library is dropped.
+        let _ = self.jobs.send(job);
+    }
+}
+
+impl Drop for Library {
+    fn drop(&mut self) {
+        self.send(Job::Close);
+        if let Some(keeper) = self.keeper.take() {
+            let _ = keeper.join();
+        }
+    }
+}
+
+/// One way to write the path of a folder, so that it is not added twice.
+fn tidy(folder: &Path) -> PathBuf {
+    let absolute = std::path::absolute(folder);
+    absolute.as_deref().unwrap_or(folder).components().collect()
+}

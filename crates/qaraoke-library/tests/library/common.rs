@@ -1,0 +1,223 @@
+//! A folder of made-up songs, a reader that counts, and a library that can be waited for.
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU32, Ordering},
+        mpsc::{self, Receiver},
+    },
+    time::{Duration, Instant},
+};
+
+use qaraoke_library::{Library, News, OpenError, ReadError, ScanProgress, SongDetails, SongReader};
+
+/// Long enough for a busy computer. Only a broken test waits for all of it.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+/// A folder of its own for one test, removed at the end.
+pub struct TestFolder(PathBuf);
+
+impl TestFolder {
+    pub fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("qaraoke-library-{}-{number}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(path.join("songs")).unwrap();
+        Self(path)
+    }
+
+    pub fn songs(&self) -> PathBuf {
+        self.0.join("songs")
+    }
+
+    pub fn data(&self) -> PathBuf {
+        self.0.join("data")
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+
+    /// A song is a text file with its title, artist and code on a line each. The words are in a
+    /// second file, so that a song has two.
+    pub fn write_song(&self, name: &str, details: &str) -> PathBuf {
+        let path = self.songs().join(name).with_extension("song");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, details).unwrap();
+        fs::write(path.with_extension("words"), "la la la").unwrap();
+        path
+    }
+}
+
+impl Drop for TestFolder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Reads the songs of [`TestFolder`] and remembers which.
+#[derive(Clone, Default)]
+pub struct TestReader {
+    reads: Arc<Mutex<Vec<PathBuf>>>,
+    /// When there is one, each read waits for a turn.
+    turns: Option<Arc<Mutex<Receiver<()>>>>,
+    waiting: Arc<AtomicU32>,
+    /// It takes a file that is out of reach for a mistake in the song: without its words a song is
+    /// none, and every read that fails is a broken file.
+    pub is_careless: bool,
+}
+
+impl TestReader {
+    pub fn with_turns() -> (Self, mpsc::Sender<()>) {
+        let (give, turns) = mpsc::channel();
+        let turns = Some(Arc::new(Mutex::new(turns)));
+        let reader = Self {
+            turns,
+            ..Self::default()
+        };
+        (reader, give)
+    }
+
+    /// Until a read waits for its turn.
+    pub fn wait_for_read(&self) {
+        let end = Instant::now() + PATIENCE;
+        while self.waiting.load(Ordering::Acquire) == 0 {
+            assert!(Instant::now() < end, "nothing was read");
+            std::thread::yield_now();
+        }
+    }
+
+    /// The names of the songs read since the last call.
+    pub fn take_reads(&self) -> Vec<String> {
+        let reads = std::mem::take(&mut *self.reads.lock().unwrap());
+        let name = |path: &PathBuf| path.file_stem().unwrap().to_str().unwrap().to_owned();
+        reads.iter().map(name).collect()
+    }
+}
+
+impl SongReader for TestReader {
+    fn files(&self, path: &Path) -> Option<Result<Vec<PathBuf>, ReadError>> {
+        let extension = path.extension()?;
+        assert_ne!(extension, "panic", "a mistake in the reader");
+        if extension != "song" {
+            return None;
+        }
+        let words = path.with_extension("words");
+        Some(if words.exists() {
+            Ok(vec![path.to_owned(), words])
+        } else if self.is_careless {
+            return None;
+        } else {
+            Err(ReadError::Broken("no words".to_owned()))
+        })
+    }
+
+    fn read(&self, path: &Path, encoding: Option<&str>) -> Result<SongDetails, ReadError> {
+        if let Some(turns) = &self.turns {
+            self.waiting.fetch_add(1, Ordering::Release);
+            let _ = turns.lock().unwrap().recv();
+        }
+        self.reads.lock().unwrap().push(path.to_owned());
+        let unreadable = |_| match self.is_careless {
+            true => ReadError::Broken("broken".to_owned()),
+            false => ReadError::Unreadable("unreadable".to_owned()),
+        };
+        let text = fs::read_to_string(path).map_err(unreadable)?;
+        fs::read(path.with_extension("words")).map_err(unreadable)?;
+        assert_ne!(text, "panic", "a mistake in the reader");
+        let mut lines = text.lines().map(str::to_owned);
+        let title = lines.next().ok_or(ReadError::Broken("empty".to_owned()))?;
+        Ok(SongDetails {
+            title: encoding.map_or(title.clone(), |encoding| format!("{title} ({encoding})")),
+            artist: lines.next(),
+            code: lines.next(),
+        })
+    }
+}
+
+pub struct TestLibrary {
+    pub library: Library,
+    news: Vec<News>,
+    changed: Receiver<()>,
+}
+
+impl TestLibrary {
+    pub fn open(folder: &TestFolder, reader: &TestReader) -> Self {
+        Self::try_open(&folder.data(), reader).unwrap()
+    }
+
+    pub fn try_open(data: &Path, reader: &TestReader) -> Result<Self, OpenError> {
+        let (notify, changed) = mpsc::channel();
+        let library = Library::open(data, reader.clone(), move || {
+            let _ = notify.send(());
+        })?;
+        Ok(Self {
+            library,
+            news: Vec::new(),
+            changed,
+        })
+    }
+
+    /// A library that has the songs of the folder.
+    pub fn with_songs(folder: &TestFolder, reader: &TestReader) -> Self {
+        let mut library = Self::open(folder, reader);
+        library.library.add_folder(&folder.songs());
+        library.wait_for_scan();
+        library
+    }
+
+    /// Takes in what is new until the check is true.
+    pub fn wait_until(&mut self, check: impl Fn(&Library) -> bool) {
+        loop {
+            self.news.extend(self.library.update());
+            if check(&self.library) {
+                return;
+            }
+            self.changed.recv_timeout(PATIENCE).expect("nothing new");
+        }
+    }
+
+    pub fn wait_for_news(&mut self) -> News {
+        while self.news.is_empty() {
+            self.changed.recv_timeout(PATIENCE).expect("nothing new");
+            self.news.extend(self.library.update());
+        }
+        self.news.remove(0)
+    }
+
+    pub fn wait_for_scan(&mut self) -> ScanProgress {
+        match self.wait_for_news() {
+            News::ScanFinished(progress) => progress,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    pub fn scan(&mut self) -> ScanProgress {
+        self.library.scan();
+        self.wait_for_scan()
+    }
+
+    pub fn titles(&self, search: &str) -> Vec<String> {
+        let songs = self.library.search(search);
+        songs.iter().map(|song| song.title.clone()).collect()
+    }
+
+    /// The titles of the songs that cannot be sung now.
+    pub fn unavailable(&self) -> Vec<String> {
+        let songs = self.library.search("");
+        let gone = songs.iter().filter(|song| !song.is_available);
+        gone.map(|song| song.title.clone()).collect()
+    }
+
+    pub fn skipped(&self) -> Vec<(String, String)> {
+        let name = |path: &Path| path.file_stem().unwrap().to_str().unwrap().to_owned();
+        self.library
+            .skipped()
+            .map(|(path, reason)| (name(path), reason.to_owned()))
+            .collect()
+    }
+}
