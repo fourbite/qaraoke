@@ -877,12 +877,13 @@ fn the_search_text_is_drawn_with_its_cursor_and_what_is_composed() {
     let (text, start) = search_places(&mut party, &mut screen);
     assert!(text.iter().all(Vec::is_empty), "the hint is less bright");
     assert!(!start.is_empty() && start.len() < 10, "{start:?}");
-    // The hint is behind the cursor and has no line below it.
+    // The hint starts a little behind the cursor and has no line below it.
     let shown = picture(&mut party, &mut screen);
     let search = party.cx.debug_bounds("search").unwrap();
     let hint = shown.places(search, MUTED);
     let hint_start = hint.iter().flatten().min().unwrap();
-    assert!(hint_start > start.last().unwrap());
+    let gap = hint_start - start.last().unwrap();
+    assert!(gap > start.len(), "{gap}");
     assert!(longest_line(&hint) < (right_end(&hint) - hint_start) / 10);
 
     party.cx.simulate_input("oooo");
