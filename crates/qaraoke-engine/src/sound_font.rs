@@ -16,8 +16,7 @@ use rustysynth::{
 
 use crate::player::Synth;
 
-/// The sounds of all instruments. Copies share the same memory.
-#[derive(Clone)]
+/// The sounds of all instruments.
 pub struct SoundFont(Arc<rustysynth::SoundFont>);
 
 impl SoundFont {
@@ -216,3 +215,76 @@ impl fmt::Display for SoundFontError {
 }
 
 impl std::error::Error for SoundFontError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sounds::{RATE, sound_font_bytes};
+
+    /// The room of the note 60 when the second instrument has another setting in place of its
+    /// octave. The first one always leaves 90 semitones.
+    fn room_with(setting: u8, value: i16) -> u8 {
+        let mut bytes = sound_font_bytes();
+        let octave = [51, 0, 12, 0];
+        let at = bytes.windows(4).position(|b| b == octave).unwrap();
+        bytes[at] = setting;
+        bytes[at + 2..at + 4].copy_from_slice(&value.to_le_bytes());
+        headroom(&SoundFont::read(&bytes[..]).unwrap().0, RATE)[60]
+    }
+
+    #[test]
+    fn a_note_can_go_up_until_a_step_is_as_long_as_the_loop() {
+        // A loop of 48 samples is 67 semitones, and the sample was recorded at the note 83.
+        assert_eq!(room_with(51, 0), 90);
+        assert_eq!(room_with(51, 12), 78);
+        assert_eq!(room_with(52, 50), 89);
+        assert_eq!(room_with(52, 0), 90);
+        // Two semitones for each key.
+        assert_eq!(room_with(56, 200), 56);
+        assert_eq!(room_with(56, 0), 90);
+        assert_eq!(room_with(56, -100), 0);
+        // What the instrument does by itself, up or down: two waves and an envelope.
+        for own in [5, 6, 7] {
+            assert_eq!(room_with(own, 300), 87);
+            assert_eq!(room_with(own, -300), 87);
+        }
+
+        let font = SoundFont::read(&sound_font_bytes()[..]).unwrap();
+        let room = headroom(&font.0, RATE);
+        assert_eq!([room[0], room[38], room[127]], [138, 100, 11]);
+        assert_eq!(headroom(&font.0, RATE * 2)[127], 23);
+    }
+
+    #[test]
+    fn a_sample_without_a_loop_has_no_limit() {
+        let mut bytes = sound_font_bytes();
+        let has_loop = [54, 0, 1, 0];
+        while let Some(at) = bytes.windows(4).position(|b| b == has_loop) {
+            bytes[at + 2] = 0;
+        }
+        let font = SoundFont::read(&bytes[..]).unwrap();
+        assert_eq!(headroom(&font.0, RATE), [u8::MAX; 128]);
+    }
+
+    #[test]
+    fn follows_the_bend_range_and_the_tuning() {
+        let mut bend = Bend::START;
+        let mut highest = |controllers: &[(u8, u8)]| {
+            for (controller, value) in controllers {
+                bend.follow(*controller, *value);
+            }
+            bend.highest() - Bend::FINE
+        };
+        // Nothing is chosen yet.
+        assert_eq!(highest(&[(6, 50)]), 2);
+        assert_eq!(highest(&[(101, 0), (100, 0), (6, 12)]), 12);
+        assert_eq!(highest(&[(100, 2), (6, 70)]), 18);
+        // Tuning down gives no room for more bend: the bend can come first.
+        assert_eq!(highest(&[(6, 10)]), 12);
+        // Fine tuning, other controllers, and the settings of the maker of an instrument.
+        assert_eq!(highest(&[(100, 1), (6, 127), (7, 127)]), 12);
+        assert_eq!(highest(&[(100, 0), (99, 0), (6, 127)]), 12);
+        assert_eq!(highest(&[(101, 0), (98, 0), (6, 127)]), 12);
+        assert_eq!(highest(&[(101, 0), (6, 127)]), 127);
+    }
+}

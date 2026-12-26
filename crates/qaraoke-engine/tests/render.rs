@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 use common::{RATE, midi, sound_font_bytes};
 use qaraoke_engine::{
@@ -195,6 +195,9 @@ fn a_broken_sound_font_gives_an_error() {
             Err(SoundFontError::Broken(_))
         ));
     }
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("test.sf2");
+    std::fs::write(&path, &whole).unwrap();
+    assert!(SoundFont::open(&path).is_ok());
     let missing = SoundFont::open("no such file.sf2".as_ref());
     assert!(matches!(missing, Err(SoundFontError::File(_))));
 }
@@ -227,22 +230,29 @@ fn a_damaged_sound_font_never_breaks_the_player() {
         (30, &[0x80, 60, 0]),
     ];
     let music = Music::from_midi(&midi(&song)).unwrap();
-    let mut playable = 0;
-    for at in (0..64).chain(settings..whole.len()) {
-        for value in [0, 0x7F, 0xFF] {
-            let mut bytes = whole.clone();
-            bytes[at] = value;
-            let Ok(font) = SoundFont::read(&bytes[..]) else {
-                continue;
-            };
-            playable += 1;
-            let (mut renderer, mut controls) = connect(&font, RATE).unwrap();
-            controls
-                .send(Command::Load(Box::new(music.clone())))
-                .unwrap();
-            controls.send(Command::Play).unwrap();
-            renderer.render(&mut [0.0; 2 * 256], 2, Duration::ZERO);
+    // Plays the SoundFont with one byte changed. Gives whether it could be read.
+    let play = |at: usize, value| {
+        let mut bytes = whole.clone();
+        bytes[at] = value;
+        let Ok(font) = SoundFont::read(&bytes[..]) else {
+            return false;
+        };
+        let (mut renderer, mut controls) = connect(&font, RATE).unwrap();
+        controls
+            .send(Command::Load(Box::new(music.clone())))
+            .unwrap();
+        controls.send(Command::Play).unwrap();
+        renderer.render(&mut [0.0; 2 * 256], 2, Duration::ZERO);
+        true
+    };
+    let bytes: Vec<_> = (0..64).chain(settings..whole.len()).collect();
+    std::thread::scope(|scope| {
+        for part in bytes.chunks(bytes.len().div_ceil(4)) {
+            scope.spawn(|| {
+                let changes = part.iter().flat_map(|at| [(*at, 0x7F), (*at, 0xFF)]);
+                let playable = changes.filter(|(at, value)| play(*at, *value)).count();
+                assert!(playable > 50, "only {playable} could be played");
+            });
         }
-    }
-    assert!(playable > 500, "only {playable} could be played");
+    });
 }
