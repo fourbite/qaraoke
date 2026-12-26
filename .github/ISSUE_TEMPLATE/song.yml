@@ -1,0 +1,48 @@
+name: เพลงเปิดไม่ได้หรือเนื้อเพี้ยน / A song does not open or looks wrong
+description: แอปข้ามไฟล์ ตัวอักษรเพี้ยน หรือเนื้อไม่ตรงเพลง / A file is skipped, its text is garbled, or the words are out of time.
+type: Bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        อย่าแนบไฟล์เพลง บอกแค่ชนิดไฟล์และสิ่งที่เห็นก็พอ
+        Please do not attach the song. The kind of file and what you see are enough.
+  - type: dropdown
+    id: format
+    attributes:
+      label: ชนิดไฟล์ / Kind of file
+      options:
+        - .kar
+        - NCN (.mid + .lyr + .cur)
+        - อื่น ๆ หรือไม่แน่ใจ / Other or not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: เห็นอะไร / What do you see?
+      description: ถ้าแอปบอกเหตุผลที่ข้ามไฟล์ ใส่มาด้วย / Include the reason the app gives, if it skipped the file.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: รุ่นของ Qaraoke / Qaraoke version
+      description: ดูได้ที่ ตั้งค่า > เกี่ยวกับ / In Settings, About.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: เครื่องที่ใช้ / Your computer
+      placeholder: "MacBook Air M2, macOS 27.2"
+    validations:
+      required: true
+  - type: checkboxes
+    id: agree
+    attributes:
+      label: ก่อนส่ง / Before you send
+      options:
+        - label: ไม่มีไฟล์เพลง เนื้อเพลง หรือข้อมูลส่วนตัวในเรื่องนี้ เพราะทุกคนอ่านได้ / There are no songs, lyrics or personal details here. Everyone can read this.
+          required: true

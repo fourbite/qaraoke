@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: แจ้งทางอีเมล / Report by email
+    url: https://github.com/fourbite/qaraoke#report-a-problem
+    about: ไม่ต้องใช้บัญชี GitHub เขียนถึง qaraoke@fourbite.dev / No GitHub account needed.
+  - name: เพลงทำให้แอปปิดเอง / A song file makes the app close
+    url: https://github.com/fourbite/qaraoke/security/advisories/new
+    about: แจ้งแบบส่วนตัว อย่าเปิดเป็นเรื่องสาธารณะ / Report this privately, not in a public issue.

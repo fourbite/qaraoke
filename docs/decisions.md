@@ -40,3 +40,15 @@ needed.
 ## 6. Apache-2.0
 
 2026-12-26. The same license as GPUI. It allows free use and includes a patent grant.
+
+## 7. No statistics, and people send their own reports
+
+2026-12-26. Qaraoke is an offline app, and saying that nothing leaves the computer is only worth
+something when it is true without exceptions. So there are no usage statistics and no automatic crash
+reports. The log and the problem files stay on the computer, and a person who wants help sends a report
+by email or on GitHub after reading it. Email matters because most people who sing have no GitHub
+account.
+
+The number of downloads for each release and the visitors of the repository, which GitHub counts, are
+enough to see interest. Sending crash reports automatically can be looked at again after 1.0, and only
+as something people turn on themselves.

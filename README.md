@@ -21,6 +21,16 @@ fully offline, and is written in Rust with [GPUI](https://github.com/zed-industr
 Qaraoke comes with no commercial songs and never links to any. You point it at a folder of songs
 you already have the right to use. See [decision 4](docs/decisions.md#4-songs-and-copyright).
 
+## Report a problem
+
+Write to [qaraoke@fourbite.dev](mailto:qaraoke@fourbite.dev), or
+[open an issue](https://github.com/fourbite/qaraoke/issues/new/choose), which everyone can read. Say
+what you did, what happened, and which computer you use. Please do not attach songs. If a song file
+makes the app close, report it [privately](SECURITY.md).
+
+แจ้งปัญหาได้ที่ [qaraoke@fourbite.dev](mailto:qaraoke@fourbite.dev) เขียนภาษาไทยได้ ไม่ต้องมีบัญชี GitHub
+และไม่ต้องแนบไฟล์เพลง แอปไม่ส่งข้อมูลอะไรออกจากเครื่องเอง
+
 ## Build it
 
 You need [Rust](https://rustup.rs); it installs the version in `rust-toolchain.toml` by itself.

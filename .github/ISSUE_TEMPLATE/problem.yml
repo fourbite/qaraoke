@@ -1,0 +1,42 @@
+name: แอปมีปัญหา / Something is wrong
+description: แอปทำงานผิด เสียงสะดุด หรือปิดไปเอง / The app misbehaves, the sound breaks up, or it closes by itself.
+type: Bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ถ้าเพลงไฟล์ใดไฟล์หนึ่งทำให้แอปปิดเอง กรุณา[แจ้งแบบส่วนตัว](https://github.com/fourbite/qaraoke/security/advisories/new)
+        If one song file makes the app close, please [report it privately](https://github.com/fourbite/qaraoke/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: เกิดอะไรขึ้น และทำอะไรอยู่ตอนนั้น / What happened, and what were you doing?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: รุ่นของ Qaraoke / Qaraoke version
+      description: ดูได้ที่ ตั้งค่า > เกี่ยวกับ / In Settings, About.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: เครื่องที่ใช้ / Your computer
+      placeholder: "MacBook Air M2, macOS 27.2"
+    validations:
+      required: true
+  - type: input
+    id: code
+    attributes:
+      label: รหัสปัญหา ถ้ามี / Problem code, if there is one
+      placeholder: "QK-7F3A"
+  - type: checkboxes
+    id: agree
+    attributes:
+      label: ก่อนส่ง / Before you send
+      options:
+        - label: ไม่มีไฟล์เพลง เนื้อเพลง หรือข้อมูลส่วนตัวในเรื่องนี้ เพราะทุกคนอ่านได้ / There are no songs, lyrics or personal details here. Everyone can read this.
+          required: true
