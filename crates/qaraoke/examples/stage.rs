@@ -38,7 +38,7 @@ fn main() {
                 drawn.borrow_mut().push(Instant::now());
                 start.elapsed()
             };
-            let window = main_window::open(cx, |window, cx| {
+            let window = main_window::open(cx, move |window, cx| {
                 if full_screen {
                     window.toggle_fullscreen();
                 }
