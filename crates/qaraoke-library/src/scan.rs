@@ -1,0 +1,237 @@
+//! Looks for songs in a folder, and at what changed since the last time.
+
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Write,
+    fs, io,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::UNIX_EPOCH,
+};
+
+use crate::{
+    song::{ReadError, SongReader},
+    store::{Content, Scanned},
+};
+
+/// The reason for a file whose name is not Unicode. It could not be kept under its path.
+const UNREADABLE_NAME: &str = "name";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Target {
+    Folder(PathBuf),
+    /// One song that must be read again.
+    Song(PathBuf),
+}
+
+pub(crate) struct Task {
+    pub target: Target,
+    /// Other folders of the library. A scan leaves the ones inside its own folder to theirs.
+    pub others: Vec<PathBuf>,
+    /// What the last scan found in this folder.
+    pub known: HashMap<PathBuf, Known>,
+    /// The encodings that the user chose.
+    pub encodings: HashMap<PathBuf, String>,
+    pub stop: Arc<AtomicBool>,
+}
+
+pub(crate) struct Known {
+    pub fingerprint: String,
+    pub is_song: bool,
+    pub is_available: bool,
+}
+
+#[derive(Debug)]
+pub(crate) enum Finding {
+    /// Something new or changed.
+    Changed { scanned: Scanned, is_new_song: bool },
+    /// As it was.
+    Same {
+        path: PathBuf,
+        is_song: bool,
+        was_available: bool,
+    },
+    /// Out of reach for now.
+    Unavailable(PathBuf),
+    /// No longer there.
+    Gone(Vec<PathBuf>),
+}
+
+/// Tells what it finds, one file at a time.
+pub(crate) fn scan(task: &Task, reader: &dyn SongReader, tell: &mut dyn FnMut(Finding)) {
+    match &task.target {
+        Target::Song(path) => {
+            if let Some(finding) = check(path, task, reader) {
+                tell(finding);
+            }
+        }
+        Target::Folder(folder) => scan_folder(folder, task, reader, tell),
+    }
+}
+
+fn scan_folder(folder: &Path, task: &Task, reader: &dyn SongReader, tell: &mut dyn FnMut(Finding)) {
+    let mut seen = HashSet::new();
+    let mut unlisted = Vec::new();
+    let mut folders = vec![folder.to_owned()];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = list(&folder) else {
+            unlisted.push(folder);
+            continue;
+        };
+        for (path, is_folder) in entries {
+            if task.stop.load(Ordering::Relaxed) {
+                return;
+            }
+            if is_folder {
+                if !task.others.contains(&path) {
+                    folders.push(path);
+                }
+            } else if let Some(finding) = check(&path, task, reader) {
+                seen.insert(path);
+                tell(finding);
+            }
+        }
+    }
+
+    let unseen = task.known.keys().filter(|path| !seen.contains(*path));
+    let (unavailable, gone): (Vec<_>, Vec<_>) = unseen
+        .cloned()
+        .partition(|path| unlisted.iter().any(|folder| path.starts_with(folder)));
+    unavailable
+        .into_iter()
+        .for_each(|path| tell(Finding::Unavailable(path)));
+    tell(Finding::Gone(gone));
+}
+
+/// The files and folders in a folder, by name. One that cannot be listed to its end is an error, so
+/// that a drive that goes away does not look like a folder with fewer songs.
+fn list(folder: &Path) -> io::Result<Vec<(PathBuf, bool)>> {
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        // macOS keeps details of a file in a second one with this start, on drives of other systems.
+        if !entry.file_name().to_string_lossy().starts_with("._") {
+            // A link to a folder counts as a file, so a link back up does not go round.
+            entries.push((entry.path(), entry.file_type()?.is_dir()));
+        }
+    }
+    entries.sort();
+    Ok(entries)
+}
+
+/// Gives `None` when no song starts at this path.
+fn check(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<Finding> {
+    let files = reader.files(path)?;
+    if path.to_str().is_none() {
+        let reason = UNREADABLE_NAME.to_owned();
+        let path = PathBuf::from(path.to_string_lossy().into_owned());
+        return Some(changed(path, String::new(), Content::Skipped(reason), task));
+    }
+    let encoding = task.encodings.get(path).map(String::as_str);
+    let known = task.known.get(path);
+    let result = files.and_then(|files| {
+        let fingerprint = fingerprint(&files, encoding)
+            .map_err(|error| ReadError::Unreadable(error.to_string()))?;
+        if known.is_some_and(|known| known.fingerprint == fingerprint) {
+            return Ok(None);
+        }
+        match reader.read(path, encoding) {
+            Ok(details) => Ok(Some((fingerprint, Content::Song(details)))),
+            Err(ReadError::Broken(reason)) => Ok(Some((fingerprint, Content::Skipped(reason)))),
+            Err(error) => Err(error),
+        }
+    });
+    let path = path.to_owned();
+    // Without its first file nothing can be said about a song. The drive may be gone.
+    if result.as_ref().ok().is_none_or(Option::is_some) && fs::metadata(&path).is_err() {
+        return Some(Finding::Unavailable(path));
+    }
+    let is_song = known.is_some_and(|known| known.is_song);
+    Some(match result {
+        Ok(None) => Finding::Same {
+            path,
+            is_song,
+            was_available: known.is_some_and(|known| known.is_available),
+        },
+        Ok(Some((fingerprint, content))) => changed(path, fingerprint, content, task),
+        Err(ReadError::Unreadable(_)) if is_song => Finding::Unavailable(path),
+        // Without a fingerprint, the next scan tries again.
+        Err(ReadError::Unreadable(reason) | ReadError::Broken(reason)) => {
+            changed(path, String::new(), Content::Skipped(reason), task)
+        }
+    })
+}
+
+fn changed(path: PathBuf, fingerprint: String, content: Content, task: &Task) -> Finding {
+    let was_song = task.known.get(&path).is_some_and(|known| known.is_song);
+    Finding::Changed {
+        is_new_song: !was_song && matches!(content, Content::Song(_)),
+        scanned: Scanned {
+            path,
+            fingerprint,
+            is_available: true,
+            content,
+        },
+    }
+}
+
+/// Differs when a song must be read again. It is taken before the song is read, so a change during the
+/// read is seen by the next scan.
+fn fingerprint(files: &[PathBuf], encoding: Option<&str>) -> io::Result<String> {
+    let mut text = encoding.unwrap_or_default().to_owned();
+    for path in files {
+        let file = fs::metadata(path)?;
+        let time = file.modified()?;
+        let (sign, time) = match time.duration_since(UNIX_EPOCH) {
+            Ok(after) => ('+', after),
+            Err(before) => ('-', before.duration()),
+        };
+        let (path, size, time) = (path.display(), file.len(), time.as_nanos());
+        let _ = write!(text, "\n{path}\t{size}\t{sign}{time}");
+    }
+    Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::song::SongDetails;
+
+    /// A reader for which every path is a song without files.
+    struct AnyPath;
+
+    impl SongReader for AnyPath {
+        fn files(&self, _: &Path) -> Option<Result<Vec<PathBuf>, ReadError>> {
+            Some(Ok(Vec::new()))
+        }
+
+        fn read(&self, _: &Path, _: Option<&str>) -> Result<SongDetails, ReadError> {
+            unreachable!("the name is checked first")
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_is_not_unicode_is_skipped() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+        let path = PathBuf::from(OsStr::from_bytes(b"/songs/\xC3.kar"));
+        let task = Task {
+            target: Target::Song(path),
+            others: Vec::new(),
+            known: HashMap::new(),
+            encodings: HashMap::new(),
+            stop: Arc::default(),
+        };
+        let mut findings = Vec::new();
+        scan(&task, &AnyPath, &mut |finding| findings.push(finding));
+        let [Finding::Changed { scanned, .. }] = &findings[..] else {
+            panic!("{findings:?}");
+        };
+        assert_eq!(scanned.path, Path::new("/songs/\u{FFFD}.kar"));
+        assert_eq!(scanned.content, Content::Skipped("name".to_owned()));
+    }
+}

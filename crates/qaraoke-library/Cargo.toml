@@ -13,3 +13,4 @@ workspace = true
 
 [dependencies]
 qaraoke-song.workspace = true
+rusqlite.workspace = true

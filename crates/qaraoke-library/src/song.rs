@@ -1,0 +1,92 @@
+//! What the library knows about a song, and how it learns it.
+
+use std::path::{Path, PathBuf};
+
+/// Reads the files of songs, in the background.
+pub trait SongReader: Send + 'static {
+    /// The files of the song that starts at this path, or `None` when no song does.
+    ///
+    /// Every scan asks this for every file, so it does not open them.
+    fn files(&self, path: &Path) -> Option<Result<Vec<PathBuf>, ReadError>>;
+
+    /// `encoding` is the choice of the user, from [`SongSettings`].
+    fn read(&self, path: &Path, encoding: Option<&str>) -> Result<SongDetails, ReadError>;
+}
+
+/// Why a song cannot be sung. The library keeps the reason as it is, for the app to put in words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadError {
+    /// It stays like this until one of the files changes.
+    Broken(String),
+    /// A file could not be opened or read this time.
+    Unreadable(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SongDetails {
+    pub title: String,
+    pub artist: Option<String>,
+    pub code: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Song {
+    /// The file it starts with. Everything about a song is kept under this path.
+    pub path: PathBuf,
+    pub title: String,
+    pub artist: Option<String>,
+    /// The number people type to find it.
+    pub code: Option<String>,
+    /// False while its folder is not connected.
+    pub is_available: bool,
+}
+
+/// What is remembered for one song.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SongSettings {
+    /// In semitones.
+    pub key: i8,
+    /// In percent.
+    pub speed: u8,
+    pub has_guide_melody: bool,
+    /// From 1 to 16. `None` leaves it to the guess.
+    pub guide_channel: Option<u8>,
+    /// Later when positive.
+    pub lyric_offset_ms: i32,
+    /// `None` leaves it to the reader.
+    pub encoding: Option<String>,
+}
+
+impl Default for SongSettings {
+    fn default() -> Self {
+        Self {
+            key: 0,
+            speed: 100,
+            has_guide_melody: true,
+            guide_channel: None,
+            lyric_offset_ms: 0,
+            encoding: None,
+        }
+    }
+}
+
+/// What a scan has seen so far, in all the folders it goes through.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScanProgress {
+    /// Songs that can be sung, with the added ones.
+    pub songs: usize,
+    /// Songs that were not there before.
+    pub added: usize,
+    /// Files that cannot be read.
+    pub skipped: usize,
+}
+
+/// Something to tell the user.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum News {
+    ScanFinished(ScanProgress),
+    /// The database was damaged. It is now at this path, and a new one is in use.
+    DatabaseReplaced(PathBuf),
+    /// Changes are not on disk, with the reason for a log. It comes once, until saving works again.
+    NotSaved(String),
+}

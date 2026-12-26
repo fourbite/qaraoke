@@ -1,0 +1,359 @@
+//! The database on disk.
+
+use std::{
+    collections::HashMap,
+    error::Error,
+    fmt, fs, io,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use rusqlite::{Connection, ErrorCode, Row, config::DbConfig, params};
+
+use crate::song::{SongDetails, SongSettings};
+
+/// Each step brings the database from the version of its place to the next. Never change one that was
+/// released. When a new reader understands more, add a step that empties the fingerprints.
+const STEPS: &[&str] = &["
+    CREATE TABLE folders (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE) STRICT;
+    CREATE TABLE scanned (
+        path TEXT PRIMARY KEY,
+        fingerprint TEXT NOT NULL,
+        is_available INTEGER NOT NULL,
+        title TEXT,
+        artist TEXT,
+        code TEXT,
+        skip_reason TEXT,
+        CHECK ((title IS NULL) <> (skip_reason IS NULL))
+    ) STRICT;
+    CREATE TABLE song_settings (
+        path TEXT PRIMARY KEY,
+        key INTEGER NOT NULL,
+        speed INTEGER NOT NULL,
+        has_guide_melody INTEGER NOT NULL,
+        guide_channel INTEGER,
+        lyric_offset_ms INTEGER NOT NULL,
+        encoding TEXT
+    ) STRICT;
+    CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+    CREATE TABLE queue (place INTEGER PRIMARY KEY, path TEXT NOT NULL) STRICT;
+"];
+
+/// What a scan found at a path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Scanned {
+    pub path: PathBuf,
+    /// Says whether the files changed.
+    pub fingerprint: String,
+    pub is_available: bool,
+    pub content: Content,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Content {
+    Song(SongDetails),
+    /// Not readable, with the reason.
+    Skipped(String),
+}
+
+/// One thing to save. Saving it twice is the same as once.
+pub(crate) enum Change {
+    AddFolder(PathBuf),
+    RemoveFolder(PathBuf),
+    Scanned(Scanned),
+    Available(PathBuf, bool),
+    Gone(Vec<PathBuf>),
+    SongSettings(PathBuf, SongSettings),
+    Setting(String, String),
+    Queue(Vec<PathBuf>),
+}
+
+/// Everything in the database.
+#[derive(Default)]
+pub(crate) struct Saved {
+    pub folders: Vec<PathBuf>,
+    pub scanned: Vec<Scanned>,
+    pub song_settings: HashMap<PathBuf, SongSettings>,
+    pub settings: HashMap<String, String>,
+    pub queue: Vec<PathBuf>,
+}
+
+/// Why the library cannot be opened. The database stays as it is.
+#[derive(Debug)]
+pub enum OpenError {
+    /// Another Qaraoke has it open.
+    InUse,
+    /// A newer Qaraoke made it.
+    Newer,
+    Io(io::Error),
+    Database(Box<dyn Error + Send + Sync>),
+}
+
+impl fmt::Display for OpenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InUse => f.write_str("the library is open in another window of the app"),
+            Self::Newer => f.write_str("the library was made by a newer version of the app"),
+            Self::Io(error) => write!(f, "the folder of the library cannot be used: {error}"),
+            Self::Database(error) => write!(f, "the library cannot be opened: {error}"),
+        }
+    }
+}
+
+impl Error for OpenError {}
+
+impl From<io::Error> for OpenError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+/// The only writer of the database.
+pub(crate) struct Store {
+    connection: Connection,
+}
+
+impl Store {
+    /// Opens the database in a folder, or makes it. A damaged one is moved aside first, and its new
+    /// path comes back too.
+    pub fn open(folder: &Path) -> Result<(Self, Saved, Option<PathBuf>), OpenError> {
+        fs::create_dir_all(folder)?;
+        let path = folder.join("library.db");
+        match Self::open_file(&path) {
+            Ok((store, saved)) => Ok((store, saved, None)),
+            Err(Fault::Damaged) => {
+                let moved = move_aside(folder, &path)?;
+                match Self::open_file(&path) {
+                    Ok((store, saved)) => Ok((store, saved, Some(moved))),
+                    Err(Fault::Damaged) => Err(OpenError::Database("a new one is damaged".into())),
+                    Err(Fault::Other(error)) => Err(error),
+                }
+            }
+            Err(Fault::Other(error)) => Err(error),
+        }
+    }
+
+    fn open_file(path: &Path) -> Result<(Self, Saved), Fault> {
+        // SQLite takes an empty file for a new database and throws its log away.
+        if fs::metadata(path).is_ok_and(|file| file.len() == 0) {
+            return Err(Fault::Damaged);
+        }
+        let mut connection = Connection::open(path)?;
+        // Closing would write the log into a database that turns out to be damaged.
+        connection.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+        // Time for a Qaraoke that is closing. The user waits too.
+        connection.busy_timeout(Duration::from_secs(1))?;
+        connection.pragma_update(None, "locking_mode", "EXCLUSIVE")?;
+        connection.pragma_update(None, "journal_mode", "WAL")?;
+        // A kill loses nothing. When the power fails, the last changes may be lost.
+        connection.pragma_update(None, "synchronous", "NORMAL")?;
+        connection.pragma_update(None, "checkpoint_fullfsync", true)?;
+
+        let check: String = connection.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
+        if check != "ok" {
+            return Err(Fault::Damaged);
+        }
+        update_schema(&mut connection)?;
+        let mut store = Self { connection };
+        let saved = store.load()?;
+        let checkpoint = DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE;
+        store.connection.set_db_config(checkpoint, false)?;
+        Ok((store, saved))
+    }
+
+    fn load(&mut self) -> rusqlite::Result<Saved> {
+        Ok(Saved {
+            folders: self.rows("SELECT path FROM folders ORDER BY id", path)?,
+            scanned: self.scanned()?,
+            song_settings: self.rows("SELECT * FROM song_settings", song_settings)?,
+            settings: self.rows("SELECT name, value FROM settings", |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?,
+            queue: self.rows("SELECT path FROM queue ORDER BY place", path)?,
+        })
+    }
+
+    pub fn scanned(&self) -> rusqlite::Result<Vec<Scanned>> {
+        self.rows("SELECT * FROM scanned", scanned)
+    }
+
+    /// The encodings that the user chose.
+    pub fn encodings(&self) -> rusqlite::Result<HashMap<PathBuf, String>> {
+        let sql = "SELECT path, encoding FROM song_settings WHERE encoding IS NOT NULL";
+        self.rows(sql, |row| Ok((path(row)?, row.get(1)?)))
+    }
+
+    fn rows<T, C: FromIterator<T>>(
+        &self,
+        sql: &str,
+        read: impl FnMut(&Row) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<C> {
+        self.connection.prepare(sql)?.query_map([], read)?.collect()
+    }
+
+    /// Saves all of the changes or none.
+    pub fn save(&mut self, changes: &[Change]) -> rusqlite::Result<()> {
+        let transaction = self.connection.transaction()?;
+        for change in changes {
+            save(&transaction, change)?;
+        }
+        transaction.commit()
+    }
+}
+
+fn save(db: &Connection, change: &Change) -> rusqlite::Result<()> {
+    let run =
+        |sql: &str, values: &[&dyn rusqlite::ToSql]| db.prepare(sql)?.execute(values).map(|_| ());
+    match change {
+        Change::AddFolder(path) => run(
+            "INSERT OR IGNORE INTO folders (path) VALUES (?)",
+            params![text(path)],
+        ),
+        Change::RemoveFolder(path) => {
+            run("DELETE FROM folders WHERE path = ?", params![text(path)])
+        }
+        Change::Scanned(scanned) => {
+            let (details, reason) = match &scanned.content {
+                Content::Song(details) => (Some(details), None),
+                Content::Skipped(reason) => (None, Some(reason)),
+            };
+            run(
+                "INSERT OR REPLACE INTO scanned VALUES (?, ?, ?, ?, ?, ?, ?)",
+                params![
+                    text(&scanned.path),
+                    scanned.fingerprint,
+                    scanned.is_available,
+                    details.map(|details| &details.title),
+                    details.and_then(|details| details.artist.as_ref()),
+                    details.and_then(|details| details.code.as_ref()),
+                    reason,
+                ],
+            )
+        }
+        Change::Available(path, is_available) => run(
+            "UPDATE scanned SET is_available = ? WHERE path = ?",
+            params![is_available, text(path)],
+        ),
+        Change::Gone(paths) => paths
+            .iter()
+            .try_for_each(|path| run("DELETE FROM scanned WHERE path = ?", params![text(path)])),
+        Change::SongSettings(path, settings) => run(
+            "INSERT OR REPLACE INTO song_settings VALUES (?, ?, ?, ?, ?, ?, ?)",
+            params![
+                text(path),
+                settings.key,
+                settings.speed,
+                settings.has_guide_melody,
+                settings.guide_channel,
+                settings.lyric_offset_ms,
+                settings.encoding,
+            ],
+        ),
+        Change::Setting(name, value) => run(
+            "INSERT OR REPLACE INTO settings VALUES (?, ?)",
+            params![name, value],
+        ),
+        Change::Queue(paths) => {
+            run("DELETE FROM queue", params![])?;
+            paths.iter().try_for_each(|path| {
+                run("INSERT INTO queue (path) VALUES (?)", params![text(path)])
+            })
+        }
+    }
+}
+
+/// A scan skips names that are not Unicode, so nothing is lost here for a song.
+fn text(path: &Path) -> std::borrow::Cow<'_, str> {
+    path.to_string_lossy()
+}
+
+fn path(row: &Row) -> rusqlite::Result<PathBuf> {
+    row.get::<_, String>("path").map(PathBuf::from)
+}
+
+fn scanned(row: &Row) -> rusqlite::Result<Scanned> {
+    let content = match row.get("skip_reason")? {
+        Some(reason) => Content::Skipped(reason),
+        None => Content::Song(SongDetails {
+            title: row.get("title")?,
+            artist: row.get("artist")?,
+            code: row.get("code")?,
+        }),
+    };
+    Ok(Scanned {
+        path: path(row)?,
+        fingerprint: row.get("fingerprint")?,
+        is_available: row.get("is_available")?,
+        content,
+    })
+}
+
+fn song_settings(row: &Row) -> rusqlite::Result<(PathBuf, SongSettings)> {
+    let settings = SongSettings {
+        key: row.get("key")?,
+        speed: row.get("speed")?,
+        has_guide_melody: row.get("has_guide_melody")?,
+        guide_channel: row.get("guide_channel")?,
+        lyric_offset_ms: row.get("lyric_offset_ms")?,
+        encoding: row.get("encoding")?,
+    };
+    Ok((path(row)?, settings))
+}
+
+fn update_schema(connection: &mut Connection) -> Result<(), Fault> {
+    let version: i32 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let version = usize::try_from(version).map_err(|_| Fault::Damaged)?;
+    let steps = STEPS.get(version..).ok_or(Fault::Other(OpenError::Newer))?;
+    let transaction = connection.transaction()?;
+    for step in steps {
+        transaction.execute_batch(step)?;
+    }
+    transaction.pragma_update(None, "user_version", STEPS.len() as i32)?;
+    Ok(transaction.commit()?)
+}
+
+/// Why a database file cannot be used.
+enum Fault {
+    /// It will never open again.
+    Damaged,
+    Other(OpenError),
+}
+
+impl From<rusqlite::Error> for Fault {
+    fn from(error: rusqlite::Error) -> Self {
+        match error.sqlite_error_code() {
+            Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => {
+                Self::Other(OpenError::InUse)
+            }
+            // Trouble around the file says nothing about what is in it.
+            Some(
+                ErrorCode::CannotOpen
+                | ErrorCode::SystemIoFailure
+                | ErrorCode::DiskFull
+                | ErrorCode::ReadOnly
+                | ErrorCode::PermissionDenied
+                | ErrorCode::OutOfMemory,
+            ) => Self::Other(OpenError::Database(error.into())),
+            _ => Self::Damaged,
+        }
+    }
+}
+
+/// Renames the database and its log to a name that is free.
+fn move_aside(folder: &Path, database: &Path) -> io::Result<PathBuf> {
+    let log = |database: &Path| {
+        let mut name = database.as_os_str().to_owned();
+        name.push("-wal");
+        PathBuf::from(name)
+    };
+    let moved = (1..)
+        .map(|number| folder.join(format!("library-damaged-{number}.db")))
+        .find(|path| !path.exists() && !log(path).exists())
+        .expect("a number is free");
+    // The log goes first. Left alone, it would be taken for the log of the new database.
+    match fs::rename(log(database), log(&moved)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => fs::rename(database, &moved)?,
+    }
+    Ok(moved)
+}
