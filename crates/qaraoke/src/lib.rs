@@ -1,0 +1,6 @@
+//! The parts of the app, apart from `main.rs` so that examples can show one of them alone.
+
+pub mod main_window;
+pub mod stage;
+pub mod theme;
+pub mod words;
