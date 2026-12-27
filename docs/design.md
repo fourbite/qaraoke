@@ -106,7 +106,7 @@ stage. After Cmd + Right in the middle of a song, the next one starts without a 
 ![The break before the next song](images/break.png)
 
 Somebody who looks for a song keeps the picker. The bar at the bottom has the next song then, and the
-seconds until it starts.
+seconds until it starts. While a song that somebody chose instead opens, the bar has that one and `กำลังเปิด`.
 
 ![The picker during a break](images/break-picker.png)
 
@@ -115,6 +115,7 @@ seconds until it starts.
 A large clock that moves slowly around the screen to protect the television, and one line:
 `พิมพ์ชื่อเพลงเพื่อเริ่มร้อง`. It comes when nobody sings or waits and nobody touched the app for a minute.
 It stays away while a search is typed, from the settings, and as long as there are no songs or there is no sound.
+When the sound fails while it is there, it goes by itself and the picker says why.
 
 Any key or the mouse leaves it, and does nothing else. Only a letter also goes into the search. With "reduce
 motion" on, the clock changes its place once a minute.
@@ -181,7 +182,7 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Shift + Left, Right | Select text | Slower, faster by 5% |
 | Enter | Add to the queue, or sing now when nobody sings or waits. In the queue: sing now. Without any songs: sing the demo song | Start or go on |
 | Cmd + Enter | Sing now | |
-| Space | A space in the search | Pause, go on |
+| Space | A space in the search | Pause, go on, once however long it is held down |
 | Tab | Between songs and queue | Guide melody on, off, also on the page of the song |
 | Cmd + I | | Page of the song, and back |
 | Cmd + Right | Next song, or the first of the queue when nobody sings | Next song |

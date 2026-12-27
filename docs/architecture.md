@@ -152,7 +152,8 @@ when a song starts, when nothing is left that could start, and when the next son
 goes away earlier can be back by then.
 
 The window also waits for the idle screen. Every key, before it does anything, and the mouse start its minute
-again, and so does the end of the last song. `Idle` draws at most 30 times a second, from a timer and not
+again, and so does the end of the last song. Trouble with the sound takes the screen away, because the picker
+says what to do. `Idle` draws at most 30 times a second, from a timer and not
 from the frames of the display. The place of its clock comes from the time since it opened.
 
 ## System

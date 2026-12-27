@@ -583,6 +583,14 @@ impl Picker {
         if let Some(between_songs) = &self.between_songs {
             let between_songs = between_songs.read(cx);
             let host = self.host.read(cx);
+            // The count waits for this one, which may be another song than the next of the queue.
+            if let Some(title) = host.opening_title() {
+                return Some(Bar {
+                    title,
+                    part: 0.,
+                    text: words::OPENING.to_owned(),
+                });
+            }
             return Some(Bar {
                 title: host.title(&host.next_song()?.path),
                 part: between_songs.part(),

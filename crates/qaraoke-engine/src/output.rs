@@ -178,7 +178,9 @@ fn build_stream(
 }
 
 fn length_of(samples: usize, config: StreamConfig) -> Duration {
-    let a_second = u64::from(config.sample_rate) * u64::from(config.channels);
+    // A panic here would end the app, because this runs outside of `catch`.
+    let channels = u64::from(config.channels.max(1));
+    let a_second = u64::from(config.sample_rate) * channels;
     Duration::from_nanos(samples as u64 * 1_000_000_000 / a_second)
 }
 

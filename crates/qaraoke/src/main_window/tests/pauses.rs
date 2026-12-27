@@ -199,6 +199,10 @@ fn space_that_is_held_down_acts_once() {
     party.hold_down("space");
     assert!(party.is_playing());
 
+    // With another key it is not the same key.
+    party.press(&command("space"));
+    assert!(party.is_playing());
+
     // The same on the page of the song.
     party.press(&command("i"));
     party.hold_down("space");
@@ -582,6 +586,12 @@ fn the_idle_screen_goes_when_the_sound_fails() {
     assert!(foot.is_trouble);
     party.leave_alone(seconds(130));
     assert!(!party.is_idle());
+
+    // With sound again, the clock comes back without a key.
+    party.plug_in();
+    party.use_sound_font();
+    party.leave_alone(seconds(60));
+    assert!(party.is_idle());
 }
 
 #[test]
