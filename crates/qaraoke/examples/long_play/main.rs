@@ -119,7 +119,9 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         return Ok(ExitCode::SUCCESS);
     }
     let computer = Computer {
-        measure_app: |data, sounds, report| launch::measure(launch::app(data, sounds)?, report),
+        measure_app: |data, sounds, report| {
+            launch::app(data, sounds).and_then(|app| launch::measure(app, report))
+        },
         play,
     };
     start(args, &computer)
