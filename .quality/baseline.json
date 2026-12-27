@@ -1,0 +1,56 @@
+{
+  "commit": "21046f4f0f2fb3e7b7267c69ad6b0509cee7ee21",
+  "crates": [
+    "qaraoke-song",
+    "qaraoke-engine",
+    "qaraoke-library"
+  ],
+  "tests": 211,
+  "coverage": {
+    "lines": 96.27,
+    "uncovered": 84
+  },
+  "crap": {
+    "limit": 10,
+    "functionsOver": 3,
+    "functions": [
+      {
+        "file": "crates/qaraoke-engine/src/output.rs",
+        "function": "qaraoke_engine::output::OutputDevice::new",
+        "crap": 20.0
+      },
+      {
+        "file": "crates/qaraoke-engine/src/output.rs",
+        "function": "qaraoke_engine::output::Output::open",
+        "crap": 42.0
+      },
+      {
+        "file": "crates/qaraoke-engine/src/output.rs",
+        "function": "qaraoke_engine::output::Output::open_device",
+        "crap": 42.0
+      }
+    ]
+  },
+  "duplicates": {
+    "similarity": 0.8,
+    "pairs": [
+      {
+        "score": 0.86,
+        "left": [
+          "crates/qaraoke-engine/src/output.rs",
+          "fmt"
+        ],
+        "right": [
+          "crates/qaraoke-library/src/store.rs",
+          "fmt"
+        ]
+      }
+    ]
+  },
+  "mutation": {
+    "score": 97.49,
+    "killed": 776,
+    "survived": 20,
+    "unviable": 102
+  }
+}

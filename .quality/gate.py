@@ -30,9 +30,9 @@ PACKAGES = ["qaraoke-song", "qaraoke-engine", "qaraoke-library"]
 CRAP_LIMIT = 10
 SIMILARITY = 0.8
 MUTANTS_AT_ONCE = 2
-# On a GitHub runner the unchanged code took 10 to 20 seconds and a mutant 3, or 22 when it hung. This leaves room.
+# On a GitHub runner the unchanged code took 10 to 26 seconds, and a mutant 3 to 8 on average. A bit more leaves room.
 SECONDS_BEFORE = 60
-SECONDS_PER_MUTANT = 6
+SECONDS_PER_MUTANT = 10
 SHORTEST, LONGEST = 5 * 60, 30 * 60
 
 Lines = dict[str, set[int]]
