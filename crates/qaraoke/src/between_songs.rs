@@ -2,9 +2,7 @@
 
 use std::time::Duration;
 
-use gpui::{
-    Context, Entity, Pixels, Render, Subscription, Task, Window, div, prelude::*, relative,
-};
+use gpui::{Context, Entity, Pixels, Render, Task, Window, div, prelude::*, relative};
 
 use crate::{
     countdown::Countdown, countdown::corner, host::Host, picker::rows::hint, player::Player, theme,
@@ -27,7 +25,6 @@ pub struct Break {
     /// Somebody needs more time.
     is_waiting: bool,
     _ticks: Task<()>,
-    _changes: Subscription,
 }
 
 impl Break {
@@ -38,8 +35,6 @@ impl Break {
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
-            // The queue can change in the meantime.
-            _changes: cx.observe(&host, |_, _, cx| cx.notify()),
             host,
             player,
             countdown,
@@ -156,6 +151,7 @@ impl Render for Break {
             }))
             .children(artist.map(|artist| {
                 line(artist, text_size * 1.5)
+                    .debug_selector(|| "next artist".to_owned())
                     .line_clamp(1)
                     .text_color(theme::muted())
             }))

@@ -125,7 +125,7 @@ mod tests {
 
     use super::*;
 
-    /// How often it is drawn in the second after a while, on a display with a thousand frames a second.
+    /// How often it is drawn in ten seconds, on a display with a thousand frames a second.
     fn frames(reduces_motion: bool) -> usize {
         let cx = TestAppContext::builder()
             .with_text_system(gpui_platform::current_text_system())
@@ -142,8 +142,8 @@ mod tests {
                 cx.new(|cx| Idle::new(clock, cx))
             })
         });
-        for millisecond in 0..3000 {
-            if millisecond == 2000 {
+        for millisecond in 0..11_000 {
+            if millisecond == 1000 {
                 drawn.set(0);
             }
             cx.advance_clock(Duration::from_millis(1));
@@ -156,8 +156,8 @@ mod tests {
     #[test]
     fn it_is_drawn_at_most_thirty_times_a_second() {
         let moving = frames(false);
-        assert!((25..=30).contains(&moving), "{moving}");
-        assert_eq!(frames(true), 1);
+        assert!((250..=300).contains(&moving), "{moving}");
+        assert_eq!(frames(true), 10);
     }
 
     fn at(seconds: f32) -> (f32, f32) {

@@ -345,7 +345,6 @@ impl MainWindow {
         };
         // The app may be opened in the last ten seconds.
         this.follow_countdown(cx);
-        this.wait_for_idle(cx);
         this
     }
 
@@ -617,6 +616,7 @@ impl MainWindow {
 
     fn skip(&mut self, cx: &mut Context<Self>) {
         self.host.update(cx, Host::skip);
+        on_open(&self.between_songs, Break::start_now, cx);
         self.awaits_stage = self.host.read(cx).opening_title().is_some();
     }
 

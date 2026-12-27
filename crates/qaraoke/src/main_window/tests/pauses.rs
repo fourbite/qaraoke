@@ -12,6 +12,15 @@ impl Party {
         })
     }
 
+    /// How much of the bar is bright.
+    fn part(&mut self) -> f32 {
+        let window = self.window.clone();
+        self.cx.read(|cx| {
+            let between_songs = window.read(cx).between_songs.as_ref().unwrap();
+            between_songs.read(cx).part()
+        })
+    }
+
     /// Whether the break is what people see.
     fn sees_break(&mut self) -> bool {
         self.is_on_stage() && self.seconds_left().is_some()
@@ -92,6 +101,11 @@ fn enter_ends_the_break_and_space_makes_it_longer() {
     assert_eq!(party.display_holds(), 1);
     party.leave_alone(seconds(2));
     assert_eq!(party.seconds_left(), Some(5));
+    // The second starts again with the count.
+    party.leave_alone(ms(500));
+    party.press("space space");
+    party.leave_alone(ms(900));
+    assert_eq!(party.seconds_left(), Some(5));
     party.press("enter");
     party.wait_until(|party| party.song_on().is_some());
     assert!(party.is_on_stage() && !party.sees_break());
@@ -113,6 +127,12 @@ fn the_picker_stays_during_a_break_and_says_what_comes() {
     party.leave_alone(seconds(2));
     let bar = |party: &mut Party| party.bar().map(|(title, text)| format!("{title} {text}"));
     assert_eq!(bar(&mut party).as_deref(), Some("Star เริ่มใน 8 วินาที"));
+    assert!((party.part() - 0.2).abs() < 0.001);
+    party.cx.run_until_parked_with_frame();
+    party.cx.run_until_parked_with_frame();
+    assert!(!party.cx.run_frame());
+    party.leave_alone(seconds(1));
+    assert!(party.cx.run_frame(), "the seconds are drawn");
 
     // The first Esc clears the search, and the next one goes to the break and back.
     party.press("escape");
@@ -183,7 +203,8 @@ fn a_song_chosen_at_the_very_end_of_a_break_leaves_no_silence_when_it_does_not_o
     let mut party = Party::new(four_songs());
     party.end_song_before(&["Star"]);
     break_song(&party.folder, "Rain");
-    party.press("escape");
+    // Nobody waits any longer after the first key.
+    party.press("space escape");
     party.cx.simulate_input("rain");
     let window = party.cx.windows()[0];
     for name in ["right", "enter"] {
@@ -215,6 +236,33 @@ fn a_break_ends_when_nothing_in_the_queue_opens() {
     party.wait_until(|party| party.seconds_left().is_none());
     assert!(!party.is_on_stage());
     assert_eq!(party.queue(), ["Star"]);
+}
+
+#[test]
+fn a_break_ends_when_the_files_of_the_queue_are_away() {
+    let mut party = Party::new(four_songs());
+    party.end_song_before(&["Star", "Rain"]);
+    take_away(&party.folder, "Star");
+    take_away(&party.folder, "Rain");
+    party.press("enter");
+    party.wait_until(|party| party.seconds_left().is_none());
+    assert!(!party.is_on_stage());
+    assert_eq!(party.queue(), ["Star", "Rain"]);
+}
+
+#[test]
+fn there_is_no_break_before_a_song_that_somebody_chose() {
+    let mut party = Party::new(four_songs());
+    party.sing("Sun");
+    party.add_to_queue(&["Star"]);
+    party.cx.simulate_input("moon");
+    let (window, player) = (party.cx.windows()[0], party.player());
+    party.cx.dispatch_keystroke(window, key(&command("enter")));
+    party
+        .cx
+        .update(|_, cx| player.update(cx, |player, cx| player.stop(cx)));
+    assert_eq!(party.foot().busy, Some(words::opening("Moon")));
+    assert_eq!(party.seconds_left(), None);
 }
 
 #[test]
@@ -268,6 +316,25 @@ fn the_idle_screen_comes_after_a_minute_and_a_letter_starts_a_search() {
     party.leave_alone(ms(100));
     assert!(party.is_idle());
     party.cx.simulate_input("ร");
+    assert!(!party.is_idle());
+    assert_eq!(party.searched(), "ร");
+}
+
+/// An input method can write without a key that the window hears of.
+#[test]
+fn text_from_an_input_method_leaves_the_idle_screen() {
+    let mut party = Party::new(two_songs());
+    party.press("up");
+    party.leave_alone(seconds(60));
+    assert!(party.is_idle());
+    let window = party.window.clone();
+    party.cx.update(|gpui_window, cx| {
+        let search = window.read(cx).search.clone();
+        search.update(cx, |search, cx| {
+            search.replace_and_mark_text_in_range(None, "ร", None, gpui_window, cx);
+        });
+    });
+    party.cx.run_until_parked();
     assert!(!party.is_idle());
     assert_eq!(party.searched(), "ร");
 }
@@ -409,7 +476,7 @@ fn without_sound_the_picker_goes_on_saying_so() {
 fn the_break_and_the_idle_screen_are_drawn() {
     let folder = four_songs();
     let long = "O".repeat(100);
-    folder.add_song(&long, "Somchai", 60_000);
+    folder.add_song(&long, &long, 60_000);
     let room = Arc::new(Mutex::new(Room {
         time: Some(eve("20:15:00")),
         ..Room::default()
@@ -431,6 +498,11 @@ fn the_break_and_the_idle_screen_are_drawn() {
     assert!(title.bottom() <= left.top() && left.bottom() < window.bottom());
     assert!(title.left() > countdown::corner(window.size) - px(1.));
     assert!(shown.count(left, ACCENT) > 100);
+    let artist = part(&mut party, "next artist").size.height / theme::text_size(window.size);
+    assert!(
+        (artist - 1.5 * 1.5).abs() < 0.1,
+        "one line, and not {artist}"
+    );
     party.press("space");
     let shown = picture(&mut party, &mut screen);
     assert_eq!(shown.count(window, ACCENT), 0);
@@ -451,9 +523,12 @@ fn the_break_and_the_idle_screen_are_drawn() {
         assert_eq!(shown.count(window, TEXT), shown.count(clock, TEXT));
         assert!(clock.top() >= px(600. * 0.12) && clock.bottom() <= window.bottom());
         assert!(clock.left() >= px(0.) && clock.right() <= window.right());
-        seen.push(clock.origin);
+        seen.push(clock);
     }
-    let lefts = || seen.iter().map(|origin| f32::from(origin.x));
+    let lefts = || seen.iter().map(|clock| f32::from(clock.origin.x));
     let far = lefts().fold(0., f32::max) - lefts().fold(960., f32::min);
     assert!(far > 200., "{far}");
+    let lowest = seen.iter().map(|clock| f32::from(clock.bottom()));
+    let lowest = lowest.fold(0., f32::max);
+    assert!(lowest > 540., "{lowest}");
 }
