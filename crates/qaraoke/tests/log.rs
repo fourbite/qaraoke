@@ -96,6 +96,7 @@ fn panics_with_a_song_in_its_hands() {
         (0, &[0x90, 60, 100]),
         (500, &text(WORDS.to_owned())),
         (1000, &[0x80, 60, 0]),
+        (1000, &[0xFF, 0x2F, 0]),
     ]);
     let file = songs.join(TITLE).with_extension("kar");
     fs::write(&file, song).unwrap();
