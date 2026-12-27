@@ -40,6 +40,15 @@ impl Party {
         })
     }
 
+    /// How much of the line above the bar is bright.
+    fn bar_part(&mut self) -> Option<f32> {
+        let window = self.window.clone();
+        self.cx.update(|_, cx| {
+            let picker = window.read(cx).picker.clone();
+            picker.update(cx, |picker, cx| picker.bar_part(cx))
+        })
+    }
+
     /// Lets the short song end while these wait.
     fn end_song_before(&mut self, titles: &[&str]) {
         self.sing("Sun");
@@ -57,6 +66,30 @@ impl Party {
             self.play(ms(10));
         }
         panic!("the song goes on");
+    }
+
+    /// Presses a key and keeps it down for a while.
+    fn hold_down(&mut self, name: &str) {
+        for is_held in [false, true, true, true] {
+            self.cx.simulate_event(KeyDownEvent {
+                keystroke: key(name),
+                is_held,
+                prefer_character_input: false,
+            });
+        }
+    }
+
+    fn is_waiting(&mut self) -> bool {
+        let window = self.window.clone();
+        self.cx.read(|cx| {
+            let between_songs = window.read(cx).between_songs.as_ref().unwrap();
+            between_songs.read(cx).is_waiting()
+        })
+    }
+
+    fn is_playing(&mut self) -> bool {
+        let player = self.player();
+        self.cx.read(|cx| player.read(cx).is_playing())
     }
 
     /// Nobody does anything for this long.
@@ -151,6 +184,38 @@ fn the_picker_stays_during_a_break_and_says_what_comes() {
 }
 
 #[test]
+fn space_that_is_held_down_acts_once() {
+    let mut party = Party::new(four_songs());
+    party.end_song_before(&["Star"]);
+    party.hold_down("space");
+    assert!(party.is_waiting() && party.sees_break());
+    party.hold_down("space");
+    assert!(!party.is_waiting());
+
+    party.press("enter");
+    party.wait_for("Star");
+    party.hold_down("space");
+    assert!(!party.is_playing() && party.is_on_stage());
+    party.hold_down("space");
+    assert!(party.is_playing());
+
+    // With another key it is not the same key.
+    party.press(&command("space"));
+    assert!(party.is_playing());
+
+    // The same on the page of the song.
+    party.press(&command("i"));
+    party.hold_down("space");
+    assert!(!party.is_playing() && party.is_on_stage());
+    // It wrote nothing, but on the picker it does.
+    assert_eq!(party.searched(), "");
+    party.press("escape escape");
+    party.cx.simulate_input("a");
+    party.press("space");
+    assert_eq!(party.searched(), "a ");
+}
+
+#[test]
 fn a_key_skips_the_rest_of_a_break_from_the_picker() {
     let mut party = Party::new(four_songs());
     party.end_song_before(&["Star"]);
@@ -186,9 +251,17 @@ fn a_song_chosen_in_a_break_goes_first_and_the_break_goes_on_when_it_does_not_op
     party.end_song_before(&["Star"]);
     break_song(&party.folder, "Rain");
     party.cx.simulate_input("rain");
-    party.press(&command("enter"));
+    let window = party.cx.windows()[0];
+    let counting = party.bar();
+    assert_eq!(counting.as_ref().unwrap().0, "Star");
+    party.cx.dispatch_keystroke(window, key(&command("enter")));
+    // The count to the other song waits, so the bar has nothing of it.
+    assert_eq!(party.bar_part(), Some(0.));
+    let opening = ("Rain".to_owned(), words::OPENING.to_owned());
+    assert_eq!(party.bar(), Some(opening));
     party.wait_until(|party| party.notice().is_some_and(|text| text.starts_with("Rain")));
     assert!(party.seconds_left() > Some(0));
+    assert_eq!(party.bar(), counting);
     party.press("escape");
     party.cx.simulate_input("moon");
     party.press(&command("enter"));
@@ -490,6 +563,35 @@ fn without_sound_the_picker_goes_on_saying_so() {
     party.leave_alone(seconds(61));
     assert!(!party.is_idle());
     assert!(party.foot().is_trouble);
+}
+
+#[test]
+fn the_idle_screen_goes_when_the_sound_fails() {
+    let mut party = Party::new(two_songs());
+    party.press("up");
+    party.leave_alone(seconds(60));
+    assert!(party.is_idle());
+    // Another speaker takes over, and nobody has to know.
+    let before = party.speakers_opened();
+    party.room.lock().unwrap().is_lost = true;
+    party.play(seconds(1));
+    party.wait_for_speaker(before);
+    party.play(seconds(1));
+    assert!(party.is_idle());
+
+    party.unplug();
+    party.wait_until(|party| !party.is_idle());
+    let foot = party.foot();
+    assert_eq!(foot.said, Some(words::trouble(Trouble::NoOutput)));
+    assert!(foot.is_trouble);
+    party.leave_alone(seconds(130));
+    assert!(!party.is_idle());
+
+    // With sound again, the clock comes back without a key.
+    party.plug_in();
+    party.use_sound_font();
+    party.leave_alone(seconds(60));
+    assert!(party.is_idle());
 }
 
 #[test]

@@ -88,7 +88,6 @@ actions!(
         AddFolder,
         LeavePicker,
         LeaveStage,
-        TogglePause,
         Play,
         KeyUp,
         KeyDown,
@@ -146,7 +145,6 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-backspace", DeleteBack, on),
         KeyBinding::new("delete", DeleteForward, on),
         KeyBinding::new("escape", LeaveStage, Some(STAGE)),
-        KeyBinding::new("space", TogglePause, Some(STAGE)),
         KeyBinding::new("enter", Play, Some(STAGE)),
         KeyBinding::new("up", KeyUp, Some(STAGE)),
         KeyBinding::new("down", KeyDown, Some(STAGE)),
@@ -159,7 +157,6 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("up", SelectPreviousChoice, Some(SONG)),
         KeyBinding::new("down", SelectNextChoice, Some(SONG)),
         KeyBinding::new("enter", UseChoice, Some(SONG)),
-        KeyBinding::new("space", TogglePause, Some(SONG)),
         KeyBinding::new("tab", ToggleGuide, Some(SONG)),
         KeyBinding::new("escape", LeaveSongPage, Some(SONG)),
         KeyBinding::new(command!("i"), LeaveSongPage, Some(SONG)),
@@ -171,7 +168,6 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("right", More, Some(SETTINGS)),
         KeyBinding::new("escape", LeaveSettings, Some(SETTINGS)),
         KeyBinding::new("enter", Play, Some(BREAK)),
-        KeyBinding::new("space", TogglePause, Some(BREAK)),
         KeyBinding::new("escape", LeaveStage, Some(BREAK)),
         // These would write something into the search.
         KeyBinding::new("tab", WriteNothing, Some(BREAK)),
@@ -321,6 +317,10 @@ impl MainWindow {
             cx.observe(&player, |this, _, cx| {
                 this.keep_display_on(cx);
                 this.tell_trouble(cx);
+                // The picker says what to do. The clock would hide that.
+                if this.player.read(cx).trouble().is_some() {
+                    this.leave_idle(cx);
+                }
             }),
         ];
         let mut this = Self {
@@ -765,7 +765,7 @@ impl MainWindow {
             on_open(&this.song_page, SongPage::choose, cx)
         });
         let screen = on_seen::<ToggleGuide>(screen, cx, Self::toggle_guide);
-        let screen = on_seen::<TogglePause>(screen, cx, Self::toggle_pause);
+        let screen = on_space(screen, cx, Self::toggle_pause);
         on_seen::<LeaveSongPage>(screen, cx, |this, cx| this.show(Screen::Stage, cx))
     }
 
@@ -815,7 +815,7 @@ impl MainWindow {
         let screen = on_seen::<Play>(screen, cx, |this, cx| {
             on_open(&this.between_songs, Break::start_now, cx);
         });
-        on_seen::<TogglePause>(screen, cx, |this, cx| {
+        on_space(screen, cx, |this, cx| {
             on_open(&this.between_songs, Break::toggle_wait, cx);
         })
     }
@@ -823,7 +823,7 @@ impl MainWindow {
     fn stage_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
         let play = |this: &mut Self, cx: &mut Context<Self>| this.player.update(cx, Player::play);
         let screen = on_seen::<LeaveStage>(screen, cx, |this, cx| this.show(Screen::Picker, cx));
-        let screen = on_seen::<TogglePause>(screen, cx, Self::toggle_pause);
+        let screen = on_space(screen, cx, Self::toggle_pause);
         let screen = on_seen::<Play>(screen, cx, play);
         let screen = on_seen::<KeyUp>(screen, cx, |this, cx| this.change_key(1, cx));
         let screen = on_seen::<KeyDown>(screen, cx, |this, cx| this.change_key(-1, cx));
@@ -868,6 +868,25 @@ fn on_seen<A: gpui::Action>(
             act(this, cx);
         }
     })
+}
+
+/// The same for Space, which turns something on and off. An action does not know that its key is held down,
+/// so this is none. Space that does nothing here must not reach the search either.
+fn on_space(
+    screen: gpui::Div,
+    cx: &Context<MainWindow>,
+    act: impl Fn(&mut MainWindow, &mut Context<MainWindow>) + 'static,
+) -> gpui::Div {
+    screen.on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+        let keystroke = &event.keystroke;
+        if keystroke.key != "space" || keystroke.modifiers.modified() {
+            return;
+        }
+        cx.stop_propagation();
+        if !event.is_held && !this.countdown.read(cx).holds_song() {
+            act(this, cx);
+        }
+    }))
 }
 
 /// Opens the app's window with `root` in it.
