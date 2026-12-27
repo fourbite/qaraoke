@@ -484,6 +484,14 @@ fn a_new_value_and_the_title_are_far_from_the_words() {
         assert_eq!(above(&shown), 3);
         assert!(words(&shown) == words(&plain));
 
+        // It is larger than the title, which is drawn below.
+        let highest = |picture: &Picture| {
+            let shapes = picture.shapes();
+            let first = shapes.iter().min_by_key(|shape| shape.top).unwrap();
+            (first.bottom - first.top) as f32
+        };
+        let value = update(&mut screen, |stage, cx| stage.show_value("oo".into(), cx));
+
         // The title has the most lines with an artist and the key for more.
         let plain = screen.picture_at(secs(1));
         let shown = update(&mut screen, |stage, cx| {
@@ -493,6 +501,7 @@ fn a_new_value_and_the_title_are_far_from_the_words() {
             cx.notify();
         });
         assert_eq!(above(&shown), 8);
+        assert!(highest(&value) > highest(&shown) * 1.3);
         assert!(words(&shown) == words(&plain));
     }
 }
