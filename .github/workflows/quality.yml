@@ -44,8 +44,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - run: python3 -m unittest discover -s .quality
       - uses: ./.github/actions/quality-tools
+      - run: python3 -m unittest discover -s .quality
       - run: python3 .quality/gate.py --base "origin/$GITHUB_BASE_REF"
 
   mutation:

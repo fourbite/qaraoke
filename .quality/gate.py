@@ -64,27 +64,32 @@ def in_scope(path: str) -> bool:
     return not any(re.fullmatch(r"tests?|test_\w+|\w+_tests?", part) for part in name.removesuffix(".rs").split("/"))
 
 
+def indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
 def item_end(source: list[str], start: int) -> int:
     """The last line, from 0, of the item or statement that starts at `start`. Trusts rustfmt's indents."""
-
-    def indent(line: str) -> int:
-        return len(line) - len(line.lstrip())
-
     margin = indent(source[start])
     is_open = False
     for number in range(start, len(source)):
         line = source[number].rstrip()
-        if not line or line.lstrip().startswith("#["):
+        if re.match(r"\s*(#\[|$)", line):
             continue
         if indent(line) < margin:
             return number - 1
-        if indent(line) == margin and line.endswith(("{", "(", "[")):
+        at_margin = indent(line) == margin
+        if at_margin and line.endswith(("{", "(", "[")):
             is_open = True
-        elif indent(line) == margin and (is_open or line.endswith((",", "}"))):
-            return number
-        elif not is_open and line.endswith(";"):
+        elif ends_item(line, at_margin, is_open):
             return number
     return len(source) - 1
+
+
+def ends_item(line: str, at_margin: bool, is_open: bool) -> bool:
+    if is_open:
+        return at_margin
+    return line.endswith(";") or (at_margin and line.endswith((",", "}")))
 
 
 def test_lines(source: list[str]) -> set[int]:
@@ -113,20 +118,30 @@ def waivers(source: list[str]) -> dict[int, str]:
     return found
 
 
+class Hunk(NamedTuple):
+    removed: int
+    first: int
+    added: int
+
+
+def read_hunk(line: str) -> Hunk | None:
+    match = re.match(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line)
+    return match and Hunk(int(match[1] or 1), int(match[2]), int(match[3] or 1))
+
+
 def added_lines(diff: list[str]) -> Lines:
     """The lines that a diff without context adds, for each file. A hunk that only deletes adds none."""
     found: Lines = {}
-    path, left = None, 0
+    path, left = "", 0
     for line in diff:
         if left > 0 and line[:1] in "+-":
             left -= 1
         elif line.startswith("+++ "):
-            path = line[6:].rstrip("\t") if line.startswith("+++ b/") else None
-        elif match := re.match(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line):
-            removed, first, added = int(match[1] or 1), int(match[2]), int(match[3] or 1)
-            left = removed + added
-            if path and added:
-                found.setdefault(path, set()).update(range(first, first + added))
+            path = line.removeprefix("+++ b/").rstrip("\t")
+        elif hunk := read_hunk(line):
+            left = hunk.removed + hunk.added
+            if hunk.added:
+                found.setdefault(path, set()).update(range(hunk.first, hunk.first + hunk.added))
     return found
 
 
@@ -242,16 +257,13 @@ def verdict(outcome: dict, log: str) -> str:
     if re.search(r"signal: 9|SIGKILL|No space left on device", log):
         return "unknown"
     started = re.search(r"^running [1-9]\d* tests?$", log, re.MULTILINE)
-    match outcome["summary"]:
-        case "MissedMutant":
-            return "survived"
-        case "CaughtMutant" if started and "error: test failed, to rerun pass" in log:
-            return "killed"
-        case "Timeout" if started:
-            return "killed"
-        case "Unviable" if compile_error(log, outcome["scenario"]["Mutant"]["file"]):
-            return "unviable"
-    return "unknown"
+    claim, shown = {
+        "MissedMutant": ("survived", True),
+        "CaughtMutant": ("killed", started and "error: test failed, to rerun pass" in log),
+        "Timeout": ("killed", started),
+        "Unviable": ("unviable", compile_error(log, outcome["scenario"]["Mutant"]["file"])),
+    }.get(outcome["summary"], ("unknown", False))
+    return claim if shown else "unknown"
 
 
 def compile_error(log: str, path: str) -> bool:
@@ -272,13 +284,13 @@ def budget(mutants: int) -> int:
 # The tools
 
 
-def run(*command: str, cwd: Path = ROOT) -> str:
+def run(*command: str) -> str:
     """What the command prints. Its messages go to the log, and a failure ends the gate."""
-    return subprocess.run(command, cwd=cwd, check=True, stdout=subprocess.PIPE, text=True).stdout
+    return subprocess.run(command, cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True).stdout
 
 
-def read(path: str, root: Path = ROOT) -> list[str]:
-    return (root / path).read_text(encoding="utf-8").splitlines()
+def read(path: str, root: Path | None = None) -> list[str]:
+    return ((root or ROOT) / path).read_text(encoding="utf-8").splitlines()
 
 
 def sources(root: Path) -> list[str]:
@@ -440,10 +452,15 @@ def excuse(report: Report, found: list[tuple[str, int, str]]) -> list[str]:
     return problems
 
 
-def judge_mutation(report: Report, base: str, tests: dict[str, int]) -> None:
+def write_diff(base: str) -> Path:
     OUTPUT.mkdir(parents=True, exist_ok=True)
     diff = OUTPUT / "change.diff"
     diff.write_text(run("git", "diff", "--no-ext-diff", "--diff-filter=d", base, "--", *sources(ROOT)), encoding="utf-8")
+    return diff
+
+
+def judge_mutation(report: Report, base: str, tests: dict[str, int]) -> None:
+    diff = write_diff(base)
     listed = json.loads(run("cargo", "mutants", "--list", "--json", "--in-diff", str(diff), *package_arguments()) or "[]")
     if not listed:
         report.check("Mutation", [], "The changed lines have nothing to mutate.")
@@ -461,19 +478,26 @@ def judge_mutation(report: Report, base: str, tests: dict[str, int]) -> None:
     problems = [f"Control failed: {control}"] if control else []
     if not in_time:
         problems.append(f"The budget of {seconds} s ran out. Split the change, or make its tests faster")
-    if len(result.mutants) < len(listed):
-        problems.append(f"{len(listed) - len(result.mutants)} mutants have no result")
-    problems += [f"No clear verdict: {mutant.name}" for mutant in result.mutants if mutant.verdict == "unknown"]
+    problems += unclear(result.mutants, len(listed))
     survivors = [(mutant.path, mutant.line, f"Survived: {mutant.name}") for mutant in result.mutants if mutant.verdict == "survived"]
     report.check("Mutation", problems + excuse(report, survivors), "No mutant of a changed line may survive.")
+
+
+def unclear(mutants: list[Mutant], listed: int) -> list[str]:
+    missing = [f"{listed - len(mutants)} mutants have no result"] if len(mutants) < listed else []
+    return missing + [f"No clear verdict: {mutant.name}" for mutant in mutants if mutant.verdict == "unknown"]
+
+
+def lines_to_judge(base: str) -> Lines:
+    diff = run("git", "-c", "core.quotePath=false", "diff", "--no-ext-diff", "-U0", base, "--", "crates")
+    added = {path: lines - test_lines(read(path)) for path, lines in added_lines(diff.splitlines()).items() if in_scope(path)}
+    return {path: lines for path, lines in added.items() if lines}
 
 
 def judge(base: str, with_mutation: bool) -> int:
     report = Report()
     base = run("git", "merge-base", base, "HEAD").strip()
-    diff = run("git", "-c", "core.quotePath=false", "diff", "--no-ext-diff", "-U0", base, "--", "crates")
-    changed = {path: lines - test_lines(read(path)) for path, lines in added_lines(diff.splitlines()).items() if in_scope(path)}
-    changed = {path: lines for path, lines in changed.items() if lines}
+    changed = lines_to_judge(base)
     before = recorded(base)
 
     tests = measure_coverage()

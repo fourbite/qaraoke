@@ -1,6 +1,15 @@
-"""The decisions of the gate, without cargo, git or the network."""
+"""The decisions of the gate, and whole runs of it with a cargo that only plays its part."""
 
+import contextlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import gate
 
@@ -250,6 +259,211 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
         middle = gate.budget(100)
         self.assertGreater(middle, 5 * 60)
         self.assertLess(middle, gate.budget(101))
+
+    def test_a_mutant_without_a_result_is_noticed(self):
+        mutants = [gate.Mutant("a", "x.rs", 1, "killed"), gate.Mutant("b", "x.rs", 2, "unknown")]
+        self.assertEqual(gate.unclear(mutants, 2), ["No clear verdict: b"])
+        self.assertEqual(gate.unclear(mutants[:1], 3), ["2 mutants have no result"])
+
+
+# Plays `cargo llvm-cov` and `cargo mutants`. What it answers is in the file beside it.
+CARGO = """#!/usr/bin/env python3
+import json, pathlib, sys, time
+play = json.loads((pathlib.Path(__file__).parent / "play.json").read_text())
+arguments = sys.argv[1:]
+def after(name):
+    return pathlib.Path(arguments[arguments.index(name) + 1])
+if arguments[0] == "llvm-cov":
+    after("--output-path").write_text(play["lcov"])
+    print(play["tests"])
+    sys.exit(play.get("status", 0))
+if "--list" in arguments:
+    print(json.dumps([one["scenario"]["Mutant"] for one in play["outcomes"][1:]]))
+    sys.exit()
+folder = after("--output") / "mutants.out"
+folder.mkdir()
+for number, one in enumerate(play["outcomes"]):
+    one["log_path"] = f"{number}.log"
+    (folder / one["log_path"]).write_text(one["log"])
+(folder / "outcomes.json").write_text(json.dumps({"outcomes": play["outcomes"]}))
+time.sleep(play.get("sleep", 0))
+sys.exit(play.get("mutants_status", 0))
+"""
+
+KAR = "crates/qaraoke-song/src/kar.rs"
+OLD = """pub fn old(a: u8) -> u8 {
+    a
+}
+"""
+NEW = """
+pub fn new(a: u8) -> u8 {
+    let b = a + 1;
+    let c = b * 2;
+    c - a
+}
+"""
+
+
+class WholeRun(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve() / "repository"
+        self.bin = self.root.parent / "bin"
+        self.bin.mkdir()
+        (self.bin / "cargo").write_text(CARGO)
+        (self.bin / "cargo").chmod(0o755)
+        for name, value in {
+            "ROOT": self.root,
+            "OUTPUT": self.root / "target/quality",
+            "LCOV": self.root / "target/coverage/rust/lcov.info",
+        }.items():
+            patch = mock.patch.object(gate, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        path = f"{self.bin}:{os.environ['PATH']}"
+        patch = mock.patch.dict(os.environ, {"PATH": path, "GITHUB_STEP_SUMMARY": str(self.root.parent / "summary.md")})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+        (self.root / KAR).parent.mkdir(parents=True)
+        (self.root / ".gitignore").write_text("/target\n")
+        (self.root / KAR).write_text(OLD)
+        self.git("init", "-q")
+        self.commit()
+        (self.root / KAR).write_text(OLD + NEW)
+        self.play = {"tests": BASELINE_LOG, "lcov": self.lcov(1), "outcomes": [self.control(), self.mutant("CaughtMutant", KILLED_LOG)]}
+
+    def git(self, *arguments):
+        who = ["-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgSign=false"]
+        subprocess.run(["git", *who, *arguments], cwd=self.root, check=True)
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-qm", "before")
+
+    def lcov(self, hits):
+        lines = "".join(f"DA:{line},{1 if line < 4 else hits}\n" for line in range(1, 10) if line != 4)
+        return f"SF:{self.root / KAR}\n{lines}end_of_record\n"
+
+    def control(self):
+        return {"scenario": "Baseline", "summary": "Success", "log": BASELINE_LOG}
+
+    def mutant(self, summary, log):
+        return outcome(summary) | {"log": log}
+
+    def judge(self, with_mutation=True):
+        (self.bin / "play.json").write_text(json.dumps(self.play))
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            status = gate.judge("HEAD", with_mutation)
+        return status, printed.getvalue()
+
+    def test_good_code_passes(self):
+        status, printed = self.judge()
+        self.assertEqual(status, 0, printed)
+        self.assertIn("Mutants: 1, {'killed': 1}", printed)
+        self.assertIn("Control: the unchanged copy passes the same tests", printed)
+        self.assertIn("### Mutation: passed", (self.root.parent / "summary.md").read_text())
+
+    def test_mutation_waits_for_its_label(self):
+        status, printed = self.judge(with_mutation=False)
+        self.assertEqual(status, 0)
+        self.assertIn("Mutation: not run yet", printed)
+        self.assertFalse((self.root / "target/quality").exists())
+
+    def test_a_line_without_a_test_fails_and_stops_mutation(self):
+        self.play["lcov"] = self.lcov(0)
+        status, printed = self.judge()
+        self.assertEqual(status, 1)
+        self.assertIn(f"- No test runs {KAR}:6", printed)
+        self.assertIn("Mutation: not run, because", printed)
+
+    def test_tests_that_fail_end_the_gate(self):
+        self.play["status"] = 1
+        with self.assertRaises(SystemExit):
+            self.judge()
+
+    def test_a_survivor_fails_unless_the_code_says_why(self):
+        self.play["outcomes"][1] = self.mutant("MissedMutant", "")
+        status, printed = self.judge()
+        self.assertEqual(status, 1)
+        self.assertIn("- Survived: ", printed)
+
+        code = (self.root / KAR).read_text().replace("b * 2;", "b * 2; // untested: it sounds the same")
+        (self.root / KAR).write_text(code)
+        shutil.rmtree(self.root / "target/quality")
+        status, printed = self.judge()
+        self.assertEqual(status, 0, printed)
+        self.assertIn("Reason: it sounds the same", printed)
+
+    def test_a_control_that_ran_other_tests_fails(self):
+        self.play["outcomes"][0]["log"] = BASELINE_LOG.replace("12 passed", "11 passed")
+        status, printed = self.judge()
+        self.assertEqual(status, 1)
+        self.assertIn("- Control failed: 11 tests of qaraoke_song passed, and 12", printed)
+
+    def test_the_end_of_the_budget_fails_with_a_report(self):
+        self.play["sleep"] = 60
+        with mock.patch.object(gate, "budget", return_value=2):
+            status, printed = self.judge()
+        self.assertEqual(status, 1)
+        self.assertIn("- The budget of 2 s ran out", printed)
+        self.assertIn("{'killed': 1}", printed)
+
+    def test_a_tool_that_breaks_ends_the_gate(self):
+        self.play["mutants_status"] = 70
+        with self.assertRaises(SystemExit):
+            self.judge()
+
+    def test_code_without_mutants_passes(self):
+        del self.play["outcomes"][1]
+        status, printed = self.judge()
+        self.assertEqual(status, 0)
+        self.assertIn("nothing to mutate", printed)
+
+    def test_a_change_without_code_still_runs_the_tests(self):
+        (self.root / KAR).write_text(OLD)
+        self.play["lcov"] = f"SF:{self.root / KAR}\nDA:1,1\nDA:2,1\n"
+        status, printed = self.judge()
+        self.assertEqual(status, 0)
+        self.assertIn("100.0 % of the lines", printed)
+        self.assertIn("no code to mutate", printed)
+
+    def test_a_copy_of_a_function_fails(self):
+        body = "".join(f"    let v{n} = old(a) + other(v{n - 1}, {n});\n" for n in range(1, 8))
+        first = "pub fn first(a: u8) -> u8 {\n" + body + "    v7\n}\n"
+        (self.root / KAR).write_text(OLD + first)
+        self.commit()
+        (self.root / KAR).write_text(OLD + first + first.replace("first", "second"))
+        self.play["lcov"] = f"SF:{self.root / KAR}\n" + "".join(f"DA:{n},1\n" for n in range(1, 24))
+        status, printed = self.judge()
+        self.assertEqual(status, 1)
+        self.assertIn(f"- 1.0: `first` at {KAR}:4 and `second` at {KAR}:14", printed)
+
+    def test_the_recorded_numbers_hold_for_the_next_change(self):
+        folder = self.root / "target/mutants.out"
+        folder.mkdir(parents=True)
+        outcomes = [self.control(), self.mutant("CaughtMutant", KILLED_LOG), self.mutant("MissedMutant", "")]
+        for number, one in enumerate(outcomes):
+            one["log_path"] = f"{number}.log"
+            (folder / one["log_path"]).write_text(one["log"])
+        (folder / "outcomes.json").write_text(json.dumps({"outcomes": outcomes}))
+        (self.root / gate.BASELINE).parent.mkdir()
+        (self.bin / "play.json").write_text(json.dumps(self.play))
+        with contextlib.redirect_stdout(io.StringIO()):
+            gate.record([folder])
+        numbers = json.loads((self.root / gate.BASELINE).read_text())
+        self.assertEqual(numbers["coverage"], {"lines": 100.0, "uncovered": 0})
+        self.assertEqual(numbers["mutation"], {"score": 50.0, "killed": 1, "survived": 1, "unviable": 0})
+        self.assertEqual(numbers["tests"], 15)
+
+        # The same code with a test less.
+        self.commit()
+        self.play["lcov"] = self.lcov(0)
+        status, printed = self.judge()
+        self.assertEqual(status, 1)
+        self.assertIn("5 lines have no test, and 0 had none before", printed)
 
 
 if __name__ == "__main__":
