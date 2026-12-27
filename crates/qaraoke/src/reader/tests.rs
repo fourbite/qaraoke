@@ -133,7 +133,7 @@ fn takes_the_encoding_that_the_user_chose() {
         fs::write(folder.join(part), bytes).unwrap();
     }
     let titles = [None, Some("utf-8"), Some("windows-874"), Some("unknown")].map(|encoding| {
-        let title = read_song(&path, encoding).unwrap().title;
+        let title = read_song(&path, encoding).unwrap().0.title;
         assert_eq!(
             Reader::default().read(&path, encoding).unwrap().title,
             title

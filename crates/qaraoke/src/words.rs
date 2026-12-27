@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use qaraoke_library::{News, OpenError, ScanProgress};
+use qaraoke_song::Channel;
 
 use crate::{player::Trouble, reader};
 
@@ -29,6 +30,14 @@ pub const REMOVE: &str = "เอาออก";
 pub const SKIPPED: &str = "ไฟล์ที่ข้าม";
 pub const NOTHING_SKIPPED: &str = "ไม่มีไฟล์ที่ข้าม";
 
+pub const SONG_SETTINGS: &str = "เสียงนำและตัวอักษร";
+pub const CHOOSE: &str = "เลือก";
+pub const IN_USE: &str = "ใช้อยู่";
+pub const ENCODING: &str = "ตัวอักษร";
+pub const GUIDE: &str = "เสียงนำ";
+pub const GUIDE_ON_OFF: &str = "เปิดปิดเสียงนำ";
+pub const NOT_READ: &str = "อ่านเนื้อเพลงแบบนี้ไม่ได้ ใช้แบบเดิมต่อ";
+
 /// The name of a key that is pressed together with the main modifier of the system.
 macro_rules! with_command {
     ($key:literal) => {
@@ -49,6 +58,50 @@ pub const NEXT_KEY: &str = with_command!("Right");
 pub const MOVE_KEYS: &str = with_command!("Up/Down");
 pub const REMOVE_KEY: &str = with_command!("Backspace");
 pub const SKIPPED_KEY: &str = with_command!("E");
+pub const SONG_SETTINGS_KEY: &str = with_command!("I");
+
+/// The key of a song, in semitones from its own.
+pub fn key(semitones: i8) -> String {
+    match semitones {
+        0 => "คีย์ 0".to_owned(),
+        _ => format!("คีย์ {semitones:+}"),
+    }
+}
+
+pub fn speed(percent: u8) -> String {
+    format!("ความเร็ว {percent}%")
+}
+
+pub fn guide(is_on: bool) -> String {
+    let state = if is_on { "เปิด" } else { "ปิด" };
+    format!("{GUIDE} {state}")
+}
+
+/// There is nothing to turn off until the user picks a channel.
+pub fn no_guide() -> String {
+    format!("ไม่พบเสียงนำ กด {SONG_SETTINGS_KEY} เพื่อเลือกเอง")
+}
+
+pub fn channel(channel: Channel) -> String {
+    format!("ช่อง {}", channel.number())
+}
+
+/// The choice that leaves the channel to the guess.
+pub fn guessed_channel(guess: Option<Channel>) -> String {
+    let guess = guess.map_or("ไม่พบ".to_owned(), channel);
+    format!("{AUTOMATIC} ({guess})")
+}
+
+const AUTOMATIC: &str = "อัตโนมัติ";
+
+/// An encoding as the settings of a song have it.
+pub fn encoding(name: Option<&str>) -> &'static str {
+    match name {
+        None => AUTOMATIC,
+        Some("utf-8") => "UTF-8",
+        Some(_) => "Windows-874",
+    }
+}
 
 /// A place in a song, or the time until the new year, as `2:05`.
 pub fn time(time: Duration) -> String {
@@ -181,6 +234,8 @@ mod tests {
             trouble(Trouble::OutputLost).replace("Ctrl", "Cmd"),
             trouble(Trouble::NoOutput).replace("Ctrl", "Cmd"),
             failed(cut_off, Some("Moon")),
+            no_guide().replace("Ctrl", "Cmd"),
+            NOT_READ.to_owned(),
         ];
         let in_table: Vec<_> = table.split('`').skip(1).step_by(2).collect();
         assert_eq!(in_table, texts);

@@ -54,7 +54,11 @@ sequencer that comes with RustySynth has no key change, no seek and no lyrics.
   the SoundFont is loaded, and a note that could go higher is left out. Nobody can hear one that high.
 - **Guide melody** is a channel that can be silenced. The guess compares each channel's notes with
   the lyric times: one note at a time and starting where syllables start scores high. The user's
-  choice always wins.
+  choice always wins. The guess is made in the background, when the song is read, and again when its words
+  are read in another encoding, because the times can belong to other letters then.
+- **Settings of a song:** the app compares what the speaker has with what the library remembers, and sends
+  only the difference: before the first note, and after each change. A new song starts in its own key and
+  speed with every channel on, so nothing of the one before stays.
 
 ## Clock
 
@@ -67,7 +71,8 @@ without a jump.
 
 The stage asks for the next frame only while that place can still change: while the song plays, and
 after a pause until the last sound is heard. A new song is at its start until the callback has taken it,
-because the report before that is about the song it replaces.
+because the report before that is about the song it replaces. In the same way, a jump counts as done as soon
+as it is sent, so that a paused stage draws the new place and two quick presses go twice as far.
 
 A wireless speaker still plays old audio for a moment after a change of speed or a pause, so the
 report also holds the stretch of audio before the last change. After a jump, the new place shows at
@@ -118,6 +123,11 @@ it too. It says when a song starts and ends, and what comes next. The window dec
 
 What is new comes back in order, and the interface takes it in with `update`. When saving fails, for
 example on a full disk, the app goes on with what is in memory and says so.
+
+`Host` also changes what is remembered for the song that is on: first in the library, then in the player. An
+encoding is the exception. The song is read with it first, in the background, and it is kept only when
+that works. With a wrong one, the times of an NCN song do not fit its letters, and the next scan would take
+the song for a broken one.
 
 The picker takes in what is new at most ten times a second. Each time it puts the songs in order and
 searches again, which would hold up the keys if it happened for every song of a scan.

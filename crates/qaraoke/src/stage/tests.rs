@@ -461,3 +461,38 @@ fn a_song_without_words_shows_an_empty_stage() {
             .all(|pixel| pixel[..3] == [0x12, 0x0B, 0x0B])
     );
 }
+
+/// Also with the longest line there can be, which takes the most room.
+#[test]
+fn a_new_value_and_the_title_are_far_from_the_words() {
+    for window in [WINDOWS[0], WINDOWS[2]] {
+        let mut screen = Screen::with_title(window, "", vec![line(0, &"กี่ ".repeat(60))]);
+        let update = |screen: &mut Screen, act: fn(&mut Stage, &mut Context<Stage>)| {
+            let stage = |stage: &mut Stage, _: &mut Window, cx: &mut Context<Stage>| act(stage, cx);
+            screen.window.update(&mut *screen.cx, stage).unwrap();
+            screen.cx.run_until_parked();
+            screen.picture()
+        };
+        let plain = screen.picture_at(secs(6));
+        let first = plain.shapes().iter().map(|shape| shape.top).min().unwrap();
+        let words = |picture: &Picture| picture.pixels[first * picture.width..].to_vec();
+        let above = |picture: &Picture| {
+            let shapes = picture.shapes();
+            shapes.iter().filter(|shape| shape.bottom < first).count()
+        };
+        let shown = update(&mut screen, |stage, cx| stage.show_value("+12".into(), cx));
+        assert_eq!(above(&shown), 3);
+        assert!(words(&shown) == words(&plain));
+
+        // The title has the most lines with an artist and the key for more.
+        let plain = screen.picture_at(secs(1));
+        let shown = update(&mut screen, |stage, cx| {
+            stage.value = None;
+            (stage.title, stage.artist) = ("oo".into(), Some("oo".into()));
+            stage.hint = Some(("oo", "oo"));
+            cx.notify();
+        });
+        assert_eq!(above(&shown), 8);
+        assert!(words(&shown) == words(&plain));
+    }
+}

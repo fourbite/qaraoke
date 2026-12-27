@@ -7,12 +7,14 @@ use std::{
 };
 
 use gpui::{AppContext, Context, Entity, EventEmitter, Subscription, Task};
-use qaraoke_library::{Library, News, OpenError, Queue, QueueEntry, ScanProgress, Song};
-use qaraoke_song::Problem;
+use qaraoke_library::{
+    Library, News, OpenError, Queue, QueueEntry, ScanProgress, Song, SongSettings,
+};
+use qaraoke_song::{Problem, SongError};
 
 use crate::{
     player::{Player, PlayerEvent, Trouble},
-    reader::Reader,
+    reader::{self, Melody, Reader},
 };
 
 /// The shortest time between two looks at what a scan found. Thousands of songs come one by one, and
@@ -28,6 +30,8 @@ pub struct Host {
     opening: Option<Opening>,
     /// Entries that could not be reached since the last song started. They keep their places.
     tried: Vec<u64>,
+    /// Reads the words of a song in the encoding that was chosen last.
+    reading_words: Option<Task<()>>,
     _library_news: Task<()>,
     _subscriptions: [Subscription; 2],
 }
@@ -56,6 +60,10 @@ pub enum HostEvent {
         trouble: Trouble,
         title: Option<String>,
     },
+    /// The song that is on has its words in another encoding now.
+    WordsChanged,
+    /// A song cannot be read in the encoding that was chosen, so it keeps the one it had.
+    WordsNotRead,
 }
 
 impl EventEmitter<HostEvent> for Host {}
@@ -77,6 +85,7 @@ impl Host {
             on: None,
             opening: None,
             tried: Vec::new(),
+            reading_words: None,
             _library_news: Self::open_library(data_folder, cx),
             _subscriptions: subscriptions,
         }
@@ -248,6 +257,109 @@ impl Host {
     }
 }
 
+type ReadSong = Result<(qaraoke_song::Song, Melody), SongError>;
+
+/// What is remembered for the song that is on.
+impl Host {
+    fn path_on(&self) -> Option<&PathBuf> {
+        self.on?;
+        let first = self.library()?.queue().entries().first();
+        first.map(|entry| &entry.path)
+    }
+
+    /// `None` when no song is on.
+    pub fn song_settings(&self) -> Option<SongSettings> {
+        Some(self.library()?.song_settings(self.path_on()?))
+    }
+
+    /// Changes how the song that is on is played, now and the next time. Gives what it has then, or
+    /// `None` when no song is on. The encoding has [`Host::choose_encoding`].
+    pub fn change_song(
+        &mut self,
+        change: impl FnOnce(&mut SongSettings),
+        cx: &mut Context<Self>,
+    ) -> Option<SongSettings> {
+        let path = self.path_on()?.clone();
+        self.change_settings(&path, change, cx)
+    }
+
+    fn change_settings(
+        &mut self,
+        path: &Path,
+        change: impl FnOnce(&mut SongSettings),
+        cx: &mut Context<Self>,
+    ) -> Option<SongSettings> {
+        let is_on = self.path_on().is_some_and(|on| on == path);
+        let is_next = self.is_on_its_way(path);
+        let library = self.library_mut()?;
+        let before = library.song_settings(path);
+        let mut settings = before.clone();
+        change(&mut settings);
+        if settings != before {
+            library.set_song_settings(path, settings.clone());
+        }
+        self.player.update(cx, |player, cx| {
+            if is_on {
+                player.tune(&settings, cx);
+            }
+            if is_next && settings.encoding != before.encoding {
+                player.sing(path, settings.clone(), cx);
+            } else if is_next {
+                player.prepare(settings.clone());
+            }
+        });
+        cx.notify();
+        Some(settings)
+    }
+
+    /// Reads the words of the song that is on in another encoding, or in the one that fits when it is
+    /// `None`. It is kept only when that works: with the wrong one, the times of a song may not fit
+    /// its letters, and the library would take the song for a broken one.
+    pub fn choose_encoding(&mut self, encoding: Option<&'static str>, cx: &mut Context<Self>) {
+        // What was chosen before does not come after this.
+        self.reading_words = None;
+        let Some(settings) = self.song_settings() else {
+            return;
+        };
+        if settings.encoding.as_deref() == encoding {
+            return;
+        }
+        let Some(path) = self.path_on().cloned() else {
+            return;
+        };
+        let file = path.clone();
+        let song = cx.background_spawn(async move { reader::read_song(&file, encoding) });
+        self.reading_words = Some(cx.spawn(async move |this, cx| {
+            let song = song.await;
+            let _ = this.update(cx, |this, cx| this.words_read(&path, encoding, song, cx));
+        }));
+    }
+
+    /// Another song may be on by now. Then this one has its words the next time.
+    fn words_read(
+        &mut self,
+        path: &Path,
+        encoding: Option<&str>,
+        song: ReadSong,
+        cx: &mut Context<Self>,
+    ) {
+        let Ok((song, melody)) = song else {
+            cx.emit(HostEvent::WordsNotRead);
+            return;
+        };
+        let is_on = self.path_on().is_some_and(|on| on == path);
+        if is_on {
+            self.player
+                .update(cx, |player, cx| player.set_words(song, melody, cx));
+        }
+        let encoding = encoding.map(str::to_owned);
+        self.change_settings(path, |settings| settings.encoding = encoding, cx);
+        if is_on {
+            cx.emit(HostEvent::WordsChanged);
+        }
+    }
+}
+
 /// What is sung.
 impl Host {
     /// Sings a song that is not in the queue. The one that is on goes on until this one is read.
@@ -292,9 +404,9 @@ impl Host {
         let Some(library) = self.library().filter(|_| !self.is_on_its_way(&path)) else {
             return;
         };
-        let encoding = library.song_settings(&path).encoding;
+        let settings = library.song_settings(&path);
         self.player
-            .update(cx, |player, cx| player.sing(&path, encoding, cx));
+            .update(cx, |player, cx| player.sing(&path, settings, cx));
         self.opening = Some(Opening {
             path,
             entry,
