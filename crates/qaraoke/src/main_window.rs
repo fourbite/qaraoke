@@ -204,6 +204,8 @@ pub struct Start {
     pub data_folder: PathBuf,
     /// Another SoundFont than last time.
     pub sound_font: Option<PathBuf>,
+    /// The one inside the app, when it runs from a bundle.
+    pub bundled_sound_font: Option<PathBuf>,
     pub open_speaker: OpenSpeaker,
 }
 

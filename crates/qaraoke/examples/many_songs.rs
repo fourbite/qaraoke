@@ -91,6 +91,7 @@ fn show(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
     let start = Start {
         data_folder: data,
         sound_font: None,
+        bundled_sound_font: None,
         open_speaker: Arc::new(|_| Err(OutputError::NoDevice)),
     };
     let (frames, folder) = (Rc::default(), folder.to_owned());

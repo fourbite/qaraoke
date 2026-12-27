@@ -57,6 +57,8 @@ pub fn open_default_speaker(sound_font: &SoundFont) -> Result<Speaker, OutputErr
 pub enum Trouble {
     NoSoundFont,
     BadSoundFont,
+    /// The SoundFont inside the app is missing or damaged.
+    BadBundle,
     NoOutput,
     OutputLost,
     /// The song cannot be read.

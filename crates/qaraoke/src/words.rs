@@ -159,6 +159,9 @@ pub fn trouble(trouble: Trouble) -> String {
             "ยังไม่มีไฟล์เสียงเครื่องดนตรี เปิด Qaraoke ด้วย --sound-font ตามด้วยไฟล์ .sf2".to_owned()
         }
         Trouble::BadSoundFont => "เปิดไฟล์เสียงเครื่องดนตรีไม่ได้ ลองใช้ไฟล์ .sf2 อื่น".to_owned(),
+        Trouble::BadBundle => {
+            "ไฟล์เสียงเครื่องดนตรีในแอปหายหรือเสียหาย ลง Qaraoke ใหม่แล้วเปิดอีกครั้ง".to_owned()
+        }
         Trouble::NoOutput => format!("เปิดลำโพงไม่ได้ ตรวจการเชื่อมต่อแล้วกด {NEXT_KEY}"),
         Trouble::OutputLost => format!("ลำโพงหลุดการเชื่อมต่อ กด {NEXT_KEY} เพื่อร้องเพลงนี้อีกครั้ง"),
         Trouble::Song(problem) => format!("เปิดเพลงนี้ไม่ได้ {}", reason(reader::reason(problem))),
@@ -233,6 +236,7 @@ mod tests {
             opening("Moon"),
             trouble(Trouble::OutputLost).replace("Ctrl", "Cmd"),
             trouble(Trouble::NoOutput).replace("Ctrl", "Cmd"),
+            trouble(Trouble::BadBundle),
             failed(cut_off, Some("Moon")),
             no_guide().replace("Ctrl", "Cmd"),
             NOT_READ.to_owned(),
