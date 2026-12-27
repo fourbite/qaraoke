@@ -1,0 +1,146 @@
+//! What the lists of the picker have in common: a selection that is always in sight, and their rows.
+
+use gpui::{
+    AnyElement, ClickEvent, Context, Div, Pixels, Rgba, ScrollStrategy, Stateful,
+    UniformListScrollHandle, div, prelude::*, relative, uniform_list,
+};
+
+use super::Picker;
+use crate::theme;
+
+/// The selected place of a list.
+#[derive(Default)]
+pub struct Selection {
+    place: usize,
+    scroll: UniformListScrollHandle,
+}
+
+impl Selection {
+    pub fn place(&self) -> usize {
+        self.place
+    }
+
+    pub fn select(&mut self, place: usize) {
+        self.place = place;
+        self.show(place);
+    }
+
+    /// Brings a row into sight without selecting it.
+    pub fn show(&self, place: usize) {
+        self.scroll.scroll_to_item(place, ScrollStrategy::Nearest);
+    }
+
+    /// Moves by some places, down when positive, and stops at both ends of a list this long.
+    pub fn move_by(&mut self, by: isize, length: usize) {
+        self.select(self.place.saturating_add_signed(by).min(last(length)));
+    }
+
+    /// The list is another one now. The selection goes with its row, or stays where it is when that
+    /// row is gone. It does not scroll when nothing moved, because someone may be looking around.
+    pub fn follow(&mut self, row: Option<usize>, length: usize) {
+        let place = row.unwrap_or(self.place.min(last(length)));
+        if place != self.place {
+            self.select(place);
+        }
+    }
+
+    /// The list on the screen. Only the rows in sight are made, however long it is.
+    pub fn render(
+        &self,
+        name: &'static str,
+        length: usize,
+        cx: &Context<Picker>,
+        row: impl Fn(&Picker, usize, &Context<Picker>) -> Stateful<Div> + 'static,
+    ) -> AnyElement {
+        let rows = cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+            range
+                .map(|place| row(this, place, cx).debug_selector(|| format!("{name} {place}")))
+                .collect::<Vec<_>>()
+        });
+        uniform_list(name, length, rows)
+            .track_scroll(&self.scroll)
+            .size_full()
+            .into_any_element()
+    }
+}
+
+fn last(length: usize) -> usize {
+    length.saturating_sub(1)
+}
+
+/// How a row stands out.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    /// The keys act on it.
+    Selected,
+    /// Its list is not the one that has the keys, and comes back to it.
+    Marked,
+    Plain,
+}
+
+impl Look {
+    pub fn new(is_selected: bool, has_keys: bool) -> Self {
+        match (is_selected, has_keys) {
+            (true, true) => Self::Selected,
+            (true, false) => Self::Marked,
+            (false, _) => Self::Plain,
+        }
+    }
+
+    /// The colour of a text that has another one on a plain row.
+    pub fn color(self, plain: Rgba) -> Rgba {
+        match self {
+            Self::Selected => theme::background(),
+            Self::Marked | Self::Plain => plain,
+        }
+    }
+}
+
+/// An empty row. One click selects it, and the second one of a double click does more.
+pub fn row(
+    place: usize,
+    look: Look,
+    text_size: Pixels,
+    cx: &Context<Picker>,
+    click: impl Fn(&mut Picker, usize, &mut Context<Picker>) + 'static,
+    double_click: impl Fn(&mut Picker, &mut Context<Picker>) + 'static,
+) -> Stateful<Div> {
+    div()
+        .id(place)
+        .w_full()
+        .flex()
+        .gap(text_size)
+        .px(text_size)
+        .py(text_size / 4.)
+        .when(look == Look::Selected, |row| row.bg(theme::accent()))
+        .when(look == Look::Marked, |row| row.bg(theme::surface()))
+        .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+            // The rows can move between two clicks. The second one is for the row that the first one
+            // selected, which may be somewhere else by now.
+            if event.click_count() == 2 {
+                double_click(this, cx);
+            } else {
+                click(this, place, cx);
+            }
+        }))
+}
+
+/// The wide text at the start of a row.
+pub fn wide(text: String, color: Rgba) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .text_color(color)
+        .child(text)
+}
+
+/// The text behind it, as wide as this part of the row.
+pub fn narrow(text: String, part: f32, color: Rgba) -> Div {
+    div()
+        .flex_none()
+        .w(relative(part))
+        .truncate()
+        .text_color(color)
+        .child(text)
+}

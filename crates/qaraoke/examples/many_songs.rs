@@ -1,16 +1,30 @@
 //! Makes a library of made-up songs in a temporary folder and measures how it behaves with it.
 //!
-//! `cargo run --release -p qaraoke --example many_songs`, with `-- 1000` for another number of songs.
+//! `cargo run --release -p qaraoke --example many_songs`, with `-- 1000` for another number of songs,
+//! and with `-- 10000 window` to see them. Keys are then held down in the window while the first scan
+//! runs and after it, and the times of the frames are printed.
+
+mod common;
 
 use std::{
+    cell::RefCell,
     error::Error,
     fs, io,
     path::{Path, PathBuf},
-    sync::mpsc::{self, Receiver},
+    rc::Rc,
+    sync::{
+        Arc,
+        mpsc::{self, Receiver},
+    },
     time::{Duration, Instant},
 };
 
-use qaraoke::reader::Reader;
+use gpui::{AppContext, Keystroke, QuitMode, Window};
+use qaraoke::{
+    main_window::{self, MainWindow, Start},
+    reader::Reader,
+};
+use qaraoke_engine::OutputError;
 use qaraoke_library::{Library, News};
 
 /// Notes in one song, about as many as in a real one.
@@ -19,8 +33,13 @@ const NOTES: usize = 3000;
 fn main() -> Result<(), Box<dyn Error>> {
     let count = std::env::args().nth(1).map_or(Ok(10_000), |n| n.parse())?;
     let folder = std::env::temp_dir().join(format!("qaraoke-many-songs-{}", std::process::id()));
-    let result = measure(&folder, count);
-    fs::remove_dir_all(&folder)?;
+    let result = match std::env::args().nth(2).as_deref() {
+        Some("window") => show(&folder, count),
+        _ => measure(&folder, count),
+    };
+    if folder.exists() {
+        fs::remove_dir_all(&folder)?;
+    }
     result
 }
 
@@ -58,6 +77,56 @@ fn measure(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
     });
     report("a search takes", searches.to_vec());
     Ok(())
+}
+
+/// How long the keys are held down in the window.
+const HOLD: Duration = Duration::from_secs(15);
+
+fn show(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
+    let (songs, data) = (folder.join("songs"), folder.join("data"));
+    write_files(&songs, count, "kar", &made_up_song())?;
+    // Closed at once, so that the first scan is left for the window.
+    Library::open(&data, Reader::default(), || {})?.add_folder(&songs);
+
+    let start = Start {
+        data_folder: data,
+        sound_font: None,
+        open_speaker: Arc::new(|_| Err(OutputError::NoDevice)),
+    };
+    let (frames, folder) = (Rc::default(), folder.to_owned());
+    gpui_platform::application()
+        .with_quit_mode(QuitMode::LastWindowClosed)
+        .run(move |cx| {
+            let window = main_window::open(cx, move |window, cx| {
+                hold_keys(frames, folder, window);
+                cx.new(|cx| MainWindow::new(start, window, cx))
+            });
+            cx.spawn(async move |_| window.await.expect("the window opens"))
+                .detach();
+            cx.activate(true);
+        });
+    Ok(())
+}
+
+/// Presses a key in every frame: down through the songs, and now and then a letter or Esc.
+fn hold_keys(frames: Rc<RefCell<Vec<Instant>>>, folder: PathBuf, window: &Window) {
+    window.on_next_frame(move |window, cx| {
+        let count = frames.borrow().len();
+        frames.borrow_mut().push(Instant::now());
+        if frames.borrow()[0].elapsed() > HOLD {
+            common::report_frames(&frames.borrow());
+            // The app ends the process on some systems, so nothing after it can clean up.
+            let _ = fs::remove_dir_all(&folder);
+            return cx.quit();
+        }
+        let key = match count % 60 {
+            20 => "9",
+            40 => "escape",
+            _ => "down",
+        };
+        window.dispatch_keystroke(Keystroke::parse(key).expect("a key"), cx);
+        hold_keys(frames, folder, window);
+    });
 }
 
 #[derive(Default)]

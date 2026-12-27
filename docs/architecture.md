@@ -112,6 +112,10 @@ waits for a disk. Two threads work behind it:
   read, and a long scan does not hold up saving the queue. What the user does is saved before what a scan
   has found, because only the scan can be done again.
 
+The app has one `Host` around the library and the player. It is neither in the library, which knows
+nothing about sound, nor in the picker, because the stage, the settings and the break between songs need
+it too. It says when a song starts and ends, and what comes next. The window decides what to show.
+
 What is new comes back in order, and the interface takes it in with `update`. When saving fails, for
 example on a full disk, the app goes on with what is in memory and says so.
 
@@ -148,7 +152,10 @@ rebuilt from the folders, and what the user chose for a song waits until it come
 - Settings cannot be rebuilt, so a damaged database is moved aside with its log, never deleted. The app
   hears its new name. Damaged means that SQLite says so, or that a table or column is missing. Every
   other error, such as a database that is in use or comes from a newer version, leaves it where it is.
-- The first entry of the queue is the song on the stage. That makes it first after a crash.
+- The first entry of the queue is the song on the stage. That makes it first after a crash. A song goes
+  there when it has started and not when it was chosen, so one that does not open changes nothing.
+- When the next song does not open, the one behind it is tried. A broken song leaves the queue. One that
+  cannot be reached keeps its place.
 
 ## Log and problem files
 

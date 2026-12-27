@@ -51,11 +51,19 @@ Dark only in 0.1. Colours are tokens in one file.
 +--------------------------------------------------------------+
 ```
 
-![The picker while a song goes on, before it has a queue](images/picker.png)
+![The picker while a song goes on and others wait](images/picker.png)
 
 The cursor is always in the search box. After a song was chosen, the next letter starts a new search,
 also on the stage. While a song plays, its name and progress stay in a bar at
-the bottom.
+the bottom, and the queue has only the songs that wait.
+
+When nobody sings and nobody waits, Enter sings the song at once, and the hint at the bottom says so.
+A song that somebody chose to sing now opens the stage. The next song of the queue does not take the
+picker away from someone who is there.
+
+Cmd + E shows the files that were skipped, each with its reason, in the place of the songs.
+
+![The files that were skipped](images/skipped.png)
 
 ### Stage
 
@@ -107,25 +115,30 @@ Ctrl takes the place of Cmd.
 | Up, Down | Move in the list | Key up, key down |
 | Left, Right | Move in the text | Back, forward 5 seconds |
 | Shift + Left, Right | Select text | Slower, faster by 5% |
-| Enter | Add to the queue | Start or go on |
+| Enter | Add to the queue, or sing now when nobody sings or waits. In the queue: sing now | Start or go on |
 | Cmd + Enter | Sing now | |
 | Space | A space in the search | Pause, go on |
 | Tab | Between songs and queue | Guide melody on, off |
-| Cmd + Right | Next song | Next song |
-| Cmd + Backspace | Remove from the queue | |
+| Cmd + Right | Next song, or the first of the queue when nobody sings | Next song |
+| Cmd + Up, Down | In the queue: move the song | |
+| Cmd + Backspace | In the queue: remove the song | |
+| Cmd + E | Skipped files, and back | |
 | Cmd + O | Add a folder | |
 | Esc | Clear the search, then go to the stage | Back to the picker; the song goes on |
-| Cmd + Ctrl + F | Full screen | Full screen |
+| Cmd + Ctrl + F, on Windows F11 | Full screen | Full screen |
 | Cmd + , | Settings | Settings |
 
 ## Words
 
-Thai, friendly and short, without exclamation marks except at midnight.
+Thai, friendly and short, without exclamation marks except at midnight. These are the texts on macOS;
+a key has its name on the system.
 
 | Moment | Text |
 |---|---|
-| Empty library | `ยังไม่มีเพลง เพิ่มโฟลเดอร์เพลงของคุณ หรือลองร้องเพลงตัวอย่าง` |
+| Empty library | `ยังไม่มีเพลง เพิ่มโฟลเดอร์เพลงของคุณ` |
 | Nothing found | `ไม่พบเพลงนี้ ลองพิมพ์ชื่อนักร้องหรือบางส่วนของชื่อเพลง` |
 | Scan finished | `เพิ่มแล้ว 320 เพลง ข้าม 4 ไฟล์` |
-| Output lost | `ลำโพงหลุดการเชื่อมต่อ หยุดเพลงไว้ให้แล้ว` |
-| Bad song | `เปิดเพลงนี้ไม่ได้ ไฟล์เนื้อเพลงไม่ครบ` |
+| Song opens | `กำลังเปิด Moon` |
+| Output lost | `ลำโพงหลุดการเชื่อมต่อ กด Cmd+Right เพื่อร้องเพลงนี้อีกครั้ง` |
+| No output | `เปิดลำโพงไม่ได้ ตรวจการเชื่อมต่อแล้วกด Cmd+Right` |
+| Bad song | `Moon: เปิดเพลงนี้ไม่ได้ ไฟล์เนื้อเพลงไม่ครบ` |

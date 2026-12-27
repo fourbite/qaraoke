@@ -8,7 +8,7 @@ use std::{
 
 use gpui::{AppContext, Context, EventEmitter, Task};
 use qaraoke_engine::{Busy, Command, Controls, Output, OutputError, SoundFont};
-use qaraoke_song::{LyricLine, Song};
+use qaraoke_song::{LyricLine, Problem, Song};
 
 use crate::reader;
 
@@ -55,8 +55,8 @@ pub enum Trouble {
     BadSoundFont,
     NoOutput,
     OutputLost,
-    /// The song cannot be read, with the code of the reason.
-    Song(&'static str),
+    /// The song cannot be read.
+    Song(Problem),
 }
 
 pub enum PlayerEvent {
@@ -64,8 +64,10 @@ pub enum PlayerEvent {
     SoundFontOpened(PathBuf),
     /// A song has started. It is the one that [`Player::song`] gives.
     Started,
-    /// The song is over.
+    /// The song is over, or was ended by the user.
     Ended,
+    /// The speaker of the song is gone. Another one opens for the song that was asked for last.
+    CutOff,
     /// What was asked for last did not work. A song from before may still be on.
     Failed(Trouble),
 }
@@ -125,7 +127,7 @@ impl Player {
 
     /// Opens a SoundFont, and the speaker with it.
     pub fn use_sound_font(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.sound = Sound::Opening;
+        self.set_sound(Sound::Opening, cx);
         let file = path.clone();
         let read = cx.background_spawn(async move { SoundFont::open(&file).ok() });
         self.opening = Some(cx.spawn(async move |this, cx| {
@@ -142,14 +144,14 @@ impl Player {
 
     fn open_speaker(&mut self, sound_font: SoundFont, cx: &mut Context<Self>) {
         self.sound_font = Some(sound_font.clone());
-        self.sound = Sound::Opening;
+        self.set_sound(Sound::Opening, cx);
         let open = self.open_speaker.clone();
         let opened = cx.background_spawn(async move { open(&sound_font) });
         self.opening = Some(cx.spawn(async move |this, cx| {
             let speaker = opened.await;
             let _ = this.update(cx, |this, cx| match speaker {
                 Ok(speaker) => {
-                    this.sound = Sound::Ready(speaker);
+                    this.set_sound(Sound::Ready(speaker), cx);
                     this.start_next(cx);
                     cx.notify();
                 }
@@ -158,10 +160,19 @@ impl Player {
         }));
     }
 
+    /// Letting go of a device takes about 50 ms, and nobody knows how long for one that is lost. So the
+    /// old speaker goes in the background.
+    fn set_sound(&mut self, sound: Sound, cx: &Context<Self>) {
+        let old = std::mem::replace(&mut self.sound, sound);
+        if let Sound::Ready(speaker) = old {
+            cx.background_spawn(async move { drop(speaker) }).detach();
+        }
+    }
+
     /// Nothing can be heard any more, so no song is on.
     fn fail(&mut self, trouble: Trouble, cx: &mut Context<Self>) {
-        self.sound = Sound::Missing(trouble);
-        self.next = None;
+        self.set_sound(Sound::Missing(trouble), cx);
+        self.cancel();
         self.song = None;
         cx.emit(PlayerEvent::Failed(trouble));
         cx.notify();
@@ -178,7 +189,7 @@ impl Player {
     /// Reads a song and starts it. The one before goes on until then, and also when this one cannot
     /// be read.
     pub fn sing(&mut self, path: &Path, encoding: Option<String>, cx: &mut Context<Self>) {
-        self.next = None;
+        self.cancel();
         let path = path.to_owned();
         let song =
             cx.background_spawn(async move { reader::read_song(&path, encoding.as_deref()) });
@@ -190,11 +201,15 @@ impl Player {
                     this.start_next(cx);
                 }
                 Err(error) => {
-                    let trouble = Trouble::Song(reader::reason(error.problem));
-                    cx.emit(PlayerEvent::Failed(trouble));
+                    cx.emit(PlayerEvent::Failed(Trouble::Song(error.problem)));
                 }
             });
         }));
+    }
+
+    /// Forgets the song that was asked for, unless it has started.
+    pub fn cancel(&mut self) {
+        (self.reading, self.next) = (None, None);
     }
 
     fn start_next(&mut self, cx: &mut Context<Self>) {
@@ -216,7 +231,9 @@ impl Player {
     fn open_speaker_again(&mut self, cx: &mut Context<Self>) {
         match self.sound_font.clone() {
             Some(sound_font) => {
-                self.song = None;
+                if self.song.take().is_some() {
+                    cx.emit(PlayerEvent::CutOff);
+                }
                 self.open_speaker(sound_font, cx);
             }
             None => self.fail(self.trouble().unwrap_or(Trouble::NoSoundFont), cx),
@@ -269,11 +286,31 @@ impl Player {
     }
 
     pub fn toggle_pause(&mut self, cx: &mut Context<Self>) {
-        if !self.is_playing() {
+        if self.is_playing() {
+            self.pause(cx);
+        } else {
             self.play(cx);
-        } else if self.send(Command::Pause, cx) {
+        }
+    }
+
+    /// Holds the song until [`Player::play`].
+    pub fn pause(&mut self, cx: &mut Context<Self>) {
+        if self.is_playing() && self.send(Command::Pause, cx) {
             self.set_playing(false, cx);
         }
+    }
+
+    /// Ends the song that is on.
+    pub fn stop(&mut self, cx: &mut Context<Self>) {
+        if self.song.is_some() && self.send(Command::Stop, cx) {
+            self.end(cx);
+        }
+    }
+
+    fn end(&mut self, cx: &mut Context<Self>) {
+        self.song = None;
+        cx.emit(PlayerEvent::Ended);
+        cx.notify();
     }
 
     fn set_playing(&mut self, is_playing: bool, cx: &mut Context<Self>) {
@@ -322,8 +359,7 @@ impl Player {
             .as_ref()
             .is_some_and(|song| position >= song.length)
         {
-            self.song = None;
-            cx.emit(PlayerEvent::Ended);
+            self.end(cx);
         }
         cx.notify();
         self.place()
