@@ -15,9 +15,11 @@ workspace = true
 async-channel.workspace = true
 gpui.workspace = true
 gpui_platform = { workspace = true, features = ["font-kit"] }
+jiff.workspace = true
 qaraoke-engine.workspace = true
 qaraoke-library.workspace = true
 qaraoke-song.workspace = true
+skrifa.workspace = true
 unicode-segmentation.workspace = true
 
 [dev-dependencies]

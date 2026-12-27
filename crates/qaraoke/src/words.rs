@@ -8,6 +8,9 @@ use crate::{player::Trouble, reader};
 
 pub const APP_NAME: &str = "Qaraoke";
 
+/// The greeting at midnight, above the year.
+pub const HAPPY_NEW_YEAR: &str = "สวัสดีปีใหม่";
+
 pub const SEARCH: &str = "พิมพ์ชื่อเพลง นักร้อง หรือรหัสเพลง";
 pub const NOTHING_FOUND: &str = "ไม่พบเพลงนี้ ลองพิมพ์ชื่อนักร้องหรือบางส่วนของชื่อเพลง";
 pub const NO_SONGS: &str = "ยังไม่มีเพลง เพิ่มโฟลเดอร์เพลงของคุณ";
@@ -47,7 +50,7 @@ pub const MOVE_KEYS: &str = with_command!("Up/Down");
 pub const REMOVE_KEY: &str = with_command!("Backspace");
 pub const SKIPPED_KEY: &str = with_command!("E");
 
-/// A place in a song, as `2:05`.
+/// A place in a song, or the time until the new year, as `2:05`.
 pub fn time(time: Duration) -> String {
     let seconds = time.as_secs();
     format!("{}:{:02}", seconds / 60, seconds % 60)

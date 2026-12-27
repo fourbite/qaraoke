@@ -77,3 +77,23 @@ it, in `off_screen.rs`, and the other tests run as before.
 People who use the app cannot meet this. A release build does not contain the call, and the app draws
 all its windows on one thread, also when the countdown gets a second one. GPUI has no report of it yet.
 When a later commit has a fix, the turns can go.
+
+## 9. The last ten numbers are shapes, not text
+
+2026-12-27. On Windows, a number that filled a large window did not show at all. GPUI asks DirectWrite
+for the bounds of each glyph, and for a very large one DirectWrite gives empty bounds and no error, so
+GPUI draws nothing. Measured on a GitHub runner with Windows Server 2022 and our font, in pixels of the
+screen:
+
+| Digit | Largest text size that was drawn | Smallest that was not |
+|---|---|---|
+| 0 and 5 | 1080 (512 x 794) | 1400 |
+| 1 | 1600 (426 x 1143) | 1800 |
+
+So the limit seems to be the area, near half a million pixels, and not the width or height. In the
+countdown it starts with the 0 and the 5 in a window of 960 x 1400, and with all three in one of
+1920 x 1080, both at a scale of 2.
+
+`countdown/number.rs` takes the outlines from the bundled font with `skrifa`, which GPUI already brings,
+and GPUI fills them as a path. A path has no such limit and stays sharp at every size. All other
+text is far smaller than the limit and stays text. The tests draw up to 3840 x 2160 at a scale of 2.
