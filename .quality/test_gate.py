@@ -116,6 +116,13 @@ class Coverage(unittest.TestCase):
         self.assertEqual(gate.uncovered({"crates/x.rs": {3, 4, 9}}, hits), [("crates/x.rs", 3)])
 
 
+    def test_a_test_that_goes_away_is_noticed(self):
+        self.assertEqual(len(gate.coverage_drop(8, 7, 0)), 1)
+        self.assertEqual(gate.coverage_drop(8, 7, 1), [])
+        self.assertEqual(gate.coverage_drop(6, 7, 0), [])
+        self.assertEqual(gate.coverage_drop(8, None, 0), [])
+
+
 def scored(name, crap, first=1, last=9):
     return gate.Function("crates/x.rs", name, first, last, crap)
 
