@@ -1,41 +1,62 @@
-//! The screen for finding a song.
+//! The screen for finding a song, with the queue beside it.
+
+mod rows;
 
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
 };
 
 use gpui::{
-    App, AppContext, ClickEvent, Context, Entity, EventEmitter, PathPromptOptions, Pixels, Render,
-    ScrollStrategy, Subscription, Task, UniformListScrollHandle, Window, div, prelude::*, px,
-    relative, uniform_list,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, PathPromptOptions, Pixels, Render,
+    Subscription, Window, div, prelude::*, px, relative,
 };
-use qaraoke_library::{Library, News, OpenError, Song};
+use qaraoke_library::{News, Song};
 
 use crate::{
+    host::{Host, HostEvent},
     player::{Player, SongOn},
-    reader::Reader,
     search_box::{Edited, SearchBox},
     theme, words,
 };
+use rows::{Look, Selection, narrow, row, wide};
 
-/// The shortest time between two looks at what a scan found. Thousands of songs come one by one, and
-/// putting them in order for each would leave no time for the keys.
-const NEWS_PAUSE: Duration = Duration::from_millis(100);
+/// The part of the window that the queue takes.
+const QUEUE_WIDTH: f32 = 0.32;
 
 pub struct Picker {
-    library: Option<Library>,
+    host: Entity<Host>,
     search: Entity<SearchBox>,
     player: Entity<Player>,
+    /// The list that the keys act on.
+    list: List,
     results: Vec<Arc<Song>>,
-    selected: usize,
-    list: UniformListScrollHandle,
+    selected: Selection,
+    /// The entry that is selected in the queue, which stays when others come and go.
+    queued: Option<u64>,
+    in_queue: Selection,
+    skipped: Vec<Skipped>,
+    in_skipped: Selection,
     notice: Option<Notice>,
     /// A folder was added and its scan has not ended.
     is_adding: bool,
-    _library_news: Task<()>,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum List {
+    Songs,
+    Queue,
+    /// In the place of the songs.
+    Skipped,
+}
+
+/// A file that is not a song for us.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Skipped {
+    /// From the folder that the user added.
+    path: String,
+    reason: &'static str,
 }
 
 /// One sentence for the user.
@@ -44,103 +65,64 @@ struct Notice {
     is_trouble: bool,
 }
 
-pub enum PickerEvent {
-    LibraryOpened,
-    Sing {
-        path: PathBuf,
-        encoding: Option<String>,
-    },
-}
+/// The user has chosen a song to sing now.
+pub struct SongChosen;
 
-impl EventEmitter<PickerEvent> for Picker {}
+impl EventEmitter<SongChosen> for Picker {}
 
 impl Picker {
-    /// Opens the library in `data_folder`, in the background.
     pub fn new(
-        data_folder: PathBuf,
+        host: Entity<Host>,
         search: Entity<SearchBox>,
         player: Entity<Player>,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = [
             cx.subscribe(&search, |this, _, _: &Edited, cx| this.search_again(cx)),
+            cx.subscribe(&host, |this, _, event, cx| this.on_host(event, cx)),
+            cx.observe(&host, |this, _, cx| this.follow_queue(cx)),
             cx.observe(&player, |_, _, cx| cx.notify()),
-            // Dropping the library saves what is not saved yet.
-            cx.on_app_quit(|this, _| {
-                this.library = None;
-                async {}
-            }),
         ];
         Self {
-            library: None,
+            host,
             search,
             player,
+            list: List::Songs,
             results: Vec::new(),
-            selected: 0,
-            list: UniformListScrollHandle::new(),
+            selected: Selection::default(),
+            queued: None,
+            in_queue: Selection::default(),
+            skipped: Vec::new(),
+            in_skipped: Selection::default(),
             notice: None,
             is_adding: false,
-            _library_news: Self::open_library(data_folder, cx),
             _subscriptions: subscriptions,
         }
     }
 
-    fn open_library(data_folder: PathBuf, cx: &Context<Self>) -> Task<()> {
-        // One signal is enough, however many things are new.
-        let (signal, news) = async_channel::bounded(1);
-        let opened = cx.background_spawn(async move {
-            Library::open(&data_folder, Reader::default(), move || {
-                let _ = signal.try_send(());
-            })
-        });
-        cx.spawn(async move |this, cx| {
-            let library = opened.await;
-            let _ = this.update(cx, |this, cx| this.library_opened(library, cx));
-            while let Ok(()) = news.recv().await {
-                if this.update(cx, Self::take_news).is_err() {
-                    return;
-                }
-                cx.background_executor().timer(NEWS_PAUSE).await;
+    fn on_host(&mut self, event: &HostEvent, cx: &mut Context<Self>) {
+        match event {
+            HostEvent::SongsChanged => self.refresh(cx),
+            HostEvent::News(news) => self.tell_news(news, cx),
+            HostEvent::Failed { trouble, title } => {
+                self.set_notice(words::failed(*trouble, title.as_deref()), true, cx);
             }
-        })
-    }
-
-    fn library_opened(&mut self, library: Result<Library, OpenError>, cx: &mut Context<Self>) {
-        match library {
-            Ok(library) => {
-                // Also finishes a first scan that was cut short when the app closed.
-                library.scan();
-                self.library = Some(library);
-                self.refresh(cx);
-                cx.emit(PickerEvent::LibraryOpened);
-            }
-            Err(error) => self.say_trouble(words::library_trouble(&error).to_owned(), cx),
+            HostEvent::LibraryOpened | HostEvent::Started | HostEvent::Ended => {}
         }
     }
 
-    fn take_news(&mut self, cx: &mut Context<Self>) {
-        let news = self.library.as_mut().map(Library::update);
-        for news in news.unwrap_or_default() {
-            let text = words::news(&news);
-            match news {
-                // The look for changes at every start is not worth a word when there are none.
-                News::ScanFinished(progress) => {
-                    if std::mem::take(&mut self.is_adding) || progress.added > 0 {
-                        self.say(text, cx);
-                    }
-                }
-                News::DatabaseReplaced(_) | News::NotSaved(_) => self.say_trouble(text, cx),
+    fn tell_news(&mut self, news: &News, cx: &mut Context<Self>) {
+        let (is_new, is_trouble) = match news {
+            // The look for changes at every start is not worth a word when there are none.
+            News::ScanFinished(progress) => {
+                let was_adding = std::mem::take(&mut self.is_adding);
+                (was_adding || progress.added > 0, false)
             }
+            News::DatabaseReplaced(_) | News::NotSaved(_) => (true, true),
+        };
+        if is_new {
+            self.set_notice(words::news(news), is_trouble, cx);
         }
-        self.refresh(cx);
-    }
-
-    pub fn say(&mut self, text: String, cx: &mut Context<Self>) {
-        self.set_notice(text, false, cx);
-    }
-
-    pub fn say_trouble(&mut self, text: String, cx: &mut Context<Self>) {
-        self.set_notice(text, true, cx);
     }
 
     fn set_notice(&mut self, text: String, is_trouble: bool, cx: &mut Context<Self>) {
@@ -148,62 +130,140 @@ impl Picker {
         cx.notify();
     }
 
-    pub fn setting(&self, name: &str) -> Option<&str> {
-        self.library.as_ref()?.setting(name)
-    }
-
-    pub fn set_setting(&mut self, name: &str, value: &str) {
-        if let Some(library) = &mut self.library {
-            library.set_setting(name, value);
-        }
-    }
-
+    /// Whoever types wants to see the songs.
     fn search_again(&mut self, cx: &mut Context<Self>) {
         self.notice = None;
+        self.list = List::Songs;
         self.find(cx);
-        self.select(0, cx);
+        self.selected.select(0);
+        cx.notify();
     }
 
     fn find(&mut self, cx: &Context<Self>) {
-        let library = self.library.as_ref();
-        let results = library.map(|library| library.search(self.search.read(cx).text()));
-        self.results = results.unwrap_or_default();
+        let text = self.search.read(cx).text();
+        self.results = self.host.read(cx).search(text);
     }
 
     /// Finds again after the library changed. The selection stays on its song, so that Enter never
     /// takes another one that came in between.
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let song = self.results.get(self.selected).cloned();
+        let song = self.selected_song().cloned();
         self.find(cx);
         let is_same = |other: &Arc<Song>| song.as_ref().is_some_and(|song| song.path == other.path);
         let place = self.results.iter().position(is_same);
-        let last = self.results.len().saturating_sub(1);
-        let place = place.unwrap_or(self.selected.min(last));
-        if place != self.selected {
-            self.select(place, cx);
+        self.selected.follow(place, self.results.len());
+        if self.list == List::Skipped {
+            self.list_skipped(cx);
         }
         cx.notify();
     }
 
-    fn select(&mut self, place: usize, cx: &mut Context<Self>) {
-        self.selected = place;
-        self.list.scroll_to_item(place, ScrollStrategy::Nearest);
+    fn selected_song(&self) -> Option<&Arc<Song>> {
+        self.results.get(self.selected.place())
+    }
+
+    /// Keeps the selection on its entry. When that one is gone, the next one takes its place.
+    fn follow_queue(&mut self, cx: &mut Context<Self>) {
+        let waiting = self.host.read(cx).waiting();
+        let is_same = |id| waiting.iter().position(|entry| Some(entry.id) == id);
+        self.in_queue.follow(is_same(self.queued), waiting.len());
+        self.queued = waiting.get(self.in_queue.place()).map(|entry| entry.id);
+        if self.list == List::Queue && self.queued.is_none() {
+            self.list = List::Songs;
+        }
         cx.notify();
+    }
+
+    fn list_skipped(&mut self, cx: &Context<Self>) {
+        let host = self.host.read(cx);
+        let skipped = host.skipped().map(|(path, code)| Skipped {
+            path: in_folder(path, host.folders()),
+            reason: words::reason(code),
+        });
+        self.skipped = skipped.collect();
+        self.in_skipped.follow(None, self.skipped.len());
     }
 
     /// Moves the selection by some places, down when positive, and stops at both ends.
     pub fn move_selection(&mut self, by: isize, cx: &mut Context<Self>) {
-        let last = self.results.len().saturating_sub(1);
-        self.select(self.selected.saturating_add_signed(by).min(last), cx);
+        match self.list {
+            List::Songs => self.selected.move_by(by, self.results.len()),
+            List::Skipped => self.in_skipped.move_by(by, self.skipped.len()),
+            List::Queue => {
+                let waiting = self.host.read(cx).waiting();
+                self.in_queue.move_by(by, waiting.len());
+                self.queued = waiting.get(self.in_queue.place()).map(|entry| entry.id);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Gives the keys to the queue, or back to the songs.
+    pub fn switch_list(&mut self, cx: &mut Context<Self>) {
+        self.list = match self.list {
+            List::Songs if self.queued.is_some() => List::Queue,
+            _ => List::Songs,
+        };
+        cx.notify();
+    }
+
+    /// Shows the skipped files in the place of the songs, or the songs again.
+    pub fn toggle_skipped(&mut self, cx: &mut Context<Self>) {
+        self.list = match self.list {
+            List::Skipped => List::Songs,
+            _ => List::Skipped,
+        };
+        self.list_skipped(cx);
+        cx.notify();
+    }
+
+    /// Adds the selected song to the queue. In the queue, sings the selected one.
+    pub fn choose(&mut self, cx: &mut Context<Self>) {
+        if self.list != List::Songs {
+            return self.sing_selected(cx);
+        }
+        if let Some(path) = self.selected_song().map(|song| song.path.clone()) {
+            self.song_was_chosen(cx);
+            if self.host.update(cx, |host, cx| host.add(&path, cx)) {
+                cx.emit(SongChosen);
+            }
+            let last = self.host.read(cx).waiting().len().saturating_sub(1);
+            self.in_queue.show(last);
+        }
     }
 
     pub fn sing_selected(&mut self, cx: &mut Context<Self>) {
-        if let (Some(song), Some(library)) = (self.results.get(self.selected), &self.library) {
-            let path = song.path.clone();
-            let encoding = library.song_settings(&path).encoding;
-            self.notice = None;
-            cx.emit(PickerEvent::Sing { path, encoding });
-            cx.notify();
+        match (self.list, self.selected_song(), self.queued) {
+            (List::Songs, Some(song), _) => {
+                let path = song.path.clone();
+                self.host.update(cx, |host, cx| host.sing(&path, cx));
+            }
+            (List::Queue, _, Some(id)) => {
+                self.host.update(cx, |host, cx| host.sing_entry(id, cx));
+            }
+            _ => return,
+        }
+        self.song_was_chosen(cx);
+        cx.emit(SongChosen);
+    }
+
+    /// What is typed next is a new search.
+    fn song_was_chosen(&mut self, cx: &mut Context<Self>) {
+        self.notice = None;
+        self.search.update(cx, SearchBox::select_all);
+        cx.notify();
+    }
+
+    /// Moves the selected song in the queue, down when positive.
+    pub fn move_in_queue(&mut self, by: isize, cx: &mut Context<Self>) {
+        if let Some(id) = self.queued.filter(|_| self.list == List::Queue) {
+            self.host.update(cx, |host, cx| host.move_by(id, by, cx));
+        }
+    }
+
+    pub fn remove_from_queue(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.queued.filter(|_| self.list == List::Queue) {
+            self.host.update(cx, |host, cx| host.remove(id, cx));
         }
     }
 
@@ -224,19 +284,59 @@ impl Picker {
     }
 
     fn add_folders(&mut self, folders: &[PathBuf], cx: &mut Context<Self>) {
-        if let Some(library) = &self.library {
-            let folders = folders.iter().map(PathBuf::as_path);
-            folders.for_each(|folder: &Path| library.add_folder(folder));
+        let host = self.host.read(cx);
+        if host.has_library() {
+            folders.iter().for_each(|folder| host.add_folder(folder));
             self.is_adding = true;
             self.notice = None;
             cx.notify();
         }
     }
+
+    fn has_text(&self, cx: &App) -> bool {
+        !self.search.read(cx).text().is_empty()
+    }
+
+    /// Goes one step back with the Esc key. Gives whether there was one here.
+    pub fn go_back(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.list == List::Skipped {
+            self.toggle_skipped(cx);
+        } else if self.has_text(cx) {
+            self.search.update(cx, SearchBox::clear);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// What the Esc key does now, if anything.
+    fn escape(&self, cx: &App) -> Option<&'static str> {
+        if self.list == List::Skipped {
+            Some(words::TO_SONGS)
+        } else if self.has_text(cx) {
+            Some(words::CLEAR_SEARCH)
+        } else {
+            self.player.read(cx).song().map(|_| words::TO_STAGE)
+        }
+    }
+}
+
+/// The path of a file as the user knows it, without what leads to their folder.
+fn in_folder(path: &Path, folders: &[PathBuf]) -> String {
+    let inside = folders
+        .iter()
+        .filter_map(|folder| path.strip_prefix(folder).ok());
+    let shortest = inside.min_by_key(|inside| inside.as_os_str().len());
+    shortest.unwrap_or(path).display().to_string()
 }
 
 impl Render for Picker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let text_size = theme::text_size(window.viewport_size());
+        let songs = match self.list {
+            List::Skipped => self.render_skipped(text_size, cx),
+            _ => self.render_songs(text_size, cx),
+        };
         div()
             .size_full()
             .flex()
@@ -259,8 +359,9 @@ impl Render for Picker {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .py(text_size / 2.)
-                    .child(self.render_songs(text_size, cx)),
+                    .flex()
+                    .child(div().flex_1().min_w_0().py(text_size / 2.).child(songs))
+                    .child(self.render_queue(text_size, cx)),
             )
             .children(self.render_song_on(text_size, cx))
             .child(self.render_foot(text_size, cx))
@@ -268,32 +369,119 @@ impl Render for Picker {
 }
 
 impl Picker {
-    fn render_songs(&self, text_size: Pixels, cx: &Context<Self>) -> gpui::AnyElement {
+    fn render_songs(&self, text_size: Pixels, cx: &Context<Self>) -> AnyElement {
         if self.results.is_empty() {
             return self.render_no_songs(text_size, cx).into_any_element();
         }
-        let render_rows = cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-            range
-                .map(|place| this.render_row(place, text_size, cx))
-                .collect::<Vec<_>>()
-        });
-        uniform_list("songs", self.results.len(), render_rows)
-            .track_scroll(&self.list)
-            .size_full()
-            .into_any_element()
+        let row = move |this: &Self, place, cx: &Context<Self>| this.song_row(place, text_size, cx);
+        self.selected.render("song", self.results.len(), cx, row)
+    }
+
+    fn song_row(&self, place: usize, text_size: Pixels, cx: &Context<Self>) -> Row {
+        let song = &self.results[place];
+        let look = Look::new(place == self.selected.place(), self.list == List::Songs);
+        let title = if song.is_available {
+            theme::text()
+        } else {
+            theme::muted()
+        };
+        let click = |this: &mut Self, place, cx: &mut Context<Self>| {
+            this.list = List::Songs;
+            this.selected.select(place);
+            cx.notify();
+        };
+        let artist = song.artist.clone().unwrap_or_default();
+        row(place, look, text_size, cx, click, Self::sing_selected)
+            .child(wide(song.title.clone(), look.color(title)))
+            .child(narrow(artist, 0.35, look.color(theme::muted())))
+    }
+
+    fn render_skipped(&self, text_size: Pixels, cx: &Context<Self>) -> AnyElement {
+        if self.skipped.is_empty() {
+            return empty_list(text_size)
+                .child(words::NOTHING_SKIPPED)
+                .into_any_element();
+        }
+        let row = move |this: &Self, place, cx: &Context<Self>| {
+            let look = Look::new(place == this.in_skipped.place(), true);
+            let click = |this: &mut Self, place, cx: &mut Context<Self>| {
+                this.in_skipped.select(place);
+                cx.notify();
+            };
+            let Skipped { path, reason } = &this.skipped[place];
+            row(place, look, text_size, cx, click, |_, _| {})
+                .child(wide(path.clone(), look.color(theme::text())))
+                .child(narrow(
+                    (*reason).to_owned(),
+                    0.5,
+                    look.color(theme::muted()),
+                ))
+        };
+        self.in_skipped
+            .render("skipped", self.skipped.len(), cx, row)
+    }
+
+    fn render_queue(&self, text_size: Pixels, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let length = self.host.read(cx).waiting().len();
+        let row =
+            move |this: &Self, place, cx: &Context<Self>| this.queue_row(place, text_size, cx);
+        let queue = match length {
+            0 => div()
+                .px(text_size)
+                .text_color(theme::muted())
+                .child(words::EMPTY_QUEUE)
+                .into_any_element(),
+            _ => self.in_queue.render("queued", length, cx, row),
+        };
+        div()
+            .debug_selector(|| "queue".to_owned())
+            .flex_none()
+            .w(relative(QUEUE_WIDTH))
+            .flex()
+            .flex_col()
+            .py(text_size / 2.)
+            .border_l_1()
+            .border_color(theme::surface())
+            .child(
+                div()
+                    .flex_none()
+                    .px(text_size)
+                    .py(text_size / 4.)
+                    .text_color(theme::muted())
+                    .child(words::QUEUE),
+            )
+            .child(div().flex_1().min_h_0().child(queue))
+    }
+
+    fn queue_row(&self, place: usize, text_size: Pixels, cx: &Context<Self>) -> Row {
+        let host = self.host.read(cx);
+        let path = &host.waiting()[place].path;
+        let has_keys = self.list == List::Queue;
+        let look = Look::new(has_keys && place == self.in_queue.place(), has_keys);
+        // A song that is away or not in the library any more is less bright, as in the songs.
+        let title = match host.song(path) {
+            Some(song) if song.is_available => theme::text(),
+            _ => theme::muted(),
+        };
+        let click = |this: &mut Self, place, cx: &mut Context<Self>| {
+            this.list = List::Queue;
+            this.in_queue.select(place);
+            // Takes the entry in this place.
+            this.move_selection(0, cx);
+        };
+        row(place, look, text_size, cx, click, Self::sing_selected)
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(look.color(theme::muted()))
+                    .child((place + 1).to_string()),
+            )
+            .child(wide(host.title(path), look.color(title)))
     }
 
     fn render_no_songs(&self, text_size: Pixels, cx: &Context<Self>) -> impl IntoElement + use<> {
         let text = self.empty_text(cx);
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(text_size)
-            .px(text_size)
-            .text_center()
+        empty_list(text_size)
             .children(text)
             .when(text == Some(words::NO_SONGS), |list| {
                 list.child(add_folder_hint(cx))
@@ -303,66 +491,14 @@ impl Picker {
     /// What to say when there is no song to show. Nothing while the library opens or a scan runs,
     /// because the first songs may be there in a moment.
     fn empty_text(&self, cx: &App) -> Option<&'static str> {
-        let is_scanning = |library: &Library| library.scan_progress().is_some();
+        let host = self.host.read(cx);
         if self.has_text(cx) {
             Some(words::NOTHING_FOUND)
-        } else if self.library.as_ref().is_none_or(is_scanning) {
+        } else if !host.has_library() || host.scan_progress().is_some() {
             None
         } else {
             Some(words::NO_SONGS)
         }
-    }
-
-    fn has_text(&self, cx: &App) -> bool {
-        !self.search.read(cx).text().is_empty()
-    }
-
-    fn render_row(
-        &self,
-        place: usize,
-        text_size: Pixels,
-        cx: &Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let song = &self.results[place];
-        let is_selected = place == self.selected;
-        let (title, artist) = if is_selected {
-            (theme::background(), theme::background())
-        } else if song.is_available {
-            (theme::text(), theme::muted())
-        } else {
-            (theme::muted(), theme::muted())
-        };
-        div()
-            .id(place)
-            .debug_selector(|| format!("song {place}"))
-            .w_full()
-            .flex()
-            .gap(text_size)
-            .px(text_size)
-            .py(text_size / 4.)
-            .when(is_selected, |row| row.bg(theme::accent()))
-            .on_click(cx.listener(move |this, click: &ClickEvent, _, cx| {
-                this.select(place, cx);
-                if click.click_count() == 2 {
-                    this.sing_selected(cx);
-                }
-            }))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(title)
-                    .child(song.title.clone()),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .w(relative(0.35))
-                    .truncate()
-                    .text_color(artist)
-                    .child(song.artist.clone().unwrap_or_default()),
-            )
     }
 
     /// The song that goes on while someone looks for the next one.
@@ -405,7 +541,6 @@ impl Picker {
     }
 
     fn render_foot(&self, text_size: Pixels, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let scanning = self.library.as_ref().and_then(Library::scan_progress);
         div()
             .flex_none()
             .debug_selector(|| "foot".to_owned())
@@ -416,35 +551,86 @@ impl Picker {
                 div()
                     .flex()
                     .gap(text_size)
-                    // Without songs, the empty list says how to add some.
-                    .when(!self.results.is_empty(), |foot| {
-                        foot.child(hint(words::ENTER_KEY, words::SING_NOW))
-                            .child(add_folder_hint(cx))
+                    .children(
+                        self.hints(cx)
+                            .into_iter()
+                            .map(|(key, does)| hint(key, does)),
+                    )
+                    .when(self.is_quiet(cx) && !self.results.is_empty(), |foot| {
+                        // Without songs, the empty list says how to add some.
+                        foot.child(add_folder_hint(cx))
                     })
-                    .children(self.escape(cx).map(|does| hint(words::ESCAPE_KEY, does)))
+                    .when(self.offers_skipped(cx), |foot| {
+                        let key = hint(words::SKIPPED_KEY, words::SKIPPED);
+                        foot.child(clickable("show skipped", key, cx, Picker::toggle_skipped))
+                    })
                     .child(div().flex_1())
-                    .children(scanning.map(|progress| {
+                    .children(self.busy_text(cx).map(|text| {
                         div()
+                            .min_w_0()
+                            .truncate()
                             .text_color(theme::muted())
-                            .child(words::scanning(progress))
+                            .child(text)
                     })),
             )
     }
 
-    /// What the Esc key does now, if anything.
-    fn escape(&self, cx: &App) -> Option<&'static str> {
-        if self.has_text(cx) {
-            return Some(words::CLEAR_SEARCH);
+    /// The keys that do something now, the most useful one first.
+    fn hints(&self, cx: &App) -> Vec<(&'static str, &'static str)> {
+        let next = self.host.read(cx).is_silent() && self.queued.is_some();
+        let next = next.then_some((words::NEXT_KEY, words::SING_QUEUE));
+        let escape = self.escape(cx).map(|does| (words::ESCAPE_KEY, does));
+        let mut hints = Vec::from_iter(next);
+        hints.extend_from_slice(match self.list {
+            List::Songs => self.song_hints(cx),
+            List::Queue => &[
+                (words::ENTER_KEY, words::SING_NOW),
+                (words::MOVE_KEYS, words::MOVE),
+                (words::REMOVE_KEY, words::REMOVE),
+                (words::TAB_KEY, words::SONGS),
+            ],
+            List::Skipped => &[],
+        });
+        hints.extend(escape);
+        hints
+    }
+
+    fn song_hints(&self, cx: &App) -> &'static [(&'static str, &'static str)] {
+        const KEYS: [(&str, &str); 3] = [
+            (words::ENTER_KEY, words::ADD_TO_QUEUE),
+            (words::SING_NOW_KEY, words::SING_NOW),
+            (words::TAB_KEY, words::QUEUE),
+        ];
+        let first = if self.results.is_empty() { 2 } else { 0 };
+        let last = if self.queued.is_some() { 3 } else { 2 };
+        if first == 0 && self.host.read(cx).is_idle() {
+            &[(words::ENTER_KEY, words::SING_NOW)]
+        } else {
+            &KEYS[first..last]
         }
-        self.player.read(cx).song().map(|_| words::TO_STAGE)
+    }
+
+    /// Nobody sings or waits yet, so there is room to say more.
+    fn is_quiet(&self, cx: &App) -> bool {
+        self.list == List::Songs && self.host.read(cx).is_idle()
+    }
+
+    fn offers_skipped(&self, cx: &App) -> bool {
+        // After trouble, the row is full of more useful keys.
+        let has_news = self.notice.as_ref().is_some_and(|news| !news.is_trouble);
+        let has_room = self.is_quiet(cx) || (self.list == List::Songs && has_news);
+        has_room && self.host.read(cx).skipped().next().is_some()
+    }
+
+    /// What goes on in the background. A song that opens matters more than a scan.
+    fn busy_text(&self, cx: &App) -> Option<String> {
+        let host = self.host.read(cx);
+        let opening = host.opening_title().map(|title| words::opening(&title));
+        opening.or_else(|| host.scan_progress().map(words::scanning))
     }
 
     fn render_notice(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
-        let notice = self.notice.as_ref();
-        let notice = notice.map(|notice| (notice.text.clone(), notice.is_trouble));
-        // Without sound nobody can sing, so this stays until there is some.
-        let trouble = self.player.read(cx).trouble();
-        let (text, is_trouble) = notice.or(trouble.map(|it| (words::trouble(it), true)))?;
+        let (text, is_trouble) = self.said(cx)?;
         let color = if is_trouble {
             theme::danger()
         } else {
@@ -452,20 +638,61 @@ impl Picker {
         };
         Some(div().text_color(color).child(text))
     }
+
+    /// The sentence for the user, and whether it is about trouble.
+    fn said(&self, cx: &App) -> Option<(String, bool)> {
+        let host = self.host.read(cx);
+        if let Some(error) = host.library_trouble() {
+            return Some((words::library_trouble(error).to_owned(), true));
+        }
+        if let Some(notice) = &self.notice {
+            return Some((notice.text.clone(), notice.is_trouble));
+        }
+        // Without sound nobody can sing, so this stays until there is some. The library knows where
+        // the sounds are, so there is nothing to say before it is open.
+        let trouble = self.player.read(cx).trouble();
+        let trouble = trouble.filter(|_| host.has_library())?;
+        Some((words::trouble(trouble), true))
+    }
 }
 
-fn add_folder_hint(cx: &Context<Picker>) -> impl IntoElement + use<> {
+type Row = gpui::Stateful<gpui::Div>;
+
+fn empty_list(text_size: Pixels) -> gpui::Div {
     div()
-        .id("add-folder")
-        .debug_selector(|| "add folder".to_owned())
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(text_size)
+        .px(text_size)
+        .text_center()
+}
+
+fn add_folder_hint(cx: &Context<Picker>) -> Row {
+    let key = hint(words::ADD_FOLDER_KEY, words::ADD_FOLDER);
+    clickable("add folder", key, cx, Picker::ask_for_folder)
+}
+
+fn clickable(
+    name: &'static str,
+    hint: impl IntoElement,
+    cx: &Context<Picker>,
+    act: impl Fn(&mut Picker, &mut Context<Picker>) + 'static,
+) -> Row {
+    div()
+        .id(name)
+        .debug_selector(|| name.to_owned())
         .cursor_pointer()
-        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ask_for_folder(cx)))
-        .child(hint(words::ADD_FOLDER_KEY, words::ADD_FOLDER))
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| act(this, cx)))
+        .child(hint)
 }
 
 fn hint(key: &'static str, does: &'static str) -> impl IntoElement {
     div()
         .flex()
+        .flex_none()
         .gap_2()
         .child(key)
         .child(div().text_color(theme::muted()).child(does))
@@ -474,17 +701,18 @@ fn hint(key: &'static str, does: &'static str) -> impl IntoElement {
 /// What the tests of the window look at.
 #[cfg(test)]
 impl Picker {
-    pub fn has_library(&self) -> bool {
-        self.library.is_some()
-    }
-
     pub fn titles(&self) -> Vec<String> {
         self.results.iter().map(|song| song.title.clone()).collect()
     }
 
     pub fn selected_title(&self) -> Option<String> {
-        let song = self.results.get(self.selected)?;
-        Some(song.title.clone())
+        self.selected_song().map(|song| song.title.clone())
+    }
+
+    pub fn skipped_files(&self) -> Option<Vec<(String, &'static str)>> {
+        let skipped = self.skipped.iter();
+        let files = skipped.map(|file| (file.path.clone(), file.reason));
+        (self.list == List::Skipped).then(|| files.collect())
     }
 
     pub fn notice_text(&self) -> Option<String> {
@@ -499,8 +727,13 @@ impl Picker {
         self.results.iter().all(|song| !song.is_available)
     }
 
-    /// What it says about an empty list, and about the Esc key.
-    pub fn hints(&self, cx: &App) -> [Option<&'static str>; 2] {
-        [self.empty_text(cx), self.escape(cx)]
+    /// What it says at the bottom: the sentence, the keys, and what goes on in the background.
+    pub fn foot(&self, cx: &App) -> (Option<(String, bool)>, Vec<&'static str>, Option<String>) {
+        let hints = self.hints(cx).into_iter().map(|(_, does)| does);
+        (self.said(cx), hints.collect(), self.busy_text(cx))
+    }
+
+    pub fn empty_list_text(&self, cx: &App) -> Option<&'static str> {
+        self.empty_text(cx)
     }
 }

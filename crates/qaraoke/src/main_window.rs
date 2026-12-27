@@ -1,16 +1,17 @@
 //! The window of the app: its two screens, and what each key does on them.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui::{
-    App, Bounds, Context, Entity, FocusHandle, KeyBinding, Render, Result, Subscription, Task,
-    TitlebarOptions, Window, WindowAppearance, WindowBounds, WindowHandle, WindowOptions, actions,
-    div, prelude::*, px, size,
+    App, Bounds, Context, Entity, FocusHandle, KeyBinding, KeyDownEvent, Render, Result,
+    Subscription, Task, TitlebarOptions, Window, WindowAppearance, WindowBounds, WindowHandle,
+    WindowOptions, actions, div, prelude::*, px, size,
 };
 
 use crate::{
-    picker::{Picker, PickerEvent},
-    player::{OpenSpeaker, Player, PlayerEvent},
+    host::{Host, HostEvent},
+    picker::{Picker, SongChosen},
+    player::{OpenSpeaker, Place, Player, PlayerEvent},
     search_box::{Edited, Move, SearchBox, take_typing},
     stage::Stage,
     theme, words,
@@ -21,6 +22,24 @@ const SOUND_FONT: &str = "sound_font";
 
 /// Rows for one press of Page Up or Page Down.
 const PAGE: isize = 10;
+
+/// A key together with the main modifier of the system.
+macro_rules! command {
+    ($key:literal) => {
+        if cfg!(target_os = "macos") {
+            concat!("cmd-", $key)
+        } else {
+            concat!("ctrl-", $key)
+        }
+    };
+}
+
+/// On Windows, Ctrl cannot take the place of both keys.
+const FULL_SCREEN: &str = if cfg!(target_os = "macos") {
+    "cmd-ctrl-f"
+} else {
+    "f11"
+};
 
 /// The key contexts of the two screens.
 const PICKER: &str = "Picker";
@@ -33,7 +52,13 @@ actions!(
         SelectNext,
         SelectPageUp,
         SelectPageDown,
+        SwitchList,
+        Choose,
         SingNow,
+        MoveUp,
+        MoveDown,
+        ToggleSkipped,
+        ToggleFullScreen,
         AddFolder,
         LeavePicker,
         LeaveStage,
@@ -64,7 +89,8 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("down", SelectNext, on),
         KeyBinding::new("pageup", SelectPageUp, on),
         KeyBinding::new("pagedown", SelectPageDown, on),
-        KeyBinding::new("enter", SingNow, on),
+        KeyBinding::new("tab", SwitchList, on),
+        KeyBinding::new("enter", Choose, on),
         KeyBinding::new("escape", LeavePicker, on),
         KeyBinding::new("left", CursorLeft, on),
         KeyBinding::new("right", CursorRight, on),
@@ -80,36 +106,53 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", LeaveStage, Some(STAGE)),
         KeyBinding::new("space", TogglePause, Some(STAGE)),
         KeyBinding::new("enter", Play, Some(STAGE)),
+        KeyBinding::new(FULL_SCREEN, ToggleFullScreen, None),
+        KeyBinding::new(command!("enter"), SingNow, on),
+        KeyBinding::new(command!("up"), MoveUp, on),
+        KeyBinding::new(command!("down"), MoveDown, on),
+        KeyBinding::new(command!("e"), ToggleSkipped, on),
+        KeyBinding::new(command!("o"), AddFolder, on),
+        KeyBinding::new(command!("a"), SelectAll, on),
+        KeyBinding::new(command!("c"), Copy, on),
+        KeyBinding::new(command!("x"), Cut, on),
+        KeyBinding::new(command!("v"), Paste, on),
     ]);
-    #[cfg(target_os = "macos")]
-    cx.bind_keys([
-        KeyBinding::new("cmd-enter", SingNow, on),
-        KeyBinding::new("cmd-o", AddFolder, on),
-        KeyBinding::new("cmd-a", SelectAll, on),
-        KeyBinding::new("cmd-c", Copy, on),
-        KeyBinding::new("cmd-x", Cut, on),
-        KeyBinding::new("cmd-v", Paste, on),
-    ]);
-    #[cfg(not(target_os = "macos"))]
-    cx.bind_keys([
-        KeyBinding::new("ctrl-enter", SingNow, on),
-        KeyBinding::new("ctrl-o", AddFolder, on),
-        KeyBinding::new("ctrl-a", SelectAll, on),
-        KeyBinding::new("ctrl-c", Copy, on),
-        KeyBinding::new("ctrl-x", Cut, on),
-        KeyBinding::new("ctrl-v", Paste, on),
-    ]);
+}
+
+/// A key that takes a song out of the queue. An action does not know that its key is held down, and
+/// then a queue would be empty in a second. So these two are no actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OncePressed {
+    Skip,
+    Remove,
+}
+
+impl OncePressed {
+    fn new(event: &KeyDownEvent, cx: &App) -> Option<Self> {
+        let modifiers = event.keystroke.modifiers;
+        if !modifiers.secondary(cx) || modifiers.number_of_modifiers() != 1 {
+            return None;
+        }
+        match event.keystroke.key.as_str() {
+            "right" => Some(Self::Skip),
+            "backspace" => Some(Self::Remove),
+            _ => None,
+        }
+    }
 }
 
 pub struct MainWindow {
     focus: FocusHandle,
     search: Entity<SearchBox>,
+    host: Entity<Host>,
     picker: Entity<Picker>,
     player: Entity<Player>,
-    /// The stage of the song that is on.
+    /// The stage of the song that is on, or of the next one while it opens.
     stage: Option<Entity<Stage>>,
     screen: Screen,
-    _subscriptions: [Subscription; 3],
+    /// Somebody chose a song and did not type since, so its stage opens when it starts.
+    awaits_stage: bool,
+    _subscriptions: [Subscription; 4],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,75 +177,74 @@ impl MainWindow {
         window.focus(&focus, cx);
         let search = cx.new(|_| SearchBox::new(focus.clone()));
         let player = cx.new(|_| Player::new(start.open_speaker));
-        let picker =
-            cx.new(|cx| Picker::new(start.data_folder, search.clone(), player.clone(), cx));
+        let host = cx.new(|cx| Host::new(start.data_folder, player.clone(), cx));
+        let picker = cx.new(|cx| Picker::new(host.clone(), search.clone(), player.clone(), cx));
 
         let sound_font = start.sound_font;
         let subscriptions = [
             // Someone types on the stage: the song goes on, and the text is in the search already.
             cx.subscribe(&search, |this, _, _: &Edited, cx| {
-                this.show(Screen::Picker, cx)
+                this.awaits_stage = false;
+                this.show(Screen::Picker, cx);
             }),
-            cx.subscribe(&player, |this, _, event, cx| this.on_player(event, cx)),
-            cx.subscribe(&picker, move |this, _, event, cx| {
-                this.on_picker(event, sound_font.clone(), cx);
+            cx.subscribe(&player, |this, _, event, cx| {
+                if let PlayerEvent::SoundFontOpened(path) = event {
+                    this.keep_sound_font(path, cx);
+                }
+            }),
+            cx.subscribe(&host, move |this, _, event, cx| {
+                this.on_host(event, sound_font.as_ref(), cx);
+            }),
+            cx.subscribe(&picker, |this, _, _: &SongChosen, _| {
+                this.awaits_stage = true
             }),
         ];
         Self {
             focus,
             search,
+            host,
             picker,
             player,
             stage: None,
             screen: Screen::Picker,
+            awaits_stage: false,
             _subscriptions: subscriptions,
         }
     }
 
-    fn on_picker(
-        &mut self,
-        event: &PickerEvent,
-        sound_font: Option<PathBuf>,
-        cx: &mut Context<Self>,
-    ) {
+    /// A path that is not text cannot be kept, and has to be given again next time.
+    fn keep_sound_font(&self, path: &Path, cx: &mut Context<Self>) {
+        if let Some(path) = path.to_str() {
+            self.host
+                .update(cx, |host, _| host.set_setting(SOUND_FONT, path));
+        }
+    }
+
+    fn on_host(&mut self, event: &HostEvent, sound_font: Option<&PathBuf>, cx: &mut Context<Self>) {
         match event {
-            PickerEvent::LibraryOpened => {
-                let last = self.picker.read(cx).setting(SOUND_FONT).map(PathBuf::from);
-                if let Some(path) = sound_font.or(last) {
+            HostEvent::LibraryOpened => {
+                let last = self.host.read(cx).setting(SOUND_FONT).map(PathBuf::from);
+                if let Some(path) = sound_font.cloned().or(last) {
                     let player = &self.player;
                     player.update(cx, |player, cx| player.use_sound_font(path, cx));
                 }
             }
-            PickerEvent::Sing { path, encoding } => {
-                let encoding = encoding.clone();
-                let player = &self.player;
-                player.update(cx, |player, cx| player.sing(path, encoding, cx));
+            HostEvent::Started => self.open_stage(cx),
+            HostEvent::Ended => {
+                self.host.update(cx, Host::sing_next);
+                self.leave_stage(cx);
             }
-        }
-    }
-
-    fn on_player(&mut self, event: &PlayerEvent, cx: &mut Context<Self>) {
-        match event {
-            PlayerEvent::SoundFontOpened(path) => {
-                // A path that is not text cannot be kept, and has to be given again next time.
-                if let Some(path) = path.to_str() {
-                    let picker = &self.picker;
-                    picker.update(cx, |picker, _| picker.set_setting(SOUND_FONT, path));
-                }
-            }
-            PlayerEvent::Started => self.open_stage(cx),
-            PlayerEvent::Ended => self.close_stage(cx),
-            PlayerEvent::Failed(trouble) => {
+            HostEvent::Failed { .. } => {
                 if self.player.read(cx).song().is_none() {
-                    self.close_stage(cx);
+                    self.leave_stage(cx);
                 }
-                let text = words::trouble(*trouble);
-                let picker = &self.picker;
-                picker.update(cx, |picker, cx| picker.say_trouble(text, cx));
             }
+            HostEvent::SongsChanged | HostEvent::News(_) => {}
         }
+        self.awaits_stage &= self.host.read(cx).opening_title().is_some();
     }
 
+    /// Somebody who looks for a song keeps the picker when the next one starts.
     fn open_stage(&mut self, cx: &mut Context<Self>) {
         let Some(song) = self.player.read(cx).song().cloned() else {
             return;
@@ -210,14 +252,26 @@ impl MainWindow {
         let player = self.player.clone();
         let place = move |cx: &mut App| player.update(cx, |player, _| player.place());
         self.stage = Some(cx.new(|_| Stage::new(song.title, song.artist, song.lyrics, place)));
-        // What is typed next is a new search.
-        self.search.update(cx, |search, cx| search.select_all(cx));
-        self.show(Screen::Stage, cx);
+        if std::mem::take(&mut self.awaits_stage) {
+            // What is typed next is a new search.
+            self.search.update(cx, SearchBox::select_all);
+            self.show(Screen::Stage, cx);
+        }
+        cx.notify();
     }
 
-    fn close_stage(&mut self, cx: &mut Context<Self>) {
-        self.stage = None;
-        self.show(Screen::Picker, cx);
+    /// The song is over. The stage waits for the next one when that is on its way, and has only its
+    /// title until then.
+    fn leave_stage(&mut self, cx: &mut Context<Self>) {
+        let next = self.host.read(cx).opening_title();
+        self.stage = next.map(|title| {
+            let title = words::opening(&title);
+            cx.new(|_| Stage::new(title, None, Vec::new(), |_| Place::default()))
+        });
+        if self.stage.is_none() {
+            self.screen = Screen::Picker;
+        }
+        cx.notify();
     }
 
     fn show(&mut self, screen: Screen, cx: &mut Context<Self>) {
@@ -226,32 +280,52 @@ impl MainWindow {
     }
 
     fn leave_picker(&mut self, cx: &mut Context<Self>) {
-        if !self.search.read(cx).text().is_empty() {
-            self.search.update(cx, SearchBox::clear);
-        } else if self.stage.is_some() {
+        let went_back = self.picker.update(cx, Picker::go_back);
+        if !went_back && self.player.read(cx).song().is_some() {
             self.show(Screen::Stage, cx);
         }
     }
 
-    fn picker_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
-        let moves = |by| {
-            move |this: &mut Self, cx: &mut Context<Self>| {
-                this.picker
-                    .update(cx, |picker, cx| picker.move_selection(by, cx));
-            }
+    fn skip(&mut self, cx: &mut Context<Self>) {
+        self.host.update(cx, Host::skip);
+        self.awaits_stage = self.host.read(cx).opening_title().is_some();
+    }
+
+    /// Keys that do nothing while they are held down.
+    fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let Some(key) = OncePressed::new(event, cx) else {
+            return;
         };
+        cx.stop_propagation();
+        match key {
+            _ if event.is_held => {}
+            OncePressed::Skip => self.skip(cx),
+            OncePressed::Remove if self.screen == Screen::Picker => {
+                self.picker.update(cx, Picker::remove_from_queue);
+            }
+            OncePressed::Remove => {}
+        }
+    }
+
+    fn picker_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        fn acts(
+            act: impl Fn(&mut Picker, &mut Context<Picker>) + 'static,
+        ) -> impl Fn(&mut MainWindow, &mut Context<MainWindow>) + 'static {
+            move |this, cx| this.picker.update(cx, &act)
+        }
+        let moves = |by| acts(move |picker, cx| picker.move_selection(by, cx));
         let screen = on::<SelectPrevious>(screen, cx, moves(-1));
         let screen = on::<SelectNext>(screen, cx, moves(1));
         let screen = on::<SelectPageUp>(screen, cx, moves(-PAGE));
         let screen = on::<SelectPageDown>(screen, cx, moves(PAGE));
-        screen
-            .on_action(cx.listener(|this, _: &SingNow, _, cx| {
-                this.picker.update(cx, Picker::sing_selected);
-            }))
-            .on_action(cx.listener(|this, _: &AddFolder, _, cx| {
-                this.picker.update(cx, Picker::ask_for_folder);
-            }))
-            .on_action(cx.listener(|this, _: &LeavePicker, _, cx| this.leave_picker(cx)))
+        let screen = on::<LeavePicker>(screen, cx, Self::leave_picker);
+        let screen = on::<SwitchList>(screen, cx, acts(Picker::switch_list));
+        let screen = on::<Choose>(screen, cx, acts(Picker::choose));
+        let screen = on::<SingNow>(screen, cx, acts(Picker::sing_selected));
+        let screen = on::<MoveUp>(screen, cx, acts(|picker, cx| picker.move_in_queue(-1, cx)));
+        let screen = on::<MoveDown>(screen, cx, acts(|picker, cx| picker.move_in_queue(1, cx)));
+        let screen = on::<ToggleSkipped>(screen, cx, acts(Picker::toggle_skipped));
+        on::<AddFolder>(screen, cx, acts(Picker::ask_for_folder))
     }
 
     fn text_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
@@ -322,8 +396,8 @@ pub fn open<V: Render>(
 
 impl Render for MainWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let screen = div().size_full().relative().track_focus(&self.focus);
-        match (self.screen, &self.stage) {
+        let screen = div().size_full();
+        let screen = match (self.screen, &self.stage) {
             (Screen::Stage, Some(stage)) => self
                 .stage_keys(screen.key_context(STAGE), cx)
                 .child(stage.clone())
@@ -332,7 +406,14 @@ impl Render for MainWindow {
                 let screen = self.picker_keys(screen.key_context(PICKER), cx);
                 self.text_keys(screen, cx).child(self.picker.clone())
             }
-        }
+        };
+        // What goes on top of every screen is another child of this one.
+        div()
+            .size_full()
+            .relative()
+            .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
+            .on_key_down(cx.listener(|this, event, _, cx| this.key_down(event, cx)))
+            .child(screen.track_focus(&self.focus))
     }
 }
 

@@ -181,6 +181,19 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs an audio device: run it by hand with --ignored --nocapture"]
+    fn letting_go_of_the_default_device_takes_this_long() {
+        let sound_font = SoundFont::read(&sound_font_bytes()[..]).unwrap();
+        for _ in 0..10 {
+            let (output, controls) = Output::open_default(&sound_font).unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+            let start = std::time::Instant::now();
+            drop((output, controls));
+            println!("{:.2?}", start.elapsed());
+        }
+    }
+
+    #[test]
     #[ignore = "needs an audio device: run it by hand with --ignored"]
     fn plays_through_the_default_device() {
         let bytes = sound_font_bytes();
