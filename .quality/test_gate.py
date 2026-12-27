@@ -113,6 +113,18 @@ class Waivers(unittest.TestCase):
         self.assertEqual(reasons[1], "the system never says so")
         self.assertEqual(reasons[5], "needs a real speaker,")
 
+    def test_a_reason_covers_no_more_than_its_statement(self):
+        for source, covered in [
+            (["// untested: why"], []),
+            (["fn f() {", "    // untested: why", "    a", "}", "b();"], [3]),
+            (["// untested: why", "#[inline]", "", "fn f() {", "    a", "}", "b();"], [2, 3, 4, 5, 6]),
+            (["// untested: why", "let a = b", "    .c()", "    .d();", "b();"], [2, 3, 4]),
+            (["// untested: why", "A => b,", "C => d,"], [2]),
+            (["// untested: why", "fn f(", "    a: u8,", ") {", "    a;", "}", "b();"], [2, 3, 4, 5, 6]),
+            (["// untested: why", "a", "b"], [2, 3]),
+        ]:
+            self.assertEqual(sorted(gate.waivers(source)), covered, source)
+
 
 class Coverage(unittest.TestCase):
     LCOV = "SF:/w/crates/x.rs\nDA:3,0\nDA:4,2\nDA:5,0\nend_of_record\nSF:/elsewhere/y.rs\nDA:1,0\nend_of_record\n"
@@ -268,7 +280,8 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 
 # Plays `cargo llvm-cov` and `cargo mutants`. What it answers is in the file beside it.
 CARGO = """#!/usr/bin/env python3
-import json, pathlib, sys, time
+import json, pathlib, signal, sys, time
+signal.signal(signal.SIGINT, signal.SIG_DFL)
 play = json.loads((pathlib.Path(__file__).parent / "play.json").read_text())
 arguments = sys.argv[1:]
 def after(name):
@@ -440,6 +453,15 @@ class WholeRun(unittest.TestCase):
         status, printed = self.judge()
         self.assertEqual(status, 1)
         self.assertIn(f"- 1.0: `first` at {KAR}:4 and `second` at {KAR}:14", printed)
+
+    def test_the_command_judges_or_records(self):
+        with mock.patch.object(gate, "judge", return_value=1) as judge, mock.patch.object(gate, "record", return_value=0) as record:
+            with mock.patch("sys.argv", ["gate.py", "--base", "origin/x", "--mutation"]):
+                self.assertEqual(gate.main(), 1)
+            judge.assert_called_once_with("origin/x", True)
+            with mock.patch("sys.argv", ["gate.py", "--record", "a", "b"]):
+                self.assertEqual(gate.main(), 0)
+            record.assert_called_once_with([Path("a"), Path("b")])
 
     def test_the_recorded_numbers_hold_for_the_next_change(self):
         folder = self.root / "target/mutants.out"
