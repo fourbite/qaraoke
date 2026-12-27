@@ -15,6 +15,8 @@ pub const HAPPY_NEW_YEAR: &str = "สวัสดีปีใหม่";
 pub const SEARCH: &str = "พิมพ์ชื่อเพลง นักร้อง หรือรหัสเพลง";
 pub const NOTHING_FOUND: &str = "ไม่พบเพลงนี้ ลองพิมพ์ชื่อนักร้องหรือบางส่วนของชื่อเพลง";
 pub const NO_SONGS: &str = "ยังไม่มีเพลง เพิ่มโฟลเดอร์เพลงของคุณ";
+/// The title is the one in the song itself.
+pub const TRY_DEMO: &str = "ลองร้อง Auld Lang Syne";
 pub const ADD_FOLDER: &str = "เพิ่มโฟลเดอร์";
 pub const SING_NOW: &str = "ร้องเลย";
 pub const CLEAR_SEARCH: &str = "ล้างคำค้น";
@@ -282,6 +284,7 @@ mod tests {
         let cut_off = Trouble::Song(Problem::CutOff(Part::Words));
         let texts = [
             NO_SONGS.to_owned(),
+            TRY_DEMO.to_owned(),
             NOTHING_FOUND.to_owned(),
             news(&News::ScanFinished(progress)),
             opening("Moon"),

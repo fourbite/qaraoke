@@ -146,10 +146,15 @@ pub fn narrow(text: String, part: f32, color: Rgba) -> Div {
 
 /// A key and what it does.
 pub fn hint(key: &'static str, does: &'static str) -> impl IntoElement {
+    hint_in(key, does, theme::muted())
+}
+
+/// The same with another colour for what it does.
+pub fn hint_in(key: &'static str, does: &'static str, color: Rgba) -> impl IntoElement {
     div()
         .flex()
         .flex_none()
         .gap_2()
         .child(key)
-        .child(div().text_color(theme::muted()).child(does))
+        .child(div().text_color(color).child(does))
 }

@@ -9,7 +9,7 @@ use std::{
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, EventEmitter, PathPromptOptions, Pixels, Render,
-    Subscription, Window, div, prelude::*, px, relative,
+    Subscription, Task, Window, div, prelude::*, px, relative,
 };
 use qaraoke_library::{News, Song};
 
@@ -20,7 +20,7 @@ use crate::{
     search_box::{Edited, SearchBox},
     theme, words,
 };
-use rows::{Look, Selection, hint, narrow, row, wide};
+use rows::{Look, Selection, hint, hint_in, narrow, row, wide};
 
 /// The part of the window that the queue takes.
 const QUEUE_WIDTH: f32 = 0.32;
@@ -41,6 +41,8 @@ pub struct Picker {
     notice: Option<Notice>,
     /// A folder was added and its scan has not ended.
     is_adding: bool,
+    /// The demo song is on its way to the library.
+    adding_demo: Option<Task<()>>,
     /// The one at the start is not worth a word when it finds nothing, so the tests count them.
     #[cfg(test)]
     pub scans_finished: usize,
@@ -100,6 +102,7 @@ impl Picker {
             in_skipped: Selection::default(),
             notice: None,
             is_adding: false,
+            adding_demo: None,
             #[cfg(test)]
             scans_finished: 0,
             _subscriptions: subscriptions,
@@ -232,9 +235,10 @@ impl Picker {
         cx.notify();
     }
 
-    /// Adds the selected song to the queue. In the queue, sings the selected one.
+    /// Adds the selected song to the queue. In the queue, sings the selected one. Without any songs, sings
+    /// the one that comes with the app.
     pub fn choose(&mut self, cx: &mut Context<Self>) {
-        if self.list != List::Songs {
+        if self.list != List::Songs || self.offers_demo(cx) {
             return self.sing_selected(cx);
         }
         if let Some(path) = self.selected_song().map(|song| song.path.clone()) {
@@ -256,10 +260,36 @@ impl Picker {
             (List::Queue, _, Some(id)) => {
                 self.host.update(cx, |host, cx| host.sing_entry(id, cx));
             }
+            _ if self.offers_demo(cx) => return self.sing_demo(cx),
             _ => return,
         }
         self.song_was_chosen(cx);
         cx.emit(SongChosen);
+    }
+
+    /// Nobody can choose a song yet, so there is one to begin with.
+    fn offers_demo(&self, cx: &App) -> bool {
+        self.list == List::Songs
+            && self.results.is_empty()
+            && self.empty_text(cx) == Some(words::NO_SONGS)
+            && self.host.read(cx).is_silent()
+    }
+
+    fn sing_demo(&mut self, cx: &mut Context<Self>) {
+        // A second press does not start it again.
+        if self.adding_demo.is_some() {
+            return;
+        }
+        let added = self.host.update(cx, |host, cx| host.add_demo(cx));
+        self.adding_demo = Some(cx.spawn(async move |this, cx| {
+            let path = added.await;
+            let _ = this.update(cx, |this, cx| {
+                this.adding_demo = None;
+                this.host.update(cx, |host, cx| host.sing(&path, cx));
+                this.song_was_chosen(cx);
+                cx.emit(SongChosen);
+            });
+        }));
     }
 
     /// What is typed next is a new search.
@@ -500,6 +530,17 @@ impl Picker {
         let text = self.empty_text(cx);
         empty_list(text_size)
             .children(text)
+            .when(self.offers_demo(cx), |list| {
+                let key = hint_in(words::ENTER_KEY, words::TRY_DEMO, theme::background());
+                let demo = clickable("sing demo", key, cx, Picker::sing_demo);
+                // It looks like a selected song, because Enter sings it.
+                list.child(
+                    demo.px(text_size)
+                        .py(text_size / 4.)
+                        .bg(theme::accent())
+                        .text_color(theme::background()),
+                )
+            })
             .when(text == Some(words::NO_SONGS), |list| {
                 list.child(add_folder_hint(cx))
             })

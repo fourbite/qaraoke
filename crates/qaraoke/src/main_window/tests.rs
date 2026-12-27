@@ -4,6 +4,7 @@
 #[allow(dead_code)]
 mod sounds;
 
+mod first_run;
 mod new_year;
 mod speaker;
 

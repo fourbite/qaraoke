@@ -65,6 +65,11 @@ Cmd + E shows the files that were skipped, each with its reason, in the place of
 
 ![The files that were skipped](images/skipped.png)
 
+Without any songs, two things are in their place, and nothing else is asked: Enter sings the demo song, and
+Cmd + O adds a folder. The demo song looks like a selected one, because Enter acts on it.
+
+![The first start](images/first-run.png)
+
 ### Stage
 
 The current line sits in the middle and the next line below it in `muted`. The next one moves up a
@@ -158,7 +163,7 @@ Ctrl takes the place of Cmd.
 | Up, Down | Move in the list | Key up, key down |
 | Left, Right | Move in the text | Back, forward 5 seconds |
 | Shift + Left, Right | Select text | Slower, faster by 5% |
-| Enter | Add to the queue, or sing now when nobody sings or waits. In the queue: sing now | Start or go on |
+| Enter | Add to the queue, or sing now when nobody sings or waits. In the queue: sing now. Without any songs: sing the demo song | Start or go on |
 | Cmd + Enter | Sing now | |
 | Space | A space in the search | Pause, go on |
 | Tab | Between songs and queue | Guide melody on, off, also on the page of the song |
@@ -181,6 +186,7 @@ a key has its name on the system.
 | Moment | Text |
 |---|---|
 | Empty library | `ยังไม่มีเพลง เพิ่มโฟลเดอร์เพลงของคุณ` |
+| Demo song | `ลองร้อง Auld Lang Syne` |
 | Nothing found | `ไม่พบเพลงนี้ ลองพิมพ์ชื่อนักร้องหรือบางส่วนของชื่อเพลง` |
 | Scan finished | `เพิ่มแล้ว 320 เพลง ข้าม 4 ไฟล์` |
 | Song opens | `กำลังเปิด Moon` |

@@ -193,6 +193,15 @@ Search runs on the copy in memory. It compares texts in one form: no upper case,
 invisible, and one way to write ำ and แ, which can be typed in two. The exact song code goes first, then
 titles that start with the text, then the rest by title.
 
+## Demo song
+
+The song that comes with the app has no file in Git or in the bundle. `demo/song.rs` has its tune, words,
+chords and beats, and is the source from which the app makes the `.kar` file, the same bytes each time.
+
+An empty library offers it. Choosing it writes the file to `Songs` in the application data folder and adds that
+folder to the library. From there on it is a song like any other, so nothing else in the app knows about
+it. Whoever only adds their own folder never gets it. A file that is there and whole is left alone.
+
 ## Storage
 
 One SQLite database, `library.db` in the user's application data folder, holds the song index, settings,
