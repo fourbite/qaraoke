@@ -118,6 +118,8 @@ mod tests {
         assert!(flash.is_on(at(1000)));
         assert!(flash.is_on(at(1119)));
         assert!(!flash.is_on(at(1120)));
+        // Whoever looks later than that has missed it.
+        assert!(!Flash::default().is_on(at(1120)));
     }
 
     #[test]

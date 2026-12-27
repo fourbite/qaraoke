@@ -510,6 +510,7 @@ fn the_light_of_the_test_is_small_and_goes_on_with_the_beat() {
 fn a_speaker_that_goes_while_nobody_sings_is_not_the_one_in_the_settings() {
     let mut party = party_in(two_songs(), two_speakers());
     party.wait_for_speaker(0);
+    party.play(ms(1000));
     party.press(&command(","));
     let before = party.speakers_opened();
     party.devices(&["TV"]);
@@ -576,4 +577,42 @@ fn choosing_the_speaker_that_plays_changes_nothing_and_one_that_is_back_gets_the
     party.press("enter");
     party.wait_for_speaker(opened + 2);
     assert_eq!(party.rows()[0], "ตามระบบ");
+}
+
+#[test]
+fn there_is_no_test_without_a_speaker_or_while_songs_are_held() {
+    let mut party = Party::start(two_songs(), None, Arc::default());
+    party.select_setting("ตามเสียง");
+    party.press("enter");
+    assert!(!party.is_testing());
+
+    party.use_sound_font();
+    party.wait_for_speaker(0);
+    let player = party.player();
+    party.cx.update(|_, cx| {
+        player.update(cx, |player, cx| {
+            player.hold(true, cx);
+            player.toggle_test(cx);
+        });
+    });
+    assert!(!party.is_testing());
+}
+
+#[test]
+fn the_selected_row_stays_and_is_bright_when_a_device_comes() {
+    let (mut party, mut screen) = drawn_party(two_songs());
+    party.select_setting("100%");
+    let bright = |party: &mut Party, screen: &mut OffScreenApp| {
+        let picture = picture(party, screen);
+        let rows = ["setting 0", "setting 2", "setting 3"];
+        rows.map(|row| {
+            let row = party.cx.debug_bounds(row).unwrap();
+            picture.count(row, ACCENT) > 1000
+        })
+    };
+    assert_eq!(bright(&mut party, &mut screen), [false, true, false]);
+    party.devices(&["Laptop", "TV"]);
+    party.wait_until(|party| party.rows().len() == 8);
+    assert_eq!(party.selected_setting().as_deref(), Some("100%"));
+    assert_eq!(bright(&mut party, &mut screen), [false, false, true]);
 }
