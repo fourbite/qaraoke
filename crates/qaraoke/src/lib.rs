@@ -2,6 +2,7 @@
 
 pub mod countdown;
 pub mod host;
+pub mod log;
 pub mod main_window;
 #[cfg(test)]
 mod off_screen;
