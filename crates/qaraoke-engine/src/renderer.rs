@@ -54,6 +54,7 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
         has_moved: false,
         jumps: 0,
         loads: 0,
+        moves: 0,
         left: [0.0; CHUNK],
         right: [0.0; CHUNK],
     };
@@ -62,6 +63,9 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
         old,
         clock,
         loads: 0,
+        moves: 0,
+        length: Duration::ZERO,
+        moved_to: Duration::ZERO,
     };
     (ends, controls)
 }
@@ -79,6 +83,7 @@ struct Ends<S> {
     /// The jumps of the player that the stretches know about.
     jumps: u64,
     loads: u64,
+    moves: u64,
     left: [f32; CHUNK],
     right: [f32; CHUNK],
 }
@@ -87,6 +92,7 @@ impl<S: Synth> Ends<S> {
     fn render(&mut self, samples: &mut [f32], channels: u16, heard_at: Duration) {
         while let Ok(command) = self.commands.pop() {
             self.loads += u64::from(matches!(command, Command::Load(_)));
+            self.moves += u64::from(moves_to(&command).is_some());
             if let Some(old) = self.player.apply(command) {
                 // Freeing memory here could make the sound stop. The queue has room, and if it ever
                 // did not, a lost song costs less than a dropout.
@@ -127,6 +133,7 @@ impl<S: Synth> Ends<S> {
             before: self.before,
             jumps: self.jumps,
             loads: self.loads,
+            moves: self.moves,
             state: self.player.state(),
         });
     }
@@ -148,6 +155,19 @@ impl<S: Synth> Ends<S> {
     }
 }
 
+/// The place that a command takes the song to, if it does.
+fn moves_to(command: &Command) -> Option<Duration> {
+    match command {
+        Command::Load(_) | Command::Stop => Some(Duration::ZERO),
+        Command::Seek(to) => Some(*to),
+        Command::Play
+        | Command::Pause
+        | Command::Key(_)
+        | Command::Speed(_)
+        | Command::Mute(..) => None,
+    }
+}
+
 /// Left and right go to the first two speakers. One speaker gets both.
 fn write_frame(frame: &mut [f32], left: f32, right: f32) {
     if let [first, second, rest @ ..] = frame {
@@ -165,25 +185,43 @@ pub struct Controls {
     clock: Clock,
     /// How many songs were sent. The report is about an older one until it has counted as many.
     loads: u64,
+    /// The same for every command that takes the song to another place.
+    moves: u64,
+    /// Of the song that was sent last.
+    length: Duration,
+    /// The place that the last of those commands goes to.
+    moved_to: Duration,
 }
 
 impl Controls {
     /// Asks the player to do something from the next buffer on.
     pub fn send(&mut self, command: Command) -> Result<(), Busy> {
         while self.old.pop().is_ok() {}
-        let is_song = matches!(command, Command::Load(_));
+        let length = match &command {
+            Command::Load(music) => Some(music.duration()),
+            _ => None,
+        };
+        let moves_to = moves_to(&command);
         self.commands.push(command).map_err(|_| Busy)?;
-        self.loads += u64::from(is_song);
+        if let Some(length) = length {
+            self.length = length;
+            self.loads += 1;
+        }
+        if let Some(to) = moves_to {
+            self.moved_to = to.min(self.length);
+            self.moves += 1;
+        }
         Ok(())
     }
 
     /// The place in the song that is heard at `now`, on the same clock as the times given to
     /// [`Renderer::render`]. For a device, that is [`crate::Output::now`].
     ///
-    /// A song that was just sent is at its start, also while the one before it is still heard.
+    /// A song that was just sent is at its start, also while the one before it is still heard. After
+    /// a jump that was just sent, it is where that goes.
     pub fn position(&mut self, now: Duration) -> Duration {
-        if self.is_waiting_for_song() {
-            return Duration::ZERO;
+        if self.is_waiting_for_move() {
+            return self.moved_to;
         }
         self.clock.position(now)
     }
@@ -199,7 +237,11 @@ impl Controls {
     /// Whether [`Controls::position`] can be another one soon. After a pause or the end, the last
     /// sound still has to be heard.
     pub fn is_moving(&mut self, now: Duration) -> bool {
-        self.is_waiting_for_song() || self.clock.report().is_moving(now)
+        self.is_waiting_for_move() || self.clock.report().is_moving(now)
+    }
+
+    fn is_waiting_for_move(&mut self) -> bool {
+        self.clock.report().moves != self.moves
     }
 
     fn is_waiting_for_song(&mut self) -> bool {

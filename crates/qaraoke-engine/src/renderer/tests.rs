@@ -212,6 +212,32 @@ fn a_jump_shows_at_once_in_both_directions() {
     assert_eq!(controls.position(device.now), ms(0));
 }
 
+/// A paused stage draws once after a jump, and a key can come twice between two buffers.
+#[test]
+fn a_jump_that_was_just_sent_shows_where_it_goes() {
+    let (mut device, mut controls) = Device::new(ms(200));
+    let song = [(0, &[0x90, 60, 1][..]), (60_000, &[0x80, 60, 0])];
+    controls.send(load(&song)).unwrap();
+    device.play(480);
+    assert!(!controls.is_moving(device.now));
+    for (to, place) in [(5000, 5000), (10_000, 10_000), (90_000, 60_000)] {
+        controls.send(Command::Seek(ms(to))).unwrap();
+        assert_eq!(controls.position(device.now), ms(place));
+        assert!(controls.is_moving(device.now));
+    }
+    device.play(480);
+    assert_eq!(controls.position(device.now), ms(60_000));
+    assert!(!controls.is_moving(device.now));
+
+    // Only a new song has a state of its own before it is taken.
+    controls.send(Command::Seek(ms(1000))).unwrap();
+    controls.send(Command::Play).unwrap();
+    device.play(480);
+    controls.send(Command::Stop).unwrap();
+    assert_eq!(controls.position(device.now), ms(0));
+    assert_eq!(controls.state(), State::Playing);
+}
+
 #[test]
 fn the_state_reaches_the_interface() {
     let (mut device, mut controls) = Device::new(ms(0));
