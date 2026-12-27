@@ -9,6 +9,7 @@ use gpui::{AppContext, QuitMode};
 use qaraoke::{
     main_window::{self, MainWindow, Start},
     player::open_default_speaker,
+    system::System,
 };
 
 const USAGE: &str = "usage: qaraoke [--sound-font FILE]";
@@ -23,6 +24,7 @@ fn start(args: impl Iterator<Item = OsString>) -> Result<Start, &'static str> {
         sound_font: sound_font(args).ok_or(USAGE)?,
         data_folder: data_folder().ok_or("there is no home folder to keep the library in")?,
         open_speaker: Arc::new(open_default_speaker),
+        system: System::default(),
     })
 }
 
