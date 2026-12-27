@@ -22,7 +22,8 @@ packaging/download.sh \
 tar -xzf "$out/$about.tar.gz" -C "$out"
 sound_font=$(packaging/sound-font.sh)
 
-# The program names the place in the code when it fails. That must not name the person who built it.
+# The program names the place in the code when it fails. That must not name the person who built it. The
+# shaders of GPUI still name the folder of target, see docs/release.md.
 sysroot=$(rustc --print sysroot)
 export RUSTFLAGS="--remap-path-prefix=$PWD=. --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$sysroot=rust"
 cargo build --locked --release --target "$target" -p qaraoke "$@"

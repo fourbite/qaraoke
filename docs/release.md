@@ -25,10 +25,13 @@ On a Mac with Apple silicon, with the certificate in its keychain and the tools 
 [Build it](../README.md#build-it):
 
 ```sh
-git checkout v0.1.0
+git clone --branch v0.1.0 https://github.com/fourbite/qaraoke /tmp/qaraoke
+cd /tmp/qaraoke
 DEVELOPER_ID="Developer ID Application: NAME (TEAM)" packaging/macos/build.sh
 NOTARY_KEY_FILE=~/keys/notary.p8 NOTARY_KEY_ID=ID NOTARY_ISSUER=ISSUER packaging/macos/notarize.sh
 ```
+
+The app keeps the name of the folder it was built in, so do not build it in your home folder.
 
 Keep the notary key outside of the repository. The last lines have to say `accepted` and
 `source=Notarized Developer ID`. Then look at the app itself:

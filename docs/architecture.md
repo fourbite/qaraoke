@@ -209,6 +209,8 @@ and the licenses. The font is inside the program.
   gets an ad hoc signature, because macOS calls a downloaded app without any signature damaged.
 - **Licenses:** `cargo-about` collects the text for each Rust package in the app. It stops the build when a
   license is not in `packaging/licenses/about.toml`, which has the same list as `deny.toml`.
-- The program holds no folder names of the computer that built it.
+- Our code and the packages leave no folder names of the computer that built them in the program. The shaders
+  of GPUI do: they keep the place of `target`, and GPUI has no setting for that. So a release is built in a
+  folder that names nobody.
 
 [Release](release.md) has the steps from a tag to the download.
