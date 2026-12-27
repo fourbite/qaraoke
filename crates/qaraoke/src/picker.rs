@@ -157,9 +157,6 @@ impl Picker {
 
     /// Shows the next song while a break goes on.
     pub fn set_break(&mut self, between_songs: Option<Entity<Break>>, cx: &mut Context<Self>) {
-        if let Some(new) = &between_songs {
-            cx.observe(new, |_, _, cx| cx.notify()).detach();
-        }
         self.between_songs = between_songs;
         cx.notify();
     }
