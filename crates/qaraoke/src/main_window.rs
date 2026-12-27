@@ -4,20 +4,23 @@ use std::{
     any::Any,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
 use gpui::{
-    App, Bounds, Context, Entity, FocusHandle, KeyBinding, KeyDownEvent, Render, Result,
-    Subscription, Task, TitlebarOptions, Window, WindowAppearance, WindowBounds, WindowHandle,
-    WindowOptions, actions, div, prelude::*, px, size,
+    App, Bounds, Context, Entity, FocusHandle, KeyBinding, KeyDownEvent, MouseMoveEvent, Pixels,
+    Point, Render, Result, Subscription, Task, TitlebarOptions, Window, WindowAppearance,
+    WindowBounds, WindowHandle, WindowOptions, actions, div, prelude::*, px, size,
 };
 
 use qaraoke_engine::{Key, Speed};
 use qaraoke_library::SongSettings;
 
 use crate::{
+    between_songs::Break,
     countdown::Countdown,
     host::{Host, HostEvent},
+    idle::Idle,
     log::Event,
     picker::{Picker, SongChosen},
     player::{Place, Player, PlayerEvent, Trouble},
@@ -59,6 +62,11 @@ const PICKER: &str = "Picker";
 const STAGE: &str = "Stage";
 const SONG: &str = "Song";
 const SETTINGS: &str = "Settings";
+const BREAK: &str = "Break";
+const IDLE: &str = "Idle";
+
+/// How long nobody touches the app before the idle screen comes.
+const IDLE_AFTER: Duration = Duration::from_secs(60);
 
 /// Percent for one press of the keys for the speed.
 const SPEED_STEP: i8 = 5;
@@ -97,6 +105,7 @@ actions!(
         Less,
         More,
         LeaveSettings,
+        WriteNothing,
         CursorLeft,
         CursorRight,
         CursorStart,
@@ -161,6 +170,15 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("left", Less, Some(SETTINGS)),
         KeyBinding::new("right", More, Some(SETTINGS)),
         KeyBinding::new("escape", LeaveSettings, Some(SETTINGS)),
+        KeyBinding::new("enter", Play, Some(BREAK)),
+        KeyBinding::new("space", TogglePause, Some(BREAK)),
+        KeyBinding::new("escape", LeaveStage, Some(BREAK)),
+        // These would write something into the search.
+        KeyBinding::new("tab", WriteNothing, Some(BREAK)),
+        KeyBinding::new("enter", WriteNothing, Some(IDLE)),
+        KeyBinding::new("space", WriteNothing, Some(IDLE)),
+        KeyBinding::new("tab", WriteNothing, Some(IDLE)),
+        KeyBinding::new("escape", WriteNothing, Some(IDLE)),
         KeyBinding::new(FULL_SCREEN, ToggleFullScreen, None),
         KeyBinding::new(command!("enter"), SingNow, on),
         KeyBinding::new(command!("up"), MoveUp, on),
@@ -210,7 +228,14 @@ pub struct MainWindow {
     stage: Option<Entity<Stage>>,
     /// Made again each time it opens, and gone with its song.
     song_page: Option<Entity<SongPage>>,
+    /// Takes the place of the stage until the next song is on.
+    between_songs: Option<Entity<Break>>,
     screen: Screen,
+    /// On top of the picker while nobody touches the app. Made again each time it comes.
+    idle: Option<Entity<Idle>>,
+    /// Waits for the idle screen, while no song is on and none waits.
+    idling: Option<Task<()>>,
+    mouse: Option<Point<Pixels>>,
     /// On top of the screen, which is the same when they close. Made again each time they open.
     settings: Option<Entity<SettingsPage>>,
     /// Somebody chose a song and did not type since, so its stage opens when it starts.
@@ -219,7 +244,7 @@ pub struct MainWindow {
     system: System,
     /// Keeps the display on while there is something to see without touching the computer.
     display: Option<Box<dyn Any>>,
-    _subscriptions: [Subscription; 6],
+    _subscriptions: [Subscription; 8],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,9 +281,11 @@ impl MainWindow {
 
         let (chosen, bundled) = (start.sound_font, start.bundled_sound_font);
         let not_kept = bundled.clone();
+        let this = cx.weak_entity();
         let subscriptions = [
             // Someone types on the stage: the song goes on, and the text is in the search already.
             cx.subscribe(&search, |this, _, _: &Edited, cx| {
+                this.touched(cx);
                 this.awaits_stage = false;
                 this.close_settings(cx);
                 this.show(Screen::Picker, cx);
@@ -287,6 +314,9 @@ impl MainWindow {
             cx.subscribe(&picker, |this, _, _: &SongChosen, _| {
                 this.awaits_stage = true
             }),
+            cx.observe(&host, |this, _, cx| this.follow_host(cx)),
+            // Before the key does anything, and whether it does or not.
+            cx.intercept_keystrokes(move |_, _, cx| _ = this.update(cx, Self::touched)),
             cx.observe(&countdown, |this, _, cx| this.follow_countdown(cx)),
             cx.observe(&player, |this, _, cx| {
                 this.keep_display_on(cx);
@@ -301,7 +331,11 @@ impl MainWindow {
             player,
             stage: None,
             song_page: None,
+            between_songs: None,
             screen: Screen::Picker,
+            idle: None,
+            idling: None,
+            mouse: None,
             settings: None,
             awaits_stage: false,
             countdown,
@@ -326,7 +360,9 @@ impl MainWindow {
         let player = self.player.read(cx);
         // A song that waits for a speaker may wait all night.
         let is_singing = player.is_playing() && player.trouble().is_none();
-        let is_watched = self.countdown.read(cx).is_shown() || is_singing;
+        let between_songs = self.between_songs.as_ref();
+        let counts_down = between_songs.is_some_and(|it| !it.read(cx).is_waiting());
+        let is_watched = self.countdown.read(cx).is_shown() || is_singing || counts_down;
         if !is_watched {
             self.display = None;
         } else if self.display.is_none() {
@@ -389,14 +425,10 @@ impl MainWindow {
             }
             HostEvent::Started => self.open_stage(cx),
             HostEvent::Ended => {
-                self.host.update(cx, Host::sing_next);
+                self.begin_break(cx);
                 self.leave_stage(cx);
             }
-            HostEvent::Failed { .. } => {
-                if self.player.read(cx).song().is_none() {
-                    self.leave_stage(cx);
-                }
-            }
+            HostEvent::Failed { trouble, .. } => self.on_failure(*trouble, cx),
             HostEvent::WordsChanged => self.set_stage(cx),
             HostEvent::LibraryNotOpened
             | HostEvent::SongsChanged
@@ -406,8 +438,22 @@ impl MainWindow {
         self.awaits_stage &= self.host.read(cx).opening_title().is_some();
     }
 
+    fn on_failure(&mut self, trouble: Trouble, cx: &mut Context<Self>) {
+        if self.player.read(cx).song().is_some() {
+            return;
+        }
+        // The next song found no speaker. One that goes while the break still counts may be back in time.
+        let is_song = matches!(trouble, Trouble::Song(_));
+        let is_over = |it: &Entity<Break>| it.read(cx).seconds_left() == 0;
+        if !is_song && self.between_songs.as_ref().is_some_and(is_over) {
+            self.end_break(cx);
+        }
+        self.leave_stage(cx);
+    }
+
     /// Somebody who looks for a song keeps the picker when the next one starts.
     fn open_stage(&mut self, cx: &mut Context<Self>) {
+        self.end_break(cx);
         self.set_stage(cx);
         self.song_page = None;
         if std::mem::take(&mut self.awaits_stage) {
@@ -449,19 +495,109 @@ impl MainWindow {
         }
     }
 
-    /// The song is over. The stage waits for the next one when that is on its way, and has only its
-    /// title until then.
+    /// The song is over. A break takes the place of the stage. Without one, the stage waits for the next
+    /// song when that is on its way, and has only its title until then.
     fn leave_stage(&mut self, cx: &mut Context<Self>) {
         self.song_page = None;
         let next = self.host.read(cx).opening_title();
-        self.stage = next.map(|title| {
+        self.stage = next.filter(|_| self.between_songs.is_none()).map(|title| {
             let title = words::opening(&title);
             cx.new(|_| Stage::new(title, None, Vec::new(), |_| Place::default()))
         });
-        if self.stage.is_none() {
+        if self.stage.is_none() && self.between_songs.is_none() {
             self.screen = Screen::Picker;
         }
         cx.notify();
+    }
+
+    /// Gives people time to hand over the microphone, when a song waits and nobody chose another one.
+    fn begin_break(&mut self, cx: &mut Context<Self>) {
+        let host = self.host.read(cx);
+        if host.is_silent() && host.next_song().is_some() {
+            let (host, player) = (self.host.clone(), self.player.clone());
+            let countdown = self.countdown.clone();
+            let new = cx.new(|cx| Break::new(host, player, countdown, cx));
+            cx.observe(&new, |this, _, cx| this.keep_display_on(cx))
+                .detach();
+            self.set_break(Some(new), cx);
+        }
+    }
+
+    fn end_break(&mut self, cx: &mut Context<Self>) {
+        if self.between_songs.is_some() {
+            self.set_break(None, cx);
+        }
+    }
+
+    fn set_break(&mut self, between_songs: Option<Entity<Break>>, cx: &mut Context<Self>) {
+        self.between_songs = between_songs.clone();
+        self.picker
+            .update(cx, |picker, cx| picker.set_break(between_songs, cx));
+        self.keep_display_on(cx);
+        cx.notify();
+    }
+
+    fn follow_host(&mut self, cx: &mut Context<Self>) {
+        let host = self.host.read(cx);
+        // Somebody took the last song out of the queue, or none of them opens.
+        if self.between_songs.is_some() && host.is_silent() && host.next_song().is_none() {
+            self.end_break(cx);
+            self.leave_stage(cx);
+        }
+        self.wait_for_idle(cx);
+    }
+
+    /// Somebody is there. The idle screen goes, and does not come for another minute.
+    fn touched(&mut self, cx: &mut Context<Self>) {
+        self.leave_idle(cx);
+        self.wait_for_idle(cx);
+    }
+
+    fn leave_idle(&mut self, cx: &mut Context<Self>) {
+        self.idling = None;
+        if self.idle.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The minute starts when the last song is over, or when somebody was there last.
+    fn wait_for_idle(&mut self, cx: &mut Context<Self>) {
+        if !self.host.read(cx).is_idle() {
+            return self.leave_idle(cx);
+        }
+        if self.idling.is_none() {
+            self.idling = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(IDLE_AFTER).await;
+                    if !matches!(this.update(cx, Self::show_idle), Ok(false)) {
+                        return;
+                    }
+                }
+            }));
+        }
+    }
+
+    /// Gives whether the idle screen is there now. Without songs or without sound, the picker
+    /// has to say what to do.
+    fn show_idle(&mut self, cx: &mut Context<Self>) -> bool {
+        let is_free = self.settings.is_none()
+            && !self.search.read(cx).is_searching()
+            && self.player.read(cx).trouble().is_none()
+            && self.host.read(cx).has_songs();
+        if is_free {
+            cx.set_reduce_motion((self.system.reduces_motion)());
+            let clock = self.system.clock.clone();
+            self.idle = Some(cx.new(|cx| Idle::new(clock, cx)));
+            cx.notify();
+        }
+        is_free
+    }
+
+    /// Some systems say that the mouse moved when only the picture below it did.
+    fn mouse_moved(&mut self, to: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.mouse.replace(to) != Some(to) {
+            self.touched(cx);
+        }
     }
 
     fn show(&mut self, screen: Screen, cx: &mut Context<Self>) {
@@ -472,13 +608,15 @@ impl MainWindow {
 
     fn leave_picker(&mut self, cx: &mut Context<Self>) {
         let went_back = self.picker.update(cx, Picker::go_back);
-        if !went_back && self.player.read(cx).song().is_some() {
+        let has_stage = self.player.read(cx).song().is_some() || self.between_songs.is_some();
+        if !went_back && has_stage {
             self.show(Screen::Stage, cx);
         }
     }
 
     fn skip(&mut self, cx: &mut Context<Self>) {
         self.host.update(cx, Host::skip);
+        on_open(&self.between_songs, Break::start_now, cx);
         self.awaits_stage = self.host.read(cx).opening_title().is_some();
     }
 
@@ -672,6 +810,16 @@ impl MainWindow {
         self.player.update(cx, Player::toggle_pause);
     }
 
+    fn break_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        let screen = on_seen::<LeaveStage>(screen, cx, |this, cx| this.show(Screen::Picker, cx));
+        let screen = on_seen::<Play>(screen, cx, |this, cx| {
+            on_open(&this.between_songs, Break::start_now, cx);
+        });
+        on_seen::<TogglePause>(screen, cx, |this, cx| {
+            on_open(&this.between_songs, Break::toggle_wait, cx);
+        })
+    }
+
     fn stage_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
         let play = |this: &mut Self, cx: &mut Context<Self>| this.player.update(cx, Player::play);
         let screen = on_seen::<LeaveStage>(screen, cx, |this, cx| this.show(Screen::Picker, cx));
@@ -744,32 +892,54 @@ pub fn open<V: Render>(
     cx.open_window(options, root)
 }
 
-impl Render for MainWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl MainWindow {
+    fn render_screen(&self, cx: &Context<Self>) -> gpui::Div {
         let screen = div().size_full();
-        let screen = match (&self.settings, self.screen, &self.stage, &self.song_page) {
-            (Some(settings), ..) => self
-                .settings_keys(screen.key_context(SETTINGS), cx)
+        let screen = if let Some(settings) = &self.settings {
+            self.settings_keys(screen.key_context(SETTINGS), cx)
                 .child(settings.clone())
-                .child(take_typing(&self.search)),
-            (None, Screen::Stage, Some(_), Some(page)) => self
-                .song_keys(screen.key_context(SONG), cx)
-                .child(page.clone())
-                .child(take_typing(&self.search)),
-            (None, Screen::Stage, Some(stage), None) => self
-                .stage_keys(screen.key_context(STAGE), cx)
-                .child(stage.clone())
-                .child(take_typing(&self.search)),
-            _ => {
-                let screen = self.picker_keys(screen.key_context(PICKER), cx);
-                self.text_keys(screen, cx).child(self.picker.clone())
+        } else if let Some(idle) = &self.idle {
+            // Every key has made it go already.
+            screen.key_context(IDLE).child(idle.clone())
+        } else if self.screen == Screen::Picker {
+            return self.render_picker(screen, cx);
+        } else if let Some(between_songs) = &self.between_songs {
+            self.break_keys(screen.key_context(BREAK), cx)
+                .child(between_songs.clone())
+        } else {
+            match (&self.stage, &self.song_page) {
+                (Some(_), Some(page)) => self
+                    .song_keys(screen.key_context(SONG), cx)
+                    .child(page.clone()),
+                (Some(stage), None) => self
+                    .stage_keys(screen.key_context(STAGE), cx)
+                    .child(stage.clone()),
+                (None, _) => return self.render_picker(screen, cx),
             }
         };
+        let screen = on::<WriteNothing>(screen, cx, |_, _| {});
+        screen.child(take_typing(&self.search))
+    }
+
+    fn render_picker(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        let screen = self.picker_keys(screen.key_context(PICKER), cx);
+        self.text_keys(screen, cx).child(self.picker.clone())
+    }
+}
+
+impl Render for MainWindow {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let screen = self.render_screen(cx);
         div()
             .size_full()
             .relative()
             .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
             .on_key_down(cx.listener(|this, event, _, cx| this.key_down(event, cx)))
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.touched(cx)))
+            .on_scroll(cx.listener(|this, _, _, cx| this.touched(cx)))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                this.mouse_moved(event.position, cx);
+            }))
             .child(screen.track_focus(&self.focus))
             .child(self.countdown.clone())
     }

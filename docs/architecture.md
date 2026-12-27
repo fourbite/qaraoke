@@ -143,12 +143,25 @@ it does not need one.
 
 `cargo run --release -p qaraoke --example new_year -- 23:59:45` shows it as if it were that time.
 
+## Between songs
+
+`Break` counts the seconds and then asks the host for the next song. It stays until that one is on, so that a
+song that does not open leaves no silence behind while others wait. It does not count while the
+countdown to the new year fills the window, or while a song that somebody chose is read. The window ends it
+when a song starts, when nothing is left that could start, and when the next song finds no speaker. One that
+goes away earlier can be back by then.
+
+The window also waits for the idle screen. Every key, before it does anything, and the mouse start its minute
+again, and so does the end of the last song. `Idle` draws at most 30 times a second, from a timer and not
+from the frames of the display. The place of its clock comes from the time since it opened.
+
 ## System
 
 `system.rs` has what the app asks of the computer apart from sound: the time, whether the user wants less
 motion, and to keep the display on. Tests hand in their own. GPUI does not read the setting for motion, and
 what it has against sleep keeps the computer awake but not the display. The setting is read whenever the
-countdown changes. The display stays on while a song plays or the countdown shows, and may sleep otherwise.
+countdown changes. The display stays on while a song plays, a break counts or the countdown shows, and may sleep
+otherwise, also behind the idle screen.
 
 ## Library
 
