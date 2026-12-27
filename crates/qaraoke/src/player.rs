@@ -7,11 +7,15 @@ use std::{
 };
 
 use gpui::{AppContext, Context, EventEmitter, Task};
-use qaraoke_engine::{Busy, Command, Controls, Key, Output, OutputError, SoundFont, Speed, State};
+use qaraoke_engine::{Command, Key, OutputDevice, OutputError, SoundFont, Speed, State, Volume};
 use qaraoke_library::SongSettings;
-use qaraoke_song::{Channel, LyricLine, Problem, Song};
+use qaraoke_song::{Channel, LyricLine, Music, Problem, Song};
 
-use crate::reader::{self, Melody};
+use crate::{
+    beat::{self, BeatPlace},
+    reader::{self, Melody},
+    speakers::{Speaker, Speakers},
+};
 
 /// How often the player looks whether the song has ended, and the progress on the picker moves.
 const TICK: Duration = Duration::from_millis(250);
@@ -19,38 +23,9 @@ const TICK: Duration = Duration::from_millis(250);
 /// How far one press goes back or forward.
 const STEP: Duration = Duration::from_secs(5);
 
-/// An open output with the player behind it.
-pub struct Speaker {
-    pub controls: Controls,
-    pub device: Box<dyn Device>,
-}
-
-/// What the app asks of an audio device. The tests have one that plays to memory.
-pub trait Device: Send {
-    /// The time on the clock of the device.
-    fn now(&self) -> Duration;
-    fn is_lost(&self) -> bool;
-}
-
-impl Device for Output {
-    fn now(&self) -> Duration {
-        Output::now(self)
-    }
-
-    fn is_lost(&self) -> bool {
-        Output::is_lost(self)
-    }
-}
-
-pub type OpenSpeaker = Arc<dyn Fn(&SoundFont) -> Result<Speaker, OutputError> + Send + Sync>;
-
-pub fn open_default_speaker(sound_font: &SoundFont) -> Result<Speaker, OutputError> {
-    let (output, controls) = Output::open_default(sound_font)?;
-    Ok(Speaker {
-        controls,
-        device: Box::new(output),
-    })
-}
+/// How long the app waits before it looks for another speaker, and between two looks. The system also
+/// needs a moment to choose its next one.
+const LOOK_PAUSE: Duration = Duration::from_millis(500);
 
 /// Why nothing can be heard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +35,7 @@ pub enum Trouble {
     /// The SoundFont inside the app is missing or damaged.
     BadBundle,
     NoOutput,
+    /// The app looks for another speaker, and the song that is on waits for it.
     OutputLost,
     /// The song cannot be read.
     Song(Problem),
@@ -68,12 +44,14 @@ pub enum Trouble {
 pub enum PlayerEvent {
     /// The SoundFont in this file works.
     SoundFontOpened(PathBuf),
+    /// A SoundFont does not work, and the one from before is still in use.
+    SoundFontRefused,
+    /// There is a speaker, which may be another one than before.
+    SpeakerOpened,
     /// A song has started. It is the one that [`Player::song`] gives.
     Started,
     /// The song is over, or was ended by the user.
     Ended,
-    /// The speaker of the song is gone. Another one opens for the song that was asked for last.
-    CutOff,
     /// What was asked for last did not work. A song from before may still be on.
     Failed(Trouble),
 }
@@ -89,20 +67,41 @@ pub struct SongOn {
     pub is_playing: bool,
     pub melody: Melody,
     tuning: Tuning,
+    music: Arc<Music>,
+    /// The place where it waits, while the speaker does not have it: there is none, or it plays the
+    /// beats. What the user does in that time counts when the speaker gets the song.
+    waits_at: Option<Duration>,
 }
 
 impl SongOn {
-    fn new(song: Song, melody: Melody) -> (Self, Command) {
-        let song_on = Self {
+    /// It waits at its start.
+    fn new(song: Song, melody: Melody, settings: &SongSettings) -> Self {
+        let mut song_on = Self {
             title: song.title,
             artist: song.artist,
             lyrics: song.lyrics,
             length: song.music.duration(),
-            is_playing: false,
+            is_playing: true,
             melody,
             tuning: Tuning::default(),
+            music: Arc::new(song.music),
+            waits_at: Some(Duration::ZERO),
         };
-        (song_on, Command::Load(Box::new(song.music)))
+        song_on.tuning = Tuning::new(&song_on, settings);
+        song_on
+    }
+
+    /// Everything a speaker has to know to go on with it.
+    fn handover(&self, at: Duration, is_held: bool) -> Vec<Command> {
+        let mut commands = vec![Command::Load(self.music.clone())];
+        commands.extend(self.tuning.changes(Tuning::default()));
+        if !at.is_zero() {
+            commands.push(Command::Seek(at));
+        }
+        if self.is_playing && !is_held {
+            commands.push(Command::Play);
+        }
+        commands
     }
 
     /// The channel of the guide melody: the choice of the user, or the guess.
@@ -148,6 +147,31 @@ impl Tuning {
     }
 }
 
+/// How much later than the sound the lyrics are, in milliseconds. Earlier when negative.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LyricDelay(i16);
+
+impl LyricDelay {
+    /// Goes to the nearest one it can: up to a second either way.
+    pub fn new(ms: i16) -> Self {
+        Self(ms.clamp(-1000, 1000))
+    }
+
+    pub fn ms(self) -> i16 {
+        self.0
+    }
+
+    /// The place that the lyrics show while this one is heard.
+    fn apply(self, heard: Duration) -> Duration {
+        let by = Duration::from_millis(self.0.unsigned_abs().into());
+        if self.0 < 0 {
+            heard + by
+        } else {
+            heard.saturating_sub(by)
+        }
+    }
+}
+
 /// The place in the song that is heard now.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Place {
@@ -159,14 +183,23 @@ pub struct Place {
 enum Sound {
     Missing(Trouble),
     Opening,
+    /// The speaker is gone and the app looks for another one, for as long as somebody needs it.
+    Lost,
     Ready(Box<Speaker>),
 }
 
 pub struct Player {
-    open_speaker: OpenSpeaker,
-    sound_font: Option<SoundFont>,
+    speakers: Arc<dyn Speakers>,
+    /// The id of the device that the user chose. Without one, or when it is away, the system chooses.
+    chosen: Option<String>,
+    volume: Volume,
+    /// For the speaker that is open.
+    lyric_delay: LyricDelay,
+    sound_font: Option<(PathBuf, SoundFont)>,
     sound: Sound,
     opening: Option<Task<()>>,
+    /// Reads a SoundFont. The speaker goes on, or is looked for, in the meantime.
+    loading: Option<Task<()>>,
     reading: Option<Task<()>>,
     /// Read, and starts as soon as there is a speaker.
     next: Option<(Song, Melody)>,
@@ -175,75 +208,225 @@ pub struct Player {
     song: Option<SongOn>,
     /// Every song waits, whatever the user wants.
     is_held: bool,
+    /// The speaker plays the beats of the timing test, and the song waits.
+    is_testing: bool,
     ticking: Option<Task<()>>,
 }
 
 impl EventEmitter<PlayerEvent> for Player {}
 
+/// The speaker.
 impl Player {
-    pub fn new(open_speaker: OpenSpeaker) -> Self {
+    pub fn new(speakers: Arc<dyn Speakers>) -> Self {
         Self {
-            open_speaker,
+            speakers,
+            chosen: None,
+            volume: Volume::default(),
+            lyric_delay: LyricDelay::default(),
             sound_font: None,
             sound: Sound::Missing(Trouble::NoSoundFont),
             opening: None,
+            loading: None,
             reading: None,
             next: None,
             next_settings: SongSettings::default(),
             song: None,
             is_held: false,
+            is_testing: false,
             ticking: None,
         }
     }
 
-    /// Opens the first of these SoundFonts that works, and the speaker with it. When none does, that is
-    /// this trouble.
+    /// Opens the first of these SoundFonts that works, and the speaker with it. When none does, the one from
+    /// before stays, or without one that is this trouble.
     pub fn use_sound_font(
         &mut self,
         files: Vec<PathBuf>,
         trouble: Trouble,
         cx: &mut Context<Self>,
     ) {
-        self.set_sound(Sound::Opening, cx);
+        if self.sound_font.is_none() {
+            self.set_sound(Sound::Opening, cx);
+        }
         let read = cx.background_spawn(async move {
             let open = |file: PathBuf| Some((SoundFont::open(&file).ok()?, file));
             files.into_iter().find_map(open)
         });
-        self.opening = Some(cx.spawn(async move |this, cx| {
+        self.loading = Some(cx.spawn(async move |this, cx| {
             let opened = read.await;
             let _ = this.update(cx, |this, cx| match opened {
                 Some((sound_font, file)) => {
+                    this.sound_font = Some((file.clone(), sound_font));
                     cx.emit(PlayerEvent::SoundFontOpened(file));
-                    this.open_speaker(sound_font, cx);
+                    this.open_speaker(cx);
                 }
+                None if this.sound_font.is_some() => cx.emit(PlayerEvent::SoundFontRefused),
                 None => this.fail(trouble, cx),
             });
         }));
     }
 
-    fn open_speaker(&mut self, sound_font: SoundFont, cx: &mut Context<Self>) {
-        self.sound_font = Some(sound_font.clone());
+    /// The file with the sounds that are in use.
+    pub fn sound_font(&self) -> Option<&Path> {
+        self.sound_font.as_ref().map(|(path, _)| path.as_path())
+    }
+
+    /// Plays through the device with this id, or without one through the device of the system.
+    pub fn use_speaker(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        self.chosen = id;
+        if self.sound_font.is_some() {
+            self.open_speaker(cx);
+        }
+    }
+
+    pub fn speakers(&self) -> Arc<dyn Speakers> {
+        self.speakers.clone()
+    }
+
+    /// The device that plays, which is not the chosen one while that is away.
+    pub fn speaker(&self) -> Option<&OutputDevice> {
+        match &self.sound {
+            Sound::Ready(speaker) => Some(speaker.device.about()),
+            _ => None,
+        }
+    }
+
+    pub fn volume(&self) -> Volume {
+        self.volume
+    }
+
+    pub fn set_volume(&mut self, volume: Volume, cx: &mut Context<Self>) {
+        self.volume = volume;
+        if let Sound::Ready(speaker) = &mut self.sound {
+            speaker.controls.set_volume(volume);
+        }
+        cx.notify();
+    }
+
+    pub fn lyric_delay(&self) -> LyricDelay {
+        self.lyric_delay
+    }
+
+    pub fn set_lyric_delay(&mut self, delay: LyricDelay, cx: &mut Context<Self>) {
+        self.lyric_delay = delay;
+        cx.notify();
+    }
+
+    /// Opens a speaker in the place of the one from before. The song goes on with it.
+    fn open_speaker(&mut self, cx: &mut Context<Self>) {
+        self.set_aside();
         self.set_sound(Sound::Opening, cx);
-        let open = self.open_speaker.clone();
-        let opened = cx.background_spawn(async move { open(&sound_font) });
+        self.look_for_speaker(cx);
+    }
+
+    /// The song waits at its place for the next speaker.
+    fn lose_speaker(&mut self, cx: &mut Context<Self>) {
+        if !self.needs_speaker() {
+            return self.open_speaker(cx);
+        }
+        self.set_aside();
+        self.set_sound(Sound::Lost, cx);
+        self.look_for_speaker(cx);
+    }
+
+    fn needs_speaker(&self) -> bool {
+        self.song.is_some() || self.is_testing
+    }
+
+    fn look_for_speaker(&mut self, cx: &mut Context<Self>) {
+        let Some((_, sound_font)) = self.sound_font.clone() else {
+            return self.fail(self.trouble().unwrap_or(Trouble::NoSoundFont), cx);
+        };
+        let (speakers, chosen) = (self.speakers.clone(), self.chosen.clone());
+        let mut has_to_wait = matches!(self.sound, Sound::Lost);
         self.opening = Some(cx.spawn(async move |this, cx| {
-            let speaker = opened.await;
-            let _ = this.update(cx, |this, cx| match speaker {
-                Ok(speaker) => {
-                    this.set_sound(Sound::Ready(Box::new(speaker)), cx);
-                    this.start_next(cx);
-                    cx.notify();
+            loop {
+                if has_to_wait {
+                    cx.background_executor().timer(LOOK_PAUSE).await;
                 }
-                Err(_) => this.fail(Trouble::NoOutput, cx),
-            });
+                let (speakers, chosen) = (speakers.clone(), chosen.clone());
+                let sound_font = sound_font.clone();
+                let opened = cx
+                    .background_spawn(async move { speakers.open(chosen.as_deref(), &sound_font) })
+                    .await;
+                let looks_again = this.update(cx, |this, cx| this.speaker_opened(opened, cx));
+                has_to_wait = true;
+                if !matches!(looks_again, Ok(true)) {
+                    return;
+                }
+            }
         }));
+        cx.notify();
+    }
+
+    /// Gives whether the app has to look again.
+    fn speaker_opened(
+        &mut self,
+        opened: Result<Speaker, OutputError>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match opened {
+            Ok(mut speaker) => {
+                // Before the first song, so that this one is never louder.
+                speaker.controls.set_volume(self.volume);
+                self.set_sound(Sound::Ready(Box::new(speaker)), cx);
+                cx.emit(PlayerEvent::SpeakerOpened);
+                let has_next = self.next.is_some();
+                self.start_next(cx);
+                // During the test, the next song waits like any other.
+                if !has_next || self.is_testing {
+                    self.hand_over(cx);
+                }
+                false
+            }
+            Err(_) if self.needs_speaker() => {
+                self.set_sound(Sound::Lost, cx);
+                cx.notify();
+                true
+            }
+            Err(_) => {
+                self.fail(Trouble::NoOutput, cx);
+                false
+            }
+        }
+    }
+
+    /// Notes where the song is, before the speaker gets something else to do.
+    fn set_aside(&mut self) {
+        let at = self.place().position;
+        if let Some(song) = &mut self.song {
+            song.waits_at = Some(at);
+        }
+    }
+
+    /// Gives the speaker what it should play now: the beats, the song that waits, or silence.
+    fn hand_over(&mut self, cx: &mut Context<Self>) {
+        let commands = match &self.song {
+            _ if self.is_testing => vec![Command::Load(beat::beats()), Command::Play],
+            Some(song) => song.handover(song.waits_at.unwrap_or_default(), self.is_held),
+            None => vec![Command::Stop],
+        };
+        let Sound::Ready(speaker) = &mut self.sound else {
+            return;
+        };
+        let is_lost = speaker.device.is_lost();
+        let mut commands = commands.into_iter();
+        if is_lost || commands.any(|command| speaker.controls.send(command).is_err()) {
+            return self.lose_speaker(cx);
+        }
+        if let Some(song) = self.song.as_mut().filter(|_| !self.is_testing) {
+            song.waits_at = None;
+        }
+        self.keep_looking(cx);
+        cx.notify();
     }
 
     /// Letting go of a device takes about 50 ms, and nobody knows how long for one that is lost. So the
-    /// old speaker goes in the background.
+    /// old speaker goes in the background, without a sound.
     fn set_sound(&mut self, sound: Sound, cx: &Context<Self>) {
         let old = std::mem::replace(&mut self.sound, sound);
-        if let Sound::Ready(speaker) = old {
+        if let Sound::Ready(mut speaker) = old {
+            let _ = speaker.controls.send(Command::Stop);
             cx.background_spawn(async move { drop(speaker) }).detach();
         }
     }
@@ -253,6 +436,7 @@ impl Player {
         self.set_sound(Sound::Missing(trouble), cx);
         self.cancel();
         self.song = None;
+        self.is_testing = false;
         cx.emit(PlayerEvent::Failed(trouble));
         cx.notify();
     }
@@ -261,10 +445,52 @@ impl Player {
     pub fn trouble(&self) -> Option<Trouble> {
         match self.sound {
             Sound::Missing(trouble) => Some(trouble),
-            _ => None,
+            Sound::Lost => Some(Trouble::OutputLost),
+            Sound::Opening | Sound::Ready(_) => None,
         }
     }
 
+    pub fn is_testing(&self) -> bool {
+        self.is_testing
+    }
+
+    /// Starts or ends the test of the lyric timing. The song waits for its end. While every song is held,
+    /// there is no test either.
+    pub fn toggle_test(&mut self, cx: &mut Context<Self>) {
+        if self.is_testing {
+            self.end_test(cx);
+        } else if matches!(self.sound, Sound::Ready(_)) && !self.is_held {
+            self.set_aside();
+            self.is_testing = true;
+            self.hand_over(cx);
+        }
+    }
+
+    pub fn end_test(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.is_testing) {
+            self.hand_over(cx);
+            cx.notify();
+        }
+    }
+
+    /// Where the beats of the test are, while there is one.
+    pub fn beat_place(&mut self) -> Option<BeatPlace> {
+        let Sound::Ready(speaker) = &mut self.sound else {
+            return None;
+        };
+        if !self.is_testing {
+            return None;
+        }
+        let heard = speaker.controls.position(speaker.device.now());
+        Some(BeatPlace {
+            heard,
+            shown: self.lyric_delay.apply(heard),
+        })
+    }
+}
+
+/// The song.
+impl Player {
     /// Reads a song and starts it. The one before goes on until then, and also when this one cannot
     /// be read.
     pub fn sing(&mut self, path: &Path, settings: SongSettings, cx: &mut Context<Self>) {
@@ -303,40 +529,24 @@ impl Player {
             return;
         }
         match &self.sound {
-            Sound::Opening => {}
+            Sound::Opening | Sound::Lost => {}
             Sound::Ready(speaker) if !speaker.device.is_lost() => {
                 if let Some(song) = self.next.take() {
                     self.start(song, cx);
                 }
             }
-            Sound::Ready(_) | Sound::Missing(_) => self.open_speaker_again(cx),
-        }
-    }
-
-    /// The speaker may be back by now.
-    fn open_speaker_again(&mut self, cx: &mut Context<Self>) {
-        match self.sound_font.clone() {
-            Some(sound_font) => {
-                if self.song.take().is_some() {
-                    cx.emit(PlayerEvent::CutOff);
-                }
-                self.open_speaker(sound_font, cx);
-            }
-            None => self.fail(self.trouble().unwrap_or(Trouble::NoSoundFont), cx),
+            Sound::Ready(_) => self.lose_speaker(cx),
+            // It may be back by now.
+            Sound::Missing(_) => self.open_speaker(cx),
         }
     }
 
     fn start(&mut self, (song, melody): (Song, Melody), cx: &mut Context<Self>) {
-        let (song, load) = SongOn::new(song, melody);
-        self.song = Some(song);
-        if self.send(load, cx) {
-            let settings = self.next_settings.clone();
-            self.tune(&settings, cx);
-            self.play(cx);
+        self.song = Some(SongOn::new(song, melody, &self.next_settings));
+        if !self.is_testing {
+            self.hand_over(cx);
         }
-        if self.song.is_some() {
-            cx.emit(PlayerEvent::Started);
-        }
+        cx.emit(PlayerEvent::Started);
     }
 
     /// Plays the song that is on with these settings.
@@ -347,9 +557,7 @@ impl Player {
         let new = Tuning::new(song, settings);
         let before = std::mem::replace(&mut song.tuning, new);
         for change in new.changes(before) {
-            if !self.send(change, cx) {
-                return;
-            }
+            self.send(change, cx);
         }
         cx.notify();
     }
@@ -376,26 +584,38 @@ impl Player {
     }
 
     fn go_to(&mut self, place: Duration, cx: &mut Context<Self>) {
+        self.send(Command::Seek(place), cx);
         // The speaker may have come to the end already, and then it waits at the new place.
-        if self.song.is_some() && self.send(Command::Seek(place), cx) {
-            let plays_on = self.is_playing() && !self.is_held;
-            if plays_on {
-                self.send(Command::Play, cx);
-            }
+        if self.is_playing() && !self.is_held {
+            self.send(Command::Play, cx);
         }
         cx.notify();
     }
 
-    /// Gives whether the speaker takes it. One that does not is gone.
-    fn send(&mut self, command: Command, cx: &mut Context<Self>) -> bool {
-        let sent = match &mut self.sound {
-            Sound::Ready(speaker) if !speaker.device.is_lost() => speaker.controls.send(command),
-            _ => Err(Busy),
+    /// Tells the speaker about the song that is on. While that one waits, the speaker gets all of it later.
+    fn send(&mut self, command: Command, cx: &mut Context<Self>) {
+        let place = match &command {
+            Command::Seek(place) => Some(*place),
+            _ => None,
         };
-        if sent.is_err() {
-            self.fail(Trouble::OutputLost, cx);
+        let Some(song) = &self.song else {
+            return;
+        };
+        let has_it = song.waits_at.is_none();
+        let sent = match &mut self.sound {
+            Sound::Ready(speaker) if has_it && !speaker.device.is_lost() => {
+                speaker.controls.send(command).is_ok()
+            }
+            _ => false,
+        };
+        if has_it && !sent {
+            self.lose_speaker(cx);
         }
-        sent.is_ok()
+        if let Some(song) = &mut self.song
+            && let (Some(waits_at), Some(place)) = (&mut song.waits_at, place)
+        {
+            *waits_at = place.min(song.length);
+        }
     }
 
     /// The song that is on, playing or paused.
@@ -417,9 +637,11 @@ impl Player {
     /// one before and would play that.
     pub fn play(&mut self, cx: &mut Context<Self>) {
         // One that is held has to wait for more than that.
-        if self.is_paused() && (self.is_held || self.send(Command::Play, cx)) {
+        if self.is_paused() {
+            if !self.is_held {
+                self.send(Command::Play, cx);
+            }
             self.set_playing(true, cx);
-            self.tick_while_moving(cx);
         }
     }
 
@@ -430,16 +652,17 @@ impl Player {
             return;
         }
         self.is_held = is_held;
+        self.end_test(cx);
         let command = if is_held {
             Command::Pause
         } else {
             Command::Play
         };
         // A song that has just ended is still heard for a moment, and would start again from Play.
-        if self.is_playing() && (self.has_ended() || self.send(command, cx)) {
-            self.tick_while_moving(cx);
-            cx.notify();
+        if self.is_playing() && !self.has_ended() {
+            self.send(command, cx);
         }
+        cx.notify();
     }
 
     /// Whether the speaker has all of the song.
@@ -460,14 +683,16 @@ impl Player {
 
     /// Holds the song until [`Player::play`].
     pub fn pause(&mut self, cx: &mut Context<Self>) {
-        if self.is_playing() && self.send(Command::Pause, cx) {
+        if self.is_playing() {
+            self.send(Command::Pause, cx);
             self.set_playing(false, cx);
         }
     }
 
     /// Ends the song that is on.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
-        if self.song.is_some() && self.send(Command::Stop, cx) {
+        if self.song.is_some() {
+            self.send(Command::Stop, cx);
             self.end(cx);
         }
     }
@@ -487,7 +712,16 @@ impl Player {
 
     /// Where the singer is, from the audio that was heard.
     pub fn place(&mut self) -> Place {
-        let (Some(song), Sound::Ready(speaker)) = (&self.song, &mut self.sound) else {
+        let Some(song) = &self.song else {
+            return Place::default();
+        };
+        if let Some(position) = song.waits_at {
+            return Place {
+                position,
+                is_moving: false,
+            };
+        }
+        let Sound::Ready(speaker) = &mut self.sound else {
             return Place::default();
         };
         let now = speaker.device.now();
@@ -499,34 +733,50 @@ impl Player {
         }
     }
 
-    fn tick_while_moving(&mut self, cx: &mut Context<Self>) {
+    /// The same for the lyrics, with the setting for this speaker.
+    pub fn lyric_place(&mut self) -> Place {
+        let place = self.place();
+        Place {
+            position: self.lyric_delay.apply(place.position),
+            ..place
+        }
+    }
+
+    /// Looks at the song and the speaker now and then. Also during a pause and without a song, so that the
+    /// settings are about the speaker that will play.
+    fn keep_looking(&mut self, cx: &mut Context<Self>) {
         self.ticking = Some(cx.spawn(async move |this, cx| {
+            let mut was_moving = true;
             loop {
                 cx.background_executor().timer(TICK).await;
-                let Ok(Place {
-                    is_moving: true, ..
-                }) = this.update(cx, Self::tick)
+                let Ok(Some(is_moving)) = this.update(cx, |this, cx| this.tick(was_moving, cx))
                 else {
                     return;
                 };
+                was_moving = is_moving;
             }
         }));
     }
 
-    /// Notices what nobody pressed a key for: the end of the song, or of the speaker.
-    fn tick(&mut self, cx: &mut Context<Self>) -> Place {
-        let position = self.place().position;
-        let is_lost = matches!(&self.sound, Sound::Ready(speaker) if speaker.device.is_lost());
-        if is_lost {
-            self.fail(Trouble::OutputLost, cx);
-        } else if self
-            .song
-            .as_ref()
-            .is_some_and(|song| position >= song.length)
-        {
+    /// Notices what nobody pressed a key for: the end of the song, or of the speaker. Gives whether the
+    /// song moves, or `None` when there is nothing to look at any more.
+    fn tick(&mut self, was_moving: bool, cx: &mut Context<Self>) -> Option<bool> {
+        if matches!(&self.sound, Sound::Ready(speaker) if speaker.device.is_lost()) {
+            self.lose_speaker(cx);
+        }
+        let Place {
+            position,
+            is_moving,
+        } = self.place();
+        let has_ended = |song: &SongOn| song.waits_at.is_none() && position >= song.length;
+        if self.song.as_ref().is_some_and(has_ended) {
             self.end(cx);
         }
-        cx.notify();
-        self.place()
+        // A paused song needs no new picture.
+        if was_moving || is_moving {
+            cx.notify();
+        }
+        let has_speaker = matches!(self.sound, Sound::Ready(_));
+        (has_speaker || self.needs_speaker()).then_some(is_moving)
     }
 }

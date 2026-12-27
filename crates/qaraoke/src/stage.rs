@@ -40,6 +40,8 @@ pub struct Stage {
     hint: Option<(&'static str, &'static str)>,
     value: Option<String>,
     hiding_value: Option<Task<()>>,
+    /// What keeps the song from going on.
+    trouble: Option<String>,
 }
 
 impl Stage {
@@ -60,6 +62,7 @@ impl Stage {
             hint: None,
             value: None,
             hiding_value: None,
+            trouble: None,
         }
     }
 
@@ -79,6 +82,14 @@ impl Stage {
             });
         }));
         cx.notify();
+    }
+
+    /// Says why the song waits, in the place of the title, until this is called with `None`.
+    pub fn set_trouble(&mut self, trouble: Option<String>, cx: &mut Context<Self>) {
+        if self.trouble != trouble {
+            self.trouble = trouble;
+            cx.notify();
+        }
     }
 }
 
@@ -113,9 +124,17 @@ impl Render for Stage {
 
         let screen = div().size_full().relative().bg(theme::background());
         let text_size = theme::text_size(viewport);
-        let top = match &self.value {
-            Some(value) => Some(at_the_top(text_size * VALUE_SIZE, viewport).child(value.clone())),
-            None => (position < TITLE_TIME).then(|| self.render_title(viewport)),
+        let top = match (&self.trouble, &self.value) {
+            (Some(trouble), _) => Some(
+                at_the_top(text_size, viewport)
+                    .text_color(theme::danger())
+                    .child(trouble.clone()),
+            ),
+            (None, Some(value)) => Some(
+                at_the_top(text_size * VALUE_SIZE, viewport)
+                    .child(div().truncate().child(value.clone())),
+            ),
+            (None, None) => (position < TITLE_TIME).then(|| self.render_title(viewport)),
         };
         screen.children(top).child(
             canvas(
@@ -151,6 +170,11 @@ impl Stage {
     #[cfg(test)]
     pub fn first_words(&self) -> &str {
         self.lyrics[0].text()
+    }
+
+    #[cfg(test)]
+    pub fn trouble(&self) -> Option<&str> {
+        self.trouble.as_deref()
     }
 
     #[cfg(test)]

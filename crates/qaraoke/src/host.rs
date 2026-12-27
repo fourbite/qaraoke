@@ -1,5 +1,7 @@
 //! The host of the party: has the songs and the queue, and knows which song is on.
 
+mod sound;
+
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -119,6 +121,7 @@ impl Host {
             cx.emit(HostEvent::SongsChanged);
         }
         self.library = Some(library);
+        self.restore_sound(cx);
         cx.notify();
     }
 
@@ -441,7 +444,8 @@ impl Host {
 
     fn on_player(&mut self, event: &PlayerEvent, cx: &mut Context<Self>) {
         match event {
-            PlayerEvent::SoundFontOpened(_) => {}
+            PlayerEvent::SoundFontOpened(_) | PlayerEvent::SoundFontRefused => {}
+            PlayerEvent::SpeakerOpened => self.restore_lyric_delay(cx),
             PlayerEvent::Started => self.started(cx),
             PlayerEvent::Ended => {
                 if let Some(id) = self.on.take() {
@@ -450,10 +454,6 @@ impl Host {
                 if self.opening.is_none() {
                     self.tried.clear();
                 }
-                self.tell_when_silent(cx);
-            }
-            PlayerEvent::CutOff => {
-                self.on = None;
                 self.tell_when_silent(cx);
             }
             PlayerEvent::Failed(Trouble::Song(problem)) => self.did_not_open(*problem, cx),

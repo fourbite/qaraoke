@@ -1,11 +1,11 @@
-//! Plays through the default audio device of the system.
+//! Plays through an audio device of the system.
 
 use std::{
     fmt,
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -21,24 +21,109 @@ use crate::{
     sound_font::SoundFont,
 };
 
+/// A device asks for sound many times a second. One that has not for this long is gone, also when the
+/// system never says so. A wireless speaker may take a second or two to start.
+const SILENCE: Duration = Duration::from_secs(5);
+
 /// An open audio device. The sound stops when this is dropped.
 pub struct Output {
     stream: Stream,
+    device: OutputDevice,
+    signs: Signs,
+}
+
+/// A device that can play.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputDevice {
+    /// The same each time the device is connected.
+    pub id: String,
+    /// What the system calls it.
+    pub name: String,
+}
+
+impl OutputDevice {
+    fn new(device: &Device) -> Result<Self, cpal::Error> {
+        let id = device.id()?.to_string();
+        let name = match device.description() {
+            Ok(description) => description.name().to_owned(),
+            Err(_) => id.clone(),
+        };
+        Ok(Self { id, name })
+    }
+}
+
+/// The devices that are connected now. This asks each of them, so it can take a moment.
+pub fn output_devices() -> Vec<OutputDevice> {
+    let devices = cpal::default_host().output_devices();
+    let devices = devices.into_iter().flatten();
+    devices
+        .filter_map(|device| OutputDevice::new(&device).ok())
+        .collect()
+}
+
+/// What the audio thread says about the device.
+#[derive(Clone, Default)]
+struct Signs {
     is_lost: Arc<AtomicBool>,
+    /// When the last sound that the device asked for is heard, in nanoseconds of its clock.
+    heard_at: Arc<AtomicU64>,
+}
+
+impl Signs {
+    fn asked_for_sound(&self, heard_at: Duration) {
+        let nanos = u64::try_from(heard_at.as_nanos()).unwrap_or(u64::MAX);
+        self.heard_at.store(nanos, Ordering::Relaxed);
+    }
+
+    fn is_lost(&self, now: Duration) -> bool {
+        let heard_at = Duration::from_nanos(self.heard_at.load(Ordering::Relaxed));
+        self.is_lost.load(Ordering::Relaxed) || now > heard_at + SILENCE
+    }
 }
 
 impl Output {
-    pub fn open_default(sound_font: &SoundFont) -> Result<(Self, Controls), OutputError> {
-        let device = cpal::default_host()
-            .default_output_device()
-            .ok_or(OutputError::NoDevice)?;
+    /// Opens the device with this id. When it is away or does not work, or without an id, the one that
+    /// the system uses.
+    pub fn open(id: Option<&str>, sound_font: &SoundFont) -> Result<(Self, Controls), OutputError> {
+        let host = cpal::default_host();
+        let chosen = id.and_then(|id| host.device_by_id(&id.parse().ok()?));
+        if let Some(Ok(opened)) = chosen.map(|device| Self::open_device(&device, sound_font)) {
+            return Ok(opened);
+        }
+        let device = host.default_output_device().ok_or(OutputError::NoDevice)?;
+        let (output, controls) = Self::open_device(&device, sound_font)?;
+        // The system may have moved on while this one was opened, and nobody would say so.
+        let default = host.default_output_device();
+        if default
+            .and_then(|device| OutputDevice::new(&device).ok())
+            .as_ref()
+            != Some(&output.device)
+        {
+            output.signs.is_lost.store(true, Ordering::Relaxed);
+        }
+        Ok((output, controls))
+    }
+
+    fn open_device(
+        device: &Device,
+        sound_font: &SoundFont,
+    ) -> Result<(Self, Controls), OutputError> {
         let config = device.default_output_config()?;
         let (renderer, controls) = connect(sound_font, config.sample_rate())?;
+        let signs = Signs::default();
+        let output = Self {
+            stream: build_stream(device, config.into(), renderer, &signs)?,
+            device: OutputDevice::new(device)?,
+            signs,
+        };
+        output.signs.asked_for_sound(output.now());
+        output.stream.play()?;
+        Ok((output, controls))
+    }
 
-        let is_lost = Arc::new(AtomicBool::new(false));
-        let stream = build_stream(&device, config.into(), renderer, &is_lost)?;
-        stream.play()?;
-        Ok((Self { stream, is_lost }, controls))
+    /// The one that plays, which may not be the one that was asked for.
+    pub fn device(&self) -> &OutputDevice {
+        &self.device
     }
 
     /// The time now on the clock of the device, for [`Controls::position`].
@@ -48,7 +133,7 @@ impl Output {
 
     /// The device is gone or the sound has failed. Only a new output plays again.
     pub fn is_lost(&self) -> bool {
-        self.is_lost.load(Ordering::Relaxed)
+        self.signs.is_lost(self.now())
     }
 }
 
@@ -56,14 +141,15 @@ fn build_stream(
     device: &Device,
     config: StreamConfig,
     mut renderer: Renderer,
-    is_lost: &Arc<AtomicBool>,
+    signs: &Signs,
 ) -> Result<Stream, cpal::Error> {
-    let (has_failed, has_ended) = (Arc::clone(is_lost), Arc::clone(is_lost));
+    let (signs, has_ended) = (signs.clone(), Arc::clone(&signs.is_lost));
     device.build_output_stream(
         config,
         move |samples: &mut [f32], info| {
             let heard_at = since_start(info.timestamp().playback);
-            fill(samples, &has_failed, |samples| {
+            signs.asked_for_sound(heard_at);
+            fill(samples, &signs.is_lost, |samples| {
                 renderer.render(samples, config.channels, heard_at);
             });
         },
@@ -84,12 +170,10 @@ fn fill(samples: &mut [f32], is_lost: &AtomicBool, render: impl FnOnce(&mut [f32
     }
 }
 
-/// The other kinds are notes about a stream that plays on.
+/// The other kinds are notes about a stream that plays on. So is `DeviceChanged`, on macOS, but it plays
+/// on another device then, which has a delay of its own. Windows ends the stream at that moment.
 fn ends_stream(kind: ErrorKind) -> bool {
-    !matches!(
-        kind,
-        ErrorKind::DeviceChanged | ErrorKind::Xrun | ErrorKind::RealtimeDenied
-    )
+    !matches!(kind, ErrorKind::Xrun | ErrorKind::RealtimeDenied)
 }
 
 fn since_start(instant: StreamInstant) -> Duration {
@@ -159,9 +243,38 @@ mod tests {
     fn only_some_errors_end_the_sound() {
         assert!(ends_stream(ErrorKind::DeviceNotAvailable));
         assert!(ends_stream(ErrorKind::StreamInvalidated));
-        assert!(!ends_stream(ErrorKind::DeviceChanged));
+        assert!(ends_stream(ErrorKind::DeviceChanged));
         assert!(!ends_stream(ErrorKind::Xrun));
         assert!(!ends_stream(ErrorKind::RealtimeDenied));
+    }
+
+    #[test]
+    fn a_device_that_stops_asking_for_sound_is_lost() {
+        let signs = Signs::default();
+        let at = Duration::from_secs(100);
+        signs.asked_for_sound(at);
+        // The sound of a slow speaker is heard later than now.
+        assert!(!signs.is_lost(at - Duration::from_secs(1)));
+        assert!(!signs.is_lost(at + SILENCE));
+        assert!(signs.is_lost(at + SILENCE + Duration::from_nanos(1)));
+        signs.asked_for_sound(at + SILENCE);
+        assert!(!signs.is_lost(at + SILENCE * 2));
+    }
+
+    #[test]
+    #[ignore = "needs an audio device: run it by hand with --ignored"]
+    fn a_device_is_opened_by_its_id_and_an_unknown_one_is_the_default() {
+        let sound_font = SoundFont::read(&sound_font_bytes()[..]).unwrap();
+        let (default, _controls) = Output::open(None, &sound_font).unwrap();
+        for device in output_devices() {
+            println!("{device:?}");
+        }
+        assert!(output_devices().contains(default.device()));
+        for id in [&default.device().id, "coreaudio:nobody", "nothing"] {
+            let (output, _controls) = Output::open(Some(id), &sound_font).unwrap();
+            assert_eq!(output.device(), default.device());
+            assert!(!output.is_lost());
+        }
     }
 
     #[test]
@@ -185,7 +298,7 @@ mod tests {
     fn letting_go_of_the_default_device_takes_this_long() {
         let sound_font = SoundFont::read(&sound_font_bytes()[..]).unwrap();
         for _ in 0..10 {
-            let (output, controls) = Output::open_default(&sound_font).unwrap();
+            let (output, controls) = Output::open(None, &sound_font).unwrap();
             std::thread::sleep(Duration::from_millis(300));
             let start = std::time::Instant::now();
             drop((output, controls));
@@ -198,12 +311,12 @@ mod tests {
     fn plays_through_the_default_device() {
         let bytes = sound_font_bytes();
         let sound_font = SoundFont::read(&bytes[..]).unwrap();
-        let (output, mut controls) = Output::open_default(&sound_font).unwrap();
+        let (output, mut controls) = Output::open(None, &sound_font).unwrap();
         // As quiet as it gets.
         let song = midi(&[(0, &[0x90, 60, 1]), (500, &[0x80, 60, 0])]);
         let music = Music::from_midi(&song).unwrap();
         let music_length = music.duration();
-        controls.send(Command::Load(Box::new(music))).unwrap();
+        controls.send(Command::Load(Arc::new(music))).unwrap();
         controls.send(Command::Play).unwrap();
 
         let mut last = Duration::ZERO;

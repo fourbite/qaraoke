@@ -38,6 +38,24 @@ pub const GUIDE: &str = "เสียงนำ";
 pub const GUIDE_ON_OFF: &str = "เปิดปิดเสียงนำ";
 pub const NOT_READ: &str = "อ่านเนื้อเพลงแบบนี้ไม่ได้ ใช้แบบเดิมต่อ";
 
+pub const SETTINGS: &str = "ตั้งค่า";
+pub const SPEAKER: &str = "ลำโพง";
+/// For a device that was chosen and is not connected.
+pub const SPEAKER_AWAY: &str = "ลำโพงที่เลือกไว้ ยังไม่ได้เชื่อมต่อ";
+pub const VOLUME: &str = "ความดัง";
+pub const LYRIC_DELAY: &str = "จังหวะเนื้อเพลง";
+pub const TEST: &str = "Enter ทดสอบ";
+pub const END_TEST: &str = "Enter หยุดทดสอบ";
+pub const TEST_HINT: &str = "กด Left/Right จนไฟกะพริบพร้อมเสียงกลอง";
+pub const SOUND_FONT: &str = "เสียงเครื่องดนตรี";
+pub const NO_FILE: &str = "ยังไม่ได้เลือก";
+pub const CHOOSE_FILE: &str = "เลือกไฟล์";
+pub const SOUND_FONT_REFUSED: &str = "เปิดไฟล์เสียงเครื่องดนตรีนี้ไม่ได้ ใช้ไฟล์เดิมต่อ";
+pub const COUNTDOWN: &str = "นับถอยหลังปีใหม่";
+pub const TRY: &str = "ลองดูการนับถอยหลัง";
+pub const CHANGE: &str = "ปรับ";
+pub const BACK: &str = "กลับ";
+
 /// The name of a key that is pressed together with the main modifier of the system.
 macro_rules! with_command {
     ($key:literal) => {
@@ -59,7 +77,9 @@ pub const MOVE_KEYS: &str = with_command!("Up/Down");
 pub const REMOVE_KEY: &str = with_command!("Backspace");
 pub const SKIPPED_KEY: &str = with_command!("E");
 pub const SONG_SETTINGS_KEY: &str = with_command!("I");
-const COUNTDOWN_KEY: &str = with_command!("D");
+pub const SETTINGS_KEY: &str = with_command!(",");
+pub const TRY_KEY: &str = with_command!("T");
+pub const ARROW_KEYS: &str = "Left/Right";
 
 /// The key of a song, in semitones from its own.
 pub fn key(semitones: i8) -> String {
@@ -73,9 +93,39 @@ pub fn speed(percent: u8) -> String {
     format!("ความเร็ว {percent}%")
 }
 
+pub fn percent(percent: u8) -> String {
+    format!("{percent}%")
+}
+
+/// How much later than the sound the lyrics are, in milliseconds.
+pub fn lyric_delay(ms: i16) -> String {
+    let seconds = f32::from(ms.unsigned_abs()) / 1000.;
+    match ms {
+        0 => "ตามเสียง".to_owned(),
+        1.. => format!("ช้าลง {seconds:.2} วินาที"),
+        _ => format!("เร็วขึ้น {seconds:.2} วินาที"),
+    }
+}
+
+/// The choice that leaves the device to the system, with the name of the one that plays.
+pub fn system_speaker(playing: Option<&str>) -> String {
+    match playing {
+        Some(name) => format!("ตามระบบ ({name})"),
+        None => "ตามระบบ".to_owned(),
+    }
+}
+
+/// After a song went on with another speaker.
+pub fn plays_on(speaker: &str) -> String {
+    format!("ร้องต่อที่ {speaker}")
+}
+
+pub fn on_or_off(is_on: bool) -> &'static str {
+    if is_on { "เปิด" } else { "ปิด" }
+}
+
 pub fn guide(is_on: bool) -> String {
-    let state = if is_on { "เปิด" } else { "ปิด" };
-    format!("{GUIDE} {state}")
+    format!("{GUIDE} {}", on_or_off(is_on))
 }
 
 /// There is nothing to turn off until the user picks a channel.
@@ -108,15 +158,6 @@ pub fn encoding(name: Option<&str>) -> &'static str {
 pub fn time(time: Duration) -> String {
     let seconds = time.as_secs();
     format!("{}:{:02}", seconds / 60, seconds % 60)
-}
-
-/// After the countdown to the new year was turned on or off.
-pub fn countdown(is_on: bool) -> String {
-    if is_on {
-        "เปิดการนับถอยหลังปีใหม่แล้ว".to_owned()
-    } else {
-        format!("ปิดการนับถอยหลังปีใหม่แล้ว กด {COUNTDOWN_KEY} เพื่อเปิดอีกครั้ง")
-    }
 }
 
 /// Where the song is that goes on behind the picker.
@@ -173,7 +214,7 @@ pub fn trouble(trouble: Trouble) -> String {
             "ไฟล์เสียงเครื่องดนตรีในแอปหายหรือเสียหาย ลง Qaraoke ใหม่แล้วเปิดอีกครั้ง".to_owned()
         }
         Trouble::NoOutput => format!("เปิดลำโพงไม่ได้ ตรวจการเชื่อมต่อแล้วกด {NEXT_KEY}"),
-        Trouble::OutputLost => format!("ลำโพงหลุดการเชื่อมต่อ กด {NEXT_KEY} เพื่อร้องเพลงนี้อีกครั้ง"),
+        Trouble::OutputLost => "ลำโพงหลุดการเชื่อมต่อ เพลงจะเล่นต่อเองเมื่อมีลำโพง".to_owned(),
         Trouble::Song(problem) => format!("เปิดเพลงนี้ไม่ได้ {}", reason(reader::reason(problem))),
     }
 }
@@ -244,14 +285,16 @@ mod tests {
             NOTHING_FOUND.to_owned(),
             news(&News::ScanFinished(progress)),
             opening("Moon"),
-            trouble(Trouble::OutputLost).replace("Ctrl", "Cmd"),
+            trouble(Trouble::OutputLost),
+            plays_on("TV"),
             trouble(Trouble::NoOutput).replace("Ctrl", "Cmd"),
             trouble(Trouble::BadBundle),
             failed(cut_off, Some("Moon")),
             no_guide().replace("Ctrl", "Cmd"),
             NOT_READ.to_owned(),
-            countdown(true),
-            countdown(false).replace("Ctrl", "Cmd"),
+            SPEAKER_AWAY.to_owned(),
+            SOUND_FONT_REFUSED.to_owned(),
+            TEST_HINT.to_owned(),
         ];
         let in_table: Vec<_> = table.split('`').skip(1).step_by(2).collect();
         assert_eq!(in_table, texts);

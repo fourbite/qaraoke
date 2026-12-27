@@ -199,12 +199,14 @@ impl SongPage {
 
     fn render_foot(&self, text_size: Pixels, cx: &App) -> impl IntoElement + use<> {
         let settings = self.host.read(cx).song_settings();
+        let trouble = self.player.read(cx).trouble().map(words::trouble);
         let guide = settings.map(|settings| words::guide(settings.has_guide_melody));
         div()
             .flex_none()
             .debug_selector(|| "foot".to_owned())
             .px(text_size)
             .py(text_size / 2.)
+            .children(trouble.map(|trouble| div().text_color(theme::danger()).child(trouble)))
             .when(self.has_failed, |foot| {
                 foot.child(div().text_color(theme::danger()).child(words::NOT_READ))
             })

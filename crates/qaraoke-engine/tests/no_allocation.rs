@@ -5,11 +5,12 @@ mod common;
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,
+    sync::Arc,
     time::Duration,
 };
 
 use common::{RATE, midi, sound_font_bytes};
-use qaraoke_engine::{Command, Key, SoundFont, Speed, State, connect};
+use qaraoke_engine::{Command, Key, SoundFont, Speed, State, Volume, connect};
 use qaraoke_song::{Channel, Music};
 
 /// The memory of the system, with a count of what each thread asks of it.
@@ -52,7 +53,7 @@ fn calls(work: impl FnOnce()) -> usize {
 }
 
 /// Chords on every channel, more than the synthesizer has voices for, with every kind of event.
-fn busy_song() -> Box<Music> {
+fn busy_song() -> Arc<Music> {
     let mut bytes = Vec::new();
     for channel in 0..16 {
         bytes.push((0, vec![0xC0 | channel, channel % 2]));
@@ -68,7 +69,7 @@ fn busy_song() -> Box<Music> {
         }
     }
     let events: Vec<_> = bytes.iter().map(|(tick, b)| (*tick, &b[..])).collect();
-    Box::new(Music::from_midi(&midi(&events)).unwrap())
+    Arc::new(Music::from_midi(&midi(&events)).unwrap())
 }
 
 #[test]
@@ -107,6 +108,7 @@ fn the_callback_neither_allocates_nor_frees() {
     };
     for command in commands {
         controls.send(command).unwrap();
+        controls.set_volume(Volume::new(30));
         render(10);
     }
     // To the end of the song and past it.

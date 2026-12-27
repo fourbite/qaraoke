@@ -119,8 +119,7 @@ moves when it comes.
 ![The small time in its corner, on the picker and next to a long title on the stage](images/new-year-corner.png)
 
 Cmd + T shows the last 10 seconds and the greeting at any time, and the same key ends that. The real new year
-goes first. Cmd + D in the picker turns the countdown off, or on again, and says so below the list. Both can
-move to the settings when there is a page for them.
+goes first. The settings have it too, and turn the countdown off and on.
 
 No more than two fireworks start in one second, and the screen as a whole never flashes, because quick
 flashes are dangerous to some people.
@@ -129,7 +128,24 @@ flashes are dangerous to some people.
 
 ### Settings
 
-One page: folders, sound (device, volume, lyric timing, SoundFont), countdown, and about.
+One page: folders, sound (device, volume, lyric timing, SoundFont), countdown, and about. Cmd + , opens it
+on every screen and closes it again, and the song goes on. Folders and about are not there yet.
+
+Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
+by 5%, the lyric timing by 0.05 seconds.
+
+Enter on the lyric timing starts its test. The song waits, a drum sounds every second, and a small light at
+the top goes on with the lyrics. It never flashes more than twice in a second.
+
+![The settings while the lyric timing is tested](images/settings.png)
+
+### A lost speaker
+
+The song waits at its place and goes on by itself with the next speaker. Until then the stage says so at
+the top, in the place of the title, and the other screens at the bottom. The stage then names the new
+speaker for 2 seconds.
+
+![The stage without a speaker](images/speaker-lost.png)
 
 ## Keys
 
@@ -152,7 +168,6 @@ Ctrl takes the place of Cmd.
 | Cmd + Backspace | In the queue: remove the song | |
 | Cmd + E | Skipped files, and back | |
 | Cmd + O | Add a folder | |
-| Cmd + D | New year countdown off, on | |
 | Cmd + T | Try the new year countdown, and end that | The same |
 | Esc | Clear the search, then go to the stage | Back to the picker; the song goes on |
 | Cmd + Ctrl + F, on Windows F11 | Full screen | Full screen |
@@ -169,11 +184,13 @@ a key has its name on the system.
 | Nothing found | `ไม่พบเพลงนี้ ลองพิมพ์ชื่อนักร้องหรือบางส่วนของชื่อเพลง` |
 | Scan finished | `เพิ่มแล้ว 320 เพลง ข้าม 4 ไฟล์` |
 | Song opens | `กำลังเปิด Moon` |
-| Output lost | `ลำโพงหลุดการเชื่อมต่อ กด Cmd+Right เพื่อร้องเพลงนี้อีกครั้ง` |
+| Output lost | `ลำโพงหลุดการเชื่อมต่อ เพลงจะเล่นต่อเองเมื่อมีลำโพง` |
+| Another speaker | `ร้องต่อที่ TV` |
 | No output | `เปิดลำโพงไม่ได้ ตรวจการเชื่อมต่อแล้วกด Cmd+Right` |
 | Sounds of the app missing or damaged | `ไฟล์เสียงเครื่องดนตรีในแอปหายหรือเสียหาย ลง Qaraoke ใหม่แล้วเปิดอีกครั้ง` |
 | Bad song | `Moon: เปิดเพลงนี้ไม่ได้ ไฟล์เนื้อเพลงไม่ครบ` |
 | No guide melody found | `ไม่พบเสียงนำ กด Cmd+I เพื่อเลือกเอง` |
 | Wrong encoding | `อ่านเนื้อเพลงแบบนี้ไม่ได้ ใช้แบบเดิมต่อ` |
-| Countdown on | `เปิดการนับถอยหลังปีใหม่แล้ว` |
-| Countdown off | `ปิดการนับถอยหลังปีใหม่แล้ว กด Cmd+D เพื่อเปิดอีกครั้ง` |
+| Chosen speaker away | `ลำโพงที่เลือกไว้ ยังไม่ได้เชื่อมต่อ` |
+| Bad SoundFont | `เปิดไฟล์เสียงเครื่องดนตรีนี้ไม่ได้ ใช้ไฟล์เดิมต่อ` |
+| Test of the lyric timing | `กด Left/Right จนไฟกะพริบพร้อมเสียงกลอง` |

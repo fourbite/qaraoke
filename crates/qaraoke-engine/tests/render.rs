@@ -2,10 +2,12 @@
 
 mod common;
 
-use std::{path::Path, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
 
 use common::{RATE, midi, sound_font_bytes};
-use qaraoke_engine::{Command, Controls, Key, Renderer, SoundFont, SoundFontError, Speed, connect};
+use qaraoke_engine::{
+    Command, Controls, Key, Renderer, SoundFont, SoundFontError, Speed, Volume, connect,
+};
 use qaraoke_song::{Channel, Music};
 
 struct Band {
@@ -20,7 +22,7 @@ impl Band {
             connect(&SoundFont::read(&sound_font_bytes()[..]).unwrap(), RATE).unwrap();
         let mut band = Self { renderer, controls };
         let music = Music::from_midi(&midi(events)).unwrap();
-        band.send(Command::Load(Box::new(music)));
+        band.send(Command::Load(Arc::new(music)));
         band.send(Command::Play);
         band
     }
@@ -304,7 +306,7 @@ fn a_damaged_sound_font_never_breaks_the_player() {
         };
         let (mut renderer, mut controls) = connect(&font, RATE).unwrap();
         controls
-            .send(Command::Load(Box::new(music.clone())))
+            .send(Command::Load(Arc::new(music.clone())))
             .unwrap();
         controls.send(Command::Play).unwrap();
         renderer.render(&mut [0.0; 2 * 256], 2, Duration::ZERO);
@@ -320,4 +322,54 @@ fn a_damaged_sound_font_never_breaks_the_player() {
             });
         }
     });
+}
+
+#[test]
+fn the_volume_changes_the_sound_without_a_click() {
+    let mut band = Band::play(&[(0, &[0x90, 83, 100]), (5000, &[0x80, 83, 0])]);
+    band.listen(200);
+    let full = loudness(&band.listen(200));
+    // The two sides are not the same, because of the echo.
+    let right_side = |band: &mut Band| {
+        let mut both = [0.0; 2 * 480];
+        band.renderer.render(&mut both, 2, Duration::ZERO);
+        let right: Vec<f32> = both.iter().skip(1).step_by(2).copied().collect();
+        loudness(&right)
+    };
+    let full_right = right_side(&mut band);
+    band.controls.set_volume(Volume::new(50));
+    let heard = band.listen(200);
+    // A quarter of the wave.
+    let quiet = loudness(&heard[heard.len() / 2..]);
+    assert!((quiet / full - 0.25).abs() < 0.01, "{quiet} of {full}");
+    let quiet_right = right_side(&mut band);
+    assert!((quiet_right / full_right - 0.25).abs() < 0.01);
+    // The biggest step from one sample to the next is not bigger than in the sound itself.
+    band.controls.set_volume(Volume::new(100));
+    band.listen(200);
+    let step = |heard: &[f32]| {
+        let steps = heard.windows(2).map(|pair| (pair[1] - pair[0]).abs());
+        steps.fold(0.0_f32, f32::max)
+    };
+    let usual = step(&band.listen(200));
+    // A buffer has whole waves, and at their start a jump would not click. So go to the top of one.
+    let mut top = [0.0; 2 * 12];
+    band.renderer.render(&mut top, 2, Duration::ZERO);
+    band.controls.set_volume(Volume::new(0));
+    // With the last sample before the change, where the jump would be.
+    let end = [&top[22..23], &band.listen(200)].concat();
+    assert!(step(&end) < usual * 1.1);
+    assert_eq!(loudness(&end[end.len() / 2..]), 0.0);
+}
+
+#[test]
+fn a_volume_from_before_the_first_song_counts_from_its_first_sample() {
+    let (renderer, controls) =
+        connect(&SoundFont::read(&sound_font_bytes()[..]).unwrap(), RATE).unwrap();
+    let mut band = Band { renderer, controls };
+    band.controls.set_volume(Volume::new(0));
+    let music = Music::from_midi(&midi(&[(0, &[0x90, 83, 100]), (1000, &[0x80, 83, 0])])).unwrap();
+    band.send(Command::Load(Arc::new(music)));
+    band.send(Command::Play);
+    assert_eq!(loudness(&band.listen(500)), 0.0);
 }

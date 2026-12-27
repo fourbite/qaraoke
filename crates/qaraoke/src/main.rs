@@ -8,7 +8,7 @@ use std::{
 use gpui::{AppContext, QuitMode};
 use qaraoke::{
     main_window::{self, MainWindow, Start},
-    player::open_default_speaker,
+    speakers::SystemSpeakers,
     system::System,
 };
 
@@ -26,7 +26,7 @@ fn start(args: impl Iterator<Item = OsString>) -> Result<Start, &'static str> {
             .ok()
             .and_then(|program| bundled_sound_font(&program)),
         data_folder: data_folder().ok_or("there is no home folder to keep the library in")?,
-        open_speaker: Arc::new(open_default_speaker),
+        speakers: Arc::new(SystemSpeakers),
         system: System::default(),
     })
 }

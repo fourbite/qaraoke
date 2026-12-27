@@ -1,6 +1,6 @@
 //! The two ends of the player: one for the audio callback, one for the interface thread.
 
-use std::{fmt, time::Duration};
+use std::{fmt, sync::Arc, time::Duration};
 
 use qaraoke_song::Music;
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -10,6 +10,7 @@ use crate::{
     clock::{Clock, Report, ReportWriter, Stretch, report_channel},
     player::{Command, Player, State, Synth},
     sound_font::{SoundFont, Sounds},
+    volume::{Fader, Knob, Volume, volume_channel},
 };
 
 /// More than anyone can press between two buffers.
@@ -43,6 +44,7 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
     // commands on their way.
     let (old_sender, old) = RingBuffer::new(COMMANDS);
     let (reports, clock) = report_channel();
+    let (volume, fader) = volume_channel(sample_rate);
     let ends = Ends {
         player: Player::new(synth, sample_rate),
         sample_rate,
@@ -55,6 +57,7 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
         jumps: 0,
         loads: 0,
         moves: 0,
+        fader,
         left: [0.0; CHUNK],
         right: [0.0; CHUNK],
     };
@@ -62,6 +65,7 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
         commands: command_sender,
         old,
         clock,
+        volume,
         loads: 0,
         moves: 0,
         length: Duration::ZERO,
@@ -74,7 +78,7 @@ struct Ends<S> {
     player: Player<S>,
     sample_rate: u32,
     commands: Consumer<Command>,
-    old: Producer<Box<Music>>,
+    old: Producer<Arc<Music>>,
     reports: ReportWriter,
     latest: Stretch,
     before: Stretch,
@@ -84,12 +88,17 @@ struct Ends<S> {
     jumps: u64,
     loads: u64,
     moves: u64,
+    fader: Fader,
     left: [f32; CHUNK],
     right: [f32; CHUNK],
 }
 
 impl<S: Synth> Ends<S> {
     fn render(&mut self, samples: &mut [f32], channels: u16, heard_at: Duration) {
+        if self.loads == 0 {
+            // Nothing has sounded yet.
+            self.fader.jump();
+        }
         while let Ok(command) = self.commands.pop() {
             self.loads += u64::from(matches!(command, Command::Load(_)));
             self.moves += u64::from(moves_to(&command).is_some());
@@ -118,6 +127,7 @@ impl<S: Synth> Ends<S> {
             let frames = part.len().div_ceil(channels);
             let (left, right) = (&mut self.left[..frames], &mut self.right[..frames]);
             moved += self.player.render(left, right) as u64;
+            self.fader.apply(left, right);
             for ((frame, left), right) in part.chunks_mut(channels).zip(left).zip(right) {
                 write_frame(frame, *left, *right);
             }
@@ -181,8 +191,9 @@ fn write_frame(frame: &mut [f32], left: f32, right: f32) {
 /// The end for the interface thread. Nothing here waits for the audio.
 pub struct Controls {
     commands: Producer<Command>,
-    old: Consumer<Box<Music>>,
+    old: Consumer<Arc<Music>>,
     clock: Clock,
+    volume: Knob,
     /// How many songs were sent. The report is about an older one until it has counted as many.
     loads: u64,
     /// The same for every command that takes the song to another place.
@@ -212,6 +223,11 @@ impl Controls {
             self.moves += 1;
         }
         Ok(())
+    }
+
+    /// Makes this song and all that follow this loud, from the next buffer on.
+    pub fn set_volume(&mut self, volume: Volume) {
+        self.volume.set(volume);
     }
 
     /// The place in the song that is heard at `now`, on the same clock as the times given to

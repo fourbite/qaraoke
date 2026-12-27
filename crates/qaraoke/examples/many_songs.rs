@@ -23,9 +23,10 @@ use gpui::{AppContext, Keystroke, QuitMode, Window};
 use qaraoke::{
     main_window::{self, MainWindow, Start},
     reader::Reader,
+    speakers::{Speaker, Speakers},
     system::System,
 };
-use qaraoke_engine::OutputError;
+use qaraoke_engine::{OutputDevice, OutputError, SoundFont};
 use qaraoke_library::{Library, News};
 
 /// Notes in one song, about as many as in a real one.
@@ -83,6 +84,18 @@ fn measure(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
 /// How long the keys are held down in the window.
 const HOLD: Duration = Duration::from_secs(15);
 
+struct NoSpeakers;
+
+impl Speakers for NoSpeakers {
+    fn open(&self, _: Option<&str>, _: &SoundFont) -> Result<Speaker, OutputError> {
+        Err(OutputError::NoDevice)
+    }
+
+    fn list(&self) -> Vec<OutputDevice> {
+        Vec::new()
+    }
+}
+
 fn show(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
     let (songs, data) = (folder.join("songs"), folder.join("data"));
     write_files(&songs, count, "kar", &made_up_song())?;
@@ -93,7 +106,7 @@ fn show(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
         data_folder: data,
         sound_font: None,
         bundled_sound_font: None,
-        open_speaker: Arc::new(|_| Err(OutputError::NoDevice)),
+        speakers: Arc::new(NoSpeakers),
         system: System::default(),
     };
     let (frames, folder) = (Rc::default(), folder.to_owned());

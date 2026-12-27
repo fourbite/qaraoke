@@ -2,7 +2,7 @@
 //!
 //! Everything here runs in the audio callback: no allocation, lock, log or panic.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use qaraoke_song::{Channel, Event, Message, Music};
 
@@ -71,7 +71,7 @@ impl Default for Speed {
 #[derive(Debug)]
 pub enum Command {
     /// A new song, paused at its start, in its own key and speed and with every channel on.
-    Load(Box<Music>),
+    Load(Arc<Music>),
     /// Goes on, or starts again after the end.
     Play,
     Pause,
@@ -96,7 +96,7 @@ pub enum State {
 pub(crate) struct Player<S> {
     synth: S,
     sample_rate: u32,
-    music: Option<Box<Music>>,
+    music: Option<Arc<Music>>,
     /// The first event that is not sent yet.
     next: usize,
     /// In hundredths of a frame of the song at its own speed, so that one frame moves it by the
@@ -145,7 +145,7 @@ impl<S: Synth> Player<S> {
     }
 
     /// Gives back the song before, to be freed somewhere else.
-    pub(crate) fn apply(&mut self, command: Command) -> Option<Box<Music>> {
+    pub(crate) fn apply(&mut self, command: Command) -> Option<Arc<Music>> {
         match command {
             Command::Load(music) => return self.load(music),
             Command::Play => self.play(),
@@ -162,7 +162,7 @@ impl<S: Synth> Player<S> {
         None
     }
 
-    fn load(&mut self, music: Box<Music>) -> Option<Box<Music>> {
+    fn load(&mut self, music: Arc<Music>) -> Option<Arc<Music>> {
         let old = self.music.replace(music);
         self.state = State::Paused;
         self.key = Key::default();

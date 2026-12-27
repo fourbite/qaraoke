@@ -62,12 +62,20 @@ sequencer that comes with RustySynth has no key change, no seek and no lyrics.
 
 ## Clock
 
-`lyric time = time of the last sample sent - output delay + the user's setting`
+`lyric time = time of the last sample sent - output delay - the user's setting`
 
 After each buffer, the callback publishes the place in the song after its last frame and when that
 frame is heard. The output delay is part of that time, when the audio system reports one. The
 interface counts back from there, so it never runs ahead of the audio, and it never moves backwards
 without a jump.
+
+The user's setting is for what the audio system does not report, as with many wireless speakers. It is up
+to a second either way and is kept under the id of the device that plays. Only the lyrics use it. The
+place in the song stays the one that is heard.
+
+The test of that setting plays a beat every second, and a small light goes on by the clock of the lyrics.
+The light keeps half a second between two flashes, also while somebody holds the key that moves it,
+because quick flashes are dangerous to some people.
 
 The stage asks for the next frame only while that place can still change: while the song plays, and
 after a pause until the last sound is heard. A new song is at its start until the callback has taken it,
@@ -77,6 +85,29 @@ as it is sent, so that a paused stage draws the new place and two quick presses 
 A wireless speaker still plays old audio for a moment after a change of speed or a pause, so the
 report also holds the stretch of audio before the last change. After a jump, the new place shows at
 once and waits until it is heard.
+
+## Speaker
+
+A song on the stage keeps its music, so that any speaker can go on with it. The speaker has the song or
+the song waits at a place, never both. While it waits, what the user does changes only what the next
+speaker is told: the song, its key, speed and guide melody, the place, and "play" when somebody wants to
+hear it and the countdown does not hold it. A song starts the same way.
+
+A song waits in three cases:
+
+- **The speaker is gone.** The app looks for another one every half second, for as long as a song needs
+  it: the device that the user chose, or the one of the system when that is away or does not work. Without
+  a song it tries once, so that the settings are about the speaker that will play.
+- **The user chose another device or SoundFont.**
+- **The test of the lyric timing** has the speaker.
+
+A speaker counts as gone when the audio system says so, and when it has not asked for sound for five
+seconds. It also counts as gone when the system moves the sound to another device. On macOS the stream
+would play on there by itself, but nobody would know that the delay is another one. Windows ends the
+stream at that moment.
+
+A SoundFont is read while the one before plays on, and takes its place only when it works. The volume is
+part of the player and moves in small steps, because a jump would click.
 
 ## Lyrics on screen
 
