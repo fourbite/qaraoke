@@ -5,9 +5,10 @@ use std::{fs, io, path::Path};
 use fastrand::Rng;
 
 const QUARTER: u32 = 480;
+const EIGHTH: u32 = QUARTER / 2;
 const BAR: u32 = 4 * QUARTER;
 
-/// Syllables with marks above and below, and how each line of words ends.
+/// A line of words, in syllables. The Thai ones have marks above and below.
 const THAI: [&str; 8] = ["ร้อง", "เพลง", "ด้วย", "กัน", "ที่", "บ้าน", "น้ำ", "ใส"];
 const ENGLISH: [&str; 8] = [
     "sing ", "a ", "song ", "with ", "me ", "to", "night ", "again ",
@@ -69,23 +70,22 @@ fn made_up_song(number: usize) -> Vec<u8> {
         let root = CHORDS[bar as usize % CHORDS.len()];
         // The first bar has no words, so that the stage counts in.
         if bar > 0 {
-            for (index, syllable) in (0..).zip(syllables) {
-                let at = start + index * QUARTER / 2;
-                let line = if index == 0 { "/" } else { "" };
-                words.meta(at, 1, format!("{line}{syllable}").as_bytes());
-                melody.note(at, QUARTER / 2 - 20, 0, root + 24 + rng.u8(0..12));
+            words.meta(start, 1, b"/");
+            for (at, syllable) in (start..).step_by(EIGHTH as usize).zip(syllables) {
+                words.meta(at, 1, syllable.as_bytes());
+                melody.note(at, EIGHTH - 20, 0, root + 24 + rng.u8(0..12));
             }
         }
         chords.add(start, &[0xB2, 64, 127]);
         strings.add(start, &[0xE3, 0, rng.u8(56..=72)]);
         for eighth in 0..8 {
-            let at = start + eighth * QUARTER / 2;
-            bass.note(at, QUARTER / 2 - 20, 1, root - 12);
+            let at = start + eighth * EIGHTH;
+            bass.note(at, EIGHTH - 20, 1, root - 12);
             for third in [0, 4, 7] {
-                chords.note(at, QUARTER / 2 - 20, 2, root + third);
+                chords.note(at, EIGHTH - 20, 2, root + third);
             }
             drums.note(at, 60, 9, 42);
-            drums.note(at + 60, 60, 9, if eighth % 4 == 0 { 36 } else { 38 });
+            drums.note(at + 60, 60, 9, [36, 38][eighth as usize / 2 % 2]);
         }
         strings.note(start, BAR - 20, 3, root + 12);
         strings.note(start + 10, BAR - 30, 3, root + 19);

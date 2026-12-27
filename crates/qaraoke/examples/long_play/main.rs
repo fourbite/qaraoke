@@ -23,10 +23,11 @@ mod tests;
 
 use std::{
     cell::RefCell,
+    env,
     error::Error,
-    fs, panic,
+    fs, io, panic,
     path::{Path, PathBuf},
-    process::ExitCode,
+    process::{self, ExitCode},
     rc::Rc,
     sync::{
         Arc,
@@ -45,7 +46,7 @@ use qaraoke::{
 use qaraoke_library::{Library, News};
 
 use party::{Party, Setup};
-use report::Report;
+use report::{Numbers, Report};
 use speakers::Removable;
 
 /// The clocks of the system may differ by this much without having stopped.
@@ -63,47 +64,75 @@ struct Options {
     report: PathBuf,
 }
 
-impl Options {
-    fn new(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
-        let mut options = Self {
+impl Default for Options {
+    fn default() -> Self {
+        Self {
             minutes: 120,
             seed: 1,
             songs: 10_000,
             volume: 100,
             sound_font: "target/packaging/GeneralUser-GS.sf2".into(),
             report: "target/long-play.txt".into(),
-        };
+        }
+    }
+}
+
+impl Options {
+    fn new(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
+        let mut options = Self::default();
         while let Some(name) = args.next() {
             let value = args.next().ok_or(format!("{name} needs a value"))?;
-            let number = || value.parse::<u32>().map_err(|_| format!("{name} {value}"));
             match name.as_str() {
-                "--minutes" => options.minutes = number()?.max(2).into(),
-                "--seed" => options.seed = number()?.into(),
-                "--songs" => options.songs = number()?.max(1) as usize,
-                "--volume" => options.volume = number()?.min(100) as u8,
                 "--sound-font" => options.sound_font = value.into(),
                 "--report" => options.report = value.into(),
-                _ => return Err(format!("there is no {name}")),
+                _ => options.set_number(&name, &value)?,
             }
         }
         Ok(options)
     }
+
+    fn set_number(&mut self, name: &str, value: &str) -> Result<(), String> {
+        let number: u32 = value
+            .parse()
+            .map_err(|_| format!("not a number: {value}"))?;
+        match name {
+            "--minutes" => self.minutes = number.max(2).into(),
+            "--seed" => self.seed = number.into(),
+            "--songs" => self.songs = number.max(1) as usize,
+            "--volume" => self.volume = number.min(100) as u8,
+            _ => return Err(format!("there is no {name}")),
+        }
+        Ok(())
+    }
+}
+
+/// What needs a screen or a speaker. The tests have others.
+struct Computer {
+    measure_app: fn(&Path, &Path, &mut Report) -> io::Result<Numbers>,
+    play: fn(Setup, Rc<RefCell<Report>>),
 }
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    if let [name, data_folder, sound_font] = args.as_slice()
-        && name == launch::LAUNCH
-    {
-        launch::run(data_folder.into(), sound_font.into());
+    let args: Vec<_> = env::args().skip(1).collect();
+    if let Some((data_folder, sound_font)) = launch::is_asked(&args) {
+        launch::run(data_folder, sound_font);
         return Ok(ExitCode::SUCCESS);
     }
+    let computer = Computer {
+        measure_app: |data, sounds, report| launch::measure(launch::app(data, sounds)?, report),
+        play,
+    };
+    start(args, &computer)
+}
+
+fn start(args: Vec<String>, computer: &Computer) -> Result<ExitCode, Box<dyn Error>> {
     let options = Options::new(args.into_iter())?;
-    let folder = std::env::temp_dir().join(format!("qaraoke-long-play-{}", std::process::id()));
-    let result = run(options, &folder);
-    if folder.exists() {
-        fs::remove_dir_all(&folder)?;
+    if !options.sound_font.exists() {
+        return Err("there is no SoundFont: run packaging/sound-font.sh first".into());
     }
+    let folder = env::temp_dir().join(format!("qaraoke-long-play-{}", process::id()));
+    let result = run(options, &folder, computer);
+    fs::remove_dir_all(&folder)?;
     Ok(if result? {
         ExitCode::SUCCESS
     } else {
@@ -111,10 +140,9 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     })
 }
 
-fn run(options: Options, folder: &Path) -> Result<bool, Box<dyn Error>> {
-    if !options.sound_font.exists() {
-        return Err("there is no SoundFont: run packaging/sound-font.sh first".into());
-    }
+fn run(options: Options, folder: &Path, computer: &Computer) -> Result<bool, Box<dyn Error>> {
+    // Made first, so that it can be removed whatever happens.
+    fs::create_dir_all(folder)?;
     // A display that sleeps draws nothing, and a computer that sleeps plays nothing.
     let _awake = (System::default().keep_display_on)();
     let mut report = Report::new(&options.report)?;
@@ -139,7 +167,7 @@ fn run(options: Options, folder: &Path) -> Result<bool, Box<dyn Error>> {
         options.songs,
         &mut report,
     )?;
-    let mut numbers = launch::measure(&data_folder, &options.sound_font, &mut report)?;
+    let mut numbers = (computer.measure_app)(&data_folder, &options.sound_font, &mut report)?;
     numbers.search = Some(search);
 
     count_panics();
@@ -156,14 +184,18 @@ fn run(options: Options, folder: &Path) -> Result<bool, Box<dyn Error>> {
     };
     let report = Rc::new(RefCell::new(report));
     let clocks = (SystemTime::now(), Instant::now());
-    play(setup, report.clone());
+    (computer.play)(setup, report.clone());
     let mut report = report.borrow_mut();
-    // The clock of the sound stands still while the computer sleeps, so it cannot tell.
-    let slept = clocks.0.elapsed()?.abs_diff(clocks.1.elapsed());
-    if slept > CLOCKS {
-        report.error(length, &format!("the computer slept for {slept:.0?}"));
-    }
+    look_for_sleep(clocks.0.elapsed()?, clocks.1.elapsed(), &mut report);
     Ok(report.finish(length, numbers))
+}
+
+/// The clock of the sound stands still while the computer sleeps, so only the time of day can tell.
+fn look_for_sleep(by_day: Duration, by_sound: Duration, report: &mut Report) {
+    let slept = by_day.abs_diff(by_sound);
+    if slept > CLOCKS {
+        report.error(by_sound, &format!("the computer slept for {slept:.0?}"));
+    }
 }
 
 /// Makes the library, and measures the longest search in it.

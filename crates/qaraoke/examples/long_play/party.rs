@@ -153,13 +153,15 @@ impl Party {
                 self.host.update(cx, Host::sing_next);
             }
             HostEvent::Failed { trouble, .. } => self.failed(*trouble, cx),
-            HostEvent::News(News::ScanFinished(progress)) => {
-                if progress.skipped > 0 {
-                    self.error(&format!("{} songs cannot be read", progress.skipped), cx);
-                }
-            }
-            HostEvent::News(news) => self.error(&format!("{news:?}"), cx),
-            HostEvent::SongsChanged | HostEvent::WordsChanged | HostEvent::WordsNotRead => {}
+            HostEvent::News(news) => self.hear(news, cx),
+            _ => {}
+        }
+    }
+
+    fn hear(&self, news: &News, cx: &Context<Self>) {
+        let is_good = matches!(news, News::ScanFinished(progress) if progress.skipped == 0);
+        if !is_good {
+            self.error(&format!("{news:?}"), cx);
         }
     }
 
@@ -222,17 +224,11 @@ impl Party {
     }
 
     fn act(&mut self, action: Action, cx: &mut Context<Self>) {
-        self.note(&action.to_string(), cx);
+        self.note(&format!("{action:?}"), cx);
         self.report.borrow_mut().done.insert(action.kind());
         self.place.1 = cx.background_executor().now();
         let player = &self.player;
         match action {
-            Action::Key(key) => self.tune(|settings| settings.key = key, cx),
-            Action::Speed(speed) => self.tune(|settings| settings.speed = speed, cx),
-            Action::ToggleGuide => self.tune(
-                |settings| settings.has_guide_melody = !settings.has_guide_melody,
-                cx,
-            ),
             Action::Back(times) => (0..times).for_each(|_| player.update(cx, Player::go_back)),
             Action::Forward(times) => {
                 (0..times).for_each(|_| player.update(cx, Player::go_forward));
@@ -247,25 +243,27 @@ impl Party {
                 player.update(cx, Player::play);
             }
             Action::Unplug => self.take_away(true),
-            Action::PlugIn => {
-                self.take_away(false);
-                // Between two songs nothing waited for the speaker, so somebody has to start the next one.
-                if self.host.read(cx).is_silent() {
-                    self.host.update(cx, Host::sing_next);
-                }
-                self.place.1 += OPENING;
+            Action::PlugIn => self.give_back(cx),
+            Action::Key(_) | Action::Speed(_) | Action::ToggleGuide => {
+                self.host.update(cx, |host, cx| {
+                    host.change_song(|settings| tune(settings, action), cx)
+                });
             }
         }
+    }
+
+    fn give_back(&mut self, cx: &mut Context<Self>) {
+        self.take_away(false);
+        // Between two songs nothing waited for the speaker, so somebody has to start the next one.
+        if self.host.read(cx).is_silent() {
+            self.host.update(cx, Host::sing_next);
+        }
+        self.place.1 += OPENING;
     }
 
     fn take_away(&mut self, is_away: bool) {
         self.is_away = is_away;
         self.setup.speakers.take_away(is_away);
-    }
-
-    fn tune(&self, change: impl FnOnce(&mut SongSettings), cx: &mut Context<Self>) {
-        self.host
-            .update(cx, |host, cx| host.change_song(change, cx));
     }
 
     fn look(&mut self, cx: &mut Context<Self>) {
@@ -305,5 +303,13 @@ impl Party {
             self.error("no song moves", cx);
             self.place.1 = now;
         }
+    }
+}
+
+fn tune(settings: &mut SongSettings, action: Action) {
+    match action {
+        Action::Key(key) => settings.key = key,
+        Action::Speed(speed) => settings.speed = speed,
+        _ => settings.has_guide_melody = !settings.has_guide_melody,
     }
 }

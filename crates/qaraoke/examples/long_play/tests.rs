@@ -11,10 +11,7 @@ use qaraoke::speakers::{Device, Speaker, Speakers};
 use qaraoke_engine::{OutputDevice, OutputError, Renderer, SoundFont, connect};
 
 use super::*;
-use crate::{
-    report::Numbers,
-    schedule::{Action, schedule},
-};
+use crate::schedule::{Action, schedule};
 use sounds::{RATE, sound_font_bytes};
 
 const LENGTH: Duration = Duration::from_secs(120);
@@ -161,14 +158,90 @@ impl Run {
         self.play(length + Duration::from_secs(1));
         assert!(self.party.read_with(&self.cx, |party, _| party.is_over()));
         let numbers = Numbers {
-            launch: Some(Duration::ZERO),
             search: Some(Duration::ZERO),
-            memory: Some(0),
+            ..launched()
         };
         let mut report = self.report.borrow_mut();
         let is_good = report.finish(length, numbers);
         (is_good, report.text.clone())
     }
+}
+
+fn launched() -> Numbers {
+    Numbers {
+        launch: Some(Duration::ZERO),
+        search: None,
+        memory: Some(0),
+    }
+}
+
+#[test]
+fn the_whole_command_measures_plays_and_writes_the_report() {
+    let folder = Folder::new();
+    let (sound_font, file) = (
+        folder.0.join("sounds.sf2"),
+        folder.0.join("reports/one.txt"),
+    );
+    let args = [
+        "--songs",
+        "4",
+        "--minutes",
+        "2",
+        "--volume",
+        "20",
+        "--report",
+    ];
+    let mut args: Vec<_> = args.map(str::to_owned).into();
+    let paths = [
+        file.to_str().unwrap(),
+        "--sound-font",
+        sound_font.to_str().unwrap(),
+    ];
+    args.extend(paths.map(str::to_owned));
+    let computer = Computer {
+        measure_app: |data, _, report| {
+            // Only one program at a time can have the library open.
+            Library::open(data, Reader::default(), || {}).unwrap();
+            report.line("the app was started");
+            Ok(launched())
+        },
+        play: |setup, report| {
+            assert_eq!((setup.volume, setup.seed, setup.length), (20, 1, LENGTH));
+            assert!((setup.panics)() < 1000);
+            report.borrow_mut().line("the songs were played");
+        },
+    };
+    let error = start(args.clone(), &computer).unwrap_err().to_string();
+    assert!(error.starts_with("there is no SoundFont"), "{error}");
+
+    fs::write(sound_font, sound_font_bytes()).unwrap();
+    // Nothing was played in truth.
+    assert_eq!(start(args, &computer).unwrap(), ExitCode::FAILURE);
+    let text = fs::read_to_string(file).unwrap();
+    let parts = [
+        "2 minutes, seed 1, 4 songs",
+        "4 songs added in",
+        "the longest search took",
+        "the app was started\nthe songs were played\n",
+        "yes  Launch (N-1)",
+        "yes  Search (N-2)",
+        "NO   Played: 0 songs",
+    ];
+    for part in parts {
+        assert!(text.contains(part), "{part} in {text}");
+    }
+    assert!(text.ends_with("Result: NO, for 0:02:00\n"), "{text}");
+}
+
+#[test]
+fn a_computer_that_slept_is_an_error() {
+    let mut report = Report::default();
+    let hour = Duration::from_secs(3600);
+    look_for_sleep(hour + CLOCKS, hour, &mut report);
+    look_for_sleep(hour, hour + CLOCKS, &mut report);
+    assert_eq!(report.errors, 0);
+    look_for_sleep(hour + CLOCKS + Duration::from_secs(1), hour, &mut report);
+    assert_eq!(report.text, "1:00:00  ERROR: the computer slept for 6s\n");
 }
 
 #[test]
@@ -177,7 +250,7 @@ fn two_minutes_of_a_party_go_well() {
     let (is_good, text) = run.finish(LENGTH);
     assert!(is_good, "{text}");
     for (_, action) in schedule(1, LENGTH) {
-        assert!(text.contains(&action.to_string()), "{action} in {text}");
+        assert!(text.contains(&format!("{action:?}")), "{action:?} in {text}");
     }
     assert!(text.contains("memory 100.0 MB"), "{text}");
     assert!(text.ends_with("Result: YES, for 0:02:00\n"), "{text}");
@@ -283,7 +356,10 @@ fn the_options_have_good_defaults_and_wrong_ones_are_refused() {
         parse(&["--minutes"]).err().unwrap(),
         "--minutes needs a value"
     );
-    assert_eq!(parse(&["--minutes", "ten"]).err().unwrap(), "--minutes ten");
+    assert_eq!(
+        parse(&["--minutes", "ten"]).err().unwrap(),
+        "not a number: ten"
+    );
     assert_eq!(parse(&["--loud", "1"]).err().unwrap(), "there is no --loud");
 }
 

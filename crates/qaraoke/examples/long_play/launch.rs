@@ -5,8 +5,7 @@
 
 use std::{
     cell::Cell,
-    error::Error,
-    io::{BufRead, BufReader, Write},
+    io::{self, BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     rc::Rc,
@@ -32,7 +31,7 @@ use crate::{
 };
 
 /// The argument for the other process.
-pub const LAUNCH: &str = "--launch";
+const LAUNCH: &str = "--launch";
 
 /// The first one is often the slowest, because nothing is in the memory of the system yet.
 const TIMES: usize = 3;
@@ -45,20 +44,20 @@ const SETTLE: Duration = Duration::from_secs(3);
 
 const READY: &str = "ready";
 
+/// The command that starts this program as the app.
+pub fn app(data_folder: &Path, sound_font: &Path) -> io::Result<Command> {
+    let mut app = Command::new(std::env::current_exe()?);
+    app.arg(LAUNCH).args([data_folder, sound_font]);
+    Ok(app)
+}
+
 /// The longest time and the most memory of a few launches.
-pub fn measure(
-    data_folder: &Path,
-    sound_font: &Path,
-    report: &mut Report,
-) -> Result<Numbers, Box<dyn Error>> {
+pub fn measure(mut app: Command, report: &mut Report) -> io::Result<Numbers> {
+    app.stdout(Stdio::piped());
     let mut all = Vec::new();
     for _ in 0..TIMES {
         let start = Instant::now();
-        let mut app = Command::new(std::env::current_exe()?)
-            .arg(LAUNCH)
-            .args([data_folder, sound_font])
-            .stdout(Stdio::piped())
-            .spawn()?;
+        let mut app = app.spawn()?;
         let one = follow(&mut app, start);
         // It has closed by itself, unless something went wrong.
         let _ = app.kill();
@@ -93,6 +92,16 @@ fn follow(app: &mut Child, start: Instant) -> Option<(Duration, u64)> {
     let (ready, _) = next(&lines).filter(|(_, line)| line == READY)?;
     let (_, used) = next(&lines)?;
     Some((ready - start, used.parse().ok()?))
+}
+
+/// The files for the other process, when this is the one.
+pub fn is_asked(args: &[String]) -> Option<(PathBuf, PathBuf)> {
+    match args {
+        [name, data_folder, sound_font] if name == LAUNCH => {
+            Some((data_folder.into(), sound_font.into()))
+        }
+        _ => None,
+    }
 }
 
 /// The other process: the app itself, until it was measured.
@@ -145,4 +154,57 @@ fn wait_for_picture(is_ready: Rc<Cell<bool>>, window: &Window) {
 fn say(text: &str) {
     println!("{text}");
     let _ = std::io::stdout().flush();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_whole_command_is_a_launch() {
+        let command = app(Path::new("data"), Path::new("a.sf2")).unwrap();
+        let args = command
+            .get_args()
+            .map(|arg| arg.to_str().unwrap().to_owned());
+        let args: Vec<_> = args.collect();
+        assert_eq!(is_asked(&args), Some(("data".into(), "a.sf2".into())));
+        assert_eq!(is_asked(&args[..2]), None);
+        assert_eq!(is_asked(&["--seed", "1", "2"].map(str::to_owned)), None);
+    }
+
+    /// Measures a script in the place of the app.
+    #[cfg(unix)]
+    fn measured(script: &str) -> (Numbers, String) {
+        let mut app = Command::new("sh");
+        app.args(["-c", script]);
+        let mut report = Report::default();
+        let numbers = measure(app, &mut report).unwrap();
+        (numbers, report.text)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_time_ends_when_the_app_says_that_it_is_ready() {
+        let (numbers, text) = measured("sleep 0.1; echo ready; echo 2097152");
+        let launch = numbers.launch.unwrap();
+        assert!(launch >= Duration::from_millis(100), "{launch:?}");
+        assert_eq!(numbers.memory, Some(2 << 20));
+        assert_eq!(text.lines().count(), TIMES, "{text}");
+        assert!(text.ends_with("then 2.0 MB in use\n"), "{text}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_app_that_shows_nothing_is_not_measured() {
+        for script in [
+            "exit 1",
+            "echo broken; echo 5",
+            "echo ready",
+            "echo ready; echo unknown",
+        ] {
+            let (numbers, text) = measured(script);
+            assert_eq!((numbers.launch, numbers.memory), (None, None), "{script}");
+            assert!(text.contains("nothing was drawn"), "{text}");
+        }
+    }
 }

@@ -28,9 +28,6 @@ const MEMORY: u64 = 300 * MB;
 /// How long N-4 asks for.
 const NIGHT: Duration = Duration::from_secs(2 * 60 * 60);
 
-/// Every kind of action, with the end of the two that have one.
-const ALL_KINDS: usize = KINDS + 2;
-
 /// What was measured before the run. `None` when that was not possible.
 #[derive(Clone, Copy, Default)]
 pub struct Numbers {
@@ -143,12 +140,12 @@ impl Report {
                 name: "Played",
                 target: "songs to their end and every kind of action",
                 measured: format!(
-                    "{} songs, {} to their end, {} of {ALL_KINDS} kinds of action",
+                    "{} songs, {} to their end, {} of {KINDS} kinds of action",
                     self.started,
                     self.ended,
                     self.done.len()
                 ),
-                is_met: self.ended > 0 && self.done.len() == ALL_KINDS,
+                is_met: self.ended > 0 && self.done.len() == KINDS,
             },
             Check {
                 name: "Growth of memory",
