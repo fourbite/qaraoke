@@ -2172,6 +2172,22 @@ fn only_the_encoding_that_was_chosen_last_counts_and_other_changes_stay() {
     assert_eq!(party.value().as_deref(), Some("คีย์ +2"));
 }
 
+/// The words come while the song is on its way to the stage once more.
+#[test]
+fn a_song_that_opens_again_has_the_encoding_that_was_chosen_meanwhile() {
+    let folder = Folder::new();
+    add_song_with_words(&folder, "Thai.kar", THREE_LETTERS);
+    let mut party = Party::new(folder);
+    party.sing("Thai");
+    party.play(ms(990));
+    party.press(&command("i"));
+    party.press("down down");
+    party.press_at_once(&["enter", "escape", "escape", &command("enter")]);
+    party.wait_until(|party| party.position() == ms(0));
+    party.play(ms(100));
+    assert_eq!(party.first_words().as_deref(), Some("เธก"));
+}
+
 /// The times of an NCN song belong to its letters, so with three times as many it cannot be read.
 #[test]
 fn an_encoding_that_does_not_fit_leaves_the_song_as_it_is() {
