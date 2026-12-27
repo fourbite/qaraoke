@@ -105,7 +105,7 @@ actions!(
         Less,
         More,
         LeaveSettings,
-        LeaveIdle,
+        WriteNothing,
         CursorLeft,
         CursorRight,
         CursorStart,
@@ -174,10 +174,11 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("space", TogglePause, Some(BREAK)),
         KeyBinding::new("escape", LeaveStage, Some(BREAK)),
         // These would write something into the search.
-        KeyBinding::new("enter", LeaveIdle, Some(IDLE)),
-        KeyBinding::new("space", LeaveIdle, Some(IDLE)),
-        KeyBinding::new("tab", LeaveIdle, Some(IDLE)),
-        KeyBinding::new("escape", LeaveIdle, Some(IDLE)),
+        KeyBinding::new("tab", WriteNothing, Some(BREAK)),
+        KeyBinding::new("enter", WriteNothing, Some(IDLE)),
+        KeyBinding::new("space", WriteNothing, Some(IDLE)),
+        KeyBinding::new("tab", WriteNothing, Some(IDLE)),
+        KeyBinding::new("escape", WriteNothing, Some(IDLE)),
         KeyBinding::new(FULL_SCREEN, ToggleFullScreen, None),
         KeyBinding::new(command!("enter"), SingNow, on),
         KeyBinding::new(command!("up"), MoveUp, on),
@@ -898,8 +899,8 @@ impl MainWindow {
             self.settings_keys(screen.key_context(SETTINGS), cx)
                 .child(settings.clone())
         } else if let Some(idle) = &self.idle {
-            // The key itself has made it go already.
-            on::<LeaveIdle>(screen.key_context(IDLE), cx, |_, _| {}).child(idle.clone())
+            // Every key has made it go already.
+            screen.key_context(IDLE).child(idle.clone())
         } else if self.screen == Screen::Picker {
             return self.render_picker(screen, cx);
         } else if let Some(between_songs) = &self.between_songs {
@@ -916,6 +917,7 @@ impl MainWindow {
                 (None, _) => return self.render_picker(screen, cx),
             }
         };
+        let screen = on::<WriteNothing>(screen, cx, |_, _| {});
         screen.child(take_typing(&self.search))
     }
 
