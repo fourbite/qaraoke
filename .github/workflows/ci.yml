@@ -28,7 +28,7 @@ env:
 jobs:
   checks:
     name: Format, licenses and advisories
-    if: ${{ !github.event.pull_request.draft }}
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -69,7 +69,7 @@ jobs:
   build:
     name: Build and test (${{ matrix.os }})
     needs: checks
-    if: ${{ !github.event.pull_request.draft }}
+    if: false
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:

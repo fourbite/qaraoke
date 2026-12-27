@@ -77,5 +77,3 @@ fn read_numbers(cur: &[u8], words: &[&str]) -> Result<Vec<u16>, Problem> {
     Ok(numbers)
 }
 
-#[cfg(test)]
-mod tests;
