@@ -1,5 +1,7 @@
 //! The night of the new year in the whole window, with a clock that the test sets.
 
+use qaraoke_library::SongSettings;
+
 use super::*;
 
 /// From the last ten seconds until the greeting is over.
@@ -52,6 +54,12 @@ impl Party {
         self.cx.read(|cx| read(window.read(cx).countdown.read(cx)))
     }
 
+    fn song_settings(&mut self) -> Option<SongSettings> {
+        let window = self.window.clone();
+        self.cx
+            .read(|cx| window.read(cx).host.read(cx).song_settings())
+    }
+
     fn display_holds(&self) -> usize {
         self.room.lock().unwrap().display_holds
     }
@@ -89,6 +97,10 @@ fn a_song_waits_for_midnight_and_goes_on_where_it_was() {
     party.play(ms(2000));
     assert_eq!(party.loudness(), 0.);
     // The keys of the stage do nothing to a song that nobody sees.
+    let settings = party.song_settings();
+    party.press("up shift-right tab right left");
+    assert_eq!(party.song_settings(), settings);
+    assert_eq!(party.position(), position);
     party.press("space");
     assert!(!party.is_heard());
     party.press("space enter");
@@ -102,6 +114,22 @@ fn a_song_waits_for_midnight_and_goes_on_where_it_was() {
     assert!(party.position() > position);
     assert!(party.position() < position + ms(1500));
     assert!(party.loudness() > 0.01);
+}
+
+#[test]
+fn a_held_song_that_goes_to_another_place_still_waits() {
+    let mut party = Party::new(two_songs());
+    party.sing("Moon");
+    party.set_time(eve("23:59:50"));
+    party.play(ms(500));
+    let player = party.player();
+    party
+        .cx
+        .update(|_, cx| player.update(cx, Player::go_forward));
+    party.play(ms(500));
+    assert!(!party.is_heard());
+    party.play(HELD);
+    assert!(party.is_heard());
 }
 
 #[test]
@@ -393,6 +421,11 @@ fn the_small_time_shows_on_every_screen_and_covers_nothing() {
     let top = Bounds::new(gpui::point(px(0.), px(0.)), size(px(960.), px(120.)));
     assert!(shown.count(top, TEXT) > 100 && shown.count(top, MUTED) > 100);
     look(&mut party, &mut screen, "the stage");
+    party.press("up");
+    look(&mut party, &mut screen, "a new value");
+    party.press(&command("i"));
+    look(&mut party, &mut screen, "the page of the song");
+    party.press("escape");
 
     party.press("escape");
     party.add_to_queue(&["Star"]);
