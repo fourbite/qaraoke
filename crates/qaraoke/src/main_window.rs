@@ -472,11 +472,6 @@ impl MainWindow {
         }
     }
 
-    fn leave_song_page(&mut self, cx: &mut Context<Self>) {
-        self.song_page = None;
-        cx.notify();
-    }
-
     /// Does something on the page of the song, if it is open.
     fn on_page(
         &mut self,
@@ -499,7 +494,7 @@ impl MainWindow {
         let screen = on::<UseChoice>(screen, cx, |this, cx| this.on_page(SongPage::choose, cx));
         let screen = on::<ToggleGuide>(screen, cx, Self::toggle_guide);
         let screen = on::<TogglePause>(screen, cx, Self::toggle_pause);
-        on::<LeaveSongPage>(screen, cx, Self::leave_song_page)
+        on::<LeaveSongPage>(screen, cx, |this, cx| this.show(Screen::Stage, cx))
     }
 
     fn toggle_pause(&mut self, cx: &mut Context<Self>) {
