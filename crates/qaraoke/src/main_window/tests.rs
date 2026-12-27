@@ -1214,14 +1214,14 @@ fn a_double_click_sings_the_song_of_the_first_click() {
 fn the_queue_works_with_the_mouse() {
     let mut party = Party::new(four_songs());
     party.sing("Moon");
-    party.add_to_queue(&["Star", "Rain"]);
+    party.add_to_queue(&["Star", "Rain", "Sun"]);
     party.cx.run_until_parked_with_frame();
     let row = party.cx.debug_bounds("queued 1").unwrap().center();
     party.cx.simulate_click(row, gpui::Modifiers::none());
     assert!(party.foot().hints.contains(&words::REMOVE));
     second_click(&mut party, row);
     party.wait_for("Rain");
-    assert_eq!(party.queue(), ["Star"]);
+    assert_eq!(party.queue(), ["Star", "Sun"]);
 }
 
 fn second_click(party: &mut Party, position: gpui::Point<Pixels>) {
@@ -1301,8 +1301,11 @@ fn nothing_is_said_about_the_sound_before_the_library_is_open() {
     let has_library = party.has_library();
     assert_eq!(party.foot().said.is_some(), has_library);
     party.wait_until(Party::has_library);
-    let text = words::trouble(Trouble::NoSoundFont);
-    assert_eq!(party.foot().said, Some(text));
+    let text = Some(words::trouble(Trouble::NoSoundFont));
+    assert_eq!(party.foot().said, text);
+    // With nothing to skip, there is nothing new to say either.
+    party.press(&command("right"));
+    assert_eq!(party.foot().said, text);
 }
 
 #[test]
