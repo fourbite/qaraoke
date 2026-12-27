@@ -2,6 +2,7 @@
 
 mod beat;
 pub mod countdown;
+mod demo;
 pub mod host;
 pub mod log;
 pub mod main_window;

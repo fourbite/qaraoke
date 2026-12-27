@@ -15,6 +15,7 @@ use qaraoke_library::{
 use qaraoke_song::{Problem, SongError};
 
 use crate::{
+    demo,
     player::{Player, PlayerEvent, Trouble},
     reader::{self, Melody, Reader},
 };
@@ -27,6 +28,8 @@ pub struct Host {
     /// `None` while it opens.
     library: Option<Result<Library, OpenError>>,
     player: Entity<Player>,
+    /// The folder for the song that comes with the app.
+    demo_folder: PathBuf,
     /// The entry of the song on the stage, which is the first of the queue.
     on: Option<u64>,
     opening: Option<Opening>,
@@ -86,6 +89,7 @@ impl Host {
         Self {
             library: None,
             player,
+            demo_folder: data_folder.join("Songs"),
             on: None,
             opening: None,
             tried: Vec::new(),
@@ -181,6 +185,22 @@ impl Host {
         if let Some(library) = self.library() {
             library.add_folder(folder);
         }
+    }
+
+    /// Makes the song that comes with the app, adds it to the library like any other, and gives its path.
+    pub fn add_demo(&self, cx: &mut Context<Self>) -> Task<PathBuf> {
+        let folder = self.demo_folder.clone();
+        let written = cx.background_spawn({
+            let folder = folder.clone();
+            async move { demo::write(&folder) }
+        });
+        cx.spawn(async move |this, cx| {
+            // Without its file the song does not open, and that is told like for every other song.
+            if written.await.is_ok() {
+                let _ = this.update(cx, |this, _| this.add_folder(&folder));
+            }
+            folder.join(demo::FILE_NAME)
+        })
     }
 
     pub fn setting(&self, name: &str) -> Option<&str> {
