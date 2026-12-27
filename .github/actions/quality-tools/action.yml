@@ -1,0 +1,32 @@
+name: Quality tools
+description: Rust and the tools that .quality/gate.py needs, on Ubuntu
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust and what the sound output needs on Linux
+      shell: bash
+      run: |
+        rustup toolchain install
+        rustup component add llvm-tools
+        sudo apt-get update -q
+        sudo apt-get install -qy --no-install-recommends libasound2-dev
+    - name: Install cargo-llvm-cov and cargo-mutants
+      shell: bash
+      run: |
+        fetch() {
+          curl -sSfL --retry 3 -o tool.tar.gz "https://github.com/$1"
+          echo "$2  tool.tar.gz" | sha256sum --check
+          tar -xzf tool.tar.gz -C ~/.cargo/bin "$3"
+        }
+        cd "$RUNNER_TEMP"
+        fetch taiki-e/cargo-llvm-cov/releases/download/v0.9.4/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz \
+          d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482 cargo-llvm-cov
+        fetch sourcefrog/cargo-mutants/releases/download/v27.1.0/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz \
+          dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e cargo-mutants
+    - name: Install crapper and dryer
+      shell: bash
+      run: |
+        python3 -m venv "$RUNNER_TEMP/quality"
+        "$RUNNER_TEMP/quality/bin/pip" install -q -r .quality/requirements.txt
+        echo "$RUNNER_TEMP/quality/bin" >>"$GITHUB_PATH"

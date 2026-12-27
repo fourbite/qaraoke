@@ -24,6 +24,9 @@ change makes a document wrong, fix the document in the same pull request.
 - One issue, one pull request, titled with Conventional Commits, with `Closes #N`.
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and
   `cargo test --workspace` pass.
+- The Quality job passes on code you change in the domain crates. `.quality/README.md` has its rules, and says
+  what to do when a line cannot be tested. A pull request merges after mutation passed on its last commit, which
+  the label `ready-to-merge` starts.
 - A fix comes with a test that fails without it. Time in tests comes from a fake clock.
 - A change you can see comes with a screenshot. A change you can hear comes with a rendered-audio
   test, or a note of what was listened to.

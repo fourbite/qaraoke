@@ -1,0 +1,62 @@
+# Quality gate
+
+`gate.py` checks the code that a pull request adds or changes. What was there before never stops a pull
+request. So far it looks at the crates without an interface: `qaraoke-song`, `qaraoke-engine` and
+`qaraoke-library`, without their tests.
+
+| Check | Fails when | Tool |
+|---|---|---|
+| Coverage | no test runs a changed line, or a test went away and leaves more lines without one than before | `cargo-llvm-cov` |
+| Complexity | a changed function has a CRAP score of 10 or more. One that had that before may not get worse | [crapper](https://github.com/unclebob/crapper) |
+| Duplicates | a pair of functions is alike by 0.8 or more, and it was not there before | [dryer](https://github.com/unclebob/dryer) |
+| Mutation | a small mistake is put into a changed line and every test still passes | [cargo-mutants](https://mutants.rs) |
+
+The first three run with each push to a pull request that is not a draft. **Mutation runs once, when the
+pull request gets the label `ready-to-merge`.** Its result is only about the commit it ran on. After another
+push, take the label off and put it on again.
+
+## When a line cannot be tested
+
+Say why in the code, at the end of the line or in a comment above the statement:
+
+```rust
+// untested: only a real speaker can refuse this
+```
+
+This speaks for uncovered lines and for mutants that survive there, and the report prints the reason. Keep
+it to the smallest statement. Nothing excuses a complex function, a new duplicate, or a mutant without a clear
+result.
+
+## Mutation
+
+- **Only the tests of the same crate count**, so a mistake is found next to where it was made.
+- **Control.** `cargo-mutants` works in a copy of the repository. Before the first mutant, the tests run there on
+  the unchanged code, and each test program has to pass as many tests as in the coverage run. After that,
+  a mutant is *killed* only when its log shows that tests started and then failed or hung, and *unviable* only when
+  the compiler reports an error in the mutated file. Everything else has no clear result, and that is a
+  failure.
+- **Time budget.** 5 to 30 minutes, by the number of mutants. When it runs out, the mutants that are left have no
+  result, so the check fails, but the report still says what was found.
+- **Why not mutator**, which is made by the people of the other two tools: it counts a mutant that does not
+  compile as killed. In Rust those are many, and they say nothing about the tests.
+
+## The numbers of the whole code
+
+`baseline.json` has the numbers of all three crates. The gate reads it from the commit that the pull request
+starts from, for the lines without a test and for the scores of old functions. They may only get better. A pull request that
+improves them records them again.
+
+## On your own computer
+
+This needs the tools in [action.yml](../.github/actions/quality-tools/action.yml), in the same versions.
+
+```sh
+python3 -m unittest discover -s .quality       # the tests of the gate
+python3 .quality/gate.py --mutation            # what CI does, against origin/main
+
+# Record the numbers again. This mutates everything and takes long.
+cargo mutants -p qaraoke-song -p qaraoke-engine -p qaraoke-library --cargo-arg=--locked --jobs 2
+python3 .quality/gate.py --record mutants.out
+```
+
+The numbers in `baseline.json` are from Ubuntu, as in CI. Another system can count lines in another way.

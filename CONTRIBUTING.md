@@ -27,6 +27,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+For code in `qaraoke-song`, `qaraoke-engine` and `qaraoke-library`, CI also looks at tests, complexity and
+duplicates of what you changed. The [quality gate](.quality/README.md) says what it wants.
+
 ## Pull requests
 
 - One issue for each pull request, with `Closes #N`.
