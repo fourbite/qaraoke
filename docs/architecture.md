@@ -272,7 +272,26 @@ They are plain text in the place the system has for logs: `~/Library/Logs/Qaraok
 | Clock, breaks, countdown | A fake clock |
 | Thai text | A picture or the glyph positions of words such as ที่ น้ำ ผู้ ปิ่น เก็บ ก๋วยเตี๋ยว |
 | Problem files | A second process that panics on purpose, with a song title and lyrics that must not appear in any file |
-| Long play | Two hours in real time before each release, counting dropouts |
+| Long play | Two hours in real time before each release, counting dropouts: see below. Two minutes of it on a fake clock with every change |
+
+### Two hours of karaoke
+
+`cargo run --release -p qaraoke --example long_play` plays made-up songs with the real `Host`, `Player` and
+speaker. It changes key, speed and guide melody, jumps, skips, pauses, and takes the speaker away and gives it
+back. A seed decides when, so that a run can be done again. The report is `target/long-play.txt` and ends with
+yes or no. A report without its last line is from a run that crashed.
+
+- **A dropout is counted in the audio callback**, where the sound is made: a buffer that is heard more than half
+  a buffer after the end of the one before, one that took longer to make than it lasts, one that is silent
+  because the player has failed, and one that the system reports. One hole can count in more than one way. The
+  player counts for every speaker, also for one that plays to memory.
+- A callback that never comes counts nothing. So a song that does not move for a second is an error, and so are
+  a speaker that is lost by itself, a panic, and a computer that slept.
+- **Memory** is what the system counts for the process, with what is compressed. The first quarter of the run
+  is left out. Then the middle of the second half may be 10 MB above the middle of the first.
+- Launch, search and memory are measured before the run with 10,000 songs. The window is only open for that,
+  so the screen has to be on, and may be locked when the songs play. The numbers are from a build with the test
+  code of GPUI, as all examples are.
 
 ## Packaging
 

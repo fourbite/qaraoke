@@ -1,0 +1,326 @@
+//! Plays a queue that never ends, and does to it what the schedule says.
+
+use std::{
+    cell::RefCell,
+    path::PathBuf,
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use fastrand::Rng;
+use gpui::{AppContext, Context, Entity, Subscription, Task};
+use qaraoke::{
+    host::{Host, HostEvent},
+    player::{Player, PlayerEvent, Trouble},
+};
+use qaraoke_library::{News, SongSettings};
+
+use crate::{
+    report::Report,
+    schedule::{Action, schedule},
+    speakers::Removable,
+};
+
+/// How often the run is looked at.
+const LOOK: Duration = Duration::from_millis(250);
+
+/// A song that does not move for this long, while it should, stands still. This also sees a device that
+/// stops asking for sound, which no callback can count.
+const PATIENCE: Duration = Duration::from_secs(1);
+
+/// How much longer a speaker may take that was just given back.
+const OPENING: Duration = Duration::from_secs(4);
+
+/// How long the first speaker may take.
+const START: Duration = Duration::from_secs(60);
+
+/// Songs that wait in the queue.
+const WAITING: usize = 3;
+
+pub struct Setup {
+    pub data_folder: PathBuf,
+    pub sound_font: PathBuf,
+    /// In percent.
+    pub volume: u8,
+    pub seed: u64,
+    pub length: Duration,
+    pub speakers: Arc<Removable>,
+    /// How much memory is in use, if that is known.
+    pub memory: fn() -> Option<u64>,
+    /// How many panics there were so far.
+    pub panics: fn() -> usize,
+}
+
+pub struct Party {
+    setup: Setup,
+    report: Rc<RefCell<Report>>,
+    pub host: Entity<Host>,
+    pub player: Entity<Player>,
+    songs: Vec<PathBuf>,
+    rng: Rng,
+    start: Instant,
+    has_begun: bool,
+    is_over: bool,
+    is_away: bool,
+    is_paused: bool,
+    /// Where the song was at the last look, and since when it is there.
+    place: (Duration, Instant),
+    panics: usize,
+    actions: Option<Task<()>>,
+    _looks: Task<()>,
+    _subscriptions: [Subscription; 2],
+}
+
+impl Party {
+    pub fn new(setup: Setup, report: Rc<RefCell<Report>>, cx: &mut Context<Self>) -> Self {
+        let player = cx.new(|_| Player::new(setup.speakers.clone()));
+        let host = cx.new(|cx| Host::new(setup.data_folder.clone(), player.clone(), cx));
+        let subscriptions = [
+            cx.subscribe(&player, |this, _, event, cx| this.on_player(event, cx)),
+            cx.subscribe(&host, |this, _, event, cx| this.on_host(event, cx)),
+        ];
+        let looks = cx.spawn(async move |this, cx| {
+            while let Ok(false) = this.update(cx, |this, cx| {
+                this.look(cx);
+                this.is_over
+            }) {
+                cx.background_executor().timer(LOOK).await;
+            }
+        });
+        let now = cx.background_executor().now();
+        Self {
+            rng: Rng::with_seed(setup.seed),
+            panics: (setup.panics)(),
+            setup,
+            report,
+            host,
+            player,
+            songs: Vec::new(),
+            start: now,
+            has_begun: false,
+            is_over: false,
+            is_away: false,
+            is_paused: false,
+            place: (Duration::ZERO, now),
+            actions: None,
+            _looks: looks,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub fn is_over(&self) -> bool {
+        self.is_over
+    }
+
+    fn time(&self, cx: &Context<Self>) -> Duration {
+        cx.background_executor().now() - self.start
+    }
+
+    fn note(&self, text: &str, cx: &Context<Self>) {
+        self.report.borrow_mut().at(self.time(cx), text);
+    }
+
+    fn error(&self, text: &str, cx: &Context<Self>) {
+        self.report.borrow_mut().error(self.time(cx), text);
+    }
+
+    fn on_player(&mut self, event: &PlayerEvent, cx: &mut Context<Self>) {
+        match event {
+            PlayerEvent::SpeakerOpened if !self.has_begun => self.begin(cx),
+            PlayerEvent::SpeakerOpened => self.note("a speaker is open", cx),
+            PlayerEvent::SpeakerLost if !self.is_away => self.error("the speaker was lost", cx),
+            // The host tells about the troubles.
+            _ => {}
+        }
+    }
+
+    fn on_host(&mut self, event: &HostEvent, cx: &mut Context<Self>) {
+        match event {
+            HostEvent::LibraryOpened => self.library_opened(cx),
+            HostEvent::LibraryNotOpened => self.error("the library does not open", cx),
+            HostEvent::Started => {
+                let started = {
+                    let mut report = self.report.borrow_mut();
+                    report.started += 1;
+                    report.started
+                };
+                self.note(&format!("song {started} starts"), cx);
+                self.fill_queue(cx);
+            }
+            HostEvent::Ended => {
+                self.report.borrow_mut().ended += 1;
+                self.host.update(cx, Host::sing_next);
+            }
+            HostEvent::Failed { trouble, .. } => self.failed(*trouble, cx),
+            HostEvent::News(news) => self.hear(news, cx),
+            _ => {}
+        }
+    }
+
+    fn hear(&self, news: &News, cx: &Context<Self>) {
+        let is_good = matches!(news, News::ScanFinished(progress) if progress.skipped == 0);
+        if !is_good {
+            self.error(&format!("{news:?}"), cx);
+        }
+    }
+
+    fn failed(&self, trouble: Trouble, cx: &Context<Self>) {
+        if is_expected(trouble, self.is_away) {
+            self.note("no speaker", cx);
+        } else {
+            self.error(&format!("{trouble:?}"), cx);
+        }
+    }
+
+    fn library_opened(&mut self, cx: &mut Context<Self>) {
+        let songs = self.host.read(cx).search("");
+        self.songs = songs.iter().map(|song| song.path.clone()).collect();
+        let louder = self.setup.volume.min(100) as i8 - 100;
+        self.host
+            .update(cx, |host, cx| host.change_volume(louder, cx));
+        let files = vec![self.setup.sound_font.clone()];
+        self.player.update(cx, |player, cx| {
+            player.use_sound_font(files, Trouble::BadSoundFont, cx);
+        });
+    }
+
+    fn begin(&mut self, cx: &mut Context<Self>) {
+        self.has_begun = true;
+        self.start = cx.background_executor().now();
+        self.place = (Duration::ZERO, self.start);
+        self.fill_queue(cx);
+        let steps = schedule(self.setup.seed, self.setup.length);
+        let start = self.start;
+        self.actions = Some(cx.spawn(async move |this, cx| {
+            for (at, action) in steps {
+                let now = cx.background_executor().now();
+                let wait = (start + at).saturating_duration_since(now);
+                cx.background_executor().timer(wait).await;
+                // Between two songs there is nothing to change, and nothing that waits for a speaker.
+                while let Ok(false) = this.update(cx, |this, cx| this.can(action, cx)) {
+                    cx.background_executor().timer(LOOK).await;
+                }
+                if this.update(cx, |this, cx| this.act(action, cx)).is_err() {
+                    return;
+                }
+            }
+        }));
+    }
+
+    /// The first song that is added starts at once.
+    fn fill_queue(&mut self, cx: &mut Context<Self>) {
+        for _ in self.host.read(cx).waiting().len()..WAITING {
+            if let Some(song) = self.rng.choice(&self.songs) {
+                self.host.update(cx, |host, cx| host.add(song, cx));
+            }
+        }
+    }
+
+    fn can(&self, action: Action, cx: &Context<Self>) -> bool {
+        let ends_something = matches!(action, Action::Play | Action::PlugIn);
+        ends_something || self.player.read(cx).song().is_some()
+    }
+
+    pub fn act(&mut self, action: Action, cx: &mut Context<Self>) {
+        self.note(&format!("{action:?}"), cx);
+        self.report.borrow_mut().done.insert(action.kind());
+        self.place.1 = cx.background_executor().now();
+        let player = &self.player;
+        match action {
+            Action::Back(times) => (0..times).for_each(|_| player.update(cx, Player::go_back)),
+            Action::Forward(times) => {
+                (0..times).for_each(|_| player.update(cx, Player::go_forward));
+            }
+            Action::Skip => self.host.update(cx, Host::skip),
+            Action::Pause => {
+                self.is_paused = true;
+                player.update(cx, Player::pause);
+            }
+            Action::Play => {
+                self.is_paused = false;
+                player.update(cx, Player::play);
+            }
+            Action::Unplug => self.take_away(true),
+            Action::PlugIn => self.give_back(cx),
+            Action::Key(_) | Action::Speed(_) | Action::ToggleGuide => {
+                self.host.update(cx, |host, cx| {
+                    host.change_song(|settings| tune(settings, action), cx)
+                });
+            }
+        }
+    }
+
+    fn give_back(&mut self, cx: &mut Context<Self>) {
+        self.take_away(false);
+        // Between two songs nothing waited for the speaker, so somebody has to start the next one.
+        if self.host.read(cx).is_silent() {
+            self.host.update(cx, Host::sing_next);
+        }
+        self.place.1 += OPENING;
+    }
+
+    fn take_away(&mut self, is_away: bool) {
+        self.is_away = is_away;
+        self.setup.speakers.take_away(is_away);
+    }
+
+    fn look(&mut self, cx: &mut Context<Self>) {
+        let time = self.time(cx);
+        if !self.has_begun {
+            if time > START {
+                self.error("there is no sound", cx);
+                self.is_over = true;
+            }
+            return;
+        }
+        self.look_at_song(cx);
+        let mut report = self.report.borrow_mut();
+        report.count(time, self.setup.speakers.dropouts());
+        let panics = (self.setup.panics)();
+        if panics > self.panics {
+            report.error(time, &format!("{} panics", panics - self.panics));
+            self.panics = panics;
+        }
+        // Every minute, and more often when the run is too short for that.
+        let pause = (self.setup.length / 12).min(Duration::from_secs(60));
+        if time >= pause * report.memory.len() as u32 {
+            report.measure(time, (self.setup.memory)());
+        }
+        self.is_over = time >= self.setup.length;
+    }
+
+    fn look_at_song(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let position = self.player.update(cx, |player, _| player.place().position);
+        let (before, since) = self.place;
+        if position != before {
+            self.place = (position, now);
+        } else if self.is_paused || self.is_away {
+            self.place.1 = now;
+        } else if now.saturating_duration_since(since) >= PATIENCE {
+            self.error("no song moves", cx);
+            self.place.1 = now;
+        }
+    }
+}
+
+/// While the speaker is away, nobody can start a song.
+fn is_expected(trouble: Trouble, is_away: bool) -> bool {
+    is_away && trouble == Trouble::NoOutput
+}
+
+fn tune(settings: &mut SongSettings, action: Action) {
+    match action {
+        Action::Key(key) => settings.key = key,
+        Action::Speed(speed) => settings.speed = speed,
+        _ => settings.has_guide_melody = !settings.has_guide_melody,
+    }
+}
+
+#[test]
+fn only_a_missing_speaker_that_was_taken_away_is_expected() {
+    assert!(is_expected(Trouble::NoOutput, true));
+    assert!(!is_expected(Trouble::NoOutput, false));
+    assert!(!is_expected(Trouble::BadSoundFont, true));
+}

@@ -4,6 +4,7 @@
 //! [`Controls`] for the interface thread.
 
 mod clock;
+mod dropouts;
 mod guide;
 mod output;
 mod player;
@@ -11,6 +12,7 @@ mod renderer;
 mod sound_font;
 mod volume;
 
+pub use dropouts::{DropoutCount, Dropouts};
 pub use guide::guess_melody;
 pub use output::{Output, OutputDevice, OutputError, output_devices};
 pub use player::{Command, Key, Speed, State};

@@ -5,6 +5,8 @@
 //! runs and after it, and the times of the frames are printed.
 
 mod common;
+#[path = "common/songs.rs"]
+mod songs;
 
 use std::{
     cell::RefCell,
@@ -29,9 +31,6 @@ use qaraoke::{
 use qaraoke_engine::{OutputDevice, OutputError, SoundFont};
 use qaraoke_library::{Library, News};
 
-/// Notes in one song, about as many as in a real one.
-const NOTES: usize = 3000;
-
 fn main() -> Result<(), Box<dyn Error>> {
     let count = std::env::args().nth(1).map_or(Ok(10_000), |n| n.parse())?;
     let folder = std::env::temp_dir().join(format!("qaraoke-many-songs-{}", std::process::id()));
@@ -48,8 +47,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 fn measure(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
     let songs = folder.join("songs");
     let plain = folder.join("plain");
-    write_files(&songs, count, "kar", &made_up_song())?;
-    write_files(&plain, count, "mid", b"")?;
+    songs::write_songs(&songs, count)?;
+    write_empty_files(&plain, count)?;
 
     let (signal, changed) = mpsc::channel();
     let mut library = Library::open(&folder.join("data"), Reader::default(), move || {
@@ -98,7 +97,7 @@ impl Speakers for NoSpeakers {
 
 fn show(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
     let (songs, data) = (folder.join("songs"), folder.join("data"));
-    write_files(&songs, count, "kar", &made_up_song())?;
+    songs::write_songs(&songs, count)?;
     // Closed at once, so that the first scan is left for the window.
     Library::open(&data, Reader::default(), || {})?.add_folder(&songs);
 
@@ -194,34 +193,7 @@ fn report(what: &str, mut times: Vec<Duration>) {
     }
 }
 
-fn write_files(folder: &Path, count: usize, kind: &str, bytes: &[u8]) -> io::Result<()> {
+fn write_empty_files(folder: &Path, count: usize) -> io::Result<()> {
     fs::create_dir_all(folder)?;
-    (0..count).try_for_each(|number| {
-        let path: PathBuf = folder.join(format!("เพลง {number}.{kind}"));
-        fs::write(path, bytes)
-    })
-}
-
-/// A `.kar` file with notes and one line of words. The title is missing, so each has that of its file.
-fn made_up_song() -> Vec<u8> {
-    let mut track = Vec::new();
-    for index in 0..NOTES {
-        let note = 48 + (index % 24) as u8;
-        track.extend([0, 0x90, note, 100, 60, 0x80, note, 0]);
-    }
-    track.extend([0, 0xFF, 0x2F, 0]);
-    let mut words = Vec::new();
-    for syllable in ["ร้อง", "เพลง", "ด้วย", "กัน"] {
-        words.extend([60, 0xFF, 1, syllable.len() as u8]);
-        words.extend(syllable.as_bytes());
-    }
-    words.extend([0, 0xFF, 0x2F, 0]);
-
-    let mut file = b"MThd\0\0\0\x06\0\x01\0\x02\0\x78".to_vec();
-    for track in [track, words] {
-        file.extend(b"MTrk");
-        file.extend((track.len() as u32).to_be_bytes());
-        file.extend(track);
-    }
-    file
+    (0..count).try_for_each(|number| fs::write(folder.join(format!("{number}.mid")), b""))
 }

@@ -32,5 +32,11 @@ objc2-foundation.workspace = true
 windows.workspace = true
 
 [dev-dependencies]
+fastrand.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["headless-renderer", "text-system"] }
+
+# Cargo builds the tests of an example only when it is told to run them.
+[[example]]
+name = "long_play"
+test = true

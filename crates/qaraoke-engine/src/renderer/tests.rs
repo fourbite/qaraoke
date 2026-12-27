@@ -375,3 +375,17 @@ fn sound_goes_to_the_first_two_speakers() {
     let long = render(2, CHUNK * 5);
     assert!(long.chunks(2).all(|frame| frame == [1.0, 0.5]));
 }
+
+#[test]
+fn a_buffer_that_comes_too_late_is_counted_and_the_others_are_not() {
+    let (mut ends, controls) = connect_synth(Notes::default(), RATE);
+    // Buffers of 10 ms and of 5 ms, for two speakers and for one.
+    let mut at = ms(100);
+    for (frames, channels) in [(480, 2), (240, 2), (480, 1), (240, 1)] {
+        ends.render(&mut vec![0.0; frames * channels], channels as u16, at);
+        at += ms(frames as u64 / 48);
+    }
+    assert_eq!(controls.dropouts().count().late, 0);
+    ends.render(&mut [0.0; 480 * 2], 2, at + ms(10));
+    assert_eq!(controls.dropouts().count().late, 1);
+}
