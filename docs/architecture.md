@@ -185,14 +185,29 @@ rebuilt from the folders, and what the user chose for a song waits until it come
 They are plain text in the place the system has for logs: `~/Library/Logs/Qaraoke` on macOS and
 `%LOCALAPPDATA%\Qaraoke\logs` on Windows. SRS D-1 to D-5 say what goes in.
 
-- Only our own crates write to the log. What a dependency logs can hold a path or a text.
+| File | Holds |
+|---|---|
+| `qaraoke.log` | The start with the version and the system, what did not work, panics, and the end. Times are in UTC |
+| `qaraoke.old.log` | The part before that. Each of the two has at most 2.4 MB, and a full one replaces the old one |
+| `problem-<time>-<code>.txt` | One panic. The newest 20 stay |
+| `qaraoke.running` | When this run began. It is there, and locked, while the app runs |
+
+- Only our own crates write to the log. What a dependency logs can hold a path or a text. The app hands in a
+  `log::Event`, which has no text in it, so an error is logged as its kind and never with its message. No
+  song is logged so far.
+- One thread writes the log, so nobody waits for the disk. Only a panic that nobody catches is written where it
+  happens, because the process may end right after it.
 - A panic message is never kept, because it can quote the text that was being read. The place in the
   code is enough. It is written from the name of the crate, without the folders of the computer that
   built it.
-- The panic hook also runs in the audio callback and for a panic that is caught. In the callback it
-  only stores the place for another thread to write, and a caught panic does not count as a crash.
-- A small file exists while the app runs and is removed when it closes. Finding it at the start means
-  that the last run did not end normally. This also covers what a panic hook never sees.
+- The panic hook also runs for a panic that is caught, and before it is known that it is. So code that
+  catches one does it with `qaraoke_song::catch`, which says so first. A caught panic is one line in the log with
+  its place and code. It does not count as a crash and leaves no problem file. A second panic before the
+  first is caught ends the process, so that one leaves a file.
+- In the audio callback the hook only stores a pointer to the place. The log thread looks for it once a second.
+- `qaraoke.running` is removed when the app closes, after the library is saved. Finding it at the start
+  without its lock means that the last run did not end normally. This also covers what a panic hook never
+  sees. With its lock, another Qaraoke is open.
 
 ## Tests
 

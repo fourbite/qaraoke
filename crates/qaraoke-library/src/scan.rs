@@ -4,7 +4,6 @@ use std::{
     collections::{HashMap, HashSet},
     fmt::Write,
     fs, io,
-    panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -12,6 +11,8 @@ use std::{
     },
     time::UNIX_EPOCH,
 };
+
+use qaraoke_song::{Catcher, catch};
 
 use crate::{
     song::{ReadError, SongReader},
@@ -142,9 +143,8 @@ fn is_reachable(path: &Path) -> bool {
 
 /// Asks the reader. One bad file must not end the thread that all scans run on.
 fn ask<T>(question: impl FnOnce() -> Result<T, ReadError>) -> Result<T, ReadError> {
-    // The panic hook of the app has already kept the place in the code.
-    catch_unwind(AssertUnwindSafe(question))
-        .unwrap_or_else(|_| Err(ReadError::Broken(PANIC.to_owned())))
+    // The panic hook of the app has already logged the place in the code.
+    catch(Catcher::Background, question).unwrap_or_else(|| Err(ReadError::Broken(PANIC.to_owned())))
 }
 
 /// Gives `None` when no song starts at this path.

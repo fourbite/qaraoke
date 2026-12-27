@@ -109,6 +109,7 @@ impl Picker {
                 self.set_notice(words::failed(*trouble, title.as_deref()), true, cx);
             }
             HostEvent::LibraryOpened
+            | HostEvent::LibraryNotOpened
             | HostEvent::Started
             | HostEvent::Ended
             | HostEvent::WordsChanged

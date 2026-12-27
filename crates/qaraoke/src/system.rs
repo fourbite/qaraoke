@@ -4,7 +4,10 @@ use std::{any::Any, rc::Rc};
 
 use jiff::ZonedDateTime;
 
-use crate::countdown::system_clock;
+use crate::{
+    countdown::system_clock,
+    log::{self, Event},
+};
 
 pub struct System {
     /// The time in the time zone of the computer, if that is known.
@@ -13,6 +16,8 @@ pub struct System {
     pub reduces_motion: fn() -> bool,
     /// The display does not go to sleep until what this gives is dropped.
     pub keep_display_on: Rc<dyn Fn() -> Box<dyn Any>>,
+    /// Writes to the log.
+    pub log: Rc<dyn Fn(Event)>,
 }
 
 /// The computer the app runs on.
@@ -22,8 +27,15 @@ impl Default for System {
             clock: Rc::new(system_clock),
             reduces_motion: native::reduces_motion,
             keep_display_on: Rc::new(|| Box::new(native::DisplayOn::new())),
+            log: Rc::new(log::write),
         }
     }
+}
+
+/// The system with its version, and the kind of processor.
+pub fn name() -> String {
+    let (system, processor) = (std::env::consts::OS, std::env::consts::ARCH);
+    format!("{system} {} {processor}", native::version())
 }
 
 #[cfg(target_os = "macos")]
@@ -34,6 +46,11 @@ mod native {
 
     pub fn reduces_motion() -> bool {
         NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+    }
+
+    pub fn version() -> String {
+        let version = NSProcessInfo::processInfo().operatingSystemVersionString();
+        version.to_string()
     }
 
     pub struct DisplayOn(Retained<ProtocolObject<dyn NSObjectProtocol>>);
@@ -62,14 +79,30 @@ mod native {
 
     use windows::{
         UI::ViewManagement::UISettings,
-        Win32::System::Power::{
-            ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
+        Wdk::System::SystemServices::RtlGetVersion,
+        Win32::System::{
+            Power::{
+                ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
+            },
+            SystemInformation::OSVERSIONINFOW,
         },
     };
 
     pub fn reduces_motion() -> bool {
         let animates = UISettings::new().and_then(|settings| settings.AnimationsEnabled());
         !animates.unwrap_or(true)
+    }
+
+    /// The one that other calls give depends on what the app says it was made for.
+    pub fn version() -> String {
+        let mut version = OSVERSIONINFOW {
+            dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: it fills in the struct, whose size it is told.
+        let _ = unsafe { RtlGetVersion(&mut version) };
+        let (major, minor) = (version.dwMajorVersion, version.dwMinorVersion);
+        format!("{major}.{minor}.{}", version.dwBuildNumber)
     }
 
     /// Windows keeps this for each thread, so it must end on the one it began on.
@@ -100,6 +133,10 @@ mod native {
         false
     }
 
+    pub fn version() -> &'static str {
+        "of unknown version"
+    }
+
     pub struct DisplayOn;
 
     impl DisplayOn {
@@ -112,6 +149,20 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn the_name_of_the_system_has_its_version() {
+        let name = name();
+        let version = name.strip_prefix(std::env::consts::OS);
+        let version = version.and_then(|name| name.strip_suffix(std::env::consts::ARCH));
+        // Every system that the app runs on has a version of at least 10.
+        let numbers = version.unwrap().split(|c: char| !c.is_ascii_digit());
+        let first = numbers
+            .filter_map(|number| number.parse::<u32>().ok())
+            .next();
+        assert!(first >= Some(10), "{name}");
+    }
 
     /// Whether the system says that this process keeps the display on.
     #[cfg(target_os = "macos")]
