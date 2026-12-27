@@ -415,3 +415,32 @@ fn fireworks_move_and_stand_still_with_reduced_motion() {
     screen.pass(Duration::from_secs(3));
     assert!(first.pixels() == screen.picture().pixels());
 }
+
+#[test]
+fn a_try_shows_the_greeting_with_fireworks_on_any_day() {
+    let mut screen = Screen::opened_at(time("2026-12-27T20:00:00.600"));
+    screen
+        .cx
+        .update(|cx| screen.countdown.update(cx, Countdown::toggle_try));
+    for number in (1..=10).rev() {
+        assert_eq!(screen.shown(), Some(Moment::Number(number)));
+        screen.pass(Duration::from_secs(1));
+    }
+    assert_eq!(screen.shown(), GREETING);
+    screen.pass(Duration::from_secs(1));
+    let first = screen.picture();
+    screen.pass(STEP);
+    assert!(first.pixels() != screen.picture().pixels());
+    screen.pass(Duration::from_secs(14));
+    assert_eq!(screen.shown(), None);
+}
+
+#[test]
+fn without_a_time_zone_a_try_does_nothing() {
+    let mut screen = Screen::opened_at(None);
+    screen
+        .cx
+        .update(|cx| screen.countdown.update(cx, Countdown::toggle_try));
+    screen.pass(Duration::from_secs(1));
+    assert_eq!(screen.shown(), None);
+}

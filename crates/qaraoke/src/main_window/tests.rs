@@ -4,8 +4,11 @@
 #[allow(dead_code)]
 mod sounds;
 
+mod new_year;
+
 use std::{
     fs,
+    rc::Rc,
     sync::{
         Arc, Mutex,
         atomic::{AtomicU32, Ordering},
@@ -14,11 +17,13 @@ use std::{
 };
 
 use gpui::{AppContext, EntityInputHandler, Pixels, TestAppContext, VisualTestContext};
+use jiff::{SignedDuration, ZonedDateTime};
 use qaraoke_engine::{OutputError, Renderer, SoundFont, connect};
 use qaraoke_library::{News, OpenError, ScanProgress};
 
 use super::*;
 use crate::{
+    countdown,
     off_screen::OffScreenApp,
     player::{Device, Speaker, Trouble},
 };
@@ -27,7 +32,7 @@ use sounds::{RATE, midi, sound_font_bytes};
 /// Long enough for a busy computer. Only a broken test waits for all of it.
 const PATIENCE: Duration = Duration::from_secs(60);
 
-fn ms(ms: u64) -> Duration {
+const fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
 }
 
@@ -81,9 +86,14 @@ impl Drop for Folder {
     }
 }
 
-/// What the speaker of the test has. It plays only when the test says so.
+/// The speaker and the computer of the test. Sound is played, and time passes on the clock, only when
+/// the test says so.
 #[derive(Default)]
 struct Room {
+    /// The time on the wall. Without one there is no countdown.
+    time: Option<ZonedDateTime>,
+    /// How many times something keeps the display on.
+    display_holds: usize,
     renderer: Option<Renderer>,
     now: Duration,
     is_lost: bool,
@@ -95,6 +105,26 @@ struct Room {
 }
 
 struct TestSpeaker(Arc<Mutex<Room>>);
+
+struct DisplayHold(Arc<Mutex<Room>>);
+
+impl Drop for DisplayHold {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().display_holds -= 1;
+    }
+}
+
+fn system(room: &Arc<Mutex<Room>>) -> System {
+    let (clock, display) = (room.clone(), room.clone());
+    System {
+        clock: Rc::new(move || clock.lock().unwrap().time.clone()),
+        reduces_motion: || true,
+        keep_display_on: Rc::new(move || {
+            display.lock().unwrap().display_holds += 1;
+            Box::new(DisplayHold(display.clone()))
+        }),
+    }
+}
 
 impl Drop for TestSpeaker {
     fn drop(&mut self) {
@@ -191,6 +221,7 @@ impl Party {
             sound_font,
             bundled_sound_font: Some(folder.bundled_sound_font()).filter(|file| file.exists()),
             open_speaker: open_speaker(&room),
+            system: system(&room),
         };
         let opening = cx.update(|cx| {
             open(cx, |window, cx| {
@@ -370,6 +401,8 @@ impl Party {
                 renderer.render(&mut samples, 2, now);
             }
             room.now += ms(10);
+            let time = room.time.take();
+            room.time = time.map(|time| time.checked_add(SignedDuration::from_millis(10)).unwrap());
             drop(room);
             heard.extend(samples.iter().step_by(2));
             self.cx.advance_clock(ms(10));
@@ -1524,8 +1557,12 @@ impl Picture {
 
 /// A party that is drawn, at the smallest size of the window.
 fn drawn_party(folder: Folder) -> (Party, OffScreenApp) {
+    drawn_party_in(folder, Arc::default())
+}
+
+fn drawn_party_in(folder: Folder, room: Arc<Mutex<Room>>) -> (Party, OffScreenApp) {
     let screen = OffScreenApp::new();
-    let mut party = Party::open_in(&screen, folder, None, Arc::default());
+    let mut party = Party::open_in(&screen, folder, None, room);
     party.wait_until(Party::has_library);
     party.cx.simulate_resize(size(px(960.), px(600.)));
     (party, screen)
@@ -1714,9 +1751,9 @@ fn the_search_text_is_drawn_with_its_cursor_and_what_is_composed() {
     party.press("escape");
     party.cx.simulate_input(&"o".repeat(150));
     let (text, cursor) = search_places(&mut party, &mut screen);
-    // The box has a space as wide as the text is high at both ends.
+    // The right end of the box is left to the countdown.
     let bounds = party.cx.debug_bounds("search").unwrap();
-    let space = theme::text_size(size(px(960.), px(600.)));
+    let space = countdown::corner(size(px(960.), px(600.)));
     let scale = picture(&mut party, &mut screen).scale;
     let width = ((bounds.size.width - space) / px(1.) * scale) as usize;
     let end = *cursor.last().unwrap() + 1;

@@ -8,16 +8,17 @@ mod number;
 mod tests;
 
 use std::{
+    cell::Cell,
     rc::Rc,
     time::{Duration, SystemTime},
 };
 
 use gpui::{Context, Div, Entity, Pixels, Render, Size, Task, Window, div, prelude::*, relative};
-use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
+use jiff::{SignedDuration, Timestamp, ZonedDateTime, tz::TimeZone};
 
 use crate::{theme, words};
 use fireworks::Fireworks;
-use moment::{Moment, moment};
+use moment::{Moment, moment, until_numbers};
 use number::number;
 
 type Clock = dyn Fn() -> Option<ZonedDateTime>;
@@ -37,6 +38,9 @@ pub fn system_clock() -> Option<ZonedDateTime> {
 /// It tells its observers when it changes. They ask [`Countdown::holds_song`] then.
 pub struct Countdown {
     clock: Rc<Clock>,
+    is_on: bool,
+    /// How far the clock of a try is ahead of the real one, while somebody tries the countdown.
+    ahead: Rc<Cell<Option<SignedDuration>>>,
     shown: Option<Moment>,
     fireworks: Entity<Fireworks>,
     _ticks: Task<()>,
@@ -49,40 +53,91 @@ impl Countdown {
         cx: &mut Context<Self>,
     ) -> Self {
         let clock: Rc<Clock> = Rc::new(clock);
-        // It looks every second, all year. One long wait until midnight would be wrong after the
-        // computer slept or its clock was changed.
-        let ticks = cx.spawn(async move |this, cx| {
+        let ahead = Rc::new(Cell::new(None::<SignedDuration>));
+        let (real, by) = (clock.clone(), ahead.clone());
+        let shown_clock = move || real()?.checked_add(by.get().unwrap_or_default()).ok();
+        Self {
+            shown: clock().as_ref().and_then(moment),
+            fireworks: cx.new(|_| Fireworks::new(Rc::new(shown_clock))),
+            clock,
+            is_on: true,
+            ahead,
+            _ticks: Self::tick(cx),
+        }
+    }
+
+    /// Looks every second, all year. One long wait until midnight would be wrong after the computer
+    /// slept or its clock was changed.
+    fn tick(cx: &Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
             while let Ok(wait) = this.update(cx, Self::look) {
                 cx.background_executor().timer(wait).await;
             }
+        })
+    }
+
+    pub fn is_on(&self) -> bool {
+        self.is_on
+    }
+
+    pub fn set_on(&mut self, is_on: bool, cx: &mut Context<Self>) {
+        self.is_on = is_on;
+        self.look(cx);
+    }
+
+    /// Shows the last ten seconds and the greeting now, also when the countdown is off. When it does
+    /// already, that ends.
+    ///
+    /// Does nothing when the system does not say its time zone.
+    pub fn toggle_try(&mut self, cx: &mut Context<Self>) {
+        self.ahead.set(match self.ahead.get() {
+            Some(_) => None,
+            None => (self.clock)().as_ref().and_then(until_numbers),
         });
-        Self {
-            shown: clock().as_ref().and_then(moment),
-            fireworks: cx.new(|_| Fireworks::new(clock.clone())),
-            clock,
-            _ticks: ticks,
-        }
+        self.look(cx);
+        // Its seconds do not start when the real ones do.
+        self._ticks = Self::tick(cx);
     }
 
     /// Whether a song has to wait now: during the last ten seconds and the greeting.
     pub fn holds_song(&self) -> bool {
-        matches!(
-            self.shown,
-            Some(Moment::Number(_) | Moment::Greeting { .. })
-        )
+        self.shown.is_some_and(Moment::fills_screen)
+    }
+
+    /// Whether there is something to see.
+    pub fn is_shown(&self) -> bool {
+        self.shown.is_some()
     }
 
     /// Takes in the time, and gives how long it is until the next full second.
     fn look(&mut self, cx: &mut Context<Self>) -> Duration {
         let now = (self.clock)();
-        let shown = now.as_ref().and_then(moment);
+        let real = now.as_ref().filter(|_| self.is_on).and_then(moment);
+        // The new year does not wait for somebody who tries it.
+        let ahead = self
+            .ahead
+            .get()
+            .filter(|_| !real.is_some_and(Moment::fills_screen));
+        let tried_at = now
+            .as_ref()
+            .zip(ahead)
+            .and_then(|(now, ahead)| now.checked_add(ahead).ok());
+        let tried = tried_at.as_ref().and_then(moment);
+        // It ends with the greeting.
+        self.ahead.set(ahead.filter(|_| tried.is_some()));
+
+        let shown = tried.or(real);
         if self.shown != shown {
             self.shown = shown;
             cx.notify();
         }
-        let part = now.map(|now| now.subsec_nanosecond()).unwrap_or_default();
-        Duration::from_secs(1) - Duration::from_nanos(part as u64)
+        let waits = [now, tried_at].into_iter().flatten().map(until_full_second);
+        waits.min().unwrap_or(Duration::from_secs(1))
     }
+}
+
+fn until_full_second(now: ZonedDateTime) -> Duration {
+    Duration::from_secs(1) - Duration::from_nanos(now.subsec_nanosecond() as u64)
 }
 
 impl Render for Countdown {
@@ -99,9 +154,19 @@ impl Render for Countdown {
     }
 }
 
+/// The width that every screen leaves free at the right end of its top, also when nothing is there, so
+/// that nothing moves when the small time comes.
+pub fn corner(window: Size<Pixels>) -> Pixels {
+    small_text_size(window) * 4.
+}
+
+fn small_text_size(window: Size<Pixels>) -> Pixels {
+    window.height * 0.045
+}
+
 /// In the top right corner, because the lyrics can reach the bottom of the window.
 fn small(seconds: u32, window: Size<Pixels>) -> Div {
-    let text_size = window.height * 0.045;
+    let text_size = small_text_size(window);
     div()
         .absolute()
         .top(text_size / 2.)

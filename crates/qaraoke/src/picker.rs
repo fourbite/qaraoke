@@ -14,6 +14,7 @@ use gpui::{
 use qaraoke_library::{News, Song};
 
 use crate::{
+    countdown,
     host::{Host, HostEvent},
     player::{Player, SongOn},
     search_box::{Edited, SearchBox},
@@ -129,7 +130,7 @@ impl Picker {
         }
     }
 
-    fn set_notice(&mut self, text: String, is_trouble: bool, cx: &mut Context<Self>) {
+    pub fn set_notice(&mut self, text: String, is_trouble: bool, cx: &mut Context<Self>) {
         self.notice = Some(Notice { text, is_trouble });
         cx.notify();
     }
@@ -336,7 +337,8 @@ fn in_folder(path: &Path, folders: &[PathBuf]) -> String {
 
 impl Render for Picker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let text_size = theme::text_size(window.viewport_size());
+        let viewport = window.viewport_size();
+        let text_size = theme::text_size(viewport);
         let songs = match self.list {
             List::Skipped => self.render_skipped(text_size, cx),
             _ => self.render_songs(text_size, cx),
@@ -355,6 +357,7 @@ impl Render for Picker {
                     .flex_none()
                     .debug_selector(|| "search".to_owned())
                     .p(text_size)
+                    .pr(countdown::corner(viewport))
                     .bg(theme::surface())
                     .text_size(text_size * 1.5)
                     .child(self.search.clone()),

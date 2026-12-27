@@ -1,11 +1,14 @@
 //! The screen for what is seldom changed about the song that is on: its encoding, and the channel of
 //! its guide melody. The song goes on behind it.
 
-use gpui::{App, Context, Entity, Pixels, Render, Subscription, Window, div, prelude::*, relative};
+use gpui::{
+    App, Context, Entity, Pixels, Render, Size, Subscription, Window, div, prelude::*, relative,
+};
 use qaraoke_library::SongSettings;
 use qaraoke_song::Channel;
 
 use crate::{
+    countdown,
     host::{Host, HostEvent},
     picker::rows::{Look, Selection, hint, narrow, row, wide},
     player::{Player, SongOn},
@@ -128,7 +131,7 @@ impl Render for SongPage {
             .font_family(theme::FONT)
             .text_size(text_size)
             .line_height(relative(theme::LINE_HEIGHT))
-            .children(self.render_words(text_size, cx))
+            .children(self.render_words(window.viewport_size(), cx))
             .child(div().flex_1().min_h_0().py(text_size / 2.).child(list))
             .child(self.render_foot(text_size, cx))
     }
@@ -136,7 +139,8 @@ impl Render for SongPage {
 
 impl SongPage {
     /// The first words of the song, which show whether the encoding is right.
-    fn render_words(&self, text_size: Pixels, cx: &App) -> Option<impl IntoElement + use<>> {
+    fn render_words(&self, window: Size<Pixels>, cx: &App) -> Option<impl IntoElement + use<>> {
+        let text_size = theme::text_size(window);
         let song = self.player.read(cx).song()?;
         let words = song.lyrics.first().map(|line| line.text().to_owned());
         Some(
@@ -144,6 +148,7 @@ impl SongPage {
                 .flex_none()
                 .debug_selector(|| "words".to_owned())
                 .p(text_size)
+                .pr(countdown::corner(window))
                 .bg(theme::surface())
                 .child(
                     div()

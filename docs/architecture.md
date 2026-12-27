@@ -100,11 +100,24 @@ second, all year, because a single long wait would be wrong after the computer s
 changed. When the system does not say its time zone, there is no countdown.
 
 `Countdown` is a view that goes on top of any screen. It tells its observers when it changes, and says
-whether a song has to wait at that moment. It does not touch the player itself. The fireworks are a view
+whether a song has to wait at that moment. It does not touch the player itself: the window draws it on top of
+every screen and hands that on as `Player::hold`. The player keeps this apart from what the user wants, so a
+paused song stays paused and a song that starts in that time waits too. The fireworks are a view
 of their own, so that their frames reach nobody else. The last ten numbers are drawn as shapes, because
 Windows does not draw text that large (decision 9).
 
+Trying it moves the clock of the countdown to the last ten seconds, so it takes the same way as the real one,
+which goes first. Whether it is on is a setting in the library. Until the library is open it counts as on, and
+it does not need one.
+
 `cargo run --release -p qaraoke --example new_year -- 23:59:45` shows it as if it were that time.
+
+## System
+
+`system.rs` has what the app asks of the computer apart from sound: the time, whether the user wants less
+motion, and to keep the display on. Tests hand in their own. GPUI does not read the setting for motion, and
+what it has against sleep keeps the computer awake but not the display. The setting is read whenever the
+countdown changes. The display stays on while a song plays or the countdown shows, and may sleep otherwise.
 
 ## Library
 

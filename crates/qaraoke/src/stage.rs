@@ -9,12 +9,12 @@ mod tests;
 use std::time::Duration;
 
 use gpui::{
-    App, Bounds, Context, DecorationRun, Div, Hsla, LineLayout, Pixels, Render, Rgba, Task,
+    App, Bounds, Context, DecorationRun, Div, Hsla, LineLayout, Pixels, Render, Rgba, Size, Task,
     TextAlign, Window, canvas, div, fill, point, prelude::*, relative, size, transparent_black,
 };
 use qaraoke_song::LyricLine;
 
-use crate::{picker::rows::hint, player::Place, theme};
+use crate::{countdown, picker::rows::hint, player::Place, theme};
 use layout::{Layout, PlacedRow};
 use timing::moment;
 
@@ -114,8 +114,8 @@ impl Render for Stage {
         let screen = div().size_full().relative().bg(theme::background());
         let text_size = theme::text_size(viewport);
         let top = match &self.value {
-            Some(value) => Some(at_the_top(text_size * VALUE_SIZE).child(value.clone())),
-            None => (position < TITLE_TIME).then(|| self.render_title(text_size)),
+            Some(value) => Some(at_the_top(text_size * VALUE_SIZE, viewport).child(value.clone())),
+            None => (position < TITLE_TIME).then(|| self.render_title(viewport)),
         };
         screen.children(top).child(
             canvas(
@@ -137,10 +137,10 @@ impl Render for Stage {
 }
 
 impl Stage {
-    fn render_title(&self, text_size: Pixels) -> Div {
+    fn render_title(&self, window: Size<Pixels>) -> Div {
         let artist = self.artist.clone();
         let hint = self.hint.map(|(key, does)| hint(key, does));
-        at_the_top(text_size)
+        at_the_top(theme::text_size(window), window)
             .child(div().truncate().child(self.title.clone()))
             .children(
                 artist.map(|artist| div().truncate().text_color(theme::muted()).child(artist)),
@@ -159,13 +159,14 @@ impl Stage {
     }
 }
 
-/// Where no lyrics are.
-fn at_the_top(text_size: Pixels) -> Div {
+/// Where no lyrics are, in the middle between two corners.
+fn at_the_top(text_size: Pixels, window: Size<Pixels>) -> Div {
     div()
         .absolute()
         .top_0()
         .w_full()
-        .p(text_size)
+        .py(text_size)
+        .px(countdown::corner(window))
         .text_center()
         .font_family(theme::FONT)
         .text_size(text_size)

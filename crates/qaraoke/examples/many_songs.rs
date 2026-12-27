@@ -23,6 +23,7 @@ use gpui::{AppContext, Keystroke, QuitMode, Window};
 use qaraoke::{
     main_window::{self, MainWindow, Start},
     reader::Reader,
+    system::System,
 };
 use qaraoke_engine::OutputError;
 use qaraoke_library::{Library, News};
@@ -93,6 +94,7 @@ fn show(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
         sound_font: None,
         bundled_sound_font: None,
         open_speaker: Arc::new(|_| Err(OutputError::NoDevice)),
+        system: System::default(),
     };
     let (frames, folder) = (Rc::default(), folder.to_owned());
     gpui_platform::application()
