@@ -1,0 +1,63 @@
+name: Quality
+
+# Complexity, duplication, coverage and mutation of the code that a pull request changes. The rules are in
+# .quality/README.md. Only the crates without an interface are checked so far.
+on:
+  pull_request:
+    # Mutation takes the longest, so it runs once, for the label ready-to-merge.
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    paths:
+      - crates/qaraoke-song/**
+      - crates/qaraoke-engine/**
+      - crates/qaraoke-library/**
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .quality/**
+      - .github/actions/quality-tools/**
+      - .github/workflows/quality.yml
+
+permissions:
+  contents: read
+
+# As in ci.yml, a run that does nothing has a group of its own, so that it never cancels one that does.
+concurrency:
+  group: >-
+    quality-${{ (github.event.pull_request.draft
+    || (github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge'))
+    && github.run_id || format('{0}-{1}', github.event.action == 'labeled', github.ref) }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  changed-code:
+    name: Changed code
+    if: ${{ !github.event.pull_request.draft && github.event.action != 'labeled' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: python3 -m unittest discover -s .quality
+      - uses: ./.github/actions/quality-tools
+      - run: python3 .quality/gate.py --base "origin/$GITHUB_BASE_REF"
+
+  mutation:
+    name: Changed code with mutation
+    if: ${{ !github.event.pull_request.draft && github.event.label.name == 'ready-to-merge' }}
+    runs-on: ubuntu-24.04
+    # The gate ends the mutants itself after 30 minutes at most, and still says what it found.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/quality-tools
+      - run: python3 .quality/gate.py --base "origin/$GITHUB_BASE_REF" --mutation
