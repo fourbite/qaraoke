@@ -377,6 +377,9 @@ fn the_songs_are_like_real_ones() {
         assert_eq!(melody.guess, Channel::from_number(1));
         assert_eq!(melody.channels.len(), 4);
         assert!(song.lyrics.len() > 15);
+        // The words start with the second bar.
+        let first = song.lyrics[0].first_start().as_millis();
+        assert!((1500..3000).contains(&first), "{first}");
         let notes = song
             .music
             .events()
@@ -428,6 +431,9 @@ fn a_speaker_that_goes_by_itself_is_an_error() {
 fn a_song_that_stands_still_is_an_error() {
     let mut run = Run::new(LENGTH);
     run.play(Duration::from_secs(2));
+    // After a pause, somebody looks again.
+    run.act(Action::Pause);
+    run.act(Action::Play);
     // The device asks for no more sound.
     for _ in 0..8 {
         run.pass(Duration::from_millis(250));
