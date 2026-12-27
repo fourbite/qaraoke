@@ -4225,6 +4225,7 @@ name = "qaraoke"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "fastrand",
  "gpui",
  "gpui_platform",
  "jiff",

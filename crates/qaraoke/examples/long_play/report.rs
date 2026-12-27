@@ -1,0 +1,344 @@
+//! What happened during the run, and whether it was good enough.
+//!
+//! Every line is written at once, so a run that crashes leaves all that came before. Such a report has no
+//! result, and that is not a yes.
+
+use std::{
+    collections::HashSet,
+    fs::{self, File},
+    io::{self, Write},
+    mem::Discriminant,
+    path::Path,
+    time::Duration,
+};
+
+use qaraoke_engine::DropoutCount;
+
+use crate::schedule::{Action, KINDS};
+
+/// More than this is a leak. Two hours are long enough for a small one to get there.
+const GROWTH: u64 = 10 * MB;
+const MB: u64 = 1 << 20;
+
+/// The targets of the requirements, section 4.
+const LAUNCH: Duration = Duration::from_secs(2);
+const SEARCH: Duration = Duration::from_millis(50);
+const MEMORY: u64 = 300 * MB;
+
+/// How long N-4 asks for.
+const NIGHT: Duration = Duration::from_secs(2 * 60 * 60);
+
+/// Every kind of action, with the end of the two that have one.
+const ALL_KINDS: usize = KINDS + 2;
+
+/// What was measured before the run. `None` when that was not possible.
+#[derive(Clone, Copy, Default)]
+pub struct Numbers {
+    pub launch: Option<Duration>,
+    pub search: Option<Duration>,
+    /// Of the app with its window and its speaker open.
+    pub memory: Option<u64>,
+}
+
+#[derive(Default)]
+pub struct Report {
+    file: Option<File>,
+    pub text: String,
+    pub errors: usize,
+    pub dropouts: DropoutCount,
+    /// In bytes, from the start to the end at equal distances.
+    pub memory: Vec<Option<u64>>,
+    /// Songs that started, and how many of them came to their end.
+    pub started: usize,
+    pub ended: usize,
+    pub done: HashSet<Discriminant<Action>>,
+}
+
+impl Report {
+    pub fn new(path: &Path) -> io::Result<Self> {
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        Ok(Self {
+            file: Some(File::create(path)?),
+            ..Self::default()
+        })
+    }
+
+    pub fn line(&mut self, text: &str) {
+        println!("{text}");
+        self.text.push_str(text);
+        self.text.push('\n');
+        // A report that is not whole must not look like a good one.
+        if let Some(file) = &mut self.file {
+            writeln!(file, "{text}").expect("the report can be written");
+        }
+    }
+
+    pub fn at(&mut self, time: Duration, text: &str) {
+        self.line(&format!("{}  {text}", clock(time)));
+    }
+
+    pub fn error(&mut self, time: Duration, text: &str) {
+        self.errors += 1;
+        self.at(time, &format!("ERROR: {text}"));
+    }
+
+    /// Notes what the speakers have counted since the last look.
+    pub fn count(&mut self, time: Duration, dropouts: DropoutCount) {
+        if dropouts != self.dropouts {
+            self.dropouts = dropouts;
+            self.at(time, &format!("DROPOUT, so far {}", kinds(dropouts)));
+        }
+    }
+
+    pub fn measure(&mut self, time: Duration, memory: Option<u64>) {
+        self.memory.push(memory);
+        self.at(time, &format!("memory {}", megabytes(memory)));
+    }
+
+    /// Writes the result. Gives whether everything is as it has to be.
+    pub fn finish(&mut self, length: Duration, numbers: Numbers) -> bool {
+        let checks = self.checks(numbers);
+        self.line("");
+        for check in &checks {
+            let answer = if check.is_met { "yes" } else { "NO" };
+            let Check { name, target, .. } = check;
+            self.line(&format!(
+                "{answer:3}  {name}: {}, target {target}",
+                check.measured
+            ));
+        }
+        let is_met = checks.iter().all(|check| check.is_met);
+        self.line("Not looked at here: N-3, N-6 and N-7");
+        if length < NIGHT {
+            self.line("This was a short run. N-4 asks for two hours");
+        }
+        let answer = if is_met { "YES" } else { "NO" };
+        self.line(&format!("Result: {answer}, for {}", clock(length)));
+        is_met
+    }
+
+    fn checks(&self, numbers: Numbers) -> [Check; 8] {
+        let memory: Option<Vec<u64>> = self.memory.iter().copied().collect();
+        let growth = memory.as_deref().and_then(growth);
+        let most = memory.and_then(|memory| memory.into_iter().max());
+        let time = |time: Option<Duration>| time.map_or(MISSING.to_owned(), |t| format!("{t:.1?}"));
+        let at_most_300 = "300 MB or less";
+        [
+            Check {
+                name: "Dropouts (N-4)",
+                target: "none",
+                measured: kinds(self.dropouts),
+                is_met: self.dropouts.total() == 0,
+            },
+            Check {
+                name: "Errors",
+                target: "none",
+                measured: self.errors.to_string(),
+                is_met: self.errors == 0,
+            },
+            // Without this, silence would be a good run.
+            Check {
+                name: "Played",
+                target: "songs to their end and every kind of action",
+                measured: format!(
+                    "{} songs, {} to their end, {} of {ALL_KINDS} kinds of action",
+                    self.started,
+                    self.ended,
+                    self.done.len()
+                ),
+                is_met: self.ended > 0 && self.done.len() == ALL_KINDS,
+            },
+            Check {
+                name: "Growth of memory",
+                target: "10 MB or less",
+                measured: megabytes(growth),
+                is_met: growth.is_some_and(|growth| growth <= GROWTH),
+            },
+            Check {
+                name: "Most memory during the run (N-5)",
+                target: at_most_300,
+                measured: megabytes(most),
+                is_met: most.is_some_and(|most| most <= MEMORY),
+            },
+            Check {
+                name: "Memory of the app with its window (N-5)",
+                target: at_most_300,
+                measured: megabytes(numbers.memory),
+                is_met: numbers.memory.is_some_and(|memory| memory <= MEMORY),
+            },
+            Check {
+                name: "Launch (N-1)",
+                target: "2 s or less",
+                measured: time(numbers.launch),
+                is_met: numbers.launch.is_some_and(|launch| launch <= LAUNCH),
+            },
+            Check {
+                name: "Search (N-2)",
+                target: "50 ms or less",
+                measured: time(numbers.search),
+                is_met: numbers.search.is_some_and(|search| search <= SEARCH),
+            },
+        ]
+    }
+}
+
+fn clock(time: Duration) -> String {
+    let seconds = time.as_secs();
+    let (hours, minutes) = (seconds / 3600, seconds / 60 % 60);
+    format!("{hours}:{minutes:02}:{:02}", seconds % 60)
+}
+
+const MISSING: &str = "not measured";
+
+struct Check {
+    name: &'static str,
+    target: &'static str,
+    measured: String,
+    is_met: bool,
+}
+
+fn kinds(count: DropoutCount) -> String {
+    let DropoutCount {
+        late,
+        slow,
+        silent,
+        reported,
+    } = count;
+    let total = count.total();
+    format!("{total} ({late} late, {slow} slow, {silent} silent, {reported} reported)")
+}
+
+pub fn megabytes(bytes: Option<u64>) -> String {
+    bytes.map_or(MISSING.to_owned(), |bytes| {
+        format!("{:.1} MB", bytes as f64 / MB as f64)
+    })
+}
+
+/// How much more there is in the second half than in the first, by the middle of each. The first quarter
+/// does not count, because the app still takes what it needs. `None` when there is too little to tell.
+fn growth(memory: &[u64]) -> Option<u64> {
+    let steady = &memory[memory.len() / 4..];
+    let (first, second) = steady.split_at(steady.len() / 2);
+    let middle = |half: &[u64]| {
+        let mut half = half.to_vec();
+        half.sort_unstable();
+        half.get(half.len() / 2).copied()
+    };
+    (steady.len() >= 6).then(|| Some(middle(second)?.saturating_sub(middle(first)?)))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::schedule::schedule;
+
+    fn good() -> (Report, Numbers) {
+        let report = Report {
+            memory: vec![Some(200 * MB); 12],
+            started: 1,
+            ended: 1,
+            done: schedule(1, Duration::from_secs(120))
+                .iter()
+                .map(|(_, action)| action.kind())
+                .collect(),
+            ..Report::default()
+        };
+        let numbers = Numbers {
+            launch: Some(LAUNCH),
+            search: Some(SEARCH),
+            memory: Some(MEMORY),
+        };
+        (report, numbers)
+    }
+
+    /// The checks that are not met after this change to a good run.
+    fn not_met(change: impl FnOnce(&mut Report, &mut Numbers)) -> Vec<&'static str> {
+        let (mut report, mut numbers) = good();
+        change(&mut report, &mut numbers);
+        let checks = report.checks(numbers);
+        let names: Vec<_> = checks
+            .iter()
+            .filter(|c| !c.is_met)
+            .map(|c| c.name)
+            .collect();
+        assert_eq!(report.finish(NIGHT, numbers), names.is_empty());
+        let answer = if names.is_empty() { "YES" } else { "NO" };
+        let end = format!("N-7\nResult: {answer}, for 2:00:00\n");
+        assert!(report.text.ends_with(&end), "{}", report.text);
+        names
+    }
+
+    #[test]
+    fn a_run_on_its_targets_is_a_yes() {
+        assert_eq!(not_met(|_, _| {}), [""; 0]);
+    }
+
+    #[test]
+    fn one_thing_over_its_target_is_a_no() {
+        let more = Duration::from_nanos(1);
+        assert_eq!(not_met(|r, _| r.dropouts.late = 1), ["Dropouts (N-4)"]);
+        assert_eq!(not_met(|r, _| r.error(more, "x")), ["Errors"]);
+        assert_eq!(
+            not_met(|_, n| n.launch = Some(LAUNCH + more)),
+            ["Launch (N-1)"]
+        );
+        assert_eq!(
+            not_met(|_, n| n.search = Some(SEARCH + more)),
+            ["Search (N-2)"]
+        );
+        let window = "Memory of the app with its window (N-5)";
+        assert_eq!(not_met(|_, n| n.memory = Some(MEMORY + 1)), [window]);
+        assert_eq!(not_met(|r, _| r.ended = 0), ["Played"]);
+        assert_eq!(
+            not_met(|r, _| _ = r.done.remove(&Action::Skip.kind())),
+            ["Played"]
+        );
+        let run = "Most memory during the run (N-5)";
+        assert_eq!(not_met(|r, _| r.memory[3] = Some(MEMORY + 1)), [run]);
+    }
+
+    #[test]
+    fn a_short_run_says_that_it_is_one() {
+        let (mut report, numbers) = good();
+        assert!(report.finish(Duration::from_secs(600), numbers));
+        let end = "This was a short run. N-4 asks for two hours\nResult: YES, for 0:10:00\n";
+        assert!(report.text.ends_with(end), "{}", report.text);
+    }
+
+    #[test]
+    fn what_was_not_measured_is_a_no() {
+        assert_eq!(not_met(|_, n| *n = Numbers::default()).len(), 3);
+        assert_eq!(not_met(|r, _| r.memory[5] = None).len(), 2);
+        assert_eq!(not_met(|r, _| r.memory.truncate(6)), ["Growth of memory"]);
+    }
+
+    #[test]
+    fn a_leak_is_seen_and_a_level_line_is_none() {
+        let line = |mb: fn(u64) -> u64| (0..120).map(|m| mb(m) * MB).collect::<Vec<_>>();
+        assert_eq!(growth(&line(|_| 200)), Some(0));
+        assert_eq!(growth(&line(|minute| 100 + minute)), Some(45 * MB));
+        // The start does not count, and neither does one high moment.
+        assert_eq!(growth(&line(|minute| 50 + minute.min(25) * 6)), Some(0));
+        assert_eq!(
+            growth(&line(|minute| if minute == 100 { 290 } else { 200 })),
+            Some(0)
+        );
+        assert_eq!(growth(&line(|minute| 300 - minute)), Some(0));
+    }
+
+    #[test]
+    fn a_dropout_is_written_when_it_is_new() {
+        let mut report = Report::default();
+        let count = DropoutCount {
+            slow: 2,
+            ..DropoutCount::default()
+        };
+        for second in [3661, 3662] {
+            report.count(Duration::from_secs(second), count);
+        }
+        let line = "1:01:01  DROPOUT, so far 2 (0 late, 2 slow, 0 silent, 0 reported)\n";
+        assert_eq!(report.text, line);
+    }
+}

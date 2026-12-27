@@ -1,0 +1,298 @@
+//! Runs of two minutes, with a speaker that plays to memory and a clock that the test moves.
+
+#[path = "../../../qaraoke-engine/tests/common/mod.rs"]
+#[allow(dead_code)]
+mod sounds;
+
+use std::sync::{Mutex, atomic::AtomicU32};
+
+use gpui::{Entity, TestAppContext, TestBackgroundExecutorExt};
+use qaraoke::speakers::{Device, Speaker, Speakers};
+use qaraoke_engine::{OutputDevice, OutputError, Renderer, SoundFont, connect};
+
+use super::*;
+use crate::{
+    report::Numbers,
+    schedule::{Action, schedule},
+};
+use sounds::{RATE, sound_font_bytes};
+
+const LENGTH: Duration = Duration::from_secs(120);
+
+/// One buffer of the speaker.
+const BUFFER: Duration = Duration::from_millis(20);
+
+#[derive(Default)]
+struct Room {
+    renderer: Option<Renderer>,
+    now: Duration,
+    is_lost: bool,
+}
+
+#[derive(Clone, Default)]
+struct MemorySpeakers(Arc<Mutex<Room>>);
+
+struct MemoryDevice(Arc<Mutex<Room>>, OutputDevice);
+
+impl Speakers for MemorySpeakers {
+    fn open(&self, _: Option<&str>, sound_font: &SoundFont) -> Result<Speaker, OutputError> {
+        let (renderer, controls) = connect(sound_font, RATE)?;
+        let mut room = self.0.lock().unwrap();
+        (room.renderer, room.is_lost) = (Some(renderer), false);
+        let about = OutputDevice {
+            id: "memory".to_owned(),
+            name: "Memory".to_owned(),
+        };
+        Ok(Speaker {
+            controls,
+            device: Box::new(MemoryDevice(self.0.clone(), about)),
+        })
+    }
+
+    fn list(&self) -> Vec<OutputDevice> {
+        Vec::new()
+    }
+}
+
+impl Device for MemoryDevice {
+    fn now(&self) -> Duration {
+        self.0.lock().unwrap().now
+    }
+
+    fn is_lost(&self) -> bool {
+        self.0.lock().unwrap().is_lost
+    }
+
+    fn about(&self) -> &OutputDevice {
+        &self.1
+    }
+}
+
+/// A folder for one test, gone at the end.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("qaraoke-long-play-test-{}-{number}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        fs::create_dir_all(&folder).unwrap();
+        Self(folder)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Run {
+    // First, so that the library is closed before its folder goes.
+    party: Entity<Party>,
+    cx: TestAppContext,
+    room: MemorySpeakers,
+    report: Rc<RefCell<Report>>,
+    _folder: Folder,
+}
+
+impl Run {
+    fn new(length: Duration) -> Self {
+        let folder = Folder::new();
+        let data_folder = folder.0.join("data");
+        let mut report = Report::default();
+        prepare(&folder.0.join("songs"), &data_folder, 20, &mut report).unwrap();
+        let sound_font = folder.0.join("sounds.sf2");
+        fs::write(&sound_font, sound_font_bytes()).unwrap();
+
+        let room = MemorySpeakers::default();
+        let report = Rc::new(RefCell::new(report));
+        let setup = Setup {
+            data_folder,
+            sound_font,
+            volume: 100,
+            seed: 1,
+            length,
+            speakers: Arc::new(Removable::new(room.clone())),
+            memory: || Some(100 << 20),
+            panics: || 0,
+        };
+        let cx = TestAppContext::single();
+        // The library works on threads of its own.
+        cx.executor().allow_parking();
+        let mut party_cx = cx.clone();
+        let party = party_cx.new(|cx| Party::new(setup, report.clone(), cx));
+        cx.run_until_parked();
+        Self {
+            party,
+            cx,
+            room,
+            report,
+            _folder: folder,
+        }
+    }
+
+    /// Lets the speaker play for this long, or until the run is over.
+    fn play(&mut self, time: Duration) {
+        let mut samples = [0.0; RATE as usize / 50 * 2];
+        for _ in 0..time.as_millis() / BUFFER.as_millis() {
+            if self.party.read_with(&self.cx, |party, _| party.is_over()) {
+                return;
+            }
+            let mut room = self.room.0.lock().unwrap();
+            let now = room.now;
+            if let Some(renderer) = &mut room.renderer {
+                renderer.render(&mut samples, 2, now);
+            }
+            room.now += BUFFER;
+            drop(room);
+            self.pass(BUFFER);
+        }
+    }
+
+    fn pass(&mut self, time: Duration) {
+        self.cx.advance_clock(time);
+        self.cx.run_until_parked();
+    }
+
+    /// Plays to the end. Gives the result and the report.
+    fn finish(mut self, length: Duration) -> (bool, String) {
+        self.play(length + Duration::from_secs(1));
+        assert!(self.party.read_with(&self.cx, |party, _| party.is_over()));
+        let numbers = Numbers {
+            launch: Some(Duration::ZERO),
+            search: Some(Duration::ZERO),
+            memory: Some(0),
+        };
+        let mut report = self.report.borrow_mut();
+        let is_good = report.finish(length, numbers);
+        (is_good, report.text.clone())
+    }
+}
+
+#[test]
+fn two_minutes_of_a_party_go_well() {
+    let run = Run::new(LENGTH);
+    let (is_good, text) = run.finish(LENGTH);
+    assert!(is_good, "{text}");
+    for (_, action) in schedule(1, LENGTH) {
+        assert!(text.contains(&action.to_string()), "{action} in {text}");
+    }
+    assert!(text.contains("memory 100.0 MB"), "{text}");
+    assert!(text.ends_with("Result: YES, for 0:02:00\n"), "{text}");
+}
+
+#[test]
+fn a_forced_dropout_makes_the_result_a_no() {
+    let mut run = Run::new(LENGTH);
+    run.play(Duration::from_secs(3));
+    run.room.0.lock().unwrap().now += BUFFER;
+    let (is_good, text) = run.finish(LENGTH);
+    assert!(!is_good, "{text}");
+    assert!(
+        text.contains("0:00:03  DROPOUT, so far 1 (1 late"),
+        "{text}"
+    );
+    assert!(text.contains("NO   Dropouts (N-4): 1 "), "{text}");
+    assert!(text.contains("yes  Errors: 0"), "{text}");
+}
+
+#[test]
+fn a_speaker_that_goes_by_itself_is_an_error() {
+    let mut run = Run::new(LENGTH);
+    run.play(Duration::from_secs(2));
+    run.room.0.lock().unwrap().is_lost = true;
+    run.play(Duration::from_secs(2));
+    let report = run.report.borrow();
+    assert!(
+        report.text.contains("ERROR: the speaker was lost"),
+        "{}",
+        report.text
+    );
+    assert_eq!(report.errors, 1, "{}", report.text);
+}
+
+#[test]
+fn a_song_that_stands_still_is_an_error() {
+    let mut run = Run::new(LENGTH);
+    run.play(Duration::from_secs(2));
+    // The device asks for no more sound.
+    for _ in 0..8 {
+        run.pass(Duration::from_millis(250));
+    }
+    let report = run.report.borrow();
+    assert!(
+        report.text.contains("ERROR: no song moves"),
+        "{}",
+        report.text
+    );
+}
+
+#[test]
+fn without_a_speaker_the_run_ends_with_an_error() {
+    let folder = Folder::new();
+    let report = Rc::new(RefCell::new(Report::default()));
+    let setup = Setup {
+        data_folder: folder.0.join("data"),
+        sound_font: folder.0.join("missing.sf2"),
+        volume: 0,
+        seed: 1,
+        length: LENGTH,
+        speakers: Arc::new(Removable::new(MemorySpeakers::default())),
+        memory: || None,
+        panics: || 0,
+    };
+    let mut cx = TestAppContext::single();
+    cx.executor().allow_parking();
+    let shared = report.clone();
+    let party = cx.new(|cx| Party::new(setup, shared, cx));
+    for _ in 0..62 {
+        cx.advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+    }
+    assert!(party.read_with(&cx, |party, _| party.is_over()));
+    assert!(report.borrow().text.contains("ERROR: there is no sound"));
+}
+
+#[test]
+fn a_seed_makes_the_same_schedule_again() {
+    let night = Duration::from_secs(7200);
+    let steps = schedule(1, night);
+    assert_eq!(steps, schedule(1, night));
+    assert_ne!(steps, schedule(2, night));
+    assert!(steps.is_sorted_by_key(|(at, _)| *at));
+    assert!(steps.last().unwrap().0 <= night);
+    let count = |kind: Action| steps.iter().filter(|(_, action)| *action == kind).count();
+    assert!(count(Action::Unplug) > 50);
+    assert_eq!(count(Action::Unplug), count(Action::PlugIn));
+    assert_eq!(count(Action::Pause), count(Action::Play));
+}
+
+#[test]
+fn the_options_have_good_defaults_and_wrong_ones_are_refused() {
+    let parse = |args: &[&str]| Options::new(args.iter().map(ToString::to_string));
+    let options = parse(&[]).unwrap();
+    assert_eq!(
+        (options.minutes, options.seed, options.songs),
+        (120, 1, 10_000)
+    );
+    let options = parse(&["--minutes", "10", "--volume", "0", "--seed", "7"]).unwrap();
+    assert_eq!((options.minutes, options.volume, options.seed), (10, 0, 7));
+    assert_eq!(
+        parse(&["--minutes"]).err().unwrap(),
+        "--minutes needs a value"
+    );
+    assert_eq!(parse(&["--minutes", "ten"]).err().unwrap(), "--minutes ten");
+    assert_eq!(parse(&["--loud", "1"]).err().unwrap(), "there is no --loud");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn memory_that_is_used_is_counted() {
+    let before = memory::used().unwrap();
+    let block = std::hint::black_box(vec![1u8; 64 << 20]);
+    let after = memory::used().unwrap();
+    assert!(after >= before + (60 << 20), "{before} and then {after}");
+    drop(block);
+}
