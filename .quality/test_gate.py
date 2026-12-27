@@ -200,6 +200,16 @@ class Mutation(unittest.TestCase):
     def test_counts_the_tests_of_each_program(self):
         self.assertEqual(gate.test_counts(BASELINE_LOG), {"qaraoke_song": 12, "render": 3})
 
+    def test_counts_the_tests_of_a_verbose_run_too(self):
+        log = """
+     Running `/rust/bin/rustc --crate-name qaraoke_song crates/qaraoke-song/src/lib.rs -C extra-filename=-0123456789abcdef`
+     Running `/tmp/copy/target/debug/build/qaraoke-song/0123456789abcdef/out/qaraoke_song-0123456789abcdef`
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+     Running `/rust/bin/rustdoc --crate-name qaraoke_song --test crates/qaraoke-song/src/lib.rs`
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+"""
+        self.assertEqual(gate.test_counts(log), {"qaraoke_song": 12})
+
     def test_colours_do_not_hide_the_counts(self):
         coloured = BASELINE_LOG.replace("     Running", "\x1b[1m\x1b[92m     Running\x1b[0m").replace("ok.", "\x1b[32mok\x1b[0m.")
         self.assertEqual(gate.test_counts(coloured), {"qaraoke_song": 12, "render": 3})

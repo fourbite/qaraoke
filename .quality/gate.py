@@ -30,9 +30,9 @@ PACKAGES = ["qaraoke-song", "qaraoke-engine", "qaraoke-library"]
 CRAP_LIMIT = 10
 SIMILARITY = 0.8
 MUTANTS_AT_ONCE = 2
-# Measured on a GitHub runner, see README.md: the two builds before the first mutant, and one mutant.
-SECONDS_BEFORE = 120
-SECONDS_PER_MUTANT = 12
+# On a GitHub runner the unchanged code took 10 to 20 seconds and a mutant 3, or 22 when it hung. This leaves room.
+SECONDS_BEFORE = 60
+SECONDS_PER_MUTANT = 6
 SHORTEST, LONGEST = 5 * 60, 30 * 60
 
 Lines = dict[str, set[int]]
@@ -214,9 +214,10 @@ def test_counts(log: str) -> dict[str, int]:
     found: dict[str, int] = {}
     program = None
     for line in plain(log).splitlines():
-        if match := re.match(r"\s*Running .*\((.*)\)$", line):
-            program = re.sub(r"-[0-9a-f]{16}$", "", Path(match[1]).name)
-        elif line.lstrip().startswith("Doc-tests "):
+        # A verbose run names the program alone, between the commands of the compiler.
+        if match := re.match(r"\s*Running (?:.*\(|`)(\S+)-[0-9a-f]{16}[)`]$", line):
+            program = Path(match[1]).name
+        elif line.lstrip().startswith(("Running ", "Doc-tests ")):
             program = None
         elif program and (match := re.match(r"test result: ok\. (\d+) passed", line)):
             found[program] = found.get(program, 0) + int(match[1])
@@ -519,7 +520,8 @@ def record(folders: list[Path]) -> int:
     counts: Counter = Counter()
     for folder in folders:
         result = read_mutation(folder)
-        if problem := control_problem(result.summary, result.tests, tests, set(PACKAGES)):
+        packages = {mutant.path.split("/")[1] for mutant in result.mutants}
+        if problem := control_problem(result.summary, result.tests, tests, packages):
             sys.exit(f"Control failed in {folder}: {problem}")
         counts.update(mutant.verdict for mutant in result.mutants)
     if counts["unknown"]:
