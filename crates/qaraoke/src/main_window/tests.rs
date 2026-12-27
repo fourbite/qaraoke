@@ -1979,6 +1979,7 @@ fn another_channel_can_be_the_guide_melody() {
         "ช่อง 5",
     ];
     assert_eq!(party.choices().unwrap(), all);
+    assert!(!party.has_failed());
     party.press("down down down down down enter");
     let rows = party.choices().unwrap();
     assert_eq!([&rows[3], &rows[5]], ["อัตโนมัติ (ช่อง 5)", "* ช่อง 2"]);
@@ -2246,6 +2247,12 @@ fn the_page_of_a_song_is_drawn() {
     assert_eq!([rows[0], rows[2]].map(has_muted), [true, false]);
     let words = part(&mut party, "words");
     assert!(shown.count(words, TEXT) > 0 && shown.count(words, MUTED) > 0);
+    // Sizes come from the size of the text: the words are larger than the title above them.
+    let text_size = theme::text_size(size(px(960.), px(600.)));
+    let is_close = |a: Pixels, b: f32| assert!((a / text_size - b).abs() < 0.1, "{a} {b}");
+    is_close(words.size.height, 2. + 1.5 + 1.5 * 1.5);
+    is_close(rows[0].top() - words.bottom(), 0.5);
+    is_close(part(&mut party, "foot").size.height, 1.5 + 1.);
     // Every choice of a usual song is in sight, above the foot.
     let last = part(&mut party, "choice 6");
     assert!(last.bottom() <= part(&mut party, "foot").top());

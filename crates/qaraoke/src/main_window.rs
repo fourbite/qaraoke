@@ -451,9 +451,9 @@ impl MainWindow {
         self.change_song(change, |song| words::guide(song.has_guide_melody), cx);
     }
 
-    fn go(&mut self, steps: i32, cx: &mut Context<Self>) {
+    fn go(&mut self, go: fn(&mut Player, &mut Context<Player>), cx: &mut Context<Self>) {
         let place = self.player.update(cx, |player, cx| {
-            player.go(steps, cx);
+            go(player, cx);
             let song = player.song().map(|song| (song.length, song.is_playing));
             song.map(|(length, is_playing)| {
                 words::place(player.place().position, length, is_playing)
@@ -513,8 +513,8 @@ impl MainWindow {
         let screen = on::<Play>(screen, cx, play);
         let screen = on::<KeyUp>(screen, cx, |this, cx| this.change_key(1, cx));
         let screen = on::<KeyDown>(screen, cx, |this, cx| this.change_key(-1, cx));
-        let screen = on::<Back>(screen, cx, |this, cx| this.go(-1, cx));
-        let screen = on::<Forward>(screen, cx, |this, cx| this.go(1, cx));
+        let screen = on::<Back>(screen, cx, |this, cx| this.go(Player::go_back, cx));
+        let screen = on::<Forward>(screen, cx, |this, cx| this.go(Player::go_forward, cx));
         let screen = on::<Slower>(screen, cx, |this, cx| this.change_speed(-SPEED_STEP, cx));
         let screen = on::<Faster>(screen, cx, |this, cx| this.change_speed(SPEED_STEP, cx));
         let screen = on::<ToggleGuide>(screen, cx, Self::toggle_guide);

@@ -350,20 +350,21 @@ impl Player {
         }
     }
 
-    /// Goes forward or back by some steps, and stops at both ends of the song.
-    pub fn go(&mut self, steps: i32, cx: &mut Context<Self>) {
-        let Some(length) = self.song.as_ref().map(|song| song.length) else {
-            return;
-        };
-        let place = self.place().position;
-        let distance = STEP * steps.unsigned_abs();
-        let to = if steps < 0 {
-            place.saturating_sub(distance)
-        } else {
-            (place + distance).min(length)
-        };
+    /// Goes back a few seconds, to the start at most.
+    pub fn go_back(&mut self, cx: &mut Context<Self>) {
+        let to = self.place().position.saturating_sub(STEP);
+        self.go_to(to, cx);
+    }
+
+    /// Goes forward a few seconds. At the end, the song is over.
+    pub fn go_forward(&mut self, cx: &mut Context<Self>) {
+        let to = self.place().position + STEP;
+        self.go_to(to, cx);
+    }
+
+    fn go_to(&mut self, place: Duration, cx: &mut Context<Self>) {
         // The speaker may have come to the end already, and then it waits at the new place.
-        if self.send(Command::Seek(to), cx) && self.is_playing() {
+        if self.song.is_some() && self.send(Command::Seek(place), cx) && self.is_playing() {
             self.send(Command::Play, cx);
         }
         cx.notify();
