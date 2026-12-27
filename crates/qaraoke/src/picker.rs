@@ -828,6 +828,10 @@ impl Picker {
         self.bar(cx).map(|bar| (bar.title, bar.text))
     }
 
+    pub fn bar_part(&self, cx: &mut Context<Self>) -> Option<f32> {
+        self.bar(cx).map(|bar| bar.part)
+    }
+
     pub fn empty_list_text(&self, cx: &App) -> Option<&'static str> {
         self.empty_text(cx)
     }

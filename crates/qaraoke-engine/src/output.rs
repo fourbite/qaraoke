@@ -293,6 +293,12 @@ mod tests {
             buffer_size: cpal::BufferSize::Default,
         };
         assert_eq!(length_of(960, config), Duration::from_millis(10));
+        // The audio callback asks, and must not panic whatever the device says.
+        let config = StreamConfig {
+            channels: 0,
+            ..config
+        };
+        assert_eq!(length_of(480, config), Duration::from_millis(10));
     }
 
     #[test]
