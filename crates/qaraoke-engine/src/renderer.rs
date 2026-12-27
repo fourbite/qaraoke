@@ -8,6 +8,7 @@ use rustysynth::SynthesizerError;
 
 use crate::{
     clock::{Clock, Report, ReportWriter, Stretch, report_channel},
+    dropouts::{Dropouts, Watch},
     player::{Command, Player, State, Synth},
     sound_font::{SoundFont, Sounds},
     volume::{Fader, Knob, Volume, volume_channel},
@@ -45,6 +46,7 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
     let (old_sender, old) = RingBuffer::new(COMMANDS);
     let (reports, clock) = report_channel();
     let (volume, fader) = volume_channel(sample_rate);
+    let dropouts = Dropouts::default();
     let ends = Ends {
         player: Player::new(synth, sample_rate),
         sample_rate,
@@ -58,6 +60,7 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
         loads: 0,
         moves: 0,
         fader,
+        watch: Watch::new(dropouts.clone()),
         left: [0.0; CHUNK],
         right: [0.0; CHUNK],
     };
@@ -66,6 +69,7 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
         old,
         clock,
         volume,
+        dropouts,
         loads: 0,
         moves: 0,
         length: Duration::ZERO,
@@ -89,6 +93,7 @@ struct Ends<S> {
     loads: u64,
     moves: u64,
     fader: Fader,
+    watch: Watch,
     left: [f32; CHUNK],
     right: [f32; CHUNK],
 }
@@ -121,6 +126,8 @@ impl<S: Synth> Ends<S> {
             self.before = self.latest;
         }
         let channels = usize::from(channels.max(1));
+        let frames = samples.len().div_ceil(channels) as u64;
+        self.watch.asked(heard_at, self.length_of(frames));
         // The song starts to move with a buffer, so these are always the first frames.
         let mut moved: u64 = 0;
         for part in samples.chunks_mut(CHUNK * channels) {
@@ -134,8 +141,7 @@ impl<S: Synth> Ends<S> {
         }
 
         if moved > 0 {
-            let nanos = moved * 1_000_000_000 / u64::from(self.sample_rate);
-            self.extend(start, heard_at + Duration::from_nanos(nanos));
+            self.extend(start, heard_at + self.length_of(moved));
         }
         self.has_moved = moved > 0;
         self.reports.write(Report {
@@ -146,6 +152,10 @@ impl<S: Synth> Ends<S> {
             moves: self.moves,
             state: self.player.state(),
         });
+    }
+
+    fn length_of(&self, frames: u64) -> Duration {
+        Duration::from_nanos(frames * 1_000_000_000 / u64::from(self.sample_rate))
     }
 
     /// Notes that the song moved from `start` to where it is now, which is heard at `heard_at`.
@@ -194,6 +204,7 @@ pub struct Controls {
     old: Consumer<Arc<Music>>,
     clock: Clock,
     volume: Knob,
+    dropouts: Dropouts,
     /// How many songs were sent. The report is about an older one until it has counted as many.
     loads: u64,
     /// The same for every command that takes the song to another place.
@@ -228,6 +239,11 @@ impl Controls {
     /// Makes this song and all that follow this loud, from the next buffer on.
     pub fn set_volume(&mut self, volume: Volume) {
         self.volume.set(volume);
+    }
+
+    /// The holes in the sound since this speaker was opened.
+    pub fn dropouts(&self) -> &Dropouts {
+        &self.dropouts
     }
 
     /// The place in the song that is heard at `now`, on the same clock as the times given to

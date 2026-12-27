@@ -6,7 +6,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use cpal::{
@@ -17,6 +17,7 @@ use qaraoke_song::{Catcher, catch};
 use rustysynth::SynthesizerError;
 
 use crate::{
+    dropouts::Dropouts,
     renderer::{Controls, Renderer, connect},
     sound_font::SoundFont,
 };
@@ -67,9 +68,24 @@ struct Signs {
     is_lost: Arc<AtomicBool>,
     /// When the last sound that the device asked for is heard, in nanoseconds of its clock.
     heard_at: Arc<AtomicU64>,
+    dropouts: Dropouts,
 }
 
 impl Signs {
+    fn new(dropouts: Dropouts) -> Self {
+        Self {
+            dropouts,
+            ..Self::default()
+        }
+    }
+
+    fn says(&self, kind: ErrorKind) {
+        if kind == ErrorKind::Xrun {
+            self.dropouts.was_reported();
+        }
+        self.is_lost.fetch_or(ends_stream(kind), Ordering::Relaxed);
+    }
+
     fn asked_for_sound(&self, heard_at: Duration) {
         let nanos = u64::try_from(heard_at.as_nanos()).unwrap_or(u64::MAX);
         self.heard_at.store(nanos, Ordering::Relaxed);
@@ -110,7 +126,7 @@ impl Output {
     ) -> Result<(Self, Controls), OutputError> {
         let config = device.default_output_config()?;
         let (renderer, controls) = connect(sound_font, config.sample_rate())?;
-        let signs = Signs::default();
+        let signs = Signs::new(controls.dropouts().clone());
         let output = Self {
             stream: build_stream(device, config.into(), renderer, &signs)?,
             device: OutputDevice::new(device)?,
@@ -143,31 +159,37 @@ fn build_stream(
     mut renderer: Renderer,
     signs: &Signs,
 ) -> Result<Stream, cpal::Error> {
-    let (signs, has_ended) = (signs.clone(), Arc::clone(&signs.is_lost));
+    let (signs, listener) = (signs.clone(), signs.clone());
+    let samples_a_second = u64::from(config.sample_rate) * u64::from(config.channels);
     device.build_output_stream(
         config,
         move |samples: &mut [f32], info| {
             let heard_at = since_start(info.timestamp().playback);
             signs.asked_for_sound(heard_at);
-            fill(samples, &signs.is_lost, |samples| {
+            let nanos = samples.len() as u64 * 1_000_000_000 / samples_a_second.max(1);
+            let start = Instant::now();
+            fill(samples, &signs, |samples| {
                 renderer.render(samples, config.channels, heard_at);
             });
+            let length = Duration::from_nanos(nanos);
+            signs.dropouts.made(length, start.elapsed());
         },
-        move |error| {
-            has_ended.fetch_or(ends_stream(error.kind()), Ordering::Relaxed);
-        },
+        move |error| listener.says(error.kind()),
         None,
     )
 }
 
 /// Our code does not panic, and notes that make the synthesizer panic are left out. If one is missed,
 /// the party goes on: silence, and the interface can open the output again.
-fn fill(samples: &mut [f32], is_lost: &AtomicBool, render: impl FnOnce(&mut [f32])) {
-    let render = || render(samples);
-    if is_lost.load(Ordering::Relaxed) || catch(Catcher::AudioCallback, render).is_none() {
-        is_lost.store(true, Ordering::Relaxed);
-        samples.fill(0.0);
+fn fill(samples: &mut [f32], signs: &Signs, render: impl FnOnce(&mut [f32])) {
+    if !signs.is_lost.load(Ordering::Relaxed) {
+        if catch(Catcher::AudioCallback, || render(samples)).is_some() {
+            return;
+        }
+        signs.is_lost.store(true, Ordering::Relaxed);
+        signs.dropouts.was_silent();
     }
+    samples.fill(0.0);
 }
 
 /// The other kinds are notes about a stream that plays on. So is `DeviceChanged`, on macOS, but it plays
@@ -224,19 +246,40 @@ mod tests {
 
     #[test]
     fn a_panic_becomes_silence_and_a_lost_output() {
-        let is_lost = AtomicBool::new(false);
+        let signs = Signs::default();
         let mut samples = [9.0; 4];
-        fill(&mut samples, &is_lost, |samples| samples.fill(0.5));
+        fill(&mut samples, &signs, |samples| samples.fill(0.5));
         assert_eq!(samples, [0.5; 4]);
-        assert!(!is_lost.load(Ordering::Relaxed));
+        assert!(!signs.is_lost.load(Ordering::Relaxed));
+        assert_eq!(signs.dropouts.count().total(), 0);
 
-        fill(&mut samples, &is_lost, |_| panic!("made by the test"));
+        fill(&mut samples, &signs, |_| panic!("made by the test"));
         assert_eq!(samples, [0.0; 4]);
-        assert!(is_lost.load(Ordering::Relaxed));
+        assert!(signs.is_lost.load(Ordering::Relaxed));
+        assert_eq!(signs.dropouts.count().silent, 1);
 
         // What panicked is not asked again.
-        fill(&mut samples, &is_lost, |samples| samples.fill(0.5));
+        samples.fill(9.0);
+        fill(&mut samples, &signs, |samples| samples.fill(0.5));
         assert_eq!(samples, [0.0; 4]);
+        assert_eq!(signs.dropouts.count().total(), 1);
+    }
+
+    #[test]
+    fn an_overload_is_a_dropout_and_the_stream_goes_on() {
+        let dropouts = Dropouts::default();
+        let signs = Signs::new(dropouts.clone());
+        signs.says(ErrorKind::RealtimeDenied);
+        assert_eq!(dropouts.count().total(), 0);
+        signs.says(ErrorKind::Xrun);
+        assert!(!signs.is_lost.load(Ordering::Relaxed));
+        signs.says(ErrorKind::DeviceChanged);
+        assert!(signs.is_lost.load(Ordering::Relaxed));
+        // It stays lost.
+        signs.says(ErrorKind::Xrun);
+        assert!(signs.is_lost.load(Ordering::Relaxed));
+        assert_eq!(dropouts.count().reported, 2);
+        assert_eq!(dropouts.count().total(), 2);
     }
 
     #[test]
