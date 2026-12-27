@@ -45,12 +45,15 @@ You need [Rust](https://rustup.rs); it installs the version in `rust-toolchain.t
 - **Windows:** Visual Studio Build Tools with the C++ workload and the Windows SDK
 
 ```sh
-cargo run --release -p qaraoke -- --sound-font sounds.sf2
+cargo run --release -p qaraoke -- --sound-font "$(packaging/sound-font.sh)"
 cargo test --workspace
 ```
 
-The app has no instrument sounds of its own yet, so give it any SoundFont (`.sf2`) once. It remembers one
-that works.
+The instrument sounds are not in Git. `packaging/sound-font.sh` downloads the ones that come with the app, and
+any other SoundFont (`.sf2`) works too. The app remembers one that works, so give it only once.
+
+`packaging/macos/build.sh` makes `target/packaging/Qaraoke.app` with everything inside, for Apple silicon.
+[Release](docs/release.md) says how to sign it.
 
 ## Documents
 
@@ -62,6 +65,7 @@ that works.
 | [File formats](docs/formats.md) | How `.kar` and NCN files are read |
 | [Decisions](docs/decisions.md) | Choices made and why |
 | [Roadmap](docs/roadmap.md) | What comes in which version |
+| [Release](docs/release.md) | How to make a version that people can download |
 | [Bugs](docs/bugs.md) | How urgent a bug is, and what must be fixed before a release |
 | [Contributing](CONTRIBUTING.md) | How to help, build and send a change |
 | [Accessibility](ACCESSIBILITY.md) | What we aim for, and what is missing |

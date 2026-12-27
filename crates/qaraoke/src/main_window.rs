@@ -14,7 +14,7 @@ use qaraoke_library::SongSettings;
 use crate::{
     host::{Host, HostEvent},
     picker::{Picker, SongChosen},
-    player::{OpenSpeaker, Place, Player, PlayerEvent},
+    player::{OpenSpeaker, Place, Player, PlayerEvent, Trouble},
     search_box::{Edited, Move, SearchBox, take_typing},
     song_page::SongPage,
     stage::Stage,
@@ -219,20 +219,27 @@ impl MainWindow {
         let host = cx.new(|cx| Host::new(start.data_folder, player.clone(), cx));
         let picker = cx.new(|cx| Picker::new(host.clone(), search.clone(), player.clone(), cx));
 
-        let sound_font = start.sound_font;
+        let (chosen, bundled) = (start.sound_font, start.bundled_sound_font);
+        let not_kept = bundled.clone();
         let subscriptions = [
             // Someone types on the stage: the song goes on, and the text is in the search already.
             cx.subscribe(&search, |this, _, _: &Edited, cx| {
                 this.awaits_stage = false;
                 this.show(Screen::Picker, cx);
             }),
-            cx.subscribe(&player, |this, _, event, cx| {
-                if let PlayerEvent::SoundFontOpened(path) = event {
+            cx.subscribe(&player, move |this, _, event, cx| {
+                // The app can be in another place next time, and finds its own file again by itself.
+                if let PlayerEvent::SoundFontOpened(path) = event
+                    && Some(path) != not_kept.as_ref()
+                {
                     this.keep_sound_font(path, cx);
                 }
             }),
             cx.subscribe(&host, move |this, _, event, cx| {
-                this.on_host(event, sound_font.as_ref(), cx);
+                if let HostEvent::LibraryOpened = event {
+                    this.open_sound_font(chosen.as_ref(), bundled.as_ref(), cx);
+                }
+                this.on_host(event, cx);
             }),
             cx.subscribe(&picker, |this, _, _: &SongChosen, _| {
                 this.awaits_stage = true
@@ -260,15 +267,32 @@ impl MainWindow {
         }
     }
 
-    fn on_host(&mut self, event: &HostEvent, sound_font: Option<&PathBuf>, cx: &mut Context<Self>) {
-        match event {
-            HostEvent::LibraryOpened => {
+    /// A file that somebody asked for just now is the only one that is tried, so that they hear about
+    /// it when it does not work. The one from last time may be on a drive that is not connected, and
+    /// then the sounds of the app take its place.
+    fn open_sound_font(
+        &self,
+        chosen: Option<&PathBuf>,
+        bundled: Option<&PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        let (files, trouble) = match (chosen, bundled) {
+            (Some(chosen), _) => (vec![chosen.clone()], Trouble::BadSoundFont),
+            (None, bundled) => {
                 let last = self.host.read(cx).setting(SOUND_FONT).map(PathBuf::from);
-                if let Some(path) = sound_font.cloned().or(last) {
-                    let player = &self.player;
-                    player.update(cx, |player, cx| player.use_sound_font(path, cx));
-                }
+                let trouble = bundled.map_or(Trouble::BadSoundFont, |_| Trouble::BadBundle);
+                (last.into_iter().chain(bundled.cloned()).collect(), trouble)
             }
+        };
+        if !files.is_empty() {
+            self.player.update(cx, |player, cx| {
+                player.use_sound_font(files, trouble, cx);
+            });
+        }
+    }
+
+    fn on_host(&mut self, event: &HostEvent, cx: &mut Context<Self>) {
+        match event {
             HostEvent::Started => self.open_stage(cx),
             HostEvent::Ended => {
                 self.host.update(cx, Host::sing_next);
@@ -280,7 +304,10 @@ impl MainWindow {
                 }
             }
             HostEvent::WordsChanged => self.set_stage(cx),
-            HostEvent::SongsChanged | HostEvent::News(_) | HostEvent::WordsNotRead => {}
+            HostEvent::LibraryOpened
+            | HostEvent::SongsChanged
+            | HostEvent::News(_)
+            | HostEvent::WordsNotRead => {}
         }
         self.awaits_stage &= self.host.read(cx).opening_title().is_some();
     }

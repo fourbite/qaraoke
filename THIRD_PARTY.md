@@ -1,8 +1,10 @@
 # Third-party files
 
-Files in this repository that we did not make. Rust packages are not listed here: `Cargo.lock` names
-them and `deny.toml` checks their licenses.
+Files in this repository or in the app that we did not make. Rust packages are not listed here:
+`Cargo.lock` names them, `deny.toml` checks their licenses, and the app has the text of each in
+`Contents/Resources/Licenses`.
 
 | File | What | From | License |
 |---|---|---|---|
 | `crates/qaraoke/assets/fonts/NotoSansThai-Regular.ttf` | Noto Sans Thai 2.002, Regular, the full version with Latin letters. Not changed | [NotoSansThai-v2.002](https://github.com/notofonts/thai/releases/tag/NotoSansThai-v2.002), `NotoSansThai/full/ttf` | [SIL Open Font License 1.1](crates/qaraoke/assets/fonts/NotoSansThai-OFL.txt). Copyright 2022 The Noto Project Authors |
+| `GeneralUser-GS.sf2`, only in the app and not in Git | GeneralUser GS 2.0.3, the instrument sounds. Not changed | [Commit 684543d5](https://github.com/mrbumpy409/GeneralUser-GS/tree/684543d5e5efaef08d02be50dcda8d552478fa60) | [GeneralUser GS License 2.0](packaging/licenses/GeneralUser-GS.txt), which allows use in software. By S. Christian Collins. [Decision 3](docs/decisions.md#3-generaluser-gs-as-the-bundled-soundfont) says what is not certain about it |

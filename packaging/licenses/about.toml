@@ -1,0 +1,17 @@
+# For cargo-about, which collects the licenses of the Rust packages in the app.
+# The list is the one of deny.toml. Change both together.
+accepted = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+targets = ["aarch64-apple-darwin"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# Our own packages. Their license is in a file of its own.
+private = { ignore = true }

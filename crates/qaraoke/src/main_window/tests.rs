@@ -287,7 +287,9 @@ impl Party {
     fn use_sound_font(&mut self) {
         let (player, font) = (self.player(), self.folder.sound_font());
         self.cx.update(|_, cx| {
-            player.update(cx, |player, cx| player.use_sound_font(font, cx));
+            player.update(cx, |player, cx| {
+                player.use_sound_font(vec![font], Trouble::BadSoundFont, cx);
+            });
         });
     }
 

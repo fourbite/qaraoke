@@ -58,8 +58,9 @@ fn sound_font(args: impl Iterator<Item = OsString>) -> Option<Option<PathBuf>> {
 /// The place of the SoundFont in the app that this program is part of. It gives `None` for a program
 /// that runs by itself. Whether the file is there and whole shows when it is opened.
 fn bundled_sound_font(program: &Path) -> Option<PathBuf> {
-    let _ = program;
-    None
+    let contents = program.parent()?.parent()?;
+    let is_app = contents.parent()?.extension()? == "app";
+    is_app.then(|| contents.join("Resources/GeneralUser-GS.sf2"))
 }
 
 /// The place that the system has for the data of an app.
