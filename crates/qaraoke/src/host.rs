@@ -47,6 +47,8 @@ struct Opening {
 
 pub enum HostEvent {
     LibraryOpened,
+    /// [`Host::library_trouble`] says why.
+    LibraryNotOpened,
     /// Songs came, went or changed.
     SongsChanged,
     News(News),
@@ -117,6 +119,8 @@ impl Host {
             library.scan();
             cx.emit(HostEvent::LibraryOpened);
             cx.emit(HostEvent::SongsChanged);
+        } else {
+            cx.emit(HostEvent::LibraryNotOpened);
         }
         self.library = Some(library);
         cx.notify();
