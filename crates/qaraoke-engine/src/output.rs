@@ -160,23 +160,26 @@ fn build_stream(
     signs: &Signs,
 ) -> Result<Stream, cpal::Error> {
     let (signs, listener) = (signs.clone(), signs.clone());
-    let samples_a_second = u64::from(config.sample_rate) * u64::from(config.channels);
     device.build_output_stream(
         config,
         move |samples: &mut [f32], info| {
             let heard_at = since_start(info.timestamp().playback);
             signs.asked_for_sound(heard_at);
-            let nanos = samples.len() as u64 * 1_000_000_000 / samples_a_second.max(1);
+            let length = length_of(samples.len(), config);
             let start = Instant::now();
             fill(samples, &signs, |samples| {
                 renderer.render(samples, config.channels, heard_at);
             });
-            let length = Duration::from_nanos(nanos);
             signs.dropouts.made(length, start.elapsed());
         },
         move |error| listener.says(error.kind()),
         None,
     )
+}
+
+fn length_of(samples: usize, config: StreamConfig) -> Duration {
+    let a_second = u64::from(config.sample_rate) * u64::from(config.channels);
+    Duration::from_nanos(samples as u64 * 1_000_000_000 / a_second)
 }
 
 /// Our code does not panic, and notes that make the synthesizer panic are left out. If one is missed,
@@ -280,6 +283,16 @@ mod tests {
         assert!(signs.is_lost.load(Ordering::Relaxed));
         assert_eq!(dropouts.count().reported, 2);
         assert_eq!(dropouts.count().total(), 2);
+    }
+
+    #[test]
+    fn a_buffer_lasts_as_long_as_its_frames() {
+        let config = StreamConfig {
+            channels: 2,
+            sample_rate: 48_000,
+            buffer_size: cpal::BufferSize::Default,
+        };
+        assert_eq!(length_of(960, config), Duration::from_millis(10));
     }
 
     #[test]

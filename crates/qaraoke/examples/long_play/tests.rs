@@ -250,7 +250,10 @@ fn two_minutes_of_a_party_go_well() {
     let (is_good, text) = run.finish(LENGTH);
     assert!(is_good, "{text}");
     for (_, action) in schedule(1, LENGTH) {
-        assert!(text.contains(&format!("{action:?}")), "{action:?} in {text}");
+        assert!(
+            text.contains(&format!("{action:?}")),
+            "{action:?} in {text}"
+        );
     }
     assert!(text.contains("memory 100.0 MB"), "{text}");
     assert!(text.ends_with("Result: YES, for 0:02:00\n"), "{text}");
