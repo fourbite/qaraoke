@@ -97,3 +97,14 @@ countdown it starts with the 0 and the 5 in a window of 960 x 1400, and with all
 `countdown/number.rs` takes the outlines from the bundled font with `skrifa`, which GPUI already brings,
 and GPUI fills them as a path. A path has no such limit and stays sharp at every size. All other
 text is far smaller than the limit and stays text. The tests draw up to 3840 x 2160 at a scale of 2.
+
+## 10. 0.1 is signed on a maintainer's Mac
+
+2026-12-27. Decision 5 says that signing is not ready. It is now: there is a Developer ID certificate, so 0.1
+is signed and notarized. Updates still wait for 0.2, as decision 5 says.
+
+CI builds the app without the certificate, because a secret in CI needs a place that no pull request can
+reach. That is part of 0.2. Until then a maintainer signs on their own Mac.
+
+The app is known to macOS as `dev.fourbite.qaraoke`. This name never changes, because macOS keeps what a person
+allowed the app under it.

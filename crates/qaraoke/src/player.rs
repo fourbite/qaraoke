@@ -57,6 +57,8 @@ pub fn open_default_speaker(sound_font: &SoundFont) -> Result<Speaker, OutputErr
 pub enum Trouble {
     NoSoundFont,
     BadSoundFont,
+    /// The SoundFont inside the app is missing or damaged.
+    BadBundle,
     NoOutput,
     OutputLost,
     /// The song cannot be read.
@@ -194,19 +196,27 @@ impl Player {
         }
     }
 
-    /// Opens a SoundFont, and the speaker with it.
-    pub fn use_sound_font(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    /// Opens the first of these SoundFonts that works, and the speaker with it. When none does, that is
+    /// this trouble.
+    pub fn use_sound_font(
+        &mut self,
+        files: Vec<PathBuf>,
+        trouble: Trouble,
+        cx: &mut Context<Self>,
+    ) {
         self.set_sound(Sound::Opening, cx);
-        let file = path.clone();
-        let read = cx.background_spawn(async move { SoundFont::open(&file).ok() });
+        let read = cx.background_spawn(async move {
+            let open = |file: PathBuf| Some((SoundFont::open(&file).ok()?, file));
+            files.into_iter().find_map(open)
+        });
         self.opening = Some(cx.spawn(async move |this, cx| {
-            let sound_font = read.await;
-            let _ = this.update(cx, |this, cx| match sound_font {
-                Some(sound_font) => {
-                    cx.emit(PlayerEvent::SoundFontOpened(path));
+            let opened = read.await;
+            let _ = this.update(cx, |this, cx| match opened {
+                Some((sound_font, file)) => {
+                    cx.emit(PlayerEvent::SoundFontOpened(file));
                     this.open_speaker(sound_font, cx);
                 }
-                None => this.fail(Trouble::BadSoundFont, cx),
+                None => this.fail(trouble, cx),
             });
         }));
     }

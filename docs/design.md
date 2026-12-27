@@ -171,6 +171,7 @@ a key has its name on the system.
 | Song opens | `กำลังเปิด Moon` |
 | Output lost | `ลำโพงหลุดการเชื่อมต่อ กด Cmd+Right เพื่อร้องเพลงนี้อีกครั้ง` |
 | No output | `เปิดลำโพงไม่ได้ ตรวจการเชื่อมต่อแล้วกด Cmd+Right` |
+| Sounds of the app missing or damaged | `ไฟล์เสียงเครื่องดนตรีในแอปหายหรือเสียหาย ลง Qaraoke ใหม่แล้วเปิดอีกครั้ง` |
 | Bad song | `Moon: เปิดเพลงนี้ไม่ได้ ไฟล์เนื้อเพลงไม่ครบ` |
 | No guide melody found | `ไม่พบเสียงนำ กด Cmd+I เพื่อเลือกเอง` |
 | Wrong encoding | `อ่านเนื้อเพลงแบบนี้ไม่ได้ ใช้แบบเดิมต่อ` |

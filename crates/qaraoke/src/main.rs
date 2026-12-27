@@ -22,6 +22,9 @@ fn main() -> Result<(), &'static str> {
 fn start(args: impl Iterator<Item = OsString>) -> Result<Start, &'static str> {
     Ok(Start {
         sound_font: sound_font(args).ok_or(USAGE)?,
+        bundled_sound_font: env::current_exe()
+            .ok()
+            .and_then(|program| bundled_sound_font(&program)),
         data_folder: data_folder().ok_or("there is no home folder to keep the library in")?,
         open_speaker: Arc::new(open_default_speaker),
         system: System::default(),
@@ -52,6 +55,14 @@ fn sound_font(args: impl Iterator<Item = OsString>) -> Option<Option<PathBuf>> {
         [_, name, file] if name == "--sound-font" => std::path::absolute(file).ok().map(Some),
         _ => None,
     }
+}
+
+/// The place of the SoundFont in the app that this program is part of. It gives `None` for a program
+/// that runs by itself. Whether the file is there and whole shows when it is opened.
+fn bundled_sound_font(program: &Path) -> Option<PathBuf> {
+    let contents = program.parent()?.parent()?;
+    let is_app = contents.parent()?.extension()? == "app";
+    is_app.then(|| contents.join("Resources/GeneralUser-GS.sf2"))
 }
 
 /// The place that the system has for the data of an app.
@@ -87,6 +98,20 @@ mod tests {
         assert_eq!(parse(&["--sound-font"]), None);
         assert_eq!(parse(&["a.sf2"]), None);
         assert_eq!(parse(&["--sound-fonts", "a.sf2"]), None);
+    }
+
+    #[test]
+    fn finds_the_sound_font_of_its_app() {
+        let in_app = bundled_sound_font(Path::new("/A/Qaraoke.app/Contents/MacOS/qaraoke"));
+        let file = "/A/Qaraoke.app/Contents/Resources/GeneralUser-GS.sf2";
+        assert_eq!(in_app, Some(file.into()));
+        for alone in [
+            "/code/target/release/qaraoke",
+            "/A/MacOS/qaraoke",
+            "qaraoke",
+        ] {
+            assert_eq!(bundled_sound_font(Path::new(alone)), None, "{alone}");
+        }
     }
 
     #[test]

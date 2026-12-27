@@ -18,7 +18,7 @@ use crate::{
     countdown::Countdown,
     host::{Host, HostEvent},
     picker::{Picker, SongChosen},
-    player::{OpenSpeaker, Place, Player, PlayerEvent},
+    player::{OpenSpeaker, Place, Player, PlayerEvent, Trouble},
     search_box::{Edited, Move, SearchBox, take_typing},
     song_page::SongPage,
     stage::Stage,
@@ -221,6 +221,8 @@ pub struct Start {
     pub data_folder: PathBuf,
     /// Another SoundFont than last time.
     pub sound_font: Option<PathBuf>,
+    /// The one inside the app, when it runs from a bundle.
+    pub bundled_sound_font: Option<PathBuf>,
     pub open_speaker: OpenSpeaker,
     pub system: System,
 }
@@ -239,20 +241,27 @@ impl MainWindow {
         let clock = system.clock.clone();
         let countdown = cx.new(|cx| Countdown::new(move || clock(), cx));
 
-        let sound_font = start.sound_font;
+        let (chosen, bundled) = (start.sound_font, start.bundled_sound_font);
+        let not_kept = bundled.clone();
         let subscriptions = [
             // Someone types on the stage: the song goes on, and the text is in the search already.
             cx.subscribe(&search, |this, _, _: &Edited, cx| {
                 this.awaits_stage = false;
                 this.show(Screen::Picker, cx);
             }),
-            cx.subscribe(&player, |this, _, event, cx| {
-                if let PlayerEvent::SoundFontOpened(path) = event {
+            cx.subscribe(&player, move |this, _, event, cx| {
+                // The app can be in another place next time, and finds its own file again by itself.
+                if let PlayerEvent::SoundFontOpened(path) = event
+                    && Some(path) != not_kept.as_ref()
+                {
                     this.keep_sound_font(path, cx);
                 }
             }),
             cx.subscribe(&host, move |this, _, event, cx| {
-                this.on_host(event, sound_font.as_ref(), cx);
+                if let HostEvent::LibraryOpened = event {
+                    this.open_sound_font(chosen.as_ref(), bundled.as_ref(), cx);
+                }
+                this.on_host(event, cx);
             }),
             cx.subscribe(&picker, |this, _, _: &SongChosen, _| {
                 this.awaits_stage = true
@@ -317,17 +326,36 @@ impl MainWindow {
         }
     }
 
-    fn on_host(&mut self, event: &HostEvent, sound_font: Option<&PathBuf>, cx: &mut Context<Self>) {
+    /// A file that somebody asked for just now is the only one that is tried, so that they hear about
+    /// it when it does not work. The one from last time may be on a drive that is not connected, and
+    /// then the sounds of the app take its place.
+    fn open_sound_font(
+        &self,
+        chosen: Option<&PathBuf>,
+        bundled: Option<&PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        let (files, trouble) = match (chosen, bundled) {
+            (Some(chosen), _) => (vec![chosen.clone()], Trouble::BadSoundFont),
+            (None, bundled) => {
+                let last = self.host.read(cx).setting(SOUND_FONT).map(PathBuf::from);
+                let trouble = bundled.map_or(Trouble::BadSoundFont, |_| Trouble::BadBundle);
+                (last.into_iter().chain(bundled.cloned()).collect(), trouble)
+            }
+        };
+        if !files.is_empty() {
+            self.player.update(cx, |player, cx| {
+                player.use_sound_font(files, trouble, cx);
+            });
+        }
+    }
+
+    fn on_host(&mut self, event: &HostEvent, cx: &mut Context<Self>) {
         match event {
             HostEvent::LibraryOpened => {
                 if self.host.read(cx).setting(COUNTDOWN) == Some(OFF) {
                     self.countdown
                         .update(cx, |countdown, cx| countdown.set_on(false, cx));
-                }
-                let last = self.host.read(cx).setting(SOUND_FONT).map(PathBuf::from);
-                if let Some(path) = sound_font.cloned().or(last) {
-                    let player = &self.player;
-                    player.update(cx, |player, cx| player.use_sound_font(path, cx));
                 }
             }
             HostEvent::Started => self.open_stage(cx),

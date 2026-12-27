@@ -210,3 +210,20 @@ They are plain text in the place the system has for logs: `~/Library/Logs/Qaraok
 
 The app is a normal macOS bundle first; Windows is built in CI from the start. The SoundFont is not
 in Git: a script downloads it from a fixed commit, checks its SHA-256, and puts it in the bundle.
+
+`packaging/macos/build.sh` makes the bundle and a zip of it. `Contents/Resources` has the icon, the SoundFont
+and the licenses. The font is inside the program.
+
+- **Which SoundFont plays:** the file after `--sound-font`, then the one that worked last, then the one in the
+  bundle. When the one from last time does not open, the one in the bundle takes its place, and the choice is
+  kept for the next start. A bad file after `--sound-font` is told and not replaced. The path in the bundle is
+  never remembered, because people move apps.
+- **Signing:** the hardened runtime is always on, with no entitlement. Without a certificate the app
+  gets an ad hoc signature, because macOS calls a downloaded app without any signature damaged.
+- **Licenses:** `cargo-about` collects the text for each Rust package in the app. It stops the build when a
+  license is not in `packaging/licenses/about.toml`, which has the same list as `deny.toml`.
+- Our code and the packages leave no folder names of the computer that built them in the program. The shaders
+  of GPUI do: they keep the place of `target`, and GPUI has no setting for that. So a release is built in a
+  folder that names nobody.
+
+[Release](release.md) has the steps from a tag to the download.

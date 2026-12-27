@@ -58,6 +58,11 @@ impl Folder {
         self.0.join("sounds.sf2")
     }
 
+    /// The SoundFont inside the app. While there is none, the app runs outside of a bundle.
+    fn bundled_sound_font(&self) -> PathBuf {
+        self.0.join("bundled.sf2")
+    }
+
     /// A song of this many milliseconds, with its words after half a second.
     fn add_song(&self, title: &str, artist: &str, length: u32) {
         let text = |text: String| [&[0xFF, 1, text.len() as u8], text.as_bytes()].concat();
@@ -214,6 +219,7 @@ impl Party {
         let start = Start {
             data_folder: folder.0.join("data"),
             sound_font,
+            bundled_sound_font: Some(folder.bundled_sound_font()).filter(|file| file.exists()),
             open_speaker: open_speaker(&room),
             system: system(&room),
         };
@@ -301,10 +307,20 @@ impl Party {
         self.cx.read(|cx| window.read(cx).player.clone())
     }
 
+    fn remembered_sound_font(&mut self) -> Option<PathBuf> {
+        let window = self.window.clone();
+        self.cx.read(|cx| {
+            let host = window.read(cx).host.read(cx);
+            host.setting(SOUND_FONT).map(PathBuf::from)
+        })
+    }
+
     fn use_sound_font(&mut self) {
         let (player, font) = (self.player(), self.folder.sound_font());
         self.cx.update(|_, cx| {
-            player.update(cx, |player, cx| player.use_sound_font(font, cx));
+            player.update(cx, |player, cx| {
+                player.use_sound_font(vec![font], Trouble::BadSoundFont, cx);
+            });
         });
     }
 
@@ -638,6 +654,59 @@ fn a_sound_font_that_works_is_used_the_next_time() {
                 party.wait_until(|_| room.lock().unwrap().opened == 1);
             });
         });
+    });
+}
+
+#[test]
+fn the_app_brings_its_own_sounds() {
+    let folder = two_songs();
+    fs::write(folder.bundled_sound_font(), sound_font_bytes()).unwrap();
+    let mut party = Party::start(folder, None, Arc::default());
+    party.add_folder();
+    party.press("enter");
+    party.wait_until(Party::is_on_stage);
+    assert_eq!(party.song_on().as_deref(), Some("Moon"));
+    // The app can be somewhere else the next time.
+    assert_eq!(party.remembered_sound_font(), None);
+}
+
+#[test]
+fn a_chosen_sound_font_goes_before_the_one_of_the_app() {
+    let folder = two_songs();
+    fs::write(folder.bundled_sound_font(), "damaged").unwrap();
+    let chosen = folder.sound_font();
+    drop_party(Party::new(folder), |folder| {
+        let room = Arc::<Mutex<Room>>::default();
+        let mut party = Party::start(folder, None, room.clone());
+        party.wait_until(|_| room.lock().unwrap().opened == 1);
+
+        // Its drive is not connected this time.
+        fs::write(party.folder.bundled_sound_font(), sound_font_bytes()).unwrap();
+        fs::remove_file(&chosen).unwrap();
+        drop_party(party, |folder| {
+            let room = Arc::<Mutex<Room>>::default();
+            let mut party = Party::start(folder, None, room.clone());
+            party.wait_until(|_| room.lock().unwrap().opened == 1);
+            assert_eq!(party.remembered_sound_font(), Some(chosen));
+        });
+    });
+}
+
+#[test]
+fn a_damaged_app_says_that_it_has_to_be_installed_again() {
+    let folder = two_songs();
+    fs::write(folder.bundled_sound_font(), "damaged").unwrap();
+    let mut party = Party::start(folder, None, Arc::default());
+    let text = words::trouble(Trouble::BadBundle);
+    party.wait_until(|party| party.foot().said.as_ref() == Some(&text));
+
+    // A file that somebody asks for by name is not replaced by another one in silence.
+    fs::write(party.folder.bundled_sound_font(), sound_font_bytes()).unwrap();
+    let bad = party.folder.songs().join("Moon.kar");
+    drop_party(party, |folder| {
+        let mut party = Party::start(folder, Some(bad), Arc::default());
+        let text = words::trouble(Trouble::BadSoundFont);
+        party.wait_until(|party| party.foot().said.as_ref() == Some(&text));
     });
 }
 
@@ -1760,7 +1829,7 @@ fn space_and_enter_do_not_stop_a_song_that_waits_for_the_speaker() {
             let font = party.folder.sound_font();
             player.update(cx, |player, cx| {
                 player.stop(cx);
-                player.use_sound_font(font, cx);
+                player.use_sound_font(vec![font], Trouble::BadSoundFont, cx);
             });
         });
         party.cx.dispatch_keystroke(window, key(name));
