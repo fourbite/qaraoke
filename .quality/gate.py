@@ -1,0 +1,566 @@
+"""Checks the code that a change adds: coverage, complexity, duplication and mutation.
+
+    python .quality/gate.py [--base origin/main] [--mutation]
+    python .quality/gate.py --record mutants.out [mutants.out ...]
+
+README.md beside this file says what each check wants and why.
+"""
+
+import argparse
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from collections import Counter
+from pathlib import Path
+from typing import NamedTuple
+
+ROOT = Path(__file__).resolve().parent.parent
+BASELINE = ".quality/baseline.json"
+OUTPUT = ROOT / "target/quality"
+# crapper looks for the report in this place.
+LCOV = ROOT / "target/coverage/rust/lcov.info"
+
+# The crates without an interface.
+PACKAGES = ["qaraoke-song", "qaraoke-engine", "qaraoke-library"]
+CRAP_LIMIT = 10
+SIMILARITY = 0.8
+MUTANTS_AT_ONCE = 2
+# Measured on a GitHub runner, see README.md: the two builds before the first mutant, and one mutant.
+SECONDS_BEFORE = 120
+SECONDS_PER_MUTANT = 12
+SHORTEST, LONGEST = 5 * 60, 30 * 60
+
+Lines = dict[str, set[int]]
+
+
+class Function(NamedTuple):
+    path: str
+    name: str
+    first: int
+    last: int
+    crap: float
+
+
+class Pair(NamedTuple):
+    """Two functions that look the same, each as path, name, first and last line."""
+
+    score: float
+    left: tuple[str, str, int, int]
+    right: tuple[str, str, int, int]
+
+
+# What is judged
+
+
+def in_scope(path: str) -> bool:
+    crate, inside, name = path.partition("/src/")
+    if not inside or not name.endswith(".rs") or crate not in {f"crates/{package}" for package in PACKAGES}:
+        return False
+    return not any(re.fullmatch(r"tests?|test_\w+|\w+_tests?", part) for part in name.removesuffix(".rs").split("/"))
+
+
+def item_end(source: list[str], start: int) -> int:
+    """The last line, from 0, of the item or statement that starts at `start`. Trusts rustfmt's indents."""
+
+    def indent(line: str) -> int:
+        return len(line) - len(line.lstrip())
+
+    margin = indent(source[start])
+    is_open = False
+    for number in range(start, len(source)):
+        line = source[number].rstrip()
+        if not line or line.lstrip().startswith("#["):
+            continue
+        if indent(line) < margin:
+            return number - 1
+        if indent(line) == margin and line.endswith(("{", "(", "[")):
+            is_open = True
+        elif indent(line) == margin and (is_open or line.endswith((",", "}"))):
+            return number
+        elif not is_open and line.endswith(";"):
+            return number
+    return len(source) - 1
+
+
+def test_lines(source: list[str]) -> set[int]:
+    found: set[int] = set()
+    for number, line in enumerate(source):
+        if re.match(r"\s*#\[cfg\((all\()?test\b", line) and number + 1 not in found:
+            found.update(range(number + 1, item_end(source, number) + 2))
+    return found
+
+
+def waivers(source: list[str]) -> dict[int, str]:
+    """The lines, from 1, that `// untested: <reason>` speaks for: its own, or the statement below it."""
+    found: dict[int, str] = {}
+    for number, line in enumerate(source):
+        match = re.search(r"//\s*untested:\s*(\S.*)", line)
+        if not match:
+            continue
+        first = last = number
+        if line.lstrip().startswith("//"):
+            while first < len(source) and source[first].lstrip().startswith("//"):
+                first += 1
+            if first == len(source):
+                continue
+            last = item_end(source, first)
+        found.update(dict.fromkeys(range(first + 1, last + 2), match[1].strip()))
+    return found
+
+
+def added_lines(diff: list[str]) -> Lines:
+    """The lines that a diff without context adds, for each file. A hunk that only deletes adds none."""
+    found: Lines = {}
+    path, left = None, 0
+    for line in diff:
+        if left > 0 and line[:1] in "+-":
+            left -= 1
+        elif line.startswith("+++ "):
+            path = line[6:].rstrip("\t") if line.startswith("+++ b/") else None
+        elif match := re.match(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line):
+            removed, first, added = int(match[1] or 1), int(match[2]), int(match[3] or 1)
+            left = removed + added
+            if path and added:
+                found.setdefault(path, set()).update(range(first, first + added))
+    return found
+
+
+# Coverage
+
+
+def read_lcov(text: str, root: str) -> dict[str, dict[int, int]]:
+    found: dict[str, dict[int, int]] = {}
+    hits: dict[int, int] = {}
+    for line in text.splitlines():
+        if line.startswith("SF:"):
+            path = line[3:]
+            hits = found.setdefault(path[len(root) + 1 :], {}) if path.startswith(root + "/") else {}
+        elif line.startswith("DA:"):
+            number, count = line[3:].split(",")[:2]
+            hits[int(number)] = max(hits.get(int(number), 0), int(count))
+    return found
+
+
+def uncovered(changed: Lines, hits: dict[str, dict[int, int]]) -> list[tuple[str, int]]:
+    return [
+        (path, number)
+        for path, numbers in sorted(changed.items())
+        for number in sorted(numbers)
+        if hits.get(path, {}).get(number) == 0
+    ]
+
+
+def coverage_drop(missed: int, before: int | None, waived: int) -> list[str]:
+    """Tests that went away leave more lines without one. Code that went away does not."""
+    if before is None or missed <= before + waived:
+        return []
+    return [f"{missed} lines have no test, and {before} had none before. A test that ran them is gone"]
+
+
+# Complexity
+
+
+def crap_problems(functions: list[Function], changed: Lines, before: dict[tuple[str, str], float]) -> list[str]:
+    found = []
+    for function in functions:
+        if function.crap < CRAP_LIMIT or not touched(changed, function.path, function.first, function.last):
+            continue
+        old = before.get((function.path, function.name))
+        if old is None:
+            found.append(f"`{function.name}` at {function.path}:{function.first} scores {function.crap}, and has to be under {CRAP_LIMIT}")
+        elif function.crap > old:
+            found.append(f"`{function.name}` at {function.path}:{function.first} scores {function.crap}, and had {old} before")
+    return found
+
+
+def touched(changed: Lines, path: str, first: int, last: int) -> bool:
+    return any(first <= number <= last for number in changed.get(path, ()))
+
+
+# Duplicates
+
+
+def new_pairs(now: list[Pair], before: list[Pair], changed: Lines) -> list[Pair]:
+    known = Counter((pair.left[:2], pair.right[:2]) for pair in before)
+    found = []
+    # The pairs that the change does not touch are the old ones, so they go first.
+    for pair in sorted(now, key=lambda pair: pair_touched(changed, pair)):
+        key = (pair.left[:2], pair.right[:2])
+        if known[key] > 0:
+            known[key] -= 1
+        elif pair_touched(changed, pair):
+            found.append(pair)
+    return found
+
+
+def pair_touched(changed: Lines, pair: Pair) -> bool:
+    return any(touched(changed, path, first, last) for path, _, first, last in (pair.left, pair.right))
+
+
+# Mutation
+
+
+def plain(log: str) -> str:
+    return re.sub(r"\x1b\[[0-9;]*m", "", log)
+
+
+def test_counts(log: str) -> dict[str, int]:
+    """How many tests passed in each test program, by the name of the program."""
+    found: dict[str, int] = {}
+    program = None
+    for line in plain(log).splitlines():
+        if match := re.match(r"\s*Running .*\((.*)\)$", line):
+            program = re.sub(r"-[0-9a-f]{16}$", "", Path(match[1]).name)
+        elif line.lstrip().startswith("Doc-tests "):
+            program = None
+        elif program and (match := re.match(r"test result: ok\. (\d+) passed", line)):
+            found[program] = found.get(program, 0) + int(match[1])
+    return found
+
+
+def control_problem(summary: str, copy: dict[str, int], ours: dict[str, int], packages: set[str]) -> str | None:
+    """Why the unchanged code in the copy does not show that its tests ran."""
+    if summary != "Success":
+        return "the tests do not pass on the unchanged code"
+    for program in sorted({package.replace("-", "_") for package in packages} | copy.keys()):
+        if not copy.get(program) and (program not in copy or ours.get(program)):
+            return f"no test of {program} ran"
+        if copy[program] != ours.get(program):
+            return f"{copy[program]} tests of {program} passed, and {ours.get(program)} in the coverage run"
+    return None
+
+
+def verdict(outcome: dict, log: str) -> str:
+    """killed, survived or unviable, when the log shows it. Everything else is unknown and never counts as good."""
+    log = plain(log)
+    if re.search(r"signal: 9|SIGKILL|No space left on device", log):
+        return "unknown"
+    started = re.search(r"^running [1-9]\d* tests?$", log, re.MULTILINE)
+    match outcome["summary"]:
+        case "MissedMutant":
+            return "survived"
+        case "CaughtMutant" if started and "error: test failed, to rerun pass" in log:
+            return "killed"
+        case "Timeout" if started:
+            return "killed"
+        case "Unviable" if compile_error(log, outcome["scenario"]["Mutant"]["file"]):
+            return "unviable"
+    return "unknown"
+
+
+def compile_error(log: str, path: str) -> bool:
+    in_error = False
+    for line in log.splitlines():
+        if re.match(r"(error|warning)(\[\w+\])?:", line):
+            in_error = line.startswith("error")
+        elif in_error and line.lstrip().startswith(f"--> {path}:"):
+            return True
+    return False
+
+
+def budget(mutants: int) -> int:
+    seconds = SECONDS_BEFORE + mutants * SECONDS_PER_MUTANT // MUTANTS_AT_ONCE
+    return min(max(seconds, SHORTEST), LONGEST)
+
+
+# The tools
+
+
+def run(*command: str, cwd: Path = ROOT) -> str:
+    """What the command prints. Its messages go to the log, and a failure ends the gate."""
+    return subprocess.run(command, cwd=cwd, check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+def read(path: str, root: Path = ROOT) -> list[str]:
+    return (root / path).read_text(encoding="utf-8").splitlines()
+
+
+def sources(root: Path) -> list[str]:
+    paths = (path.relative_to(root).as_posix() for package in PACKAGES for path in root.glob(f"crates/{package}/src/**/*.rs"))
+    return sorted(path for path in paths if in_scope(path))
+
+
+def package_arguments() -> list[str]:
+    return [argument for package in PACKAGES for argument in ("--package", package)]
+
+
+def measure_coverage() -> dict[str, int]:
+    """Runs the tests, writes the report and says how many tests passed."""
+    LCOV.parent.mkdir(parents=True, exist_ok=True)
+    command = ["cargo", "llvm-cov", "--locked", *package_arguments(), "--lcov", "--output-path", str(LCOV)]
+    done = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    print(done.stdout, flush=True)
+    if done.returncode:
+        sys.exit("The tests failed.")
+    return test_counts(done.stdout)
+
+
+def score_functions(paths: list[str]) -> list[Function]:
+    from crapper.coverage import load_bundle
+    from crapper.crap import crap_score
+    from crapper.languages import functions_in_file
+
+    bundle = load_bundle(ROOT)
+    bundle.bind_sources(paths)
+    found = []
+    for path in paths:
+        source = read(path)
+        tests = test_lines(source)
+        for function in functions_in_file("rust", "\n".join(source) + "\n", path, str(ROOT)):
+            if function.start_line not in tests:
+                name = f"{function.namespace}::{function.name}"
+                crap = crap_score(function.complexity, bundle.percent_for(function) or 0.0)
+                found.append(Function(path, name, function.start_line, function.end_line, round(crap, 2)))
+    return found
+
+
+def find_pairs(root: Path) -> list[Pair]:
+    from dryer.scan import find_duplicates, scan_files
+
+    entries, warnings = scan_files([root / path for path in sources(root)], root, 4, 20)
+    if warnings:
+        sys.exit(f"dryer could not read everything: {warnings}")
+    texts = {path: read(path, root) for path in sources(root)}
+    tests = {path: test_lines(source) for path, source in texts.items()}
+
+    def side(span) -> tuple[str, str, int, int]:
+        head = "\n".join(texts[span.file][span.start_line - 1 : span.end_line])
+        name = re.search(r"\bfn (\w+)", head)
+        return span.file, name[1] if name else head, span.start_line, span.end_line
+
+    entries = [entry for entry in entries if entry.start_line not in tests[entry.file]]
+    return [Pair(round(one.score, 2), side(one.left), side(one.right)) for one in find_duplicates(entries, SIMILARITY)]
+
+
+def pairs_before(base: str) -> list[Pair]:
+    with tempfile.TemporaryDirectory() as folder:
+        archive = subprocess.run(["git", "archive", base, "crates"], cwd=ROOT, check=True, stdout=subprocess.PIPE)
+        subprocess.run(["tar", "-x", "-C", folder], input=archive.stdout, check=True)
+        return find_pairs(Path(folder).resolve())
+
+
+class Recorded(NamedTuple):
+    uncovered: int | None = None
+    crap: dict[tuple[str, str], float] = {}
+
+
+def recorded(base: str) -> Recorded:
+    """The old numbers, from the base, so that a change cannot raise its own limits."""
+    done = subprocess.run(["git", "show", f"{base}:{BASELINE}"], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if done.returncode:
+        return Recorded()
+    numbers = json.loads(done.stdout)
+    scores = {(one["file"], one["function"]): one["crap"] for one in numbers["crap"]["functions"]}
+    return Recorded(numbers["coverage"]["uncovered"], scores)
+
+
+def mutate(diff: Path, seconds: int) -> bool:
+    """Runs cargo-mutants, and says whether it came to its end in time."""
+    command = [
+        *("cargo", "mutants", "--in-diff", str(diff), *package_arguments(), "--cargo-arg=--locked"),
+        *("--jobs", str(MUTANTS_AT_ONCE), "--no-shuffle", "--colors", "never", "--output", str(OUTPUT)),
+    ]
+    with subprocess.Popen(command, cwd=ROOT, start_new_session=True) as process:
+        try:
+            status = process.wait(seconds)
+        except subprocess.TimeoutExpired:
+            for signum in (signal.SIGINT, signal.SIGKILL):
+                os.killpg(process.pid, signum)
+                try:
+                    process.wait(15)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+            return False
+    # 2 is a survivor, 3 a timeout and 4 a control that failed. The outcomes say which.
+    if status not in (0, 2, 3, 4):
+        sys.exit(f"cargo-mutants stopped with {status}")
+    return True
+
+
+class Mutant(NamedTuple):
+    name: str
+    path: str
+    line: int
+    verdict: str
+
+
+class Mutation(NamedTuple):
+    summary: str
+    tests: dict[str, int]
+    mutants: list[Mutant]
+
+
+def read_mutation(folder: Path) -> Mutation:
+    summary, tests, mutants = "Missing", {}, []
+    for outcome in json.loads((folder / "outcomes.json").read_text())["outcomes"]:
+        log = (folder / outcome["log_path"]).read_text(encoding="utf-8", errors="replace")
+        if outcome["scenario"] == "Baseline":
+            summary, tests = outcome["summary"], test_counts(log)
+        else:
+            mutant = outcome["scenario"]["Mutant"]
+            mutants.append(Mutant(mutant["name"], mutant["file"], mutant["span"]["start"]["line"], verdict(outcome, log)))
+    return Mutation(summary, tests, mutants)
+
+
+# The report
+
+
+class Report:
+    def __init__(self) -> None:
+        self.failed = False
+
+    def say(self, text: str) -> None:
+        print(text, flush=True)
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a", encoding="utf-8") as file:
+                file.write(text + "\n")
+
+    def check(self, name: str, problems: list[str], detail: str) -> None:
+        self.failed |= bool(problems)
+        self.say(f"\n### {name}: {'FAILED' if problems else 'passed'}\n\n{detail}\n")
+        for problem in problems:
+            self.say(f"- {problem}")
+
+
+def excuse(report: Report, found: list[tuple[str, int, str]]) -> list[str]:
+    """Leaves out what a comment in the code gives a reason for, and prints the reason."""
+    problems = []
+    for path, line, text in found:
+        if reason := waivers(read(path)).get(line):
+            report.say(f"- waived: {text}. Reason: {reason}")
+        else:
+            problems.append(text)
+    return problems
+
+
+def judge_mutation(report: Report, base: str, tests: dict[str, int]) -> None:
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    diff = OUTPUT / "change.diff"
+    diff.write_text(run("git", "diff", "--no-ext-diff", "--diff-filter=d", base, "--", *sources(ROOT)), encoding="utf-8")
+    listed = json.loads(run("cargo", "mutants", "--list", "--json", "--in-diff", str(diff), *package_arguments()) or "[]")
+    if not listed:
+        report.check("Mutation", [], "The changed lines have nothing to mutate.")
+        return
+
+    seconds, start = budget(len(listed)), time.monotonic()
+    in_time = mutate(diff, seconds)
+    took = time.monotonic() - start
+    result = read_mutation(OUTPUT / "mutants.out")
+    counts = Counter(mutant.verdict for mutant in result.mutants)
+    report.say(f"\nMutants: {len(listed)}, {dict(counts)}, in {took:.0f} s of {seconds} s.")
+
+    control = control_problem(result.summary, result.tests, tests, {mutant["package"] for mutant in listed})
+    report.say(f"Control: {control or f'the unchanged copy passes the same tests as the coverage run, {result.tests}'}.")
+    problems = [f"Control failed: {control}"] if control else []
+    if not in_time:
+        problems.append(f"The budget of {seconds} s ran out. Split the change, or make its tests faster")
+    if len(result.mutants) < len(listed):
+        problems.append(f"{len(listed) - len(result.mutants)} mutants have no result")
+    problems += [f"No clear verdict: {mutant.name}" for mutant in result.mutants if mutant.verdict == "unknown"]
+    survivors = [(mutant.path, mutant.line, f"Survived: {mutant.name}") for mutant in result.mutants if mutant.verdict == "survived"]
+    report.check("Mutation", problems + excuse(report, survivors), "No mutant of a changed line may survive.")
+
+
+def judge(base: str, with_mutation: bool) -> int:
+    report = Report()
+    base = run("git", "merge-base", base, "HEAD").strip()
+    diff = run("git", "-c", "core.quotePath=false", "diff", "--no-ext-diff", "-U0", base, "--", "crates")
+    changed = {path: lines - test_lines(read(path)) for path, lines in added_lines(diff.splitlines()).items() if in_scope(path)}
+    changed = {path: lines for path, lines in changed.items() if lines}
+    before = recorded(base)
+
+    tests = measure_coverage()
+    hits = read_lcov(LCOV.read_text(encoding="utf-8"), str(ROOT))
+    missing = [(path, line, f"No test runs {path}:{line}") for path, line in uncovered(changed, hits)]
+    problems = excuse(report, missing)
+    percent, missed = coverage(hits)
+    problems += coverage_drop(missed, before.uncovered, len(missing))
+    report.check("Coverage", problems, f"All three crates: {percent} % of the lines, {missed} without a test.")
+
+    crap = crap_problems(score_functions(sorted(changed)), changed, before.crap)
+    report.check("Complexity", crap, f"The CRAP score of a changed function is under {CRAP_LIMIT}, or no worse than before.")
+
+    pairs = [
+        f"{pair.score}: `{pair.left[1]}` at {pair.left[0]}:{pair.left[2]} and `{pair.right[1]}` at {pair.right[0]}:{pair.right[2]}"
+        for pair in new_pairs(find_pairs(ROOT), pairs_before(base), changed)
+    ]
+    report.check("Duplicates", pairs, f"No new pair of functions is alike by {SIMILARITY} or more.")
+
+    if not with_mutation:
+        report.say("\n### Mutation: not run yet. It runs when the pull request gets the label `ready-to-merge`")
+    elif not changed:
+        report.check("Mutation", [], "The change adds no code to mutate.")
+    elif report.failed:
+        report.say("\n### Mutation: not run, because a check before it failed")
+    else:
+        judge_mutation(report, base, tests)
+    return int(report.failed)
+
+
+def coverage(hits: dict[str, dict[int, int]]) -> tuple[float, int]:
+    """The covered lines in percent, and the number of lines that no test runs."""
+    counts = []
+    for path in sources(ROOT):
+        tests = test_lines(read(path))
+        counts += [count for line, count in hits.get(path, {}).items() if line not in tests]
+    missed = counts.count(0)
+    return round(100 * (1 - missed / len(counts)), 2), missed
+
+
+def record(folders: list[Path]) -> int:
+    """Writes baseline.json, from a new coverage run and the outcomes of `cargo mutants` over all three crates."""
+    tests = measure_coverage()
+    counts: Counter = Counter()
+    for folder in folders:
+        result = read_mutation(folder)
+        if problem := control_problem(result.summary, result.tests, tests, set(PACKAGES)):
+            sys.exit(f"Control failed in {folder}: {problem}")
+        counts.update(mutant.verdict for mutant in result.mutants)
+    if counts["unknown"]:
+        sys.exit(f"{counts['unknown']} mutants have no clear verdict")
+
+    hits = read_lcov(LCOV.read_text(encoding="utf-8"), str(ROOT))
+    percent, missed = coverage(hits)
+    over = [one for one in score_functions(sources(ROOT)) if one.crap >= CRAP_LIMIT]
+    pairs = find_pairs(ROOT)
+    judged = counts["killed"] + counts["survived"]
+    baseline = {
+        "commit": run("git", "rev-parse", "HEAD").strip(),
+        "crates": PACKAGES,
+        "tests": sum(tests.values()),
+        "coverage": {"lines": percent, "uncovered": missed},
+        "crap": {
+            "limit": CRAP_LIMIT,
+            "functionsOver": len(over),
+            "functions": [{"file": one.path, "function": one.name, "crap": one.crap} for one in over],
+        },
+        "duplicates": {
+            "similarity": SIMILARITY,
+            "pairs": [{"score": one.score, "left": one.left[:2], "right": one.right[:2]} for one in pairs],
+        },
+        "mutation": {
+            "score": round(100 * counts["killed"] / judged, 2),
+            **{name: counts[name] for name in ("killed", "survived", "unviable")},
+        },
+    }
+    (ROOT / BASELINE).write_text(json.dumps(baseline, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--base", default="origin/main")
+    parser.add_argument("--mutation", action="store_true", help="also mutate the changed lines")
+    parser.add_argument("--record", nargs="+", type=Path, metavar="FOLDER")
+    options = parser.parse_args()
+    return record(options.record) if options.record else judge(options.base, options.mutation)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

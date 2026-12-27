@@ -1,0 +1,6 @@
+# There are no releases to follow. Run the gate on a branch before you change a commit.
+crapper @ git+https://github.com/unclebob/crapper@fdd0c01387e4211c74b23c2cdd11c06d90883838
+dryer @ git+https://github.com/unclebob/dryer@66ff6d21a42c04afcad89c78a80066176d1294b0
+# What both need. Pinned, because another version can read the code in another way.
+tree-sitter==0.26.0
+tree-sitter-language-pack==1.23.1
