@@ -5,7 +5,7 @@ use super::*;
 const DEMO: &str = "Auld Lang Syne";
 
 /// The app as somebody has it who just installed it, with sound.
-fn first_run() -> Party {
+pub(super) fn first_run() -> Party {
     let folder = two_songs();
     let sound_font = folder.sound_font();
     let mut party = Party::start(folder, Some(sound_font), Arc::default());

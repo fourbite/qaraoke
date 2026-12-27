@@ -1,6 +1,6 @@
 //! The break between two songs, and the screen for when nobody sings.
 
-use super::{new_year::eve, *};
+use super::{first_run::first_run, new_year::eve, *};
 
 impl Party {
     /// The seconds that are left of the break.
@@ -436,6 +436,24 @@ fn the_idle_screen_stays_away_from_everything_else() {
     party.press("escape");
     party.play(seconds(130));
     assert!(!party.is_idle(), "behind the picker");
+}
+
+#[test]
+fn the_offer_of_the_demo_song_stays_however_long_nobody_presses_a_key() {
+    let mut party = first_run();
+    party.wait_until(|party| party.room.lock().unwrap().opened == 1);
+    for _ in 0..30 {
+        party.leave_alone(seconds(61));
+        assert!(!party.is_idle());
+    }
+    party.cx.run_until_parked_with_frame();
+    assert!(party.cx.debug_bounds("sing demo").is_some());
+    party.press("enter");
+    party.wait_until(Party::is_on_stage);
+    // From then on there is a song, and an invitation to sing makes sense.
+    party.press(&command("right"));
+    party.leave_alone(seconds(60));
+    assert!(party.is_idle());
 }
 
 #[test]
