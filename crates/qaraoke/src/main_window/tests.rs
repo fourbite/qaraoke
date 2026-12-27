@@ -6,6 +6,7 @@ mod sounds;
 
 mod first_run;
 mod new_year;
+mod pauses;
 mod speaker;
 
 use std::{
