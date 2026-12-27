@@ -1,4 +1,6 @@
 /target
+/.metrics
+__pycache__/
 .DS_Store
 .claude/
 *.sf2
