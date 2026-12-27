@@ -728,10 +728,9 @@ impl Picker {
     }
 
     /// What it says at the bottom: the sentence, the keys, and what goes on in the background.
-    pub fn foot(&self, cx: &App) -> (Option<String>, Vec<&'static str>, Option<String>) {
+    pub fn foot(&self, cx: &App) -> (Option<(String, bool)>, Vec<&'static str>, Option<String>) {
         let hints = self.hints(cx).into_iter().map(|(_, does)| does);
-        let said = self.said(cx).map(|(text, _)| text);
-        (said, hints.collect(), self.busy_text(cx))
+        (self.said(cx), hints.collect(), self.busy_text(cx))
     }
 
     pub fn empty_list_text(&self, cx: &App) -> Option<&'static str> {

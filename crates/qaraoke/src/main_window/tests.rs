@@ -128,6 +128,7 @@ fn open_speaker(room: &Arc<Mutex<Room>>) -> OpenSpeaker {
 /// The lowest part of the picker.
 struct Foot {
     said: Option<String>,
+    is_trouble: bool,
     hints: Vec<&'static str>,
     busy: Option<String>,
 }
@@ -237,7 +238,13 @@ impl Party {
     fn foot(&mut self) -> Foot {
         let window = self.window.clone();
         let (said, hints, busy) = self.cx.read(|cx| window.read(cx).picker.read(cx).foot(cx));
-        Foot { said, hints, busy }
+        let is_trouble = said.as_ref().is_some_and(|(_, is_trouble)| *is_trouble);
+        Foot {
+            said: said.map(|(text, _)| text),
+            is_trouble,
+            hints,
+            busy,
+        }
     }
 
     /// The songs that wait, in their order.
@@ -781,6 +788,10 @@ fn a_second_window_says_that_the_first_has_the_library() {
     // It is still the reason after a letter.
     second.cx.simulate_input("m");
     assert_eq!(second.foot().said.as_deref(), Some(text));
+    assert!(second.foot().is_trouble);
+    // Nobody knows whether there are songs.
+    second.press("escape");
+    assert_eq!(second.empty_list_text(), None);
 }
 
 #[test]
@@ -869,6 +880,7 @@ fn the_queue_changes_with_the_keyboard_while_a_song_plays() {
     assert_eq!(party.queue(), ["Star", "Rain"]);
     party.press(&format!("{0} {0}", command("backspace")));
     assert_eq!(party.queue(), Vec::<String>::new());
+    assert!(!party.foot().hints.contains(&words::REMOVE));
 
     // The keys are back at the songs.
     party.press("escape");
@@ -938,6 +950,7 @@ fn a_key_skips_to_the_next_song_on_both_screens() {
     // There is nothing to skip.
     party.press(&command("right"));
     assert!(!party.is_on_stage());
+    assert!(!party.foot().is_trouble);
     party.sing("Moon");
     party.add_to_queue(&["Star", "Rain"]);
     party.press(&command("right"));
@@ -1162,6 +1175,9 @@ fn there_is_no_way_to_the_stage_of_a_song_that_was_cut_off() {
     party.sing("Moon");
     party.press("space");
     party.play(ms(500));
+    // This is another shortcut, and not for us.
+    party.press(&command("shift-right"));
+    assert_eq!(party.song_on().as_deref(), Some("Moon"));
     party.press("escape escape");
     party.room.lock().unwrap().is_lost = true;
     let speakers = party.room.clone();
@@ -1289,6 +1305,108 @@ fn nothing_is_said_about_the_sound_before_the_library_is_open() {
     assert_eq!(party.foot().said, Some(text));
 }
 
+#[test]
+fn a_chosen_song_that_does_not_open_leaves_the_others_waiting() {
+    let mut party = Party::new(four_songs());
+    party.sing("Moon");
+    party.add_to_queue(&["Star", "Rain"]);
+    drop_party(party, |folder| {
+        let mut party = Party::start(folder, None, Arc::default());
+        party.wait_until(|party| party.foot().busy.is_none() && !party.foot().is_trouble);
+        break_song(&party.folder, "Sun");
+        party.cx.simulate_input("sun");
+        party.press(&command("enter"));
+        party.wait_until(|party| party.foot().is_trouble);
+        assert_eq!(party.foot().busy, None);
+        // The same for one from the queue.
+        break_song(&party.folder, "Star");
+        party.press("tab down enter");
+        party.wait_until(|party| party.queue() == ["Moon", "Rain"]);
+        assert_eq!(party.foot().busy, None);
+        assert_eq!(party.song_on(), None);
+    });
+}
+
+#[test]
+fn without_sound_a_chosen_song_goes_before_the_others() {
+    let mut party = Party::start(four_songs(), None, Arc::default());
+    party.add_folder();
+    party.add_to_queue(&["Moon", "Star"]);
+    party.cx.simulate_input("rain");
+    party.press(&command("enter"));
+    party.wait_until(|party| party.queue().len() == 3);
+    assert_eq!(party.queue(), ["Rain", "Moon", "Star"]);
+}
+
+#[test]
+fn enter_on_the_next_song_while_it_opens_leaves_the_picker() {
+    let mut party = Party::new(four_songs());
+    party.sing("Sun");
+    party.add_to_queue(&["Moon"]);
+    let (window, player) = (party.cx.windows()[0], party.player());
+    party.cx.simulate_input("moon");
+    party
+        .cx
+        .update(|_, cx| player.update(cx, |player, cx| player.stop(cx)));
+    party.cx.dispatch_keystroke(window, key("enter"));
+    party.wait_for("Moon");
+    assert!(!party.is_on_stage());
+    assert_eq!(party.queue(), Vec::<String>::new());
+}
+
+#[test]
+fn a_damaged_library_is_told_as_trouble() {
+    let folder = two_songs();
+    let data = folder.0.join("data");
+    fs::create_dir_all(&data).unwrap();
+    fs::write(data.join("library.db"), "not a database ".repeat(100)).unwrap();
+    let mut party = Party::start(folder, None, Arc::default());
+    party.wait_until(|party| party.notice().is_some());
+    let text = words::news(&News::DatabaseReplaced(PathBuf::new()));
+    assert_eq!(party.notice(), Some(text));
+    assert!(party.foot().is_trouble);
+}
+
+#[test]
+fn the_foot_offers_more_while_there_is_room() {
+    let folder = four_songs();
+    fs::write(folder.songs().join("1001.mid"), "").unwrap();
+    let mut party = Party::new(folder);
+    let offers = |party: &mut Party| {
+        party.cx.run_until_parked_with_frame();
+        ["add folder", "show skipped"].map(|name| party.cx.debug_bounds(name).is_some())
+    };
+    assert_eq!(offers(&mut party), [true, true]);
+    party.sing("Moon");
+    party.press("escape escape");
+    assert_eq!(offers(&mut party), [false, false]);
+    // The news of a scan has a number of skipped files.
+    party.add_folder();
+    assert_eq!(offers(&mut party), [false, true]);
+    party.add_to_queue(&["Star"]);
+    party.press("escape");
+    party.add_folder();
+    party.press("tab");
+    assert_eq!(offers(&mut party), [false, false]);
+    party.press("tab");
+    assert_eq!(offers(&mut party), [false, true]);
+    party.room.lock().unwrap().is_lost = true;
+    party.play(ms(300));
+    assert!(party.foot().is_trouble);
+    assert_eq!(offers(&mut party), [false, false]);
+}
+
+#[test]
+fn esc_leaves_the_skipped_files_for_the_songs_while_one_plays() {
+    let mut party = Party::new(two_songs());
+    party.sing("Moon");
+    party.press("escape escape");
+    party.press(&command("e"));
+    party.press("escape");
+    assert!(!party.is_on_stage());
+    assert_eq!(party.picker(Picker::skipped_files), None);
+}
+
 /// The window as it is drawn.
 struct Picture {
     image: gpui::BgraImage,
@@ -1392,6 +1510,54 @@ fn the_picker_shows_the_songs_and_the_one_that_is_on() {
     assert!(shown.count(bar, SURFACE) > pixels(bar) * 8 / 10);
     let progress = shown.places(bar, ACCENT)[1].len() as f32 / shown.scale;
     is_close(progress / 960., 0.25);
+}
+
+#[test]
+fn the_list_with_the_keys_has_the_bright_row() {
+    let folder = four_songs();
+    fs::write(folder.songs().join("1001.mid"), "").unwrap();
+    fs::write(folder.songs().join("1002.mid"), "").unwrap();
+    let (mut party, mut screen) = drawn_party(folder);
+    party.use_sound_font();
+    party.add_folder();
+    let part = |party: &mut Party, name| party.cx.debug_bounds(name).unwrap();
+    let shown = picture(&mut party, &mut screen);
+    let queue = part(&mut party, "queue");
+    // The heading, and the sentence below it.
+    let rows = shown.places(queue, MUTED);
+    assert!(rows[rows.len() / 8..].iter().any(|row| !row.is_empty()));
+
+    party.sing("Moon");
+    party.add_to_queue(&["Star"]);
+    party.press("escape");
+    let shown = picture(&mut party, &mut screen);
+    let only = part(&mut party, "queued 0");
+    assert!(shown.count(only, TEXT) > 0);
+    // Half a line of space, the heading, and its own space.
+    let text_size = theme::text_size(size(px(960.), px(600.)));
+    let top = (only.top() - queue.top()) / text_size;
+    assert!((top - 2.5).abs() < 0.1, "{top}");
+    // The first one is number 1, which has one stroke where a 0 has two.
+    let numbers = shown.places(only, MUTED);
+    let strokes = numbers[numbers.len() / 2].chunk_by(|a, b| a + 1 == *b);
+    assert_eq!(strokes.count(), 1);
+
+    party.add_to_queue(&["Rain"]);
+    party.press("escape");
+    let has_accent = |party: &mut Party, screen: &mut OffScreenApp, names: [&'static str; 3]| {
+        let shown = picture(party, screen);
+        names.map(|name| shown.count(part(party, name), ACCENT) > 0)
+    };
+    let names = ["song 0", "queued 0", "queued 1"];
+    let bright = has_accent(&mut party, &mut screen, names);
+    assert_eq!(bright, [true, false, false]);
+    party.press("tab down");
+    let bright = has_accent(&mut party, &mut screen, names);
+    assert_eq!(bright, [false, false, true]);
+    party.press(&command("e"));
+    let names = ["skipped 0", "skipped 1", "queued 1"];
+    let bright = has_accent(&mut party, &mut screen, names);
+    assert_eq!(bright, [true, false, false]);
 }
 
 #[test]
