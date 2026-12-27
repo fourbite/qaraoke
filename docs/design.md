@@ -116,6 +116,8 @@ because nobody sees them.
 Every screen leaves the corner of the small time free all year, so a long title never reaches it and nothing
 moves when it comes.
 
+![The small time in its corner, on the picker and next to a long title on the stage](images/new-year-corner.png)
+
 Cmd + T shows the last 10 seconds and the greeting at any time, and the same key ends that. The real new year
 goes first. Cmd + D in the picker turns the countdown off, or on again, and says so below the list. Both can
 move to the settings when there is a page for them.
