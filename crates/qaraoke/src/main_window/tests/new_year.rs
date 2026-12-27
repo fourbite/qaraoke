@@ -184,13 +184,17 @@ fn a_song_goes_on_when_the_computer_wakes_up_after_midnight_or_its_clock_goes_ba
 #[test]
 fn a_song_that_ends_as_the_numbers_start_does_not_start_again() {
     let mut party = Party::new(two_songs());
+    party.set_time(eve("12:00:00"));
     party.sing("Sun");
     party.play(ms(1900));
     // The speaker has the end of the song, and the app has not noticed yet.
     party.loudness();
     party.press(&command("t"));
+    assert!(party.is_held() && party.song_on().is_some());
     party.press(&command("t"));
-    party.wait_until(|party| party.song_on().is_none());
+    // From its start, it would go on for two seconds.
+    party.play(ms(500));
+    assert_eq!(party.song_on(), None);
     assert!(!party.is_on_stage());
 }
 
@@ -333,7 +337,6 @@ fn less_motion_is_what_the_system_says() {
     assert!(party.cx.read(|cx| cx.reduce_motion()));
     // The user can change it while the app is open.
     party.cx.update(|_, cx| cx.set_reduce_motion(false));
-    party.press(&command("t"));
     party.set_time(eve("12:00:00"));
     party.press(&command("t"));
     assert!(party.cx.read(|cx| cx.reduce_motion()));
