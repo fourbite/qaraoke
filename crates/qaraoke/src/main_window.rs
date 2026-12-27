@@ -477,20 +477,26 @@ impl MainWindow {
         cx.notify();
     }
 
-    fn song_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
-        fn acts(
-            act: impl Fn(&mut SongPage, &mut Context<SongPage>) + 'static,
-        ) -> impl Fn(&mut MainWindow, &mut Context<MainWindow>) + 'static {
-            move |this, cx| {
-                if let Some(page) = &this.song_page {
-                    page.update(cx, &act);
-                }
-            }
+    /// Does something on the page of the song, if it is open.
+    fn on_page(
+        &mut self,
+        act: impl FnOnce(&mut SongPage, &mut Context<SongPage>),
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(page) = &self.song_page {
+            page.update(cx, act);
         }
-        let moves = |by| acts(move |page, cx| page.move_selection(by, cx));
+    }
+
+    fn song_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        let moves = |by| {
+            move |this: &mut Self, cx: &mut Context<Self>| {
+                this.on_page(|page, cx| page.move_selection(by, cx), cx);
+            }
+        };
         let screen = on::<SelectPreviousChoice>(screen, cx, moves(-1));
         let screen = on::<SelectNextChoice>(screen, cx, moves(1));
-        let screen = on::<UseChoice>(screen, cx, acts(SongPage::choose));
+        let screen = on::<UseChoice>(screen, cx, |this, cx| this.on_page(SongPage::choose, cx));
         let screen = on::<ToggleGuide>(screen, cx, Self::toggle_guide);
         let screen = on::<TogglePause>(screen, cx, Self::toggle_pause);
         on::<LeaveSongPage>(screen, cx, Self::leave_song_page)
