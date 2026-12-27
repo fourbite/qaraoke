@@ -320,7 +320,6 @@ impl MainWindow {
                 // The picker says what to do. The clock would hide that.
                 if this.player.read(cx).trouble().is_some() {
                     this.leave_idle(cx);
-                    this.wait_for_idle(cx);
                 }
             }),
         ];

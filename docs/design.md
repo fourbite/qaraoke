@@ -110,6 +110,8 @@ seconds until it starts. While a song that somebody chose instead opens, the bar
 
 ![The picker during a break](images/break-picker.png)
 
+![The picker while another song opens](images/break-opening.png)
+
 ### Idle screen
 
 A large clock that moves slowly around the screen to protect the television, and one line:
