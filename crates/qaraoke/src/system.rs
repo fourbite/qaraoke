@@ -108,3 +108,45 @@ mod native {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether the system says that this process keeps the display on.
+    #[cfg(target_os = "macos")]
+    fn is_display_kept_on() -> bool {
+        let said = std::process::Command::new("pmset")
+            .args(["-g", "assertions"])
+            .output()
+            .unwrap();
+        let ours = format!("pid {}(", std::process::id());
+        let said = String::from_utf8_lossy(&said.stdout).into_owned();
+        said.lines()
+            .any(|line| line.contains(&ours) && line.contains("PreventUserIdleDisplaySleep"))
+    }
+
+    /// Whether this thread kept the display on. Asking ends it.
+    #[cfg(windows)]
+    fn is_display_kept_on() -> bool {
+        use windows::Win32::System::Power::{
+            ES_CONTINUOUS, ES_DISPLAY_REQUIRED, SetThreadExecutionState,
+        };
+        // SAFETY: it only sets flags of this thread.
+        let before = unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+        before.contains(ES_DISPLAY_REQUIRED)
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn the_display_is_kept_on_until_that_is_dropped() {
+        let keep_display_on = System::default().keep_display_on;
+        assert!(!is_display_kept_on());
+        let kept = keep_display_on();
+        assert!(is_display_kept_on());
+        drop(kept);
+        let kept = keep_display_on();
+        drop(kept);
+        assert!(!is_display_kept_on());
+    }
+}
