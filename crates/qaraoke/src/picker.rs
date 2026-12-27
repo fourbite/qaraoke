@@ -41,6 +41,9 @@ pub struct Picker {
     notice: Option<Notice>,
     /// A folder was added and its scan has not ended.
     is_adding: bool,
+    /// The one at the start is not worth a word when it finds nothing, so the tests count them.
+    #[cfg(test)]
+    pub scans_finished: usize,
     _subscriptions: [Subscription; 4],
 }
 
@@ -97,6 +100,8 @@ impl Picker {
             in_skipped: Selection::default(),
             notice: None,
             is_adding: false,
+            #[cfg(test)]
+            scans_finished: 0,
             _subscriptions: subscriptions,
         }
     }
@@ -117,6 +122,10 @@ impl Picker {
     }
 
     fn tell_news(&mut self, news: &News, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        if let News::ScanFinished(_) = news {
+            self.scans_finished += 1;
+        }
         let (is_new, is_trouble) = match news {
             // The look for changes at every start is not worth a word when there are none.
             News::ScanFinished(progress) => {

@@ -1455,7 +1455,10 @@ fn a_chosen_song_that_does_not_open_leaves_the_others_waiting() {
     party.add_to_queue(&["Star", "Rain"]);
     drop_party(party, |folder| {
         let mut party = Party::start(folder, None, Arc::default());
-        party.wait_until(|party| party.foot().busy.is_none() && !party.foot().is_trouble);
+        // A scan that is late would find the song that breaks now.
+        party.wait_until(|party| {
+            party.picker(|picker| picker.scans_finished) == 1 && !party.foot().is_trouble
+        });
         break_song(&party.folder, "Sun");
         party.cx.simulate_input("sun");
         party.press(&command("enter"));
