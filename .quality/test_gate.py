@@ -4,7 +4,6 @@ import contextlib
 import io
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -59,11 +58,13 @@ class Scope(unittest.TestCase):
             "crates/qaraoke-engine/tests/render.rs",
             "crates/qaraoke-engine/examples/play.rs",
             "crates/qaraoke-song/Cargo.toml",
+            "crates/qaraoke-song/src/notes.txt",
         ]:
             self.assertFalse(gate.in_scope(path), path)
 
     def test_test_items_end_where_their_block_ends(self):
         self.assertEqual(gate.test_lines(SOURCE), {*range(6, 12), *range(16, 19), *range(20, 24)})
+        self.assertEqual(gate.test_lines(["#[cfg(test)]", "mod a;", "#[cfg(test)]", "mod b;", "mod c;"]), {1, 2, 3, 4})
 
 
 class Diff(unittest.TestCase):
@@ -88,9 +89,20 @@ diff --git a/gone.rs b/gone.rs
 @@ -1,2 +0,0 @@
 -a
 -b
+diff --git a/z.rs b/z.rs
+--- a/z.rs
++++ b/z.rs
+@@ -7 +7 @@
+-old
+\\ No newline at end of file
++++ b/looks/like/a/file.rs
+\\ No newline at end of file
+@@ -8,0 +9 @@
++end
 """
         )
-        self.assertEqual(gate.added_lines(diff), {"crates/x.rs": {3, 4, 20}})
+        self.assertEqual(gate.added_lines(diff), {"crates/x.rs": {3, 4, 20}, "z.rs": {7, 9}})
+        self.assertEqual(gate.added_lines(["+++ b/a.rs", "@@ -0,0 +1 @@", "+a"]), {"a.rs": {1}})
 
 
 class Waivers(unittest.TestCase):
@@ -154,6 +166,10 @@ class Crap(unittest.TestCase):
         problems = gate.crap_problems(functions, {"crates/x.rs": {5}}, {})
         self.assertEqual(len(problems), 1)
         self.assertIn("over", problems[0])
+
+    def test_the_first_and_the_last_line_belong_to_a_function(self):
+        for line, found in [(1, False), (2, True), (9, True), (10, False)]:
+            self.assertEqual(gate.touched({"x.rs": {line}}, "x.rs", 2, 9), found, line)
 
     def test_an_old_function_may_stay_as_it_was_but_not_get_worse(self):
         before = {("crates/x.rs", "old"): 12.0}
@@ -251,15 +267,16 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
     def test_a_kill_needs_a_test_that_ran_and_failed(self):
         self.assertEqual(gate.verdict(outcome("CaughtMutant"), KILLED_LOG), "killed")
         self.assertEqual(gate.verdict(outcome("Timeout"), "running 12 tests\n"), "killed")
-        for log in ["", "error: could not execute process", KILLED_LOG + "(signal: 9, SIGKILL: kill)", KILLED_LOG + "No space left on device"]:
+        without_a_start = KILLED_LOG.replace("running 12 tests", "")
+        for log in ["", "error: could not execute process", without_a_start, KILLED_LOG + "(signal: 9, SIGKILL: kill)", KILLED_LOG + "No space left on device"]:
             self.assertEqual(gate.verdict(outcome("CaughtMutant"), log), "unknown", log)
         self.assertEqual(gate.verdict(outcome("Timeout"), "Compiling qaraoke-song"), "unknown")
 
     def test_a_mutant_that_does_not_compile_needs_an_error_in_its_file(self):
         self.assertEqual(gate.verdict(outcome("Unviable"), UNVIABLE_LOG), "unviable")
         self.assertEqual(gate.verdict(outcome("Unviable"), "error: linking with `cc` failed"), "unknown")
-        warning = UNVIABLE_LOG.replace("error[E0277]", "warning")
-        self.assertEqual(gate.verdict(outcome("Unviable"), warning), "unknown")
+        for log in [UNVIABLE_LOG.replace("error[E0277]", "warning"), "  --> crates/qaraoke-song/src/kar.rs:7:5"]:
+            self.assertEqual(gate.verdict(outcome("Unviable"), log), "unknown", log)
 
     def test_a_survivor_is_a_survivor(self):
         self.assertEqual(gate.verdict(outcome("MissedMutant"), ""), "survived")
@@ -294,7 +311,7 @@ if "--list" in arguments:
     print(json.dumps([one["scenario"]["Mutant"] for one in play["outcomes"][1:]]))
     sys.exit()
 folder = after("--output") / "mutants.out"
-folder.mkdir()
+folder.mkdir(exist_ok=True)
 for number, one in enumerate(play["outcomes"]):
     one["log_path"] = f"{number}.log"
     (folder / one["log_path"]).write_text(one["log"])
@@ -375,7 +392,7 @@ class WholeRun(unittest.TestCase):
     def test_good_code_passes(self):
         status, printed = self.judge()
         self.assertEqual(status, 0, printed)
-        self.assertIn("Mutants: 1, {'killed': 1}", printed)
+        self.assertRegex(printed, r"Mutants: 1, {'killed': 1}, in \d{1,2} s of 300 s\.")
         self.assertIn("Control: the unchanged copy passes the same tests", printed)
         self.assertIn("### Mutation: passed", (self.root.parent / "summary.md").read_text())
 
@@ -390,7 +407,12 @@ class WholeRun(unittest.TestCase):
         status, printed = self.judge()
         self.assertEqual(status, 1)
         self.assertIn(f"- No test runs {KAR}:6", printed)
+        self.assertIn("37.5 % of the lines, 5 without a test", printed)
         self.assertIn("Mutation: not run, because", printed)
+
+    def test_a_command_that_fails_ends_the_gate(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            gate.run("git", "no-such-command")
 
     def test_tests_that_fail_end_the_gate(self):
         self.play["status"] = 1
@@ -405,7 +427,6 @@ class WholeRun(unittest.TestCase):
 
         code = (self.root / KAR).read_text().replace("b * 2;", "b * 2; // untested: it sounds the same")
         (self.root / KAR).write_text(code)
-        shutil.rmtree(self.root / "target/quality")
         status, printed = self.judge()
         self.assertEqual(status, 0, printed)
         self.assertIn("Reason: it sounds the same", printed)
@@ -463,10 +484,25 @@ class WholeRun(unittest.TestCase):
                 self.assertEqual(gate.main(), 0)
             record.assert_called_once_with([Path("a"), Path("b")])
 
-    def test_the_recorded_numbers_hold_for_the_next_change(self):
+    def test_a_complex_function_needs_its_tests(self):
+        branches = "".join(f"    if a == {n} {{\n        return {n};\n    }}\n" for n in range(6))
+        (self.root / KAR).write_text(OLD + "pub fn branches(a: u8) -> u8 {\n" + branches + "    a\n}\n")
+        for hits, expected in [(1, 0), (0, 1)]:
+            self.play["lcov"] = f"SF:{self.root / KAR}\n" + "".join(f"DA:{n},{hits}\n" for n in range(1, 25))
+            status, printed = self.judge()
+            self.assertEqual(status, expected, printed)
+            self.assertEqual("### Complexity: passed" in printed, hits == 1)
+
+    def test_a_score_of_ten_is_recorded(self):
+        branches = "".join(f"    if a == {n} {{\n        return {n};\n    }}\n" for n in range(9))
+        (self.root / KAR).write_text("pub fn ten(a: u8) -> u8 {\n" + branches + "    a\n}\n")
+        self.play["lcov"] = f"SF:{self.root / KAR}\n" + "".join(f"DA:{n},1\n" for n in range(1, 31))
+        crap = self.record([self.control(), self.mutant("CaughtMutant", KILLED_LOG)])["crap"]
+        self.assertEqual(crap["functions"], [{"file": KAR, "function": "crate::kar::ten", "crap": 10.0}])
+
+    def record(self, outcomes):
         folder = self.root / "target/mutants.out"
         folder.mkdir(parents=True)
-        outcomes = [self.control(), self.mutant("CaughtMutant", KILLED_LOG), self.mutant("MissedMutant", "")]
         for number, one in enumerate(outcomes):
             one["log_path"] = f"{number}.log"
             (folder / one["log_path"]).write_text(one["log"])
@@ -474,10 +510,23 @@ class WholeRun(unittest.TestCase):
         (self.root / gate.BASELINE).parent.mkdir()
         (self.bin / "play.json").write_text(json.dumps(self.play))
         with contextlib.redirect_stdout(io.StringIO()):
-            gate.record([folder])
-        numbers = json.loads((self.root / gate.BASELINE).read_text())
+            self.assertEqual(gate.record([folder]), 0)
+        return json.loads((self.root / gate.BASELINE).read_text())
+
+    def test_unclear_mutants_are_not_recorded(self):
+        with self.assertRaises(SystemExit):
+            self.record([self.control(), self.mutant("CaughtMutant", "")])
+        self.assertFalse((self.root / gate.BASELINE).exists())
+
+    def test_numbers_without_a_control_are_not_recorded(self):
+        with self.assertRaises(SystemExit):
+            self.record([self.control() | {"log": ""}, self.mutant("CaughtMutant", KILLED_LOG)])
+
+    def test_the_recorded_numbers_hold_for_the_next_change(self):
+        killed = self.mutant("CaughtMutant", KILLED_LOG)
+        numbers = self.record([self.control(), killed, dict(killed), self.mutant("MissedMutant", "")])
         self.assertEqual(numbers["coverage"], {"lines": 100.0, "uncovered": 0})
-        self.assertEqual(numbers["mutation"], {"score": 50.0, "killed": 1, "survived": 1, "unviable": 0})
+        self.assertEqual(numbers["mutation"], {"score": 66.67, "killed": 2, "survived": 1, "unviable": 0})
         self.assertEqual(numbers["tests"], 15)
 
         # The same code with a test less.

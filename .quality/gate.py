@@ -95,7 +95,7 @@ def ends_item(line: str, at_margin: bool, is_open: bool) -> bool:
 def test_lines(source: list[str]) -> set[int]:
     found: set[int] = set()
     for number, line in enumerate(source):
-        if re.match(r"\s*#\[cfg\((all\()?test\b", line) and number + 1 not in found:
+        if re.match(r"\s*#\[cfg\((all\()?test\b", line):
             found.update(range(number + 1, item_end(source, number) + 2))
     return found
 
@@ -243,11 +243,12 @@ def control_problem(summary: str, copy: dict[str, int], ours: dict[str, int], pa
     """Why the unchanged code in the copy does not show that its tests ran."""
     if summary != "Success":
         return "the tests do not pass on the unchanged code"
-    for program in sorted({package.replace("-", "_") for package in packages} | copy.keys()):
-        if not copy.get(program) and (program not in copy or ours.get(program)):
+    for program in sorted(package.replace("-", "_") for package in packages):
+        if not copy.get(program):
             return f"no test of {program} ran"
-        if copy[program] != ours.get(program):
-            return f"{copy[program]} tests of {program} passed, and {ours.get(program)} in the coverage run"
+    for program, count in copy.items():
+        if count != ours.get(program):
+            return f"{count} tests of {program} passed, and {ours.get(program)} in the coverage run"
     return None
 
 
@@ -453,7 +454,7 @@ def excuse(report: Report, found: list[tuple[str, int, str]]) -> list[str]:
 
 
 def write_diff(base: str) -> Path:
-    OUTPUT.mkdir(parents=True, exist_ok=True)
+    OUTPUT.mkdir(exist_ok=True)
     diff = OUTPUT / "change.diff"
     diff.write_text(run("git", "diff", "--no-ext-diff", "--diff-filter=d", base, "--", *sources(ROOT)), encoding="utf-8")
     return diff
@@ -575,7 +576,7 @@ def record(folders: list[Path]) -> int:
             **{name: counts[name] for name in ("killed", "survived", "unviable")},
         },
     }
-    (ROOT / BASELINE).write_text(json.dumps(baseline, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    (ROOT / BASELINE).write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
     return 0
 
 
