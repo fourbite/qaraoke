@@ -14,6 +14,7 @@ use gpui::{
 use qaraoke_library::{News, Song};
 
 use crate::{
+    between_songs::Break,
     countdown,
     host::{Host, HostEvent},
     player::{Player, SongOn, Trouble},
@@ -39,6 +40,8 @@ pub struct Picker {
     skipped: Vec<Skipped>,
     in_skipped: Selection,
     notice: Option<Notice>,
+    /// The break that goes on behind the picker.
+    between_songs: Option<Entity<Break>>,
     /// A folder was added and its scan has not ended.
     is_adding: bool,
     /// The demo song is on its way to the library.
@@ -71,6 +74,14 @@ struct Notice {
     is_trouble: bool,
 }
 
+/// What the bar at the bottom says about a song.
+struct Bar {
+    title: String,
+    /// How much of the line above it is bright, from 0 to 1.
+    part: f32,
+    text: String,
+}
+
 /// The user has chosen a song to sing now.
 pub struct SongChosen;
 
@@ -101,6 +112,7 @@ impl Picker {
             skipped: Vec::new(),
             in_skipped: Selection::default(),
             notice: None,
+            between_songs: None,
             is_adding: false,
             adding_demo: None,
             #[cfg(test)]
@@ -141,6 +153,12 @@ impl Picker {
         if is_new {
             self.set_notice(words::news(news), is_trouble, cx);
         }
+    }
+
+    /// Shows the next song while a break goes on.
+    pub fn set_break(&mut self, between_songs: Option<Entity<Break>>, cx: &mut Context<Self>) {
+        self.between_songs = between_songs;
+        cx.notify();
     }
 
     pub fn set_notice(&mut self, text: String, is_trouble: bool, cx: &mut Context<Self>) {
@@ -361,7 +379,8 @@ impl Picker {
         } else if self.has_text(cx) {
             Some(words::CLEAR_SEARCH)
         } else {
-            self.player.read(cx).song().map(|_| words::TO_STAGE)
+            let has_stage = self.player.read(cx).song().is_some() || self.between_songs.is_some();
+            has_stage.then_some(words::TO_STAGE)
         }
     }
 }
@@ -410,7 +429,7 @@ impl Render for Picker {
                     .child(div().flex_1().min_w_0().py(text_size / 2.).child(songs))
                     .child(self.render_queue(text_size, cx)),
             )
-            .children(self.render_song_on(text_size, cx))
+            .children(self.render_bar(text_size, cx))
             .child(self.render_foot(text_size, cx))
     }
 }
@@ -559,12 +578,21 @@ impl Picker {
         }
     }
 
-    /// The song that goes on while someone looks for the next one.
-    fn render_song_on(
-        &self,
-        text_size: Pixels,
-        cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement + use<>> {
+    /// The song that goes on while someone looks for the next one, or the one that starts soon.
+    fn bar(&self, cx: &mut Context<Self>) -> Option<Bar> {
+        if let Some(between_songs) = &self.between_songs {
+            let between_songs = between_songs.read(cx);
+            let host = self.host.read(cx);
+            return Some(Bar {
+                title: host.title(&host.next_song()?.path),
+                part: between_songs.part(),
+                text: if between_songs.is_waiting() {
+                    words::WAITING.to_owned()
+                } else {
+                    words::starts_in(between_songs.seconds_left())
+                },
+            });
+        }
         let position = self.player.update(cx, |player, _| player.place().position);
         let player = self.player.read(cx);
         let SongOn {
@@ -575,26 +603,33 @@ impl Picker {
         } = player.song()?;
         let part = position.as_secs_f32() / length.as_secs_f32().max(f32::MIN_POSITIVE);
         let is_heard = *is_playing && player.trouble().is_none();
-        let time = words::place(position, *length, is_heard);
+        Some(Bar {
+            title: title.clone(),
+            part: part.min(1.),
+            text: words::place(position, *length, is_heard),
+        })
+    }
+
+    fn render_bar(
+        &self,
+        text_size: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let Bar { title, part, text } = self.bar(cx)?;
         Some(
             div()
                 .flex_none()
                 .bg(theme::surface())
                 .debug_selector(|| "song on".to_owned())
-                .child(
-                    div()
-                        .h(px(4.))
-                        .w(relative(part.min(1.)))
-                        .bg(theme::accent()),
-                )
+                .child(div().h(px(4.)).w(relative(part)).bg(theme::accent()))
                 .child(
                     div()
                         .flex()
                         .gap(text_size)
                         .px(text_size)
                         .py(text_size / 4.)
-                        .child(div().flex_1().min_w_0().truncate().child(title.clone()))
-                        .child(div().flex_none().text_color(theme::muted()).child(time)),
+                        .child(div().flex_1().min_w_0().truncate().child(title))
+                        .child(div().flex_none().text_color(theme::muted()).child(text)),
                 ),
         )
     }
@@ -787,6 +822,10 @@ impl Picker {
     pub fn foot(&self, cx: &App) -> (Option<(String, bool)>, Vec<&'static str>, Option<String>) {
         let hints = self.hints(cx).into_iter().map(|(_, does)| does);
         (self.said(cx), hints.collect(), self.busy_text(cx))
+    }
+
+    pub fn bar_texts(&self, cx: &mut Context<Self>) -> Option<(String, String)> {
+        self.bar(cx).map(|bar| (bar.title, bar.text))
     }
 
     pub fn empty_list_text(&self, cx: &App) -> Option<&'static str> {

@@ -167,6 +167,10 @@ impl Host {
         self.library()?.song(path)
     }
 
+    pub fn has_songs(&self) -> bool {
+        !self.search("").is_empty()
+    }
+
     /// The files that cannot be read, each with the code of its reason.
     pub fn skipped(&self) -> impl Iterator<Item = (&Path, &str)> {
         self.library().into_iter().flat_map(Library::skipped)
@@ -401,10 +405,15 @@ impl Host {
         self.open_entry(id, false, cx);
     }
 
+    /// The first song that waits, without the ones that could not be reached just now.
+    pub fn next_song(&self) -> Option<&QueueEntry> {
+        let is_new = |entry: &&QueueEntry| !self.tried.contains(&entry.id);
+        self.waiting().iter().find(is_new)
+    }
+
     /// Sings the first song that waits and that opens. Does nothing while a song is on its way.
     pub fn sing_next(&mut self, cx: &mut Context<Self>) {
-        let is_new = |entry: &&QueueEntry| !self.tried.contains(&entry.id);
-        let next = self.waiting().iter().find(is_new).map(|entry| entry.id);
+        let next = self.next_song().map(|entry| entry.id);
         if let Some(id) = next.filter(|_| self.opening.is_none()) {
             self.open_entry(id, true, cx);
         }

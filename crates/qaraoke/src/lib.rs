@@ -1,9 +1,11 @@
 //! The parts of the app, apart from `main.rs` so that examples can show one of them alone.
 
 mod beat;
+pub mod between_songs;
 pub mod countdown;
 mod demo;
 pub mod host;
+pub mod idle;
 pub mod log;
 pub mod main_window;
 #[cfg(test)]

@@ -6,6 +6,7 @@ mod sounds;
 
 mod first_run;
 mod new_year;
+mod pauses;
 mod speaker;
 
 use std::{
@@ -462,6 +463,18 @@ impl Party {
         }
         self.cx.run_until_parked();
         heard
+    }
+
+    /// Ends the song and the break after it. The next song is on its way then, and its file is read only
+    /// when the test lets the app work again.
+    fn open_next(&mut self) {
+        let (window, player) = (self.window.clone(), self.player());
+        self.cx
+            .update(|_, cx| player.update(cx, |player, cx| player.stop(cx)));
+        self.cx.update(|_, cx| {
+            let between_songs = window.read(cx).between_songs.clone();
+            between_songs.unwrap().update(cx, Break::start_now);
+        });
     }
 
     fn sing(&mut self, title: &str) {
@@ -1308,10 +1321,8 @@ fn removing_the_song_that_opens_leads_to_the_next_one() {
     party.sing("Sun");
     party.add_to_queue(&["Moon", "Star"]);
     party.press("tab");
-    let (window, player) = (party.cx.windows()[0], party.player());
-    party
-        .cx
-        .update(|_, cx| player.update(cx, |player, cx| player.stop(cx)));
+    let window = party.cx.windows()[0];
+    party.open_next();
     assert_eq!(party.foot().busy, Some(words::opening("Moon")));
     party
         .cx
@@ -1500,11 +1511,9 @@ fn enter_on_the_next_song_while_it_opens_leaves_the_picker() {
     let mut party = Party::new(four_songs());
     party.sing("Sun");
     party.add_to_queue(&["Moon"]);
-    let (window, player) = (party.cx.windows()[0], party.player());
+    let window = party.cx.windows()[0];
     party.cx.simulate_input("moon");
-    party
-        .cx
-        .update(|_, cx| player.update(cx, |player, cx| player.stop(cx)));
+    party.open_next();
     party.cx.dispatch_keystroke(window, key("enter"));
     party.wait_for("Moon");
     assert!(!party.is_on_stage());
@@ -1849,10 +1858,8 @@ fn space_and_enter_make_no_sound_while_the_next_song_opens() {
         party.add_to_queue(&["Moon"]);
         party.press("escape escape");
         assert!(party.is_on_stage());
-        let (window, player) = (party.cx.windows()[0], party.player());
-        party
-            .cx
-            .update(|_, cx| player.update(cx, |player, cx| player.stop(cx)));
+        let window = party.cx.windows()[0];
+        party.open_next();
         assert_eq!(party.foot().busy, Some(words::opening("Moon")));
         party.cx.dispatch_keystroke(window, key(name));
         assert!(!hears(&party), "{name}");
@@ -1869,14 +1876,9 @@ fn space_and_enter_do_not_stop_a_song_that_waits_for_the_speaker() {
         party.add_to_queue(&["Moon"]);
         party.press("escape escape");
         // The speaker goes while the next song is read, so that one opens it again.
-        let (window, player) = (party.cx.windows()[0], party.player());
-        party.cx.update(|_, cx| {
-            let font = party.folder.sound_font();
-            player.update(cx, |player, cx| {
-                player.stop(cx);
-                player.use_sound_font(vec![font], Trouble::BadSoundFont, cx);
-            });
-        });
+        let window = party.cx.windows()[0];
+        party.open_next();
+        party.use_sound_font();
         party.cx.dispatch_keystroke(window, key(name));
         assert_eq!(party.foot().said, None, "{name}");
         party.wait_for("Moon");

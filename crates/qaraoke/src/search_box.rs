@@ -40,6 +40,12 @@ impl SearchBox {
         self.line.text()
     }
 
+    /// Whether somebody is in the middle of a search. A text that the next letter replaces is left from
+    /// the last one.
+    pub fn is_searching(&self) -> bool {
+        self.line.selection() != (0..self.text().len())
+    }
+
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         self.edit(cx, |line| {
             line.select_all();

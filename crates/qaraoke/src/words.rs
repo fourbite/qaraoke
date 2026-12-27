@@ -58,6 +58,17 @@ pub const TRY: &str = "ลองดูการนับถอยหลัง";
 pub const CHANGE: &str = "ปรับ";
 pub const BACK: &str = "กลับ";
 
+/// The break between two songs.
+pub const NEXT_SONG: &str = "เพลงต่อไป";
+pub const OPENING: &str = "กำลังเปิด";
+pub const START_NOW: &str = "เริ่มเลย";
+pub const WAIT: &str = "รอก่อน";
+pub const COUNT_ON: &str = "นับต่อ";
+pub const WAITING: &str = "รออยู่";
+
+/// Under the clock, when nobody sings.
+pub const INVITATION: &str = "พิมพ์ชื่อเพลงเพื่อเริ่มร้อง";
+
 /// The name of a key that is pressed together with the main modifier of the system.
 macro_rules! with_command {
     ($key:literal) => {
@@ -70,6 +81,7 @@ macro_rules! with_command {
 }
 
 pub const ENTER_KEY: &str = "Enter";
+pub const SPACE_KEY: &str = "Space";
 pub const ESCAPE_KEY: &str = "Esc";
 pub const TAB_KEY: &str = "Tab";
 pub const ADD_FOLDER_KEY: &str = with_command!("O");
@@ -162,6 +174,16 @@ pub fn time(time: Duration) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
+/// The time of the day.
+pub fn clock(hour: i8, minute: i8) -> String {
+    format!("{hour:02}:{minute:02}")
+}
+
+/// Behind the title of the next song, on the picker.
+pub fn starts_in(seconds: u32) -> String {
+    format!("เริ่มใน {seconds} วินาที")
+}
+
 /// Where the song is that goes on behind the picker.
 pub fn place(position: Duration, length: Duration, is_playing: bool) -> String {
     let place = format!("{} / {}", time(position), time(length));
@@ -173,7 +195,7 @@ pub fn place(position: Duration, length: Duration, is_playing: bool) -> String {
 }
 
 pub fn opening(title: &str) -> String {
-    format!("กำลังเปิด {title}")
+    format!("{OPENING} {title}")
 }
 
 pub fn scanning(progress: ScanProgress) -> String {
@@ -298,6 +320,8 @@ mod tests {
             SPEAKER_AWAY.to_owned(),
             SOUND_FONT_REFUSED.to_owned(),
             TEST_HINT.to_owned(),
+            starts_in(8),
+            INVITATION.to_owned(),
         ];
         let in_table: Vec<_> = table.split('`').skip(1).step_by(2).collect();
         assert_eq!(in_table, texts);

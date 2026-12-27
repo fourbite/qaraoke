@@ -99,13 +99,27 @@ An encoding that does not fit the song changes nothing, and the page says so.
 
 ### Break
 
-The next song's title in large type, a 10 second countdown, and two keys: Enter to start now,
-Space to wait.
+When a song has ended and another one waits: the title of the next song in large type, a 10 second
+countdown, and two keys: Enter to start now, Space to wait and to count on. It takes the place of the
+stage. After Cmd + Right in the middle of a song, the next one starts without a break.
+
+![The break before the next song](images/break.png)
+
+Somebody who looks for a song keeps the picker. The bar at the bottom has the next song then, and the
+seconds until it starts.
+
+![The picker during a break](images/break-picker.png)
 
 ### Idle screen
 
 A large clock that moves slowly around the screen to protect the television, and one line:
-`พิมพ์ชื่อเพลงเพื่อเริ่มร้อง`.
+`พิมพ์ชื่อเพลงเพื่อเริ่มร้อง`. It comes when nobody sings or waits and nobody touched the app for a minute.
+It stays away while a search is typed, from the settings, and as long as there are no songs or there is no sound.
+
+Any key or the mouse leaves it, and does nothing else. Only a letter also goes into the search. With "reduce
+motion" on, the clock changes its place once a minute.
+
+![The idle screen, with the small time of the new year in its corner](images/idle.png)
 
 ### New year
 
@@ -157,6 +171,8 @@ speaker for 2 seconds.
 Keys do not use plain letters, so they work the same with a Thai or an English layout. On Windows,
 Ctrl takes the place of Cmd.
 
+In a break, Enter starts the next song, Space waits or counts on, and Esc goes to the picker and back.
+
 | Key | Picker | Stage |
 |---|---|---|
 | Letters | Search | Open the picker and search; the song goes on |
@@ -200,3 +216,5 @@ a key has its name on the system.
 | Chosen speaker away | `ลำโพงที่เลือกไว้ ยังไม่ได้เชื่อมต่อ` |
 | Bad SoundFont | `เปิดไฟล์เสียงเครื่องดนตรีนี้ไม่ได้ ใช้ไฟล์เดิมต่อ` |
 | Test of the lyric timing | `กด Left/Right จนไฟกะพริบพร้อมเสียงกลอง` |
+| Next song, on the picker | `เริ่มใน 8 วินาที` |
+| Idle screen | `พิมพ์ชื่อเพลงเพื่อเริ่มร้อง` |
