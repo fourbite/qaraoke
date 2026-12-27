@@ -9,6 +9,10 @@ use std::sync::{Mutex, atomic::AtomicU32};
 use gpui::{Entity, TestAppContext, TestBackgroundExecutorExt};
 use qaraoke::speakers::{Device, Speaker, Speakers};
 use qaraoke_engine::{OutputDevice, OutputError, Renderer, SoundFont, connect};
+use qaraoke_library::SongSettings;
+use qaraoke_song::Channel;
+
+use qaraoke::reader::read_song;
 
 use super::*;
 use crate::schedule::{Action, schedule};
@@ -24,6 +28,8 @@ struct Room {
     renderer: Option<Renderer>,
     now: Duration,
     is_lost: bool,
+    /// No speaker opens.
+    is_unplugged: bool,
 }
 
 #[derive(Clone, Default)]
@@ -35,6 +41,9 @@ impl Speakers for MemorySpeakers {
     fn open(&self, _: Option<&str>, sound_font: &SoundFont) -> Result<Speaker, OutputError> {
         let (renderer, controls) = connect(sound_font, RATE)?;
         let mut room = self.0.lock().unwrap();
+        if room.is_unplugged {
+            return Err(OutputError::NoDevice);
+        }
         (room.renderer, room.is_lost) = (Some(renderer), false);
         let about = OutputDevice {
             id: "memory".to_owned(),
@@ -96,6 +105,10 @@ struct Run {
 
 impl Run {
     fn new(length: Duration) -> Self {
+        Self::with_seed(1, length)
+    }
+
+    fn with_seed(seed: u64, length: Duration) -> Self {
         let folder = Folder::new();
         let data_folder = folder.0.join("data");
         let mut report = Report::default();
@@ -109,7 +122,7 @@ impl Run {
             data_folder,
             sound_font,
             volume: 100,
-            seed: 1,
+            seed,
             length,
             speakers: Arc::new(Removable::new(room.clone())),
             memory: || Some(100 << 20),
@@ -146,6 +159,29 @@ impl Run {
             drop(room);
             self.pass(BUFFER);
         }
+    }
+
+    fn act(&mut self, action: Action) {
+        self.party
+            .update(&mut self.cx, |party, cx| party.act(action, cx));
+    }
+
+    fn position(&mut self) -> Duration {
+        self.party.update(&mut self.cx, |party, cx| {
+            party.player.update(cx, |player, _| player.place().position)
+        })
+    }
+
+    fn settings(&self) -> SongSettings {
+        self.party.read_with(&self.cx, |party, cx| {
+            party.host.read(cx).song_settings().expect("a song is on")
+        })
+    }
+
+    fn has_speaker(&self) -> bool {
+        self.party.read_with(&self.cx, |party, cx| {
+            party.player.read(cx).speaker().is_some()
+        })
     }
 
     fn pass(&mut self, time: Duration) {
@@ -255,8 +291,107 @@ fn two_minutes_of_a_party_go_well() {
             "{action:?} in {text}"
         );
     }
+    // Nothing is done before its time.
+    let (at, first) = schedule(1, LENGTH)[0];
+    let line = |seconds| format!("0:00:{seconds:02}  {first:?}\n");
+    let is_there = |seconds| text.contains(&line(seconds));
+    assert!(
+        is_there(at.as_secs()) || is_there(at.as_secs() + 1),
+        "{text}"
+    );
+    assert!(text.contains("0:00:00  song 1 starts"), "{text}");
     assert!(text.contains("memory 100.0 MB"), "{text}");
     assert!(text.ends_with("Result: YES, for 0:02:00\n"), "{text}");
+}
+
+#[test]
+fn every_action_does_what_it_says() {
+    let second = Duration::from_secs(1);
+    // The schedule leaves enough time for all of this.
+    let late = |seed: &u64| schedule(*seed, LENGTH)[0].0 > 14 * second;
+    let mut run = Run::with_seed((0..).find(late).unwrap(), LENGTH);
+    run.play(second);
+
+    run.act(Action::Key(-3));
+    run.act(Action::Speed(50));
+    run.act(Action::ToggleGuide);
+    let settings = run.settings();
+    assert_eq!((settings.key, settings.speed), (-3, 50));
+    assert!(!settings.has_guide_melody);
+    run.act(Action::ToggleGuide);
+    assert!(run.settings().has_guide_melody);
+
+    let before = run.position();
+    run.act(Action::Forward(3));
+    assert_eq!(run.position(), before + 15 * second);
+    run.act(Action::Back(2));
+    assert_eq!(run.position(), before + 5 * second);
+
+    run.act(Action::Pause);
+    run.play(second);
+    let paused = run.position();
+    run.play(2 * second);
+    assert_eq!(run.position(), paused);
+    run.act(Action::Play);
+    run.play(second);
+    assert!(run.position() > paused);
+
+    run.act(Action::Unplug);
+    run.play(second);
+    assert!(!run.has_speaker());
+    // A wireless one needs some time.
+    run.room.0.lock().unwrap().is_unplugged = true;
+    run.act(Action::PlugIn);
+    run.play(2 * second);
+    assert!(!run.has_speaker());
+    run.room.0.lock().unwrap().is_unplugged = false;
+    run.play(second);
+    assert!(run.has_speaker());
+
+    run.act(Action::Skip);
+    run.play(second);
+    let report = run.report.borrow();
+    assert_eq!(
+        (report.started, report.ended, report.errors),
+        (2, 0, 0),
+        "{}",
+        report.text
+    );
+}
+
+#[test]
+fn the_songs_are_like_real_ones() {
+    let folder = Folder::new();
+    songs::write_songs(&folder.0, 20).unwrap();
+    for number in 0..20 {
+        let (title, singer) = if number % 2 == 0 {
+            (format!("เพลง {number}"), format!("นักร้อง {number}"))
+        } else {
+            (format!("Song {number}"), format!("Singer {number}"))
+        };
+        let file = folder.0.join(&title).with_extension("kar");
+        let (song, melody) = read_song(&file, None).unwrap();
+        assert_eq!((song.title, song.artist), (title, Some(singer)));
+        let seconds = song.music.duration().as_secs();
+        assert!((55..=150).contains(&seconds), "{seconds}");
+        assert_eq!(melody.guess, Channel::from_number(1));
+        assert_eq!(melody.channels.len(), 4);
+        assert!(song.lyrics.len() > 15);
+        let notes = song
+            .music
+            .events()
+            .iter()
+            .filter(|event| event.message.is_note());
+        assert!(notes.count() > 1500);
+    }
+}
+
+#[test]
+fn a_panic_is_counted_also_when_it_is_caught() {
+    count_panics();
+    let before = PANICS.load(Ordering::Relaxed);
+    let _ = panic::catch_unwind(|| panic!("made by the test"));
+    assert!(PANICS.load(Ordering::Relaxed) > before);
 }
 
 #[test]
@@ -343,6 +478,14 @@ fn a_seed_makes_the_same_schedule_again() {
     assert!(count(Action::Unplug) > 50);
     assert_eq!(count(Action::Unplug), count(Action::PlugIn));
     assert_eq!(count(Action::Pause), count(Action::Play));
+    let has = |kind: fn(Action) -> bool| steps.iter().any(|(_, action)| kind(*action));
+    assert!(has(|action| matches!(action, Action::Key(..-6))));
+    assert!(has(|action| matches!(action, Action::Key(7..))));
+    // Nothing would happen then.
+    assert!(!has(|action| matches!(
+        action,
+        Action::Back(0) | Action::Forward(0)
+    )));
 }
 
 #[test]
@@ -353,6 +496,7 @@ fn the_options_have_good_defaults_and_wrong_ones_are_refused() {
         (options.minutes, options.seed, options.songs),
         (120, 1, 10_000)
     );
+    assert_eq!(parse(&["--songs", "0"]).unwrap().songs, 1);
     let options = parse(&["--minutes", "10", "--volume", "0", "--seed", "7"]).unwrap();
     assert_eq!((options.minutes, options.volume, options.seed), (10, 0, 7));
     assert_eq!(

@@ -55,8 +55,8 @@ pub struct Setup {
 pub struct Party {
     setup: Setup,
     report: Rc<RefCell<Report>>,
-    host: Entity<Host>,
-    player: Entity<Player>,
+    pub host: Entity<Host>,
+    pub player: Entity<Player>,
     songs: Vec<PathBuf>,
     rng: Rng,
     start: Instant,
@@ -165,9 +165,8 @@ impl Party {
         }
     }
 
-    /// While the speaker is away, nobody can start a song.
     fn failed(&self, trouble: Trouble, cx: &Context<Self>) {
-        if self.is_away && trouble == Trouble::NoOutput {
+        if is_expected(trouble, self.is_away) {
             self.note("no speaker", cx);
         } else {
             self.error(&format!("{trouble:?}"), cx);
@@ -223,7 +222,7 @@ impl Party {
         ends_something || self.player.read(cx).song().is_some()
     }
 
-    fn act(&mut self, action: Action, cx: &mut Context<Self>) {
+    pub fn act(&mut self, action: Action, cx: &mut Context<Self>) {
         self.note(&format!("{action:?}"), cx);
         self.report.borrow_mut().done.insert(action.kind());
         self.place.1 = cx.background_executor().now();
@@ -306,10 +305,22 @@ impl Party {
     }
 }
 
+/// While the speaker is away, nobody can start a song.
+fn is_expected(trouble: Trouble, is_away: bool) -> bool {
+    is_away && trouble == Trouble::NoOutput
+}
+
 fn tune(settings: &mut SongSettings, action: Action) {
     match action {
         Action::Key(key) => settings.key = key,
         Action::Speed(speed) => settings.speed = speed,
         _ => settings.has_guide_melody = !settings.has_guide_melody,
     }
+}
+
+#[test]
+fn only_a_missing_speaker_that_was_taken_away_is_expected() {
+    assert!(is_expected(Trouble::NoOutput, true));
+    assert!(!is_expected(Trouble::NoOutput, false));
+    assert!(!is_expected(Trouble::BadSoundFont, true));
 }

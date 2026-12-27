@@ -312,6 +312,20 @@ mod tests {
     }
 
     #[test]
+    fn the_last_megabyte_that_is_allowed_is_a_yes() {
+        assert_eq!(not_met(|r, _| r.memory[3] = Some(MEMORY)), [""; 0]);
+        let steps = |more| {
+            move |r: &mut Report, _: &mut Numbers| {
+                r.memory[8..].fill(Some(200 * MB + more));
+            }
+        };
+        assert_eq!(not_met(steps(GROWTH)), [""; 0]);
+        assert_eq!(not_met(steps(GROWTH + 1)), ["Growth of memory"]);
+        assert_eq!(growth(&[MB; 7]), Some(0));
+        assert_eq!(growth(&[MB; 6]), None);
+    }
+
+    #[test]
     fn a_leak_is_seen_and_a_level_line_is_none() {
         let line = |mb: fn(u64) -> u64| (0..120).map(|m| mb(m) * MB).collect::<Vec<_>>();
         assert_eq!(growth(&line(|_| 200)), Some(0));
