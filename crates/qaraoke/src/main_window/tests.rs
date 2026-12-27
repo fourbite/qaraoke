@@ -1670,3 +1670,58 @@ fn selected_text_has_another_background() {
     let four = before - shown.count(search, SURFACE);
     assert!(two > 0 && four.abs_diff(two * 2) < two / 4, "{two} {four}");
 }
+
+/// Whether the speaker makes a sound now. Nothing else in the app goes on in that time.
+fn hears(party: &Party) -> bool {
+    let mut room = party.room.lock().unwrap();
+    let now = room.now;
+    let mut samples = [0.0; RATE as usize / 50 * 2];
+    if let Some(renderer) = &mut room.renderer {
+        renderer.render(&mut samples, 2, now);
+    }
+    samples.iter().any(|sample| *sample != 0.0)
+}
+
+#[test]
+fn space_and_enter_make_no_sound_while_the_next_song_opens() {
+    let mut party = Party::new(two_songs());
+    for name in ["space", "enter"] {
+        party.sing("Sun");
+        party.add_to_queue(&["Moon"]);
+        party.press("escape escape");
+        assert!(party.is_on_stage());
+        let (window, player) = (party.cx.windows()[0], party.player());
+        party
+            .cx
+            .update(|_, cx| player.update(cx, |player, cx| player.stop(cx)));
+        assert_eq!(party.foot().busy, Some(words::opening("Moon")));
+        party.cx.dispatch_keystroke(window, key(name));
+        assert!(!hears(&party), "{name}");
+        party.wait_for("Moon");
+        assert!(party.is_on_stage() && hears(&party), "{name}");
+    }
+}
+
+#[test]
+fn space_and_enter_do_not_stop_a_song_that_waits_for_the_speaker() {
+    let mut party = Party::new(two_songs());
+    for name in ["space", "enter"] {
+        party.sing("Sun");
+        party.add_to_queue(&["Moon"]);
+        party.press("escape escape");
+        // The speaker goes while the next song is read, so that one opens it again.
+        let (window, player) = (party.cx.windows()[0], party.player());
+        party.cx.update(|_, cx| {
+            let font = party.folder.sound_font();
+            player.update(cx, |player, cx| {
+                player.stop(cx);
+                player.use_sound_font(font, cx);
+            });
+        });
+        party.cx.dispatch_keystroke(window, key(name));
+        assert_eq!(party.foot().said, None, "{name}");
+        party.wait_for("Moon");
+        assert_eq!(party.notice(), None, "{name}");
+        assert!(party.is_on_stage() && hears(&party), "{name}");
+    }
+}

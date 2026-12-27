@@ -273,13 +273,19 @@ impl Player {
         self.song.as_ref()
     }
 
+    /// Whether a song is on that does not play.
+    fn is_paused(&self) -> bool {
+        self.song.as_ref().is_some_and(|song| !song.is_playing)
+    }
+
     fn is_playing(&self) -> bool {
         self.song.as_ref().is_some_and(|song| song.is_playing)
     }
 
-    /// Goes on with a paused song.
+    /// Goes on with a paused song. Without a song it does nothing, because the speaker still has the
+    /// one before and would play that.
     pub fn play(&mut self, cx: &mut Context<Self>) {
-        if !self.is_playing() && self.send(Command::Play, cx) {
+        if self.is_paused() && self.send(Command::Play, cx) {
             self.set_playing(true, cx);
             self.tick_while_moving(cx);
         }
