@@ -340,6 +340,12 @@ impl Party {
 
     /// Lets the speaker play, and the app do what it does in that time.
     fn play(&mut self, time: Duration) {
+        self.listen(time);
+    }
+
+    /// Plays, and gives the left side of what is heard.
+    fn listen(&mut self, time: Duration) -> Vec<f32> {
+        let mut heard = Vec::new();
         for _ in 0..time.as_millis() / 10 {
             let mut room = self.room.lock().unwrap();
             let now = room.now;
@@ -349,9 +355,11 @@ impl Party {
             }
             room.now += ms(10);
             drop(room);
+            heard.extend(samples.iter().step_by(2));
             self.cx.advance_clock(ms(10));
         }
         self.cx.run_until_parked();
+        heard
     }
 
     fn sing(&mut self, title: &str) {
@@ -1669,4 +1677,583 @@ fn selected_text_has_another_background() {
     let shown = picture(&mut party, &mut screen);
     let four = before - shown.count(search, SURFACE);
     assert!(two > 0 && four.abs_diff(two * 2) < two / 4, "{two} {four}");
+}
+
+/// Whether the speaker makes a sound now. Nothing else in the app goes on in that time.
+fn hears(party: &Party) -> bool {
+    let mut room = party.room.lock().unwrap();
+    let now = room.now;
+    let mut samples = [0.0; RATE as usize / 50 * 2];
+    if let Some(renderer) = &mut room.renderer {
+        renderer.render(&mut samples, 2, now);
+    }
+    samples.iter().any(|sample| *sample != 0.0)
+}
+
+#[test]
+fn space_and_enter_make_no_sound_while_the_next_song_opens() {
+    let mut party = Party::new(two_songs());
+    for name in ["space", "enter"] {
+        party.sing("Sun");
+        party.add_to_queue(&["Moon"]);
+        party.press("escape escape");
+        assert!(party.is_on_stage());
+        let (window, player) = (party.cx.windows()[0], party.player());
+        party
+            .cx
+            .update(|_, cx| player.update(cx, |player, cx| player.stop(cx)));
+        assert_eq!(party.foot().busy, Some(words::opening("Moon")));
+        party.cx.dispatch_keystroke(window, key(name));
+        assert!(!hears(&party), "{name}");
+        party.wait_for("Moon");
+        assert!(party.is_on_stage() && hears(&party), "{name}");
+    }
+}
+
+#[test]
+fn space_and_enter_do_not_stop_a_song_that_waits_for_the_speaker() {
+    let mut party = Party::new(two_songs());
+    for name in ["space", "enter"] {
+        party.sing("Sun");
+        party.add_to_queue(&["Moon"]);
+        party.press("escape escape");
+        // The speaker goes while the next song is read, so that one opens it again.
+        let (window, player) = (party.cx.windows()[0], party.player());
+        party.cx.update(|_, cx| {
+            let font = party.folder.sound_font();
+            player.update(cx, |player, cx| {
+                player.stop(cx);
+                player.use_sound_font(font, cx);
+            });
+        });
+        party.cx.dispatch_keystroke(window, key(name));
+        assert_eq!(party.foot().said, None, "{name}");
+        party.wait_for("Moon");
+        assert_eq!(party.notice(), None, "{name}");
+        assert!(party.is_on_stage() && hears(&party), "{name}");
+    }
+}
+
+/// How the notes of [`add_band`] sound in their own key, in hertz: the one that is held, the ones
+/// between the words, and the melody.
+const HELD: f32 = 250.;
+const BETWEEN: f32 = 500.;
+const MELODY: f32 = 1000.;
+
+/// A song of 20 seconds with a melody on channel 5 that goes with its words.
+fn add_band(folder: &Folder, title: &str) {
+    let title_event = [
+        &[0xFF, 1, title.len() as u8 + 2, b'@', b'T'][..],
+        title.as_bytes(),
+    ]
+    .concat();
+    let mut events: Vec<(u32, &[u8])> = vec![
+        (0, &title_event),
+        (0, &[0x90, 59, 100]),
+        (20_000, &[0x80, 59, 0]),
+        (20_000, &[0xFF, 0x2F, 0]),
+    ];
+    for beat in (500..19_500).step_by(500) {
+        events.extend([
+            (beat, &[0xFF, 1, 3, b'l', b'a', b' '][..]),
+            (beat, &[0x94, 83, 100]),
+            (beat + 400, &[0x84, 83, 0]),
+            (beat + 250, &[0x91, 71, 100]),
+            (beat + 450, &[0x81, 71, 0]),
+        ]);
+    }
+    let path = folder.songs().join(title).with_extension("kar");
+    fs::write(path, midi(&events)).unwrap();
+}
+
+fn band() -> Folder {
+    let folder = Folder::new();
+    add_band(&folder, "Band");
+    folder.add_song("Moon", "", 60_000);
+    folder
+}
+
+/// Whether each of these notes, in hertz, is in the next half second.
+fn hears_notes<const N: usize>(party: &mut Party, notes: [f32; N]) -> [bool; N] {
+    let heard = party.listen(ms(500));
+    notes.map(|hertz| {
+        let turn = hertz / RATE as f32 * std::f32::consts::TAU;
+        let (mut x, mut y) = (0., 0.);
+        for (at, sample) in heard.iter().enumerate() {
+            let (sin, cos) = (turn * at as f32).sin_cos();
+            (x, y) = (x + sample * cos, y + sample * sin);
+        }
+        x.hypot(y) / heard.len() as f32 > 0.01
+    })
+}
+
+impl Party {
+    /// The value at the top of the stage.
+    fn value(&mut self) -> Option<String> {
+        let window = self.window.clone();
+        self.cx.read(|cx| {
+            let stage = window.read(cx).stage.as_ref()?;
+            stage.read(cx).value().map(str::to_owned)
+        })
+    }
+
+    /// The choices on the page of the song, or `None` when it is not open.
+    fn choices(&mut self) -> Option<Vec<String>> {
+        let window = self.window.clone();
+        self.cx
+            .read(|cx| Some(window.read(cx).song_page.as_ref()?.read(cx).rows(cx)))
+    }
+
+    fn has_failed(&mut self) -> bool {
+        let window = self.window.clone();
+        self.cx.read(|cx| {
+            let page = window.read(cx).song_page.as_ref();
+            page.is_some_and(|page| page.read(cx).has_failed())
+        })
+    }
+
+    fn first_words(&mut self) -> Option<String> {
+        let player = self.player();
+        self.cx.read(|cx| {
+            let song = player.read(cx).song()?;
+            Some(song.lyrics[0].text().to_owned())
+        })
+    }
+
+    /// Presses keys without giving anything in the background time to happen.
+    fn press_at_once(&mut self, keys: &[&str]) {
+        let window = self.cx.windows()[0];
+        for name in keys {
+            self.cx.dispatch_keystroke(window, key(name));
+        }
+    }
+}
+
+#[test]
+fn up_and_down_change_the_key() {
+    let mut party = Party::new(band());
+    party.sing("Band");
+    party.play(ms(500));
+    assert_eq!(hears_notes(&mut party, [MELODY, 1122.5]), [true, false]);
+    party.press("up up");
+    assert_eq!(party.value().as_deref(), Some("คีย์ +2"));
+    // A note that is on keeps its key.
+    party.play(ms(500));
+    assert_eq!(hears_notes(&mut party, [MELODY, 1122.5]), [false, true]);
+    party.press("down down");
+    assert_eq!(party.value().as_deref(), Some("คีย์ 0"));
+    for (name, text) in [("down", "คีย์ -12"), ("up", "คีย์ +12")] {
+        (0..30).for_each(|_| party.press(name));
+        assert_eq!(party.value().as_deref(), Some(text));
+    }
+    // One press leaves the end again.
+    party.press("down");
+    assert_eq!(party.value().as_deref(), Some("คีย์ +11"));
+}
+
+#[test]
+fn shift_left_and_right_change_the_speed() {
+    let mut party = Party::new(two_songs());
+    party.sing("Moon");
+    party.press("shift-right");
+    assert_eq!(party.value().as_deref(), Some("ความเร็ว 105%"));
+    let before = party.position();
+    party.play(ms(1000));
+    assert_eq!(party.position() - before, ms(1050));
+    for (name, text) in [
+        ("shift-left", "ความเร็ว 50%"),
+        ("shift-right", "ความเร็ว 150%"),
+    ] {
+        (0..30).for_each(|_| party.press(name));
+        assert_eq!(party.value().as_deref(), Some(text));
+    }
+    party.press("shift-left");
+    assert_eq!(party.value().as_deref(), Some("ความเร็ว 145%"));
+}
+
+#[test]
+fn a_new_value_shows_for_two_seconds() {
+    let mut party = Party::new(two_songs());
+    party.sing("Moon");
+    party.press("space up");
+    party.play(ms(1500));
+    // Each value has two seconds of its own.
+    party.press("up");
+    party.play(ms(1900));
+    assert_eq!(party.value().as_deref(), Some("คีย์ +2"));
+    party.play(ms(100));
+    assert_eq!(party.value(), None);
+}
+
+#[test]
+fn left_and_right_go_five_seconds_also_while_paused() {
+    let mut party = Party::new(two_songs());
+    party.sing("Moon");
+    party.play(ms(1990));
+    // The second press comes before the speaker has heard of the first.
+    party.press("right right");
+    assert_eq!(party.position(), ms(12_000));
+    assert_eq!(party.value().as_deref(), Some("0:12 / 1:00"));
+    party.play(ms(500));
+    assert_eq!(party.position(), ms(12_500));
+    party.press("left left left");
+    assert_eq!(party.position(), ms(0));
+
+    party.press("space right");
+    assert_eq!(party.value().as_deref(), Some("หยุดอยู่ 0:05 / 1:00"));
+    party.play(ms(500));
+    assert_eq!(party.position(), ms(5000));
+    party.press("space");
+    party.play(ms(500));
+    assert_eq!(party.position(), ms(5500));
+
+    // Past the end, the song is over.
+    (0..12).for_each(|_| party.press("right"));
+    party.play(ms(500));
+    assert_eq!(party.song_on(), None);
+}
+
+/// The speaker is at the end a moment before the app looks.
+#[test]
+fn going_back_at_the_very_end_plays_on() {
+    let mut party = Party::new(two_songs());
+    party.sing("Sun");
+    party.play(ms(1900));
+    let _ = (0..20).filter(|_| hears(&party)).count();
+    party.press_at_once(&["left"]);
+    party.play(ms(500));
+    assert_eq!(party.song_on().as_deref(), Some("Sun"));
+    assert_eq!(party.position(), ms(500));
+    assert!(hears(&party));
+}
+
+#[test]
+fn tab_turns_the_guide_melody_off_and_on() {
+    let mut party = Party::new(band());
+    party.sing("Band");
+    party.play(ms(500));
+    let notes = [HELD, BETWEEN, MELODY];
+    assert_eq!(hears_notes(&mut party, notes), [true, true, true]);
+    party.press("tab");
+    assert_eq!(party.value().as_deref(), Some("เสียงนำ ปิด"));
+    party.play(ms(500));
+    assert_eq!(hears_notes(&mut party, notes), [true, true, false]);
+    party.press("tab");
+    assert_eq!(party.value().as_deref(), Some("เสียงนำ เปิด"));
+    party.play(ms(500));
+    assert_eq!(hears_notes(&mut party, notes), [true, true, true]);
+}
+
+#[test]
+fn a_song_without_a_guide_melody_says_how_to_pick_one() {
+    let mut party = Party::new(band());
+    party.sing("Moon");
+    party.press("tab");
+    assert_eq!(party.value(), Some(words::no_guide()));
+    party.press(&command("i"));
+    let rows = party.choices().unwrap();
+    assert_eq!(rows[3..], ["* อัตโนมัติ (ไม่พบ)", "ช่อง 1"]);
+    // Nothing was turned off, so the channel that is picked is still heard.
+    party.press("down down down down enter escape");
+    let its_note = [264.9];
+    assert_eq!(hears_notes(&mut party, its_note), [true]);
+    party.press("tab");
+    assert_eq!(party.value().as_deref(), Some("เสียงนำ ปิด"));
+    party.play(ms(500));
+    assert_eq!(hears_notes(&mut party, its_note), [false]);
+}
+
+#[test]
+fn another_channel_can_be_the_guide_melody() {
+    let mut party = Party::new(band());
+    party.sing("Band");
+    party.press("tab");
+    party.press(&command("i"));
+    let all = [
+        "* อัตโนมัติ",
+        "UTF-8",
+        "Windows-874",
+        "* อัตโนมัติ (ช่อง 5)",
+        "ช่อง 1",
+        "ช่อง 2",
+        "ช่อง 5",
+    ];
+    assert_eq!(party.choices().unwrap(), all);
+    assert!(!party.has_failed());
+    party.press("down down down down down enter");
+    let rows = party.choices().unwrap();
+    assert_eq!([&rows[3], &rows[5]], ["อัตโนมัติ (ช่อง 5)", "* ช่อง 2"]);
+    party.play(ms(500));
+    let notes = [HELD, BETWEEN, MELODY];
+    assert_eq!(hears_notes(&mut party, notes), [true, false, true]);
+    // Back to the guess, and the keys of the page work like the ones of the stage.
+    party.press("up up enter tab");
+    party.play(ms(500));
+    assert_eq!(hears_notes(&mut party, notes), [true, true, true]);
+    party.press("space");
+    let position = party.position();
+    party.play(ms(500));
+    assert_eq!(party.position(), position);
+    party.press(&command("i"));
+    assert_eq!((party.choices(), party.is_on_stage()), (None, true));
+    party.press(&command("i"));
+    party.cx.simulate_input("m");
+    assert_eq!((party.choices(), party.is_on_stage()), (None, false));
+}
+
+#[test]
+fn the_page_of_a_song_goes_with_its_song() {
+    let mut party = Party::new(four_songs());
+    party.sing("Sun");
+    party.add_to_queue(&["Moon"]);
+    party.press("escape escape");
+    party.press(&command("i"));
+    assert!(party.choices().is_some());
+    // The next one starts by itself.
+    party.play(ms(2500));
+    party.wait_for("Moon");
+    assert_eq!((party.choices(), party.is_on_stage()), (None, true));
+
+    party.add_to_queue(&["Rain"]);
+    party.press("escape escape");
+    party.press(&command("i"));
+    party.press(&command("right"));
+    party.wait_for("Rain");
+    assert_eq!((party.choices(), party.is_on_stage()), (None, true));
+    party.press(&command("i"));
+    party.press(&command("right"));
+    assert_eq!((party.choices(), party.is_on_stage()), (None, false));
+}
+
+#[test]
+fn a_stage_without_a_song_changes_nothing() {
+    let mut party = Party::new(two_songs());
+    party.sing("Sun");
+    party.add_to_queue(&["Moon"]);
+    party.press("escape escape");
+    let player = party.player();
+    party
+        .cx
+        .update(|_, cx| player.update(cx, |player, cx| player.stop(cx)));
+    let page = command("i");
+    party.press_at_once(&["up", "shift-right", "tab", "left", "right", &page]);
+    assert_eq!((party.value(), party.choices()), (None, None));
+    party.wait_for("Moon");
+    assert_eq!(party.position(), ms(10));
+    party.press("up");
+    assert_eq!(party.value().as_deref(), Some("คีย์ +1"));
+}
+
+/// Sings a song again and gives how fast it goes, whether the melody is there, and whether it is in
+/// its own key.
+fn sung_again(party: &mut Party, title: &str) -> (Duration, [bool; 2]) {
+    party.wait_for(title);
+    party.play(ms(990));
+    let position = party.position();
+    let notes = hears_notes(party, [HELD, HELD * 1.122_46]);
+    (position, notes)
+}
+
+#[test]
+fn what_was_changed_is_there_the_next_time() {
+    let folder = band();
+    // The held note starts in the key that the song has at its start.
+    let changed = (ms(1100), [false, true]);
+    let mut party = Party::new(folder);
+    party.sing("Band");
+    party.press("up up shift-right shift-right");
+    // Chosen again while it is on.
+    party.press("escape");
+    party.press(&command("enter"));
+    party.wait_until(|party| party.position() < ms(10) && party.is_on_stage());
+    assert_eq!(sung_again(&mut party, "Band"), changed);
+
+    party.sing("Moon");
+    party.play(ms(1000));
+    assert_eq!(party.position(), ms(1010));
+    // From the queue.
+    party.add_to_queue(&["Band"]);
+    party.press(&command("right"));
+    assert_eq!(sung_again(&mut party, "Band"), changed);
+    party.press("tab");
+    party.press(&command("i"));
+    party.press("down down down down down enter");
+    drop_party(party, |folder| {
+        let mut party = Party::start(folder, None, Arc::default());
+        party.press(&command("right"));
+        assert_eq!(sung_again(&mut party, "Band"), changed);
+        let up = 1.122_46;
+        let notes = hears_notes(&mut party, [BETWEEN * up, MELODY * up]);
+        assert_eq!(notes, [false, true]);
+    });
+}
+
+#[test]
+fn a_change_while_the_song_opens_again_is_not_lost() {
+    let mut party = Party::new(band());
+    party.sing("Band");
+    party.press("escape");
+    party.press_at_once(&[&command("enter"), "escape", "escape", "up", "up"]);
+    assert_eq!(party.value().as_deref(), Some("คีย์ +2"));
+    party.wait_until(|party| party.position() == ms(0));
+    let (_, notes) = sung_again(&mut party, "Band");
+    assert_eq!(notes, [false, true]);
+}
+
+/// Words that a guess takes for UTF-8, as Windows-874: เธก, and not ม.
+const THREE_LETTERS: &[u8] = b"\xE0\xB8\xA1";
+
+fn add_song_with_words(folder: &Folder, name: &str, words: &[u8]) {
+    let words = [&[0xFF, 1, words.len() as u8], words].concat();
+    let song = midi(&[
+        (0, &[0x90, 60, 100]),
+        (500, &words),
+        (60_000, &[0x80, 60, 0]),
+        (60_000, &[0xFF, 0x2F, 0]),
+    ]);
+    fs::write(folder.songs().join(name), song).unwrap();
+}
+
+#[test]
+fn another_encoding_gives_the_song_its_words_and_the_sound_goes_on() {
+    let folder = Folder::new();
+    add_song_with_words(&folder, "Thai.kar", THREE_LETTERS);
+    folder.add_song("Moon", "", 60_000);
+    let mut party = Party::new(folder);
+    party.sing("Thai");
+    party.play(ms(990));
+    assert_eq!(party.first_words().as_deref(), Some("ม"));
+    party.press(&command("i"));
+    party.press("down down enter");
+    party.wait_until(|party| party.first_words().as_deref() == Some("เธก"));
+    let rows = party.choices().unwrap();
+    assert_eq!(rows[..3], ["อัตโนมัติ", "UTF-8", "* Windows-874"]);
+    assert_eq!(party.position(), ms(1000));
+    party.play(ms(500));
+    assert_eq!(party.position(), ms(1500));
+    assert!(hears(&party) && !party.has_failed());
+
+    // The stage has the new words too, and they are there the next time.
+    let stage = |party: &mut Party| {
+        let window = party.window.clone();
+        party.cx.read(|cx| {
+            let stage = window.read(cx).stage.as_ref().unwrap();
+            stage.read(cx).first_words().to_owned()
+        })
+    };
+    assert_eq!(stage(&mut party), "เธก");
+    party.sing("Moon");
+    party.sing("Thai");
+    assert_eq!(stage(&mut party), "เธก");
+}
+
+#[test]
+fn only_the_encoding_that_was_chosen_last_counts_and_other_changes_stay() {
+    let folder = Folder::new();
+    add_song_with_words(&folder, "Thai.kar", THREE_LETTERS);
+    folder.add_song("Moon", "", 60_000);
+    let mut party = Party::new(folder);
+    party.sing("Thai");
+    party.press(&command("i"));
+    // Back to the one in use, before the other one was read.
+    party.press("down down");
+    party.press_at_once(&["enter", "up", "up", "enter"]);
+    party.play(ms(100));
+    assert_eq!(party.first_words().as_deref(), Some("ม"));
+    assert_eq!(party.choices().unwrap()[0], "* อัตโนมัติ");
+
+    // While it is read, the key changes, and then another song comes.
+    party.press("down down");
+    party.press_at_once(&["enter", "escape", "up"]);
+    party.sing("Moon");
+    assert_eq!(party.first_words().as_deref(), Some("la Moon"));
+    party.sing("Thai");
+    assert_eq!(party.first_words().as_deref(), Some("เธก"));
+    party.press("up");
+    assert_eq!(party.value().as_deref(), Some("คีย์ +2"));
+}
+
+/// The words come while the song is on its way to the stage once more.
+#[test]
+fn a_song_that_opens_again_has_the_encoding_that_was_chosen_meanwhile() {
+    let folder = Folder::new();
+    add_song_with_words(&folder, "Thai.kar", THREE_LETTERS);
+    let mut party = Party::new(folder);
+    party.sing("Thai");
+    party.play(ms(990));
+    party.press(&command("i"));
+    party.press("down down");
+    party.press_at_once(&["enter", "escape", "escape", &command("enter")]);
+    party.wait_until(|party| party.position() == ms(0));
+    party.play(ms(100));
+    assert_eq!(party.first_words().as_deref(), Some("เธก"));
+}
+
+/// The times of an NCN song belong to its letters, so with three times as many it cannot be read.
+#[test]
+fn an_encoding_that_does_not_fit_leaves_the_song_as_it_is() {
+    let folder = Folder::new();
+    let song = midi(&[
+        (0, &[0x90, 60, 100]),
+        (60_000, &[0x80, 60, 0]),
+        (60_000, &[0xFF, 0x2F, 0]),
+    ]);
+    let numbers = (0..11).flat_map(|number: u16| number.to_le_bytes());
+    let times = numbers.chain([0xFF]).collect();
+    let words = "ดาว\r\n\r\n\r\n\r\nกกกกกกกกกก\r\n".as_bytes().to_vec();
+    for (kind, bytes) in [("mid", song), ("lyr", words), ("cur", times)] {
+        fs::write(folder.songs().join("1001").with_extension(kind), bytes).unwrap();
+    }
+    let mut party = Party::new(folder);
+    party.press("enter");
+    party.wait_for("ดาว");
+    party.press(&command("i"));
+    party.press("down down enter");
+    party.wait_until(Party::has_failed);
+    assert_eq!(party.first_words().as_deref(), Some("กกกกกกกกกก"));
+    assert_eq!(party.choices().unwrap()[0], "* อัตโนมัติ");
+    // Another choice, and the message is gone. This one is read again by the library.
+    party.press("up enter");
+    party.wait_until(|party| party.choices().unwrap()[1] == "* UTF-8");
+    assert!(!party.has_failed());
+    party.press("escape escape");
+    party.press(&command("o"));
+    let songs = party.folder.songs();
+    party
+        .cx
+        .platform()
+        .simulate_path_prompt_response(|_| Some(vec![songs]));
+    party.wait_until(|party| party.notice().is_some());
+    assert_eq!(party.titles(), ["ดาว"]);
+}
+
+#[test]
+fn the_page_of_a_song_is_drawn() {
+    let (mut party, mut screen) = drawn_party(band());
+    party.use_sound_font();
+    party.add_folder();
+    party.sing("Band");
+    party.press(&command("i"));
+    party.press("down");
+    let shown = picture(&mut party, &mut screen);
+    let part = |party: &mut Party, name| party.cx.debug_bounds(name).unwrap();
+    let rows = ["choice 0", "choice 1", "choice 2"].map(|name| part(&mut party, name));
+    assert_eq!(
+        rows.map(|row| shown.count(row, ACCENT) > 0),
+        [false, true, false]
+    );
+    // The first one has a heading and is in use. The last one has nothing but its name.
+    let has_muted = |row| shown.count(row, MUTED) > 0;
+    assert_eq!([rows[0], rows[2]].map(has_muted), [true, false]);
+    let words = part(&mut party, "words");
+    assert!(shown.count(words, TEXT) > 0 && shown.count(words, MUTED) > 0);
+    // Sizes come from the size of the text: the words are larger than the title above them.
+    let text_size = theme::text_size(size(px(960.), px(600.)));
+    let is_close = |a: Pixels, b: f32| assert!((a / text_size - b).abs() < 0.1, "{a} {b}");
+    is_close(words.size.height, 2. + 1.5 + 1.5 * 1.5);
+    is_close(rows[0].top() - words.bottom(), 0.5);
+    is_close(part(&mut party, "foot").size.height, 1.5 + 1.);
+    // Every choice of a usual song is in sight, above the foot.
+    let last = part(&mut party, "choice 6");
+    assert!(last.bottom() <= part(&mut party, "foot").top());
 }

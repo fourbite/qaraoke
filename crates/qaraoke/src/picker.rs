@@ -1,6 +1,6 @@
 //! The screen for finding a song, with the queue beside it.
 
-mod rows;
+pub(crate) mod rows;
 
 use std::{
     path::{Path, PathBuf},
@@ -19,7 +19,7 @@ use crate::{
     search_box::{Edited, SearchBox},
     theme, words,
 };
-use rows::{Look, Selection, narrow, row, wide};
+use rows::{Look, Selection, hint, narrow, row, wide};
 
 /// The part of the window that the queue takes.
 const QUEUE_WIDTH: f32 = 0.32;
@@ -107,7 +107,11 @@ impl Picker {
             HostEvent::Failed { trouble, title } => {
                 self.set_notice(words::failed(*trouble, title.as_deref()), true, cx);
             }
-            HostEvent::LibraryOpened | HostEvent::Started | HostEvent::Ended => {}
+            HostEvent::LibraryOpened
+            | HostEvent::Started
+            | HostEvent::Ended
+            | HostEvent::WordsChanged
+            | HostEvent::WordsNotRead => {}
         }
     }
 
@@ -687,15 +691,6 @@ fn clickable(
         .cursor_pointer()
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| act(this, cx)))
         .child(hint)
-}
-
-fn hint(key: &'static str, does: &'static str) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_none()
-        .gap_2()
-        .child(key)
-        .child(div().text_color(theme::muted()).child(does))
 }
 
 /// What the tests of the window look at.

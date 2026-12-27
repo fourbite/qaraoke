@@ -5,8 +5,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use qaraoke_engine::guess_melody;
 use qaraoke_library::{ReadError, SongDetails, SongReader};
-use qaraoke_song::{Encoding, MidiError, Part, Problem, Song, SongError, SongFiles, SongFinder};
+use qaraoke_song::{
+    Channel, Encoding, MidiError, Part, Problem, Song, SongError, SongFiles, SongFinder,
+};
 
 /// Reads `.kar` and NCN songs.
 #[derive(Default)]
@@ -41,9 +44,39 @@ impl SongReader for Reader {
 }
 
 /// Reads all of one song, to sing it.
-pub fn read_song(path: &Path, encoding: Option<&str>) -> Result<Song, SongError> {
-    SongFiles::find(path)?.read(encoding.and_then(encoding_named))
+pub fn read_song(path: &Path, encoding: Option<&str>) -> Result<(Song, Melody), SongError> {
+    let song = SongFiles::find(path)?.read(encoding.and_then(encoding_named))?;
+    let melody = Melody::find(&song);
+    Ok((song, melody))
 }
+
+/// The channels that can be the guide melody of a song.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Melody {
+    /// The one that fits the words. Many songs have none.
+    pub guess: Option<Channel>,
+    /// Every one with notes, except the drums.
+    pub channels: Vec<Channel>,
+}
+
+impl Melody {
+    fn find(song: &Song) -> Self {
+        let characters = song.lyrics.iter().flat_map(|line| line.characters());
+        let syllables: Vec<_> = characters.map(|character| character.start).collect();
+        let has_notes = |channel: &Channel| {
+            let mut events = song.music.events().iter();
+            events.any(|event| event.channel == *channel && event.message.is_note())
+        };
+        let channels = Channel::all().filter(|channel| *channel != Channel::DRUMS);
+        Self {
+            guess: guess_melody(&song.music, &syllables),
+            channels: channels.filter(has_notes).collect(),
+        }
+    }
+}
+
+/// Every encoding that the user can choose, as the settings of a song have it.
+pub const ENCODINGS: [&str; 2] = ["utf-8", "windows-874"];
 
 /// The encoding as the settings of a song have it. One that is not known is left to the guess.
 fn encoding_named(name: &str) -> Option<Encoding> {

@@ -1,4 +1,4 @@
-//! The window of the app: its two screens, and what each key does on them.
+//! The window of the app: its screens, and what each key does on them.
 
 use std::path::{Path, PathBuf};
 
@@ -8,11 +8,15 @@ use gpui::{
     WindowOptions, actions, div, prelude::*, px, size,
 };
 
+use qaraoke_engine::{Key, Speed};
+use qaraoke_library::SongSettings;
+
 use crate::{
     host::{Host, HostEvent},
     picker::{Picker, SongChosen},
     player::{OpenSpeaker, Place, Player, PlayerEvent},
     search_box::{Edited, Move, SearchBox, take_typing},
+    song_page::SongPage,
     stage::Stage,
     theme, words,
 };
@@ -41,9 +45,13 @@ const FULL_SCREEN: &str = if cfg!(target_os = "macos") {
     "f11"
 };
 
-/// The key contexts of the two screens.
+/// The key contexts of the screens.
 const PICKER: &str = "Picker";
 const STAGE: &str = "Stage";
+const SONG: &str = "Song";
+
+/// Percent for one press of the keys for the speed.
+const SPEED_STEP: i8 = 5;
 
 actions!(
     qaraoke,
@@ -64,6 +72,18 @@ actions!(
         LeaveStage,
         TogglePause,
         Play,
+        KeyUp,
+        KeyDown,
+        Back,
+        Forward,
+        Slower,
+        Faster,
+        ToggleGuide,
+        OpenSongPage,
+        LeaveSongPage,
+        SelectPreviousChoice,
+        SelectNextChoice,
+        UseChoice,
         CursorLeft,
         CursorRight,
         CursorStart,
@@ -106,6 +126,21 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", LeaveStage, Some(STAGE)),
         KeyBinding::new("space", TogglePause, Some(STAGE)),
         KeyBinding::new("enter", Play, Some(STAGE)),
+        KeyBinding::new("up", KeyUp, Some(STAGE)),
+        KeyBinding::new("down", KeyDown, Some(STAGE)),
+        KeyBinding::new("left", Back, Some(STAGE)),
+        KeyBinding::new("right", Forward, Some(STAGE)),
+        KeyBinding::new("shift-left", Slower, Some(STAGE)),
+        KeyBinding::new("shift-right", Faster, Some(STAGE)),
+        KeyBinding::new("tab", ToggleGuide, Some(STAGE)),
+        KeyBinding::new(command!("i"), OpenSongPage, Some(STAGE)),
+        KeyBinding::new("up", SelectPreviousChoice, Some(SONG)),
+        KeyBinding::new("down", SelectNextChoice, Some(SONG)),
+        KeyBinding::new("enter", UseChoice, Some(SONG)),
+        KeyBinding::new("space", TogglePause, Some(SONG)),
+        KeyBinding::new("tab", ToggleGuide, Some(SONG)),
+        KeyBinding::new("escape", LeaveSongPage, Some(SONG)),
+        KeyBinding::new(command!("i"), LeaveSongPage, Some(SONG)),
         KeyBinding::new(FULL_SCREEN, ToggleFullScreen, None),
         KeyBinding::new(command!("enter"), SingNow, on),
         KeyBinding::new(command!("up"), MoveUp, on),
@@ -149,6 +184,8 @@ pub struct MainWindow {
     player: Entity<Player>,
     /// The stage of the song that is on, or of the next one while it opens.
     stage: Option<Entity<Stage>>,
+    /// Made again each time it opens, and gone with its song.
+    song_page: Option<Entity<SongPage>>,
     screen: Screen,
     /// Somebody chose a song and did not type since, so its stage opens when it starts.
     awaits_stage: bool,
@@ -206,6 +243,7 @@ impl MainWindow {
             picker,
             player,
             stage: None,
+            song_page: None,
             screen: Screen::Picker,
             awaits_stage: false,
             _subscriptions: subscriptions,
@@ -239,30 +277,41 @@ impl MainWindow {
                     self.leave_stage(cx);
                 }
             }
-            HostEvent::SongsChanged | HostEvent::News(_) => {}
+            HostEvent::WordsChanged => self.set_stage(cx),
+            HostEvent::SongsChanged | HostEvent::News(_) | HostEvent::WordsNotRead => {}
         }
         self.awaits_stage &= self.host.read(cx).opening_title().is_some();
     }
 
     /// Somebody who looks for a song keeps the picker when the next one starts.
     fn open_stage(&mut self, cx: &mut Context<Self>) {
-        let Some(song) = self.player.read(cx).song().cloned() else {
-            return;
-        };
-        let player = self.player.clone();
-        let place = move |cx: &mut App| player.update(cx, |player, _| player.place());
-        self.stage = Some(cx.new(|_| Stage::new(song.title, song.artist, song.lyrics, place)));
+        self.set_stage(cx);
+        self.song_page = None;
         if std::mem::take(&mut self.awaits_stage) {
             // What is typed next is a new search.
             self.search.update(cx, SearchBox::select_all);
             self.show(Screen::Stage, cx);
         }
+    }
+
+    /// Makes the stage for the song that is on.
+    fn set_stage(&mut self, cx: &mut Context<Self>) {
+        let Some(song) = self.player.read(cx).song().cloned() else {
+            return;
+        };
+        let player = self.player.clone();
+        let place = move |cx: &mut App| player.update(cx, |player, _| player.place());
+        self.stage = Some(cx.new(|_| {
+            Stage::new(song.title, song.artist, song.lyrics, place)
+                .with_hint(words::SONG_SETTINGS_KEY, words::SONG_SETTINGS)
+        }));
         cx.notify();
     }
 
     /// The song is over. The stage waits for the next one when that is on its way, and has only its
     /// title until then.
     fn leave_stage(&mut self, cx: &mut Context<Self>) {
+        self.song_page = None;
         let next = self.host.read(cx).opening_title();
         self.stage = next.map(|title| {
             let title = words::opening(&title);
@@ -276,6 +325,7 @@ impl MainWindow {
 
     fn show(&mut self, screen: Screen, cx: &mut Context<Self>) {
         self.screen = screen;
+        self.song_page = None;
         cx.notify();
     }
 
@@ -351,15 +401,119 @@ impl MainWindow {
         on::<Paste>(screen, cx, edits(SearchBox::paste))
     }
 
+    /// Changes the song that is on, and says what it has now.
+    fn change_song(
+        &mut self,
+        change: impl FnOnce(&mut SongSettings),
+        say: impl FnOnce(&SongSettings) -> String,
+        cx: &mut Context<Self>,
+    ) {
+        let changed = self
+            .host
+            .update(cx, |host, cx| host.change_song(change, cx));
+        if let Some(settings) = changed {
+            self.show_value(say(&settings), cx);
+        }
+    }
+
+    fn show_value(&self, value: String, cx: &mut Context<Self>) {
+        if let Some(stage) = &self.stage {
+            stage.update(cx, |stage, cx| stage.show_value(value, cx));
+        }
+    }
+
+    fn change_key(&mut self, by: i8, cx: &mut Context<Self>) {
+        let change = |song: &mut SongSettings| {
+            let key = Key::new(song.key).semitones();
+            song.key = Key::new(key + by).semitones();
+        };
+        self.change_song(change, |song| words::key(song.key), cx);
+    }
+
+    fn change_speed(&mut self, by: i8, cx: &mut Context<Self>) {
+        let change = |song: &mut SongSettings| {
+            let speed = Speed::new(song.speed).percent();
+            song.speed = Speed::new(speed.saturating_add_signed(by)).percent();
+        };
+        self.change_song(change, |song| words::speed(song.speed), cx);
+    }
+
+    fn toggle_guide(&mut self, cx: &mut Context<Self>) {
+        let settings = self.host.read(cx).song_settings();
+        let song = self.player.read(cx).song();
+        let Some((song, settings)) = song.zip(settings) else {
+            return;
+        };
+        if song.guide_channel(&settings).is_none() {
+            return self.show_value(words::no_guide(), cx);
+        }
+        let change = |song: &mut SongSettings| song.has_guide_melody = !song.has_guide_melody;
+        self.change_song(change, |song| words::guide(song.has_guide_melody), cx);
+    }
+
+    fn go(&mut self, go: fn(&mut Player, &mut Context<Player>), cx: &mut Context<Self>) {
+        let place = self.player.update(cx, |player, cx| {
+            go(player, cx);
+            let song = player.song().map(|song| (song.length, song.is_playing));
+            song.map(|(length, is_playing)| {
+                words::place(player.place().position, length, is_playing)
+            })
+        });
+        if let Some(place) = place {
+            self.show_value(place, cx);
+        }
+    }
+
+    fn open_song_page(&mut self, cx: &mut Context<Self>) {
+        if self.host.read(cx).song_settings().is_some() {
+            let (host, player) = (self.host.clone(), self.player.clone());
+            self.song_page = Some(cx.new(|cx| SongPage::new(host, player, cx)));
+            cx.notify();
+        }
+    }
+
+    /// Does something on the page of the song, if it is open.
+    fn on_page(
+        &mut self,
+        act: impl FnOnce(&mut SongPage, &mut Context<SongPage>),
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(page) = &self.song_page {
+            page.update(cx, act);
+        }
+    }
+
+    fn song_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        let moves = |by| {
+            move |this: &mut Self, cx: &mut Context<Self>| {
+                this.on_page(|page, cx| page.move_selection(by, cx), cx);
+            }
+        };
+        let screen = on::<SelectPreviousChoice>(screen, cx, moves(-1));
+        let screen = on::<SelectNextChoice>(screen, cx, moves(1));
+        let screen = on::<UseChoice>(screen, cx, |this, cx| this.on_page(SongPage::choose, cx));
+        let screen = on::<ToggleGuide>(screen, cx, Self::toggle_guide);
+        let screen = on::<TogglePause>(screen, cx, Self::toggle_pause);
+        on::<LeaveSongPage>(screen, cx, |this, cx| this.show(Screen::Stage, cx))
+    }
+
+    fn toggle_pause(&mut self, cx: &mut Context<Self>) {
+        self.player.update(cx, Player::toggle_pause);
+    }
+
     fn stage_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
-        screen
-            .on_action(cx.listener(|this, _: &LeaveStage, _, cx| this.show(Screen::Picker, cx)))
-            .on_action(cx.listener(|this, _: &TogglePause, _, cx| {
-                this.player.update(cx, Player::toggle_pause);
-            }))
-            .on_action(cx.listener(|this, _: &Play, _, cx| {
-                this.player.update(cx, Player::play);
-            }))
+        let play = |this: &mut Self, cx: &mut Context<Self>| this.player.update(cx, Player::play);
+        let screen = on::<LeaveStage>(screen, cx, |this, cx| this.show(Screen::Picker, cx));
+        let screen = on::<TogglePause>(screen, cx, Self::toggle_pause);
+        let screen = on::<Play>(screen, cx, play);
+        let screen = on::<KeyUp>(screen, cx, |this, cx| this.change_key(1, cx));
+        let screen = on::<KeyDown>(screen, cx, |this, cx| this.change_key(-1, cx));
+        let screen = on::<Back>(screen, cx, |this, cx| this.go(Player::go_back, cx));
+        let screen = on::<Forward>(screen, cx, |this, cx| this.go(Player::go_forward, cx));
+        let screen = on::<Slower>(screen, cx, |this, cx| this.change_speed(-SPEED_STEP, cx));
+        let screen = on::<Faster>(screen, cx, |this, cx| this.change_speed(SPEED_STEP, cx));
+        let screen = on::<ToggleGuide>(screen, cx, Self::toggle_guide);
+        on::<OpenSongPage>(screen, cx, Self::open_song_page)
     }
 }
 
@@ -397,8 +551,12 @@ pub fn open<V: Render>(
 impl Render for MainWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let screen = div().size_full();
-        let screen = match (self.screen, &self.stage) {
-            (Screen::Stage, Some(stage)) => self
+        let screen = match (self.screen, &self.stage, &self.song_page) {
+            (Screen::Stage, Some(_), Some(page)) => self
+                .song_keys(screen.key_context(SONG), cx)
+                .child(page.clone())
+                .child(take_typing(&self.search)),
+            (Screen::Stage, Some(stage), None) => self
                 .stage_keys(screen.key_context(STAGE), cx)
                 .child(stage.clone())
                 .child(take_typing(&self.search)),

@@ -9,12 +9,12 @@ mod tests;
 use std::time::Duration;
 
 use gpui::{
-    App, Bounds, Context, DecorationRun, Hsla, LineLayout, Pixels, Render, Rgba, TextAlign, Window,
-    canvas, div, fill, point, prelude::*, relative, size, transparent_black,
+    App, Bounds, Context, DecorationRun, Div, Hsla, LineLayout, Pixels, Render, Rgba, Task,
+    TextAlign, Window, canvas, div, fill, point, prelude::*, relative, size, transparent_black,
 };
 use qaraoke_song::LyricLine;
 
-use crate::{player::Place, theme};
+use crate::{picker::rows::hint, player::Place, theme};
 use layout::{Layout, PlacedRow};
 use timing::moment;
 
@@ -24,12 +24,22 @@ const DOT: f32 = 0.25;
 /// How long the title and the artist show.
 const TITLE_TIME: Duration = Duration::from_secs(5);
 
+/// How long a new value shows, for example of the key.
+const VALUE_TIME: Duration = Duration::from_secs(2);
+
+/// The size of a new value, for one unit of the text around the lyrics.
+const VALUE_SIZE: f32 = 1.5;
+
 pub struct Stage {
     title: String,
     artist: Option<String>,
     lyrics: Vec<LyricLine>,
     place: Box<dyn Fn(&mut App) -> Place>,
     layout: Option<Layout>,
+    /// The key for more, which shows together with the title.
+    hint: Option<(&'static str, &'static str)>,
+    value: Option<String>,
+    hiding_value: Option<Task<()>>,
 }
 
 impl Stage {
@@ -47,7 +57,28 @@ impl Stage {
             lyrics,
             place: Box::new(place),
             layout: None,
+            hint: None,
+            value: None,
+            hiding_value: None,
         }
+    }
+
+    pub fn with_hint(mut self, key: &'static str, does: &'static str) -> Self {
+        self.hint = Some((key, does));
+        self
+    }
+
+    /// Shows a new value for a moment, in the place of the title.
+    pub fn show_value(&mut self, value: String, cx: &mut Context<Self>) {
+        self.value = Some(value);
+        self.hiding_value = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(VALUE_TIME).await;
+            let _ = this.update(cx, |this, cx| {
+                this.value = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 }
 
@@ -81,10 +112,12 @@ impl Render for Stage {
         });
 
         let screen = div().size_full().relative().bg(theme::background());
-        let screen = screen.when(position < TITLE_TIME, |screen| {
-            screen.child(self.render_title(theme::text_size(viewport)))
-        });
-        screen.child(
+        let text_size = theme::text_size(viewport);
+        let top = match &self.value {
+            Some(value) => Some(at_the_top(text_size * VALUE_SIZE).child(value.clone())),
+            None => (position < TITLE_TIME).then(|| self.render_title(text_size)),
+        };
+        screen.children(top).child(
             canvas(
                 |_, _, _| (),
                 move |bounds, _, window, cx| {
@@ -104,24 +137,40 @@ impl Render for Stage {
 }
 
 impl Stage {
-    /// At the top, where no lyrics are.
-    fn render_title(&self, text_size: Pixels) -> impl IntoElement + use<> {
+    fn render_title(&self, text_size: Pixels) -> Div {
         let artist = self.artist.clone();
-        div()
-            .absolute()
-            .top_0()
-            .w_full()
-            .p(text_size)
-            .text_center()
-            .font_family(theme::FONT)
-            .text_size(text_size)
-            .line_height(relative(theme::LINE_HEIGHT))
-            .text_color(theme::text())
+        let hint = self.hint.map(|(key, does)| hint(key, does));
+        at_the_top(text_size)
             .child(div().truncate().child(self.title.clone()))
             .children(
                 artist.map(|artist| div().truncate().text_color(theme::muted()).child(artist)),
             )
+            .children(hint.map(|hint| div().flex().justify_center().child(hint)))
     }
+
+    #[cfg(test)]
+    pub fn first_words(&self) -> &str {
+        self.lyrics[0].text()
+    }
+
+    #[cfg(test)]
+    pub fn value(&self) -> Option<&str> {
+        self.value.as_deref()
+    }
+}
+
+/// Where no lyrics are.
+fn at_the_top(text_size: Pixels) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .w_full()
+        .p(text_size)
+        .text_center()
+        .font_family(theme::FONT)
+        .text_size(text_size)
+        .line_height(relative(theme::LINE_HEIGHT))
+        .text_color(theme::text())
 }
 
 /// Draws a line from its one shape, with the first `sung_bytes` in the sung colour.

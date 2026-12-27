@@ -39,6 +39,9 @@ pub(crate) struct Report {
     pub jumps: u64,
     /// How many songs were loaded, so that nobody takes the place in one song for that in the next.
     pub loads: u64,
+    /// How many commands took the song to another place, so that nobody takes the place from before
+    /// one for the place after it.
+    pub moves: u64,
     pub state: State,
 }
 
@@ -67,6 +70,7 @@ impl Report {
             self.before.speed.percent().into(),
             self.jumps,
             self.loads,
+            self.moves,
             self.state as u64,
         ]
     }
@@ -82,12 +86,13 @@ impl Report {
             before: stretch(3),
             jumps: words[6],
             loads: words[7],
-            state: [State::Paused, State::Playing, State::Ended][words[8] as usize],
+            moves: words[8],
+            state: [State::Paused, State::Playing, State::Ended][words[9] as usize],
         }
     }
 }
 
-const WORDS: usize = 9;
+const WORDS: usize = 10;
 
 /// The latest report, for one writer and one reader. Neither ever waits for the other.
 #[derive(Default)]
@@ -178,6 +183,7 @@ mod tests {
             before: stretch(0, 0, 100),
             jumps: 1,
             loads: 1,
+            moves: 1,
             state: State::Playing,
         }
     }
@@ -249,6 +255,7 @@ mod tests {
             before: stretch(n, n, 100),
             jumps: n,
             loads: n,
+            moves: n,
             state: State::Playing,
         };
         writer.write(same(1));
@@ -273,6 +280,7 @@ mod tests {
                 before: stretch(3, 4, 150),
                 jumps: 6,
                 loads: 7,
+                moves: 9,
                 state,
             };
             assert_eq!(Report::from_words(report.to_words()), report);

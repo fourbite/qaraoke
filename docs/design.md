@@ -69,14 +69,28 @@ Cmd + E shows the files that were skipped, each with its reason, in the place of
 
 The current line sits in the middle and the next line below it in `muted`. The next one moves up a
 second before it is sung, or halfway through a shorter gap. Title and artist show for the first 5
-seconds.
+seconds, with the key for the page of the song.
 
 Three dots above the line count the singer in, and one goes out each second. They show before the
 first word and after 5 seconds or more without words. The line then moves up together with them.
 
 ![The stage in the first seconds of a song](images/stage.png)
 
-A change of key or speed shows for 2 seconds at the top, for example `คีย์ +2`.
+A new key, speed or place in the song, and the guide melody going on or off, show for 2 seconds at the
+top, in the place of the title: `คีย์ +2`, `ความเร็ว 95%`, `0:12 / 3:20`, `เสียงนำ ปิด`.
+
+![A new key over the lyrics](images/key.png)
+
+### Page of the song
+
+Cmd + I on the stage opens a list of what is seldom changed: the text encoding, and the channel of the
+guide melody. It takes the place of the stage, like the picker, so it never covers the lyrics, and the
+song goes on. The first words of the song at the top show at once whether the encoding is right. It
+closes with its song.
+
+An encoding that does not fit the song changes nothing, and the page says so.
+
+![The page of a song](images/song-page.png)
 
 ### Break
 
@@ -118,7 +132,8 @@ Ctrl takes the place of Cmd.
 | Enter | Add to the queue, or sing now when nobody sings or waits. In the queue: sing now | Start or go on |
 | Cmd + Enter | Sing now | |
 | Space | A space in the search | Pause, go on |
-| Tab | Between songs and queue | Guide melody on, off |
+| Tab | Between songs and queue | Guide melody on, off, also on the page of the song |
+| Cmd + I | | Page of the song, and back |
 | Cmd + Right | Next song, or the first of the queue when nobody sings | Next song |
 | Cmd + Up, Down | In the queue: move the song | |
 | Cmd + Backspace | In the queue: remove the song | |
@@ -142,3 +157,5 @@ a key has its name on the system.
 | Output lost | `ลำโพงหลุดการเชื่อมต่อ กด Cmd+Right เพื่อร้องเพลงนี้อีกครั้ง` |
 | No output | `เปิดลำโพงไม่ได้ ตรวจการเชื่อมต่อแล้วกด Cmd+Right` |
 | Bad song | `Moon: เปิดเพลงนี้ไม่ได้ ไฟล์เนื้อเพลงไม่ครบ` |
+| No guide melody found | `ไม่พบเสียงนำ กด Cmd+I เพื่อเลือกเอง` |
+| Wrong encoding | `อ่านเนื้อเพลงแบบนี้ไม่ได้ ใช้แบบเดิมต่อ` |

@@ -1,11 +1,10 @@
-//! What the lists of the picker have in common: a selection that is always in sight, and their rows.
+//! What the lists of the app have in common: a selection that is always in sight, and their rows.
 
 use gpui::{
     AnyElement, ClickEvent, Context, Div, Pixels, Rgba, ScrollStrategy, Stateful,
     UniformListScrollHandle, div, prelude::*, relative, uniform_list,
 };
 
-use super::Picker;
 use crate::theme;
 
 /// The selected place of a list.
@@ -45,12 +44,12 @@ impl Selection {
     }
 
     /// The list on the screen. Only the rows in sight are made, however long it is.
-    pub fn render(
+    pub fn render<V: 'static>(
         &self,
         name: &'static str,
         length: usize,
-        cx: &Context<Picker>,
-        row: impl Fn(&Picker, usize, &Context<Picker>) -> Stateful<Div> + 'static,
+        cx: &Context<V>,
+        row: impl Fn(&V, usize, &Context<V>) -> Stateful<Div> + 'static,
     ) -> AnyElement {
         let rows = cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
             range
@@ -97,13 +96,13 @@ impl Look {
 }
 
 /// An empty row. One click selects it, and the second one of a double click does more.
-pub fn row(
+pub fn row<V: 'static>(
     place: usize,
     look: Look,
     text_size: Pixels,
-    cx: &Context<Picker>,
-    click: impl Fn(&mut Picker, usize, &mut Context<Picker>) + 'static,
-    double_click: impl Fn(&mut Picker, &mut Context<Picker>) + 'static,
+    cx: &Context<V>,
+    click: impl Fn(&mut V, usize, &mut Context<V>) + 'static,
+    double_click: impl Fn(&mut V, &mut Context<V>) + 'static,
 ) -> Stateful<Div> {
     div()
         .id(place)
@@ -114,7 +113,7 @@ pub fn row(
         .py(text_size / 4.)
         .when(look == Look::Selected, |row| row.bg(theme::accent()))
         .when(look == Look::Marked, |row| row.bg(theme::surface()))
-        .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+        .on_click(cx.listener(move |this: &mut V, event: &ClickEvent, _, cx| {
             // The rows can move between two clicks. The second one is for the row that the first one
             // selected, which may be somewhere else by now.
             if event.click_count() == 2 {
@@ -143,4 +142,14 @@ pub fn narrow(text: String, part: f32, color: Rgba) -> Div {
         .truncate()
         .text_color(color)
         .child(text)
+}
+
+/// A key and what it does.
+pub fn hint(key: &'static str, does: &'static str) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_none()
+        .gap_2()
+        .child(key)
+        .child(div().text_color(theme::muted()).child(does))
 }
