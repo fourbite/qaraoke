@@ -48,6 +48,8 @@ pub enum PlayerEvent {
     SoundFontRefused,
     /// There is a speaker, which may be another one than before.
     SpeakerOpened,
+    /// The speaker is gone. A song that is on waits for the next one.
+    SpeakerLost,
     /// A song has started. It is the one that [`Player::song`] gives.
     Started,
     /// The song is over, or was ended by the user.
@@ -321,6 +323,7 @@ impl Player {
 
     /// The song waits at its place for the next speaker.
     fn lose_speaker(&mut self, cx: &mut Context<Self>) {
+        cx.emit(PlayerEvent::SpeakerLost);
         if !self.needs_speaker() {
             return self.open_speaker(cx);
         }

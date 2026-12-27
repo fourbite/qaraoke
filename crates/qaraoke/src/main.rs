@@ -7,6 +7,7 @@ use std::{
 
 use gpui::{AppContext, QuitMode};
 use qaraoke::{
+    log,
     main_window::{self, MainWindow, Start},
     speakers::SystemSpeakers,
     system::System,
@@ -15,7 +16,11 @@ use qaraoke::{
 const USAGE: &str = "usage: qaraoke [--sound-font FILE]";
 
 fn main() -> Result<(), &'static str> {
-    run(start(env::args_os())?);
+    let start = start(env::args_os())?;
+    if let Some(folder) = log_folder() {
+        log::start(&folder);
+    }
+    run(start);
     Ok(())
 }
 
@@ -42,6 +47,8 @@ fn run(start: Start) {
             // Without its window the app would run on with nothing to see or close.
             cx.spawn(async move |_| window.await.expect("the main window opens"))
                 .detach();
+            // This runs after the library is saved, so a crash on the way there is noticed too.
+            cx.on_app_quit(|_| async { log::end() }).detach();
             cx.activate(true);
         });
 }
@@ -79,6 +86,17 @@ fn data_folder() -> Option<PathBuf> {
     folder
         .as_deref()
         .map(|folder: &Path| folder.join("Qaraoke"))
+}
+
+/// The place that the system has for logs.
+fn log_folder() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        Some(env::home_dir()?.join("Library/Logs/Qaraoke"))
+    } else if cfg!(windows) {
+        Some(data_folder()?.join("logs"))
+    } else {
+        Some(env::home_dir()?.join(".local/state/Qaraoke"))
+    }
 }
 
 #[cfg(test)]
@@ -125,6 +143,20 @@ mod tests {
                 .data_folder,
             folder
         );
+    }
+
+    #[test]
+    fn keeps_the_log_where_the_system_has_logs() {
+        let folder = log_folder().unwrap();
+        let end = if cfg!(target_os = "macos") {
+            "Library/Logs/Qaraoke"
+        } else if cfg!(windows) {
+            "Qaraoke/logs"
+        } else {
+            ".local/state/Qaraoke"
+        };
+        assert!(folder.is_absolute());
+        assert!(folder.ends_with(end), "{}", folder.display());
     }
 
     #[test]

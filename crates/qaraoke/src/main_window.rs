@@ -18,6 +18,7 @@ use qaraoke_library::SongSettings;
 use crate::{
     countdown::Countdown,
     host::{Host, HostEvent},
+    log::Event,
     picker::{Picker, SongChosen},
     player::{Place, Player, PlayerEvent, Trouble},
     search_box::{Edited, Move, SearchBox, take_typing},
@@ -267,7 +268,14 @@ impl MainWindow {
                 PlayerEvent::SoundFontOpened(path) if Some(path) != not_kept.as_ref() => {
                     this.keep_sound_font(path, cx);
                 }
-                PlayerEvent::SpeakerOpened => this.name_speaker(cx),
+                PlayerEvent::SpeakerOpened => {
+                    (this.system.log)(Event::SpeakerOpened);
+                    this.name_speaker(cx);
+                }
+                // The host tells the other troubles. This one ends no song.
+                PlayerEvent::SpeakerLost => {
+                    (this.system.log)(Event::Trouble(Trouble::OutputLost));
+                }
                 _ => {}
             }),
             cx.subscribe(&host, move |this, _, event, cx| {
@@ -358,7 +366,20 @@ impl MainWindow {
         }
     }
 
+    fn log(&self, event: &HostEvent, cx: &App) {
+        let event = match event {
+            HostEvent::LibraryNotOpened => self.host.read(cx).library_trouble().map(Event::from),
+            HostEvent::Failed { trouble, .. } => Some(Event::Trouble(*trouble)),
+            HostEvent::News(news) => Event::of_news(news),
+            _ => None,
+        };
+        if let Some(event) = event {
+            (self.system.log)(event);
+        }
+    }
+
     fn on_host(&mut self, event: &HostEvent, cx: &mut Context<Self>) {
+        self.log(event, cx);
         match event {
             HostEvent::LibraryOpened => {
                 if self.host.read(cx).setting(COUNTDOWN) == Some(OFF) {
@@ -377,7 +398,10 @@ impl MainWindow {
                 }
             }
             HostEvent::WordsChanged => self.set_stage(cx),
-            HostEvent::SongsChanged | HostEvent::News(_) | HostEvent::WordsNotRead => {}
+            HostEvent::LibraryNotOpened
+            | HostEvent::SongsChanged
+            | HostEvent::News(_)
+            | HostEvent::WordsNotRead => {}
         }
         self.awaits_stage &= self.host.read(cx).opening_title().is_some();
     }

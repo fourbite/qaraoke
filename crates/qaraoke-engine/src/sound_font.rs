@@ -4,12 +4,11 @@ use std::{
     fmt,
     fs::File,
     io::{self, BufReader, Read},
-    panic::{AssertUnwindSafe, catch_unwind},
     path::Path,
     sync::Arc,
 };
 
-use qaraoke_song::{Channel, Message};
+use qaraoke_song::{Catcher, Channel, Message, catch};
 use rustysynth::{
     InstrumentRegion, LoopMode, PresetRegion, Synthesizer, SynthesizerError, SynthesizerSettings,
 };
@@ -29,11 +28,11 @@ impl SoundFont {
 
     pub fn read(mut reader: impl Read) -> Result<Self, SoundFontError> {
         // The reader of RustySynth panics on some broken files. Nothing of it is used after that.
-        let read = AssertUnwindSafe(|| rustysynth::SoundFont::new(&mut reader));
-        match catch_unwind(read) {
-            Ok(Ok(font)) => Ok(Self(Arc::new(font))),
-            Ok(Err(error)) => Err(SoundFontError::Broken(error.to_string())),
-            Err(_) => Err(SoundFontError::Broken("it cannot be read".into())),
+        let read = || rustysynth::SoundFont::new(&mut reader);
+        match catch(Catcher::Background, read) {
+            Some(Ok(font)) => Ok(Self(Arc::new(font))),
+            Some(Err(error)) => Err(SoundFontError::Broken(error.to_string())),
+            None => Err(SoundFontError::Broken("it cannot be read".into())),
         }
     }
 

@@ -105,6 +105,7 @@ struct Room {
     opened: usize,
     /// How many speakers were let go.
     closed: usize,
+    logged: Vec<Event>,
 }
 
 impl Default for Room {
@@ -119,6 +120,7 @@ impl Default for Room {
             is_unplugged: false,
             opened: 0,
             closed: 0,
+            logged: Vec::new(),
         }
     }
 }
@@ -137,7 +139,7 @@ impl Drop for DisplayHold {
 }
 
 fn system(room: &Arc<Mutex<Room>>) -> System {
-    let (clock, display) = (room.clone(), room.clone());
+    let (clock, display, log) = (room.clone(), room.clone(), room.clone());
     System {
         clock: Rc::new(move || clock.lock().unwrap().time.clone()),
         reduces_motion: || true,
@@ -145,6 +147,7 @@ fn system(room: &Arc<Mutex<Room>>) -> System {
             display.lock().unwrap().display_holds += 1;
             Box::new(DisplayHold(display.clone()))
         }),
+        log: Rc::new(move |event| log.lock().unwrap().logged.push(event)),
     }
 }
 
@@ -301,6 +304,10 @@ impl Party {
     fn picker<T>(&mut self, read: impl FnOnce(&Picker) -> T) -> T {
         let window = self.window.clone();
         self.cx.read(|cx| read(window.read(cx).picker.read(cx)))
+    }
+
+    fn logged(&self) -> Vec<Event> {
+        self.room.lock().unwrap().logged.clone()
     }
 
     fn has_library(&mut self) -> bool {
@@ -776,6 +783,8 @@ fn without_a_speaker_a_chosen_song_waits_for_the_next_try() {
     let text = words::trouble(Trouble::NoOutput);
     party.wait_until(|party| party.notice().as_ref() == Some(&text));
     assert_eq!(party.queue(), ["Moon"]);
+    let [lost, not_opened] = [Trouble::OutputLost, Trouble::NoOutput].map(Event::Trouble);
+    assert_eq!(party.logged(), [Event::SpeakerOpened, lost, not_opened]);
 
     // The key that the sentence names.
     party.room.lock().unwrap().is_unplugged = false;
@@ -923,6 +932,7 @@ fn a_second_window_says_that_the_first_has_the_library() {
     let mut second = Party::open(data, None, Arc::default());
     let text = words::library_trouble(&error);
     second.wait_until(|party| party.foot().said.as_deref() == Some(text));
+    assert_eq!(second.logged(), [Event::LibraryInUse]);
     second.press("enter");
     assert_eq!(second.song_on(), None);
     // It is still the reason after a letter.
@@ -1511,6 +1521,7 @@ fn a_damaged_library_is_told_as_trouble() {
     let text = words::news(&News::DatabaseReplaced(PathBuf::new()));
     assert_eq!(party.notice(), Some(text));
     assert!(party.foot().is_trouble);
+    assert_eq!(party.logged(), [Event::LibraryReplaced]);
 }
 
 #[test]

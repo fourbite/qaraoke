@@ -49,6 +49,8 @@ struct Opening {
 
 pub enum HostEvent {
     LibraryOpened,
+    /// [`Host::library_trouble`] says why.
+    LibraryNotOpened,
     /// Songs came, went or changed.
     SongsChanged,
     News(News),
@@ -119,6 +121,8 @@ impl Host {
             library.scan();
             cx.emit(HostEvent::LibraryOpened);
             cx.emit(HostEvent::SongsChanged);
+        } else {
+            cx.emit(HostEvent::LibraryNotOpened);
         }
         self.library = Some(library);
         self.restore_sound(cx);
@@ -444,7 +448,9 @@ impl Host {
 
     fn on_player(&mut self, event: &PlayerEvent, cx: &mut Context<Self>) {
         match event {
-            PlayerEvent::SoundFontOpened(_) | PlayerEvent::SoundFontRefused => {}
+            PlayerEvent::SoundFontOpened(_)
+            | PlayerEvent::SoundFontRefused
+            | PlayerEvent::SpeakerLost => {}
             PlayerEvent::SpeakerOpened => self.restore_lyric_delay(cx),
             PlayerEvent::Started => self.started(cx),
             PlayerEvent::Ended => {

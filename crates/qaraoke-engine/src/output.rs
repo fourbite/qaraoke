@@ -2,7 +2,6 @@
 
 use std::{
     fmt,
-    panic::{AssertUnwindSafe, catch_unwind},
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -14,6 +13,7 @@ use cpal::{
     Device, ErrorKind, Stream, StreamConfig, StreamInstant,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
+use qaraoke_song::{Catcher, catch};
 use rustysynth::SynthesizerError;
 
 use crate::{
@@ -163,8 +163,8 @@ fn build_stream(
 /// Our code does not panic, and notes that make the synthesizer panic are left out. If one is missed,
 /// the party goes on: silence, and the interface can open the output again.
 fn fill(samples: &mut [f32], is_lost: &AtomicBool, render: impl FnOnce(&mut [f32])) {
-    let render = AssertUnwindSafe(|| render(samples));
-    if is_lost.load(Ordering::Relaxed) || catch_unwind(render).is_err() {
+    let render = || render(samples);
+    if is_lost.load(Ordering::Relaxed) || catch(Catcher::AudioCallback, render).is_none() {
         is_lost.store(true, Ordering::Relaxed);
         samples.fill(0.0);
     }

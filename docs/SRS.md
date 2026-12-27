@@ -101,7 +101,7 @@ people who want to mix: other players already serve musicians well.
 | Id | Requirement |
 |---|---|
 | D-1 | A log on the computer says which version ran on which system, what went wrong and when. It never grows past 5 MB; the oldest part goes first |
-| D-2 | When our code panics, a problem file keeps the version, the system, the place in the code and a short problem code such as `QK-7F3A`. The same place in the same version gives the same code |
+| D-2 | When the app panics and does not recover, a problem file keeps the version, the system, the place in the code and a short problem code such as `QK-7F3A`. The same place in the same version gives the same code |
 | D-3 | The next start notices that the last run did not end normally, also when the system, the graphics driver or a power cut ended it, and writes that in the log |
 | D-4 | The log and the problem files never hold a song title, an artist, lyrics, a singer's name, or the name of a file or folder. A song is written as its number in the library |
 | D-5 | When the log cannot be written, singing goes on |
