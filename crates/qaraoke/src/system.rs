@@ -150,6 +150,20 @@ mod native {
 mod tests {
     use super::*;
 
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn the_name_of_the_system_has_its_version() {
+        let name = name();
+        let version = name.strip_prefix(std::env::consts::OS);
+        let version = version.and_then(|name| name.strip_suffix(std::env::consts::ARCH));
+        // Every system that the app runs on has a version of at least 10.
+        let numbers = version.unwrap().split(|c: char| !c.is_ascii_digit());
+        let first = numbers
+            .filter_map(|number| number.parse::<u32>().ok())
+            .next();
+        assert!(first >= Some(10), "{name}");
+    }
+
     /// Whether the system says that this process keeps the display on.
     #[cfg(target_os = "macos")]
     fn is_display_kept_on() -> bool {

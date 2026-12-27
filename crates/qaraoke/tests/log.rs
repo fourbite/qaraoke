@@ -5,9 +5,13 @@ use std::{
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
+    time::{Duration, Instant},
 };
 
-use qaraoke::{log, reader::read_song};
+use qaraoke::{
+    log::{self, Event},
+    reader::read_song,
+};
 use qaraoke_song::{Catcher, catch};
 
 #[path = "../../qaraoke-engine/tests/common/mod.rs"]
@@ -121,7 +125,24 @@ fn waits_to_be_killed() {
 #[ignore = "a second process for the other tests"]
 fn starts_and_closes() {
     start(&folder_of_the_test());
+    log::write(Event::LibraryNotSaved);
     log::end();
+}
+
+#[test]
+#[ignore = "a second process for the other tests"]
+fn waits_for_the_log_after_a_panic_in_the_callback() {
+    let folder = folder_of_the_test();
+    start(&folder);
+    let caught = catch(Catcher::AudioCallback, || panic!("in the callback"));
+    assert_eq!(caught, None::<()>);
+    // Nothing else is logged that would wake the log thread.
+    let end = Instant::now() + Duration::from_secs(60);
+    let log = folder.join("logs/qaraoke.log");
+    while !fs::read_to_string(&log).is_ok_and(|log| log.contains("in the audio callback")) {
+        assert!(Instant::now() < end, "it is not in the log");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[test]
@@ -259,6 +280,32 @@ fn a_panic_that_is_caught_is_logged_and_is_no_crash() {
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(said.contains("in a scan"), "{said}");
     assert!(!said.contains("in the callback"), "{said}");
+}
+
+#[test]
+fn a_panic_in_the_callback_is_logged_while_the_app_goes_on() {
+    let folder = Folder::new("callback");
+    let output = folder.run("waits_for_the_log_after_a_panic_in_the_callback");
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn the_log_tells_a_run_from_its_start_to_its_end() {
+    let folder = Folder::new("run");
+    assert!(folder.run("starts_and_closes").status.success());
+    let log = folder.log();
+    let lines: Vec<_> = log
+        .lines()
+        .map(|line| line.split_once(' ').unwrap().1)
+        .collect();
+    let start = format!(
+        "Qaraoke {} starts on {} ",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS
+    );
+    assert!(lines[0].starts_with(&start), "{log}");
+    let event = Event::LibraryNotSaved.to_string();
+    assert_eq!(lines[1..], [event.as_str(), "closed"]);
 }
 
 #[test]
