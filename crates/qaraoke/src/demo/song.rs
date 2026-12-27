@@ -220,12 +220,12 @@ pub fn file() -> io::Result<Vec<u8>> {
 
     let mut band = Band {
         words: Part::default(),
-        guide: Part::new(4, 74, 105),
-        bells: Part::new(5, 10, 80),
-        guitar: Part::new(1, 26, 90),
-        strings: Part::new(3, 49, 60),
+        guide: Part::new(4, 74, 100),
+        bells: Part::new(5, 10, 115),
+        guitar: Part::new(1, 26, 127),
+        strings: Part::new(3, 49, 95),
         bass: Part::new(2, 34, 100),
-        drums: Part::new(10, 1, 100),
+        drums: Part::new(10, 1, 110),
     };
     band.words.name("Words");
     band.words.text(0, "@TAuld Lang Syne");
@@ -298,14 +298,14 @@ impl Band {
             .into_iter()
             .zip((at..).step_by(EIGHTH as usize))
         {
-            self.guitar.note(at, EIGHTH, keys[key], 72);
+            self.guitar.note(at, EIGHTH, keys[key], 96);
         }
         if is_full {
             // The fifth leads to the next root.
             self.bass.note(at, 3 * EIGHTH, root, 90);
             self.bass.note(at + 3 * EIGHTH, EIGHTH, root + 7, 72);
             for key in keys {
-                self.strings.note(at, BAR / 2, key, 64);
+                self.strings.note(at, BAR / 2, key, 76);
             }
         } else {
             self.bass.note(at, BAR / 2, root, 80);
@@ -329,8 +329,8 @@ impl Band {
     fn end(&mut self, at: u32) {
         let Chord(root, keys) = F;
         for key in keys {
-            self.guitar.note(at, BAR, key, 72);
-            self.strings.note(at, BAR, key, 64);
+            self.guitar.note(at, BAR, key, 96);
+            self.strings.note(at, BAR, key, 76);
         }
         self.bass.note(at, BAR, root, 90);
         self.drums.note(at, BEAT, KICK, 84);

@@ -42,6 +42,8 @@ fn a_new_library_offers_the_demo_song_and_a_folder_and_nothing_else() {
     assert!(shown.count(demo, BACKGROUND) > 0);
     assert_eq!(shown.count(folder, ACCENT), 0);
     assert!(demo.bottom() < folder.top());
+    let text_size = theme::text_size(size(px(960.), px(600.)));
+    assert!((demo.size.height / text_size - 2.).abs() < 0.1);
 
     // A click does the same as the key.
     party

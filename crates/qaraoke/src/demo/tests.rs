@@ -1,4 +1,8 @@
-use std::{collections::BTreeSet, path::PathBuf, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    time::Duration,
+};
 
 use qaraoke_song::{Channel, Encoding, Message, Song};
 
@@ -118,4 +122,211 @@ fn a_whole_file_is_left_alone_and_a_broken_one_is_made_again() {
     fs::write(&path, &whole[..whole.len() / 2]).unwrap();
     write(&folder.0).unwrap();
     assert_eq!(fs::read(&path).unwrap(), whole);
+}
+
+/// A sixteenth, at the speed of the song before its last line.
+const STEP: Duration = Duration::from_micros(156_250);
+
+/// What one channel plays in the bar that starts after this many beats: each key with its sixteenths, where
+/// `#` starts a note and `=` holds it.
+fn bar(song: &Song, channel: u8, beats: u32) -> Vec<(u8, String)> {
+    let start = STEP * beats * 4;
+    let mut keys = BTreeMap::<u8, String>::new();
+    let events = song.music.events().iter();
+    let mut started = [None; 128];
+    for event in events.filter(|event| event.channel.number() == channel) {
+        // A note ends a moment before the next step.
+        let step = |time: Duration| ((time - start).as_secs_f64() / STEP.as_secs_f64()).round();
+        let is_inside = event.time >= start && event.time < start + STEP * 16;
+        match event.message {
+            Message::NoteOn { note, .. } if is_inside => {
+                started[usize::from(note)] = Some(step(event.time) as usize);
+            }
+            Message::NoteOff { note } => {
+                if let Some(first) = started[usize::from(note)].take() {
+                    let steps = keys.entry(note).or_insert_with(|| ".".repeat(16));
+                    let last = step(event.time) as usize;
+                    let held = format!("#{}", "=".repeat(last - first - 1));
+                    steps.replace_range(first..last, &held);
+                }
+            }
+            _ => {}
+        }
+    }
+    keys.into_iter().collect()
+}
+
+#[track_caller]
+fn assert_bar(song: &Song, channel: u8, beats: u32, expected: &[(u8, &str)]) {
+    let expected: Vec<_> = expected
+        .iter()
+        .map(|(k, s)| (*k, (*s).to_owned()))
+        .collect();
+    assert_eq!(bar(song, channel, beats), expected, "channel {channel}");
+}
+
+/// The first tune starts one beat before the first bar.
+const fn beats(bars: u32) -> u32 {
+    1 + 4 * bars
+}
+
+#[test]
+fn a_verse_is_quiet() {
+    let (song, _) = read("verse");
+    let first = beats(2);
+    assert_bar(
+        &song,
+        1,
+        first,
+        &[
+            (57, "#=......#=......"),
+            (60, "..#=..#=..#=..#="),
+            (65, "....#=......#=.."),
+        ],
+    );
+    assert_bar(&song, 2, first, &[(41, "#=======#=======")]);
+    assert_bar(&song, 3, first, &[]);
+    assert_bar(
+        &song,
+        4,
+        first,
+        &[(65, "#=====#=#===...."), (69, "............#===")],
+    );
+    assert_bar(&song, 5, first, &[]);
+    assert_bar(
+        &song,
+        10,
+        first,
+        &[
+            (36, "#.......#......."),
+            (37, "....#.......#..."),
+            (42, "#.#.#.#.#.#.#.#."),
+        ],
+    );
+    // The last bar leads to the chorus.
+    assert_bar(
+        &song,
+        10,
+        beats(9),
+        &[
+            (36, "#.......#......."),
+            (38, "....#.......##.."),
+            (42, "#.#.#.#.#.#....."),
+            (45, "...............#"),
+            (48, "..............#."),
+        ],
+    );
+}
+
+#[test]
+fn everybody_plays_in_the_chorus() {
+    let (song, _) = read("chorus");
+    let first = beats(10);
+    assert_bar(
+        &song,
+        1,
+        first,
+        &[
+            (57, "#=......#=......"),
+            (60, "..#=..#=........"),
+            (62, "..........#=..#="),
+            (65, "....#=......#=.."),
+        ],
+    );
+    assert_bar(
+        &song,
+        2,
+        first,
+        &[
+            (38, "........#=====.."),
+            (41, "#=====.........."),
+            (45, "..............#="),
+            (48, "......#=........"),
+        ],
+    );
+    assert_bar(
+        &song,
+        3,
+        first,
+        &[
+            (57, "#=======#======="),
+            (60, "#=======........"),
+            (62, "........#======="),
+            (65, "#=======#======="),
+        ],
+    );
+    assert_bar(
+        &song,
+        4,
+        first,
+        &[
+            (65, "............#==="),
+            (69, "......#=#===...."),
+            (72, "#=====.........."),
+        ],
+    );
+    assert_bar(
+        &song,
+        10,
+        first,
+        &[
+            (36, "#.......#.#....."),
+            (38, "....#.......#..."),
+            (42, "#.#.#.#.#.#.#.#."),
+            (49, "#===............"),
+        ],
+    );
+}
+
+#[test]
+fn bells_play_the_tune_where_nobody_sings() {
+    let (song, _) = read("bells");
+    let between = beats(34);
+    assert_bar(&song, 4, between, &[]);
+    assert_bar(
+        &song,
+        5,
+        between,
+        &[
+            (65, "............#==="),
+            (69, "......#=#===...."),
+            (72, "#=====.........."),
+        ],
+    );
+}
+
+/// The last line is slower and slower, and everybody ends together on one long chord.
+#[test]
+fn the_end_takes_its_time() {
+    let (song, _) = read("end");
+    let last_word = song.lyrics.last().unwrap().last_start();
+    assert_eq!(last_word.as_millis(), 133_352);
+    assert_eq!(song.music.duration().as_millis(), 139_668);
+    let chord = last_word + Duration::from_secs(3);
+    let events = song.music.events().iter();
+    let end = events.filter(|e| e.time.abs_diff(chord) < Duration::from_millis(5));
+    let keys = end.filter_map(|event| match event.message {
+        Message::NoteOn { note, .. } => Some((event.channel.number(), note)),
+        _ => None,
+    });
+    let expected = [
+        (1, 57),
+        (1, 60),
+        (1, 65),
+        (2, 41),
+        (3, 57),
+        (3, 60),
+        (3, 65),
+        (10, 36),
+        (10, 49),
+    ];
+    assert_eq!(keys.collect::<BTreeSet<_>>(), BTreeSet::from(expected));
+}
+
+/// Other players look for the words in a track with this name.
+#[test]
+fn the_words_have_their_track() {
+    let bytes = song::file().unwrap();
+    let name = b"\xFF\x03\x05Words";
+    assert!(bytes.windows(name.len()).any(|part| part == name));
 }
