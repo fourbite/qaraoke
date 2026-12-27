@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use jiff::{ZonedDateTime, civil::Date, tz::TimeZone};
+use jiff::{SignedDuration, ZonedDateTime, civil::Date, tz::TimeZone};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Moment {
@@ -12,6 +12,13 @@ pub enum Moment {
     Number(u32),
     /// The new year, in the Buddhist calendar, is here.
     Greeting { year: i16 },
+}
+
+impl Moment {
+    /// Whether nothing else can be seen.
+    pub fn fills_screen(self) -> bool {
+        !matches!(self, Self::Small { .. })
+    }
 }
 
 /// The time left when the small countdown starts.
@@ -47,6 +54,13 @@ pub fn moment(now: &ZonedDateTime) -> Option<Moment> {
     } else {
         Some(Moment::Small { seconds })
     }
+}
+
+/// How long it is until the numbers start.
+pub fn until_numbers(now: &ZonedDateTime) -> Option<SignedDuration> {
+    let next = start_of_year(now.year() + 1, now.time_zone())?;
+    let numbers = SignedDuration::try_from(NUMBERS).ok()?;
+    now.duration_until(&next).checked_sub(numbers)
 }
 
 /// How old the year is.

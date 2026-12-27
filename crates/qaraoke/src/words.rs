@@ -59,6 +59,7 @@ pub const MOVE_KEYS: &str = with_command!("Up/Down");
 pub const REMOVE_KEY: &str = with_command!("Backspace");
 pub const SKIPPED_KEY: &str = with_command!("E");
 pub const SONG_SETTINGS_KEY: &str = with_command!("I");
+const COUNTDOWN_KEY: &str = with_command!("D");
 
 /// The key of a song, in semitones from its own.
 pub fn key(semitones: i8) -> String {
@@ -107,6 +108,15 @@ pub fn encoding(name: Option<&str>) -> &'static str {
 pub fn time(time: Duration) -> String {
     let seconds = time.as_secs();
     format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+/// After the countdown to the new year was turned on or off.
+pub fn countdown(is_on: bool) -> String {
+    if is_on {
+        "เปิดการนับถอยหลังปีใหม่แล้ว".to_owned()
+    } else {
+        format!("ปิดการนับถอยหลังปีใหม่แล้ว กด {COUNTDOWN_KEY} เพื่อเปิดอีกครั้ง")
+    }
 }
 
 /// Where the song is that goes on behind the picker.
@@ -236,6 +246,8 @@ mod tests {
             failed(cut_off, Some("Moon")),
             no_guide().replace("Ctrl", "Cmd"),
             NOT_READ.to_owned(),
+            countdown(true),
+            countdown(false).replace("Ctrl", "Cmd"),
         ];
         let in_table: Vec<_> = table.split('`').skip(1).step_by(2).collect();
         assert_eq!(in_table, texts);

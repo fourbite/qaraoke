@@ -7,7 +7,7 @@ use std::{
 };
 
 use gpui::{AppContext, Context, EventEmitter, Task};
-use qaraoke_engine::{Busy, Command, Controls, Key, Output, OutputError, SoundFont, Speed};
+use qaraoke_engine::{Busy, Command, Controls, Key, Output, OutputError, SoundFont, Speed, State};
 use qaraoke_library::SongSettings;
 use qaraoke_song::{Channel, LyricLine, Problem, Song};
 
@@ -83,7 +83,7 @@ pub struct SongOn {
     pub artist: Option<String>,
     pub lyrics: Vec<LyricLine>,
     pub length: Duration,
-    /// What the user wants. The speaker is a little behind.
+    /// What the user wants. The speaker is a little behind, and silent while the song is held.
     pub is_playing: bool,
     pub melody: Melody,
     tuning: Tuning,
@@ -171,6 +171,8 @@ pub struct Player {
     /// For the song that was asked for last.
     next_settings: SongSettings,
     song: Option<SongOn>,
+    /// Every song waits, whatever the user wants.
+    is_held: bool,
     ticking: Option<Task<()>>,
 }
 
@@ -187,6 +189,7 @@ impl Player {
             next: None,
             next_settings: SongSettings::default(),
             song: None,
+            is_held: false,
             ticking: None,
         }
     }
@@ -364,8 +367,11 @@ impl Player {
 
     fn go_to(&mut self, place: Duration, cx: &mut Context<Self>) {
         // The speaker may have come to the end already, and then it waits at the new place.
-        if self.song.is_some() && self.send(Command::Seek(place), cx) && self.is_playing() {
-            self.send(Command::Play, cx);
+        if self.song.is_some() && self.send(Command::Seek(place), cx) {
+            let plays_on = self.is_playing() && !self.is_held;
+            if plays_on {
+                self.send(Command::Play, cx);
+            }
         }
         cx.notify();
     }
@@ -392,16 +398,45 @@ impl Player {
         self.song.as_ref().is_some_and(|song| !song.is_playing)
     }
 
-    fn is_playing(&self) -> bool {
+    /// Whether the user wants to hear the song that is on.
+    pub fn is_playing(&self) -> bool {
         self.song.as_ref().is_some_and(|song| song.is_playing)
     }
 
     /// Goes on with a paused song. Without a song it does nothing, because the speaker still has the
     /// one before and would play that.
     pub fn play(&mut self, cx: &mut Context<Self>) {
-        if self.is_paused() && self.send(Command::Play, cx) {
+        // One that is held has to wait for more than that.
+        if self.is_paused() && (self.is_held || self.send(Command::Play, cx)) {
             self.set_playing(true, cx);
             self.tick_while_moving(cx);
+        }
+    }
+
+    /// Lets every song wait, also one that starts later, until this is called with `false`. A song that
+    /// the user paused stays paused then.
+    pub fn hold(&mut self, is_held: bool, cx: &mut Context<Self>) {
+        if self.is_held == is_held {
+            return;
+        }
+        self.is_held = is_held;
+        let command = if is_held {
+            Command::Pause
+        } else {
+            Command::Play
+        };
+        // A song that has just ended is still heard for a moment, and would start again from Play.
+        if self.is_playing() && (self.has_ended() || self.send(command, cx)) {
+            self.tick_while_moving(cx);
+            cx.notify();
+        }
+    }
+
+    /// Whether the speaker has all of the song.
+    fn has_ended(&mut self) -> bool {
+        match &mut self.sound {
+            Sound::Ready(speaker) => speaker.controls.state() == State::Ended,
+            _ => false,
         }
     }
 
@@ -447,7 +482,7 @@ impl Player {
         };
         let now = speaker.device.now();
         // The speaker may not know yet that the song should play.
-        let is_moving = song.is_playing || speaker.controls.is_moving(now);
+        let is_moving = (song.is_playing && !self.is_held) || speaker.controls.is_moving(now);
         Place {
             position: speaker.controls.position(now),
             is_moving: is_moving && !speaker.device.is_lost(),

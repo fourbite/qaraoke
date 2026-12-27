@@ -109,6 +109,19 @@ window. The last 10 seconds fill the screen with one number at a time. At midnig
 year in the Buddhist calendar for 15 seconds, with fireworks. The year comes from the date, never from a
 fixed text.
 
+A song that is on waits from the last 10 seconds until the greeting is over, and then goes on by itself. One
+that somebody paused stays paused. The keys of the stage and of the page of the song do nothing in that time,
+because nobody sees them.
+
+Every screen leaves the corner of the small time free all year, so a long title never reaches it and nothing
+moves when it comes.
+
+![The small time in its corner, on the picker and next to a long title on the stage](images/new-year-corner.png)
+
+Cmd + T shows the last 10 seconds and the greeting at any time, and the same key ends that. The real new year
+goes first. Cmd + D in the picker turns the countdown off, or on again, and says so below the list. Both can
+move to the settings when there is a page for them.
+
 No more than two fireworks start in one second, and the screen as a whole never flashes, because quick
 flashes are dangerous to some people.
 
@@ -139,6 +152,8 @@ Ctrl takes the place of Cmd.
 | Cmd + Backspace | In the queue: remove the song | |
 | Cmd + E | Skipped files, and back | |
 | Cmd + O | Add a folder | |
+| Cmd + D | New year countdown off, on | |
+| Cmd + T | Try the new year countdown, and end that | The same |
 | Esc | Clear the search, then go to the stage | Back to the picker; the song goes on |
 | Cmd + Ctrl + F, on Windows F11 | Full screen | Full screen |
 | Cmd + , | Settings | Settings |
@@ -159,3 +174,5 @@ a key has its name on the system.
 | Bad song | `Moon: เปิดเพลงนี้ไม่ได้ ไฟล์เนื้อเพลงไม่ครบ` |
 | No guide melody found | `ไม่พบเสียงนำ กด Cmd+I เพื่อเลือกเอง` |
 | Wrong encoding | `อ่านเนื้อเพลงแบบนี้ไม่ได้ ใช้แบบเดิมต่อ` |
+| Countdown on | `เปิดการนับถอยหลังปีใหม่แล้ว` |
+| Countdown off | `ปิดการนับถอยหลังปีใหม่แล้ว กด Cmd+D เพื่อเปิดอีกครั้ง` |

@@ -11,5 +11,6 @@ pub mod reader;
 pub mod search_box;
 pub mod song_page;
 pub mod stage;
+pub mod system;
 pub mod theme;
 pub mod words;

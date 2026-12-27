@@ -1,6 +1,9 @@
 //! The window of the app: its screens, and what each key does on them.
 
-use std::path::{Path, PathBuf};
+use std::{
+    any::Any,
+    path::{Path, PathBuf},
+};
 
 use gpui::{
     App, Bounds, Context, Entity, FocusHandle, KeyBinding, KeyDownEvent, Render, Result,
@@ -12,17 +15,23 @@ use qaraoke_engine::{Key, Speed};
 use qaraoke_library::SongSettings;
 
 use crate::{
+    countdown::Countdown,
     host::{Host, HostEvent},
     picker::{Picker, SongChosen},
     player::{OpenSpeaker, Place, Player, PlayerEvent},
     search_box::{Edited, Move, SearchBox, take_typing},
     song_page::SongPage,
     stage::Stage,
+    system::System,
     theme, words,
 };
 
 /// The setting with the path of the SoundFont that worked last.
 const SOUND_FONT: &str = "sound_font";
+
+/// The setting that says whether the countdown to the new year is on, and its value when it is not.
+const COUNTDOWN: &str = "countdown";
+const OFF: &str = "off";
 
 /// Rows for one press of Page Up or Page Down.
 const PAGE: isize = 10;
@@ -154,12 +163,14 @@ fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// A key that takes a song out of the queue. An action does not know that its key is held down, and
-/// then a queue would be empty in a second. So these two are no actions.
+/// A key that takes a song out of the queue, or turns something on and off. An action does not know that
+/// its key is held down, and then a queue would be empty in a second. So these are no actions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum OncePressed {
     Skip,
     Remove,
+    ToggleCountdown,
+    TryCountdown,
 }
 
 impl OncePressed {
@@ -171,6 +182,8 @@ impl OncePressed {
         match event.keystroke.key.as_str() {
             "right" => Some(Self::Skip),
             "backspace" => Some(Self::Remove),
+            "d" => Some(Self::ToggleCountdown),
+            "t" => Some(Self::TryCountdown),
             _ => None,
         }
     }
@@ -189,7 +202,11 @@ pub struct MainWindow {
     screen: Screen,
     /// Somebody chose a song and did not type since, so its stage opens when it starts.
     awaits_stage: bool,
-    _subscriptions: [Subscription; 4],
+    countdown: Entity<Countdown>,
+    system: System,
+    /// Keeps the display on while there is something to see without touching the computer.
+    display: Option<Box<dyn Any>>,
+    _subscriptions: [Subscription; 6],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -205,6 +222,7 @@ pub struct Start {
     /// Another SoundFont than last time.
     pub sound_font: Option<PathBuf>,
     pub open_speaker: OpenSpeaker,
+    pub system: System,
 }
 
 impl MainWindow {
@@ -216,6 +234,10 @@ impl MainWindow {
         let player = cx.new(|_| Player::new(start.open_speaker));
         let host = cx.new(|cx| Host::new(start.data_folder, player.clone(), cx));
         let picker = cx.new(|cx| Picker::new(host.clone(), search.clone(), player.clone(), cx));
+
+        let system = start.system;
+        let clock = system.clock.clone();
+        let countdown = cx.new(|cx| Countdown::new(move || clock(), cx));
 
         let sound_font = start.sound_font;
         let subscriptions = [
@@ -235,8 +257,10 @@ impl MainWindow {
             cx.subscribe(&picker, |this, _, _: &SongChosen, _| {
                 this.awaits_stage = true
             }),
+            cx.observe(&countdown, |this, _, cx| this.follow_countdown(cx)),
+            cx.observe(&player, |this, _, cx| this.keep_display_on(cx)),
         ];
-        Self {
+        let mut this = Self {
             focus,
             search,
             host,
@@ -246,8 +270,43 @@ impl MainWindow {
             song_page: None,
             screen: Screen::Picker,
             awaits_stage: false,
+            countdown,
+            system,
+            display: None,
             _subscriptions: subscriptions,
+        };
+        // The app may be opened in the last ten seconds.
+        this.follow_countdown(cx);
+        this
+    }
+
+    fn follow_countdown(&mut self, cx: &mut Context<Self>) {
+        // GPUI does not ask the system itself.
+        cx.set_reduce_motion((self.system.reduces_motion)());
+        let holds = self.countdown.read(cx).holds_song();
+        self.player.update(cx, |player, cx| player.hold(holds, cx));
+        self.keep_display_on(cx);
+    }
+
+    fn keep_display_on(&mut self, cx: &mut Context<Self>) {
+        let is_watched = self.countdown.read(cx).is_shown() || self.player.read(cx).is_playing();
+        if !is_watched {
+            self.display = None;
+        } else if self.display.is_none() {
+            self.display = Some((self.system.keep_display_on)());
         }
+    }
+
+    fn toggle_countdown(&mut self, cx: &mut Context<Self>) {
+        let is_on = !self.countdown.read(cx).is_on();
+        self.countdown
+            .update(cx, |countdown, cx| countdown.set_on(is_on, cx));
+        let value = if is_on { "on" } else { OFF };
+        self.host
+            .update(cx, |host, _| host.set_setting(COUNTDOWN, value));
+        self.picker.update(cx, |picker, cx| {
+            picker.set_notice(words::countdown(is_on), false, cx);
+        });
     }
 
     /// A path that is not text cannot be kept, and has to be given again next time.
@@ -261,6 +320,10 @@ impl MainWindow {
     fn on_host(&mut self, event: &HostEvent, sound_font: Option<&PathBuf>, cx: &mut Context<Self>) {
         match event {
             HostEvent::LibraryOpened => {
+                if self.host.read(cx).setting(COUNTDOWN) == Some(OFF) {
+                    self.countdown
+                        .update(cx, |countdown, cx| countdown.set_on(false, cx));
+                }
                 let last = self.host.read(cx).setting(SOUND_FONT).map(PathBuf::from);
                 if let Some(path) = sound_font.cloned().or(last) {
                     let player = &self.player;
@@ -353,7 +416,12 @@ impl MainWindow {
             OncePressed::Remove if self.screen == Screen::Picker => {
                 self.picker.update(cx, Picker::remove_from_queue);
             }
-            OncePressed::Remove => {}
+            OncePressed::ToggleCountdown if self.screen == Screen::Picker => {
+                self.toggle_countdown(cx);
+            }
+            // The stage has no place to say what the key did.
+            OncePressed::Remove | OncePressed::ToggleCountdown => {}
+            OncePressed::TryCountdown => self.countdown.update(cx, Countdown::toggle_try),
         }
     }
 
@@ -489,12 +557,13 @@ impl MainWindow {
                 this.on_page(|page, cx| page.move_selection(by, cx), cx);
             }
         };
-        let screen = on::<SelectPreviousChoice>(screen, cx, moves(-1));
-        let screen = on::<SelectNextChoice>(screen, cx, moves(1));
-        let screen = on::<UseChoice>(screen, cx, |this, cx| this.on_page(SongPage::choose, cx));
-        let screen = on::<ToggleGuide>(screen, cx, Self::toggle_guide);
-        let screen = on::<TogglePause>(screen, cx, Self::toggle_pause);
-        on::<LeaveSongPage>(screen, cx, |this, cx| this.show(Screen::Stage, cx))
+        let screen = on_song::<SelectPreviousChoice>(screen, cx, moves(-1));
+        let screen = on_song::<SelectNextChoice>(screen, cx, moves(1));
+        let screen =
+            on_song::<UseChoice>(screen, cx, |this, cx| this.on_page(SongPage::choose, cx));
+        let screen = on_song::<ToggleGuide>(screen, cx, Self::toggle_guide);
+        let screen = on_song::<TogglePause>(screen, cx, Self::toggle_pause);
+        on_song::<LeaveSongPage>(screen, cx, |this, cx| this.show(Screen::Stage, cx))
     }
 
     fn toggle_pause(&mut self, cx: &mut Context<Self>) {
@@ -503,17 +572,17 @@ impl MainWindow {
 
     fn stage_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
         let play = |this: &mut Self, cx: &mut Context<Self>| this.player.update(cx, Player::play);
-        let screen = on::<LeaveStage>(screen, cx, |this, cx| this.show(Screen::Picker, cx));
-        let screen = on::<TogglePause>(screen, cx, Self::toggle_pause);
-        let screen = on::<Play>(screen, cx, play);
-        let screen = on::<KeyUp>(screen, cx, |this, cx| this.change_key(1, cx));
-        let screen = on::<KeyDown>(screen, cx, |this, cx| this.change_key(-1, cx));
-        let screen = on::<Back>(screen, cx, |this, cx| this.go(Player::go_back, cx));
-        let screen = on::<Forward>(screen, cx, |this, cx| this.go(Player::go_forward, cx));
-        let screen = on::<Slower>(screen, cx, |this, cx| this.change_speed(-SPEED_STEP, cx));
-        let screen = on::<Faster>(screen, cx, |this, cx| this.change_speed(SPEED_STEP, cx));
-        let screen = on::<ToggleGuide>(screen, cx, Self::toggle_guide);
-        on::<OpenSongPage>(screen, cx, Self::open_song_page)
+        let screen = on_song::<LeaveStage>(screen, cx, |this, cx| this.show(Screen::Picker, cx));
+        let screen = on_song::<TogglePause>(screen, cx, Self::toggle_pause);
+        let screen = on_song::<Play>(screen, cx, play);
+        let screen = on_song::<KeyUp>(screen, cx, |this, cx| this.change_key(1, cx));
+        let screen = on_song::<KeyDown>(screen, cx, |this, cx| this.change_key(-1, cx));
+        let screen = on_song::<Back>(screen, cx, |this, cx| this.go(Player::go_back, cx));
+        let screen = on_song::<Forward>(screen, cx, |this, cx| this.go(Player::go_forward, cx));
+        let screen = on_song::<Slower>(screen, cx, |this, cx| this.change_speed(-SPEED_STEP, cx));
+        let screen = on_song::<Faster>(screen, cx, |this, cx| this.change_speed(SPEED_STEP, cx));
+        let screen = on_song::<ToggleGuide>(screen, cx, Self::toggle_guide);
+        on_song::<OpenSongPage>(screen, cx, Self::open_song_page)
     }
 }
 
@@ -524,6 +593,20 @@ fn on<A: gpui::Action>(
     act: impl Fn(&mut MainWindow, &mut Context<MainWindow>) + 'static,
 ) -> gpui::Div {
     screen.on_action(cx.listener(move |this, _: &A, _, cx| act(this, cx)))
+}
+
+/// The same for the screens of the song. While the countdown fills the window nobody sees them, and people
+/// who celebrate press many keys.
+fn on_song<A: gpui::Action>(
+    screen: gpui::Div,
+    cx: &Context<MainWindow>,
+    act: impl Fn(&mut MainWindow, &mut Context<MainWindow>) + 'static,
+) -> gpui::Div {
+    on::<A>(screen, cx, move |this, cx| {
+        if !this.countdown.read(cx).holds_song() {
+            act(this, cx);
+        }
+    })
 }
 
 /// Opens the app's window with `root` in it.
@@ -565,13 +648,13 @@ impl Render for MainWindow {
                 self.text_keys(screen, cx).child(self.picker.clone())
             }
         };
-        // What goes on top of every screen is another child of this one.
         div()
             .size_full()
             .relative()
             .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
             .on_key_down(cx.listener(|this, event, _, cx| this.key_down(event, cx)))
             .child(screen.track_focus(&self.focus))
+            .child(self.countdown.clone())
     }
 }
 
