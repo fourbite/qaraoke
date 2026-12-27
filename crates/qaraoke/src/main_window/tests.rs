@@ -5,6 +5,7 @@
 mod sounds;
 
 mod new_year;
+mod speaker;
 
 use std::{
     fs,
@@ -18,14 +19,15 @@ use std::{
 
 use gpui::{AppContext, EntityInputHandler, Pixels, TestAppContext, VisualTestContext};
 use jiff::{SignedDuration, ZonedDateTime};
-use qaraoke_engine::{OutputError, Renderer, SoundFont, connect};
+use qaraoke_engine::{OutputDevice, OutputError, Renderer, SoundFont, connect};
 use qaraoke_library::{News, OpenError, ScanProgress};
 
 use super::*;
 use crate::{
     countdown,
     off_screen::OffScreenApp,
-    player::{Device, Speaker, Trouble},
+    player::Trouble,
+    speakers::{Device, Speaker},
 };
 use sounds::{RATE, midi, sound_font_bytes};
 
@@ -88,7 +90,6 @@ impl Drop for Folder {
 
 /// The speaker and the computer of the test. Sound is played, and time passes on the clock, only when
 /// the test says so.
-#[derive(Default)]
 struct Room {
     /// The time on the wall. Without one there is no countdown.
     time: Option<ZonedDateTime>,
@@ -97,6 +98,8 @@ struct Room {
     renderer: Option<Renderer>,
     now: Duration,
     is_lost: bool,
+    /// The names of the speakers that are connected, which are their ids too. The system uses the first.
+    devices: Vec<&'static str>,
     /// The next try to open a speaker fails.
     is_unplugged: bool,
     opened: usize,
@@ -105,7 +108,27 @@ struct Room {
     logged: Vec<Event>,
 }
 
-struct TestSpeaker(Arc<Mutex<Room>>);
+impl Default for Room {
+    fn default() -> Self {
+        Self {
+            time: None,
+            display_holds: 0,
+            renderer: None,
+            now: Duration::ZERO,
+            is_lost: false,
+            devices: vec!["Laptop"],
+            is_unplugged: false,
+            opened: 0,
+            closed: 0,
+            logged: Vec::new(),
+        }
+    }
+}
+
+struct TestSpeaker {
+    room: Arc<Mutex<Room>>,
+    about: OutputDevice,
+}
 
 struct DisplayHold(Arc<Mutex<Room>>);
 
@@ -130,36 +153,57 @@ fn system(room: &Arc<Mutex<Room>>) -> System {
 
 impl Drop for TestSpeaker {
     fn drop(&mut self) {
-        self.0.lock().unwrap().closed += 1;
+        self.room.lock().unwrap().closed += 1;
     }
 }
 
 impl Device for TestSpeaker {
     fn now(&self) -> Duration {
-        self.0.lock().unwrap().now
+        self.room.lock().unwrap().now
     }
 
     fn is_lost(&self) -> bool {
-        self.0.lock().unwrap().is_lost
+        self.room.lock().unwrap().is_lost
+    }
+
+    fn about(&self) -> &OutputDevice {
+        &self.about
     }
 }
 
-fn open_speaker(room: &Arc<Mutex<Room>>) -> OpenSpeaker {
-    let room = room.clone();
-    Arc::new(move |sound_font: &SoundFont| {
-        let mut open = room.lock().unwrap();
-        if open.is_unplugged {
-            return Err(OutputError::NoDevice);
-        }
+fn device(name: &str) -> OutputDevice {
+    OutputDevice {
+        id: name.to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+struct TestSpeakers(Arc<Mutex<Room>>);
+
+impl Speakers for TestSpeakers {
+    fn open(&self, id: Option<&str>, sound_font: &SoundFont) -> Result<Speaker, OutputError> {
+        let mut room = self.0.lock().unwrap();
+        let chosen = room.devices.iter().find(|name| Some(**name) == id);
+        let name = chosen.or(room.devices.first()).copied();
+        let name = name.filter(|_| !room.is_unplugged);
+        let about = device(name.ok_or(OutputError::NoDevice)?);
         let (renderer, controls) = connect(sound_font, RATE)?;
-        open.renderer = Some(renderer);
-        open.is_lost = false;
-        open.opened += 1;
+        room.renderer = Some(renderer);
+        room.is_lost = false;
+        room.opened += 1;
         Ok(Speaker {
             controls,
-            device: Box::new(TestSpeaker(room.clone())),
+            device: Box::new(TestSpeaker {
+                room: self.0.clone(),
+                about,
+            }),
         })
-    })
+    }
+
+    fn list(&self) -> Vec<OutputDevice> {
+        let room = self.0.lock().unwrap();
+        room.devices.iter().map(|name| device(name)).collect()
+    }
 }
 
 /// The lowest part of the picker.
@@ -222,7 +266,7 @@ impl Party {
             data_folder: folder.0.join("data"),
             sound_font,
             bundled_sound_font: Some(folder.bundled_sound_font()).filter(|file| file.exists()),
-            open_speaker: open_speaker(&room),
+            speakers: Arc::new(TestSpeakers(room.clone())),
             system: system(&room),
         };
         let opening = cx.update(|cx| {
@@ -403,7 +447,9 @@ impl Party {
             let mut room = self.room.lock().unwrap();
             let now = room.now;
             let mut samples = [0.0; RATE as usize / 100 * 2];
-            if let Some(renderer) = &mut room.renderer {
+            // One that is gone asks for no sound.
+            let is_lost = room.is_lost;
+            if let Some(renderer) = room.renderer.as_mut().filter(|_| !is_lost) {
                 renderer.render(&mut samples, 2, now);
             }
             room.now += ms(10);
@@ -728,22 +774,19 @@ fn without_a_sound_font_the_app_says_so() {
 }
 
 #[test]
-fn a_speaker_that_is_back_is_used_again() {
+fn without_a_speaker_a_chosen_song_waits_for_the_next_try() {
     let mut party = Party::new(two_songs());
-    party.sing("Moon");
     party.room.lock().unwrap().is_lost = true;
     party.room.lock().unwrap().is_unplugged = true;
-    party.play(ms(300));
-    assert!(!party.is_on_stage());
-    assert_eq!(party.notice(), Some(words::trouble(Trouble::OutputLost)));
-    // The key that the sentence names. The song is still the first one.
-    party.press(&command("right"));
+    party.cx.simulate_input("Moon");
+    party.press("enter");
     let text = words::trouble(Trouble::NoOutput);
     party.wait_until(|party| party.notice().as_ref() == Some(&text));
     assert_eq!(party.queue(), ["Moon"]);
-    let troubles = [Trouble::OutputLost, Trouble::NoOutput];
-    assert_eq!(party.logged(), troubles.map(Event::Trouble));
+    let [lost, not_opened] = [Trouble::OutputLost, Trouble::NoOutput].map(Event::Trouble);
+    assert_eq!(party.logged(), [Event::SpeakerOpened, lost, not_opened]);
 
+    // The key that the sentence names.
     party.room.lock().unwrap().is_unplugged = false;
     party.press(&command("right"));
     party.wait_for("Moon");
@@ -765,18 +808,6 @@ fn the_window_does_not_wait_for_a_speaker_that_is_let_go() {
         assert_eq!(room.lock().unwrap().closed, 0);
     });
     party.wait_until(|_| room.lock().unwrap().closed == 1);
-}
-
-#[test]
-fn a_speaker_that_is_lost_during_a_pause_is_noticed() {
-    let mut party = Party::new(two_songs());
-    party.sing("Moon");
-    party.press("space");
-    party.play(ms(1000));
-    party.room.lock().unwrap().is_lost = true;
-    party.press("space");
-    assert!(!party.is_on_stage());
-    assert_eq!(party.notice(), Some(words::trouble(Trouble::OutputLost)));
 }
 
 #[test]
@@ -1289,7 +1320,7 @@ fn removing_the_song_that_opens_leads_to_the_next_one() {
 }
 
 #[test]
-fn there_is_no_way_to_the_stage_of_a_song_that_was_cut_off() {
+fn a_song_that_finds_the_speaker_gone_starts_with_the_next_one() {
     let mut party = Party::new(four_songs());
     party.sing("Moon");
     party.press("space");
@@ -1307,8 +1338,8 @@ fn there_is_no_way_to_the_stage_of_a_song_that_was_cut_off() {
     party.wait_until(|party| party.room.lock().unwrap().opened > held);
     party.wait_for("Rain");
     assert!(party.is_on_stage());
-    // The one that was cut off is not lost.
-    assert_eq!(party.queue(), ["Moon"]);
+    // It took the place of the other one, as it does with a speaker that works.
+    assert_eq!(party.queue(), Vec::<String>::new());
 }
 
 #[test]
@@ -1434,7 +1465,10 @@ fn a_chosen_song_that_does_not_open_leaves_the_others_waiting() {
     party.add_to_queue(&["Star", "Rain"]);
     drop_party(party, |folder| {
         let mut party = Party::start(folder, None, Arc::default());
-        party.wait_until(|party| party.foot().busy.is_none() && !party.foot().is_trouble);
+        // A scan that is late would find the song that breaks now.
+        party.wait_until(|party| {
+            party.picker(|picker| picker.scans_finished) == 1 && !party.foot().is_trouble
+        });
         break_song(&party.folder, "Sun");
         party.cx.simulate_input("sun");
         party.press(&command("enter"));

@@ -3,6 +3,7 @@
 use std::{
     any::Any,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use gpui::{
@@ -19,9 +20,11 @@ use crate::{
     host::{Host, HostEvent},
     log::Event,
     picker::{Picker, SongChosen},
-    player::{OpenSpeaker, Place, Player, PlayerEvent, Trouble},
+    player::{Place, Player, PlayerEvent, Trouble},
     search_box::{Edited, Move, SearchBox, take_typing},
+    settings_page::{COUNTDOWN, OFF, SettingsPage},
     song_page::SongPage,
+    speakers::Speakers,
     stage::Stage,
     system::System,
     theme, words,
@@ -29,10 +32,6 @@ use crate::{
 
 /// The setting with the path of the SoundFont that worked last.
 const SOUND_FONT: &str = "sound_font";
-
-/// The setting that says whether the countdown to the new year is on, and its value when it is not.
-const COUNTDOWN: &str = "countdown";
-const OFF: &str = "off";
 
 /// Rows for one press of Page Up or Page Down.
 const PAGE: isize = 10;
@@ -59,6 +58,7 @@ const FULL_SCREEN: &str = if cfg!(target_os = "macos") {
 const PICKER: &str = "Picker";
 const STAGE: &str = "Stage";
 const SONG: &str = "Song";
+const SETTINGS: &str = "Settings";
 
 /// Percent for one press of the keys for the speed.
 const SPEED_STEP: i8 = 5;
@@ -94,6 +94,9 @@ actions!(
         SelectPreviousChoice,
         SelectNextChoice,
         UseChoice,
+        Less,
+        More,
+        LeaveSettings,
         CursorLeft,
         CursorRight,
         CursorStart,
@@ -151,6 +154,13 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("tab", ToggleGuide, Some(SONG)),
         KeyBinding::new("escape", LeaveSongPage, Some(SONG)),
         KeyBinding::new(command!("i"), LeaveSongPage, Some(SONG)),
+        KeyBinding::new("up", SelectPreviousChoice, Some(SETTINGS)),
+        KeyBinding::new("down", SelectNextChoice, Some(SETTINGS)),
+        KeyBinding::new("enter", UseChoice, Some(SETTINGS)),
+        KeyBinding::new("space", UseChoice, Some(SETTINGS)),
+        KeyBinding::new("left", Less, Some(SETTINGS)),
+        KeyBinding::new("right", More, Some(SETTINGS)),
+        KeyBinding::new("escape", LeaveSettings, Some(SETTINGS)),
         KeyBinding::new(FULL_SCREEN, ToggleFullScreen, None),
         KeyBinding::new(command!("enter"), SingNow, on),
         KeyBinding::new(command!("up"), MoveUp, on),
@@ -170,7 +180,7 @@ fn bind_keys(cx: &mut App) {
 enum OncePressed {
     Skip,
     Remove,
-    ToggleCountdown,
+    ToggleSettings,
     TryCountdown,
 }
 
@@ -183,7 +193,7 @@ impl OncePressed {
         match event.keystroke.key.as_str() {
             "right" => Some(Self::Skip),
             "backspace" => Some(Self::Remove),
-            "d" => Some(Self::ToggleCountdown),
+            "," => Some(Self::ToggleSettings),
             "t" => Some(Self::TryCountdown),
             _ => None,
         }
@@ -201,6 +211,8 @@ pub struct MainWindow {
     /// Made again each time it opens, and gone with its song.
     song_page: Option<Entity<SongPage>>,
     screen: Screen,
+    /// On top of the screen, which is the same when they close. Made again each time they open.
+    settings: Option<Entity<SettingsPage>>,
     /// Somebody chose a song and did not type since, so its stage opens when it starts.
     awaits_stage: bool,
     countdown: Entity<Countdown>,
@@ -224,7 +236,7 @@ pub struct Start {
     pub sound_font: Option<PathBuf>,
     /// The one inside the app, when it runs from a bundle.
     pub bundled_sound_font: Option<PathBuf>,
-    pub open_speaker: OpenSpeaker,
+    pub speakers: Arc<dyn Speakers>,
     pub system: System,
 }
 
@@ -234,7 +246,7 @@ impl MainWindow {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let search = cx.new(|_| SearchBox::new(focus.clone()));
-        let player = cx.new(|_| Player::new(start.open_speaker));
+        let player = cx.new(|_| Player::new(start.speakers));
         let host = cx.new(|cx| Host::new(start.data_folder, player.clone(), cx));
         let picker = cx.new(|cx| Picker::new(host.clone(), search.clone(), player.clone(), cx));
 
@@ -248,15 +260,23 @@ impl MainWindow {
             // Someone types on the stage: the song goes on, and the text is in the search already.
             cx.subscribe(&search, |this, _, _: &Edited, cx| {
                 this.awaits_stage = false;
+                this.close_settings(cx);
                 this.show(Screen::Picker, cx);
             }),
-            cx.subscribe(&player, move |this, _, event, cx| {
+            cx.subscribe(&player, move |this, _, event, cx| match event {
                 // The app can be in another place next time, and finds its own file again by itself.
-                if let PlayerEvent::SoundFontOpened(path) = event
-                    && Some(path) != not_kept.as_ref()
-                {
+                PlayerEvent::SoundFontOpened(path) if Some(path) != not_kept.as_ref() => {
                     this.keep_sound_font(path, cx);
                 }
+                PlayerEvent::SpeakerOpened => {
+                    (this.system.log)(Event::SpeakerOpened);
+                    this.name_speaker(cx);
+                }
+                // The host tells the other troubles. This one ends no song.
+                PlayerEvent::SpeakerLost => {
+                    (this.system.log)(Event::Trouble(Trouble::OutputLost));
+                }
+                _ => {}
             }),
             cx.subscribe(&host, move |this, _, event, cx| {
                 if let HostEvent::LibraryOpened = event {
@@ -268,7 +288,10 @@ impl MainWindow {
                 this.awaits_stage = true
             }),
             cx.observe(&countdown, |this, _, cx| this.follow_countdown(cx)),
-            cx.observe(&player, |this, _, cx| this.keep_display_on(cx)),
+            cx.observe(&player, |this, _, cx| {
+                this.keep_display_on(cx);
+                this.tell_trouble(cx);
+            }),
         ];
         let mut this = Self {
             focus,
@@ -279,6 +302,7 @@ impl MainWindow {
             stage: None,
             song_page: None,
             screen: Screen::Picker,
+            settings: None,
             awaits_stage: false,
             countdown,
             system,
@@ -299,24 +323,15 @@ impl MainWindow {
     }
 
     fn keep_display_on(&mut self, cx: &mut Context<Self>) {
-        let is_watched = self.countdown.read(cx).is_shown() || self.player.read(cx).is_playing();
+        let player = self.player.read(cx);
+        // A song that waits for a speaker may wait all night.
+        let is_singing = player.is_playing() && player.trouble().is_none();
+        let is_watched = self.countdown.read(cx).is_shown() || is_singing;
         if !is_watched {
             self.display = None;
         } else if self.display.is_none() {
             self.display = Some((self.system.keep_display_on)());
         }
-    }
-
-    fn toggle_countdown(&mut self, cx: &mut Context<Self>) {
-        let is_on = !self.countdown.read(cx).is_on();
-        self.countdown
-            .update(cx, |countdown, cx| countdown.set_on(is_on, cx));
-        let value = if is_on { "on" } else { OFF };
-        self.host
-            .update(cx, |host, _| host.set_setting(COUNTDOWN, value));
-        self.picker.update(cx, |picker, cx| {
-            picker.set_notice(words::countdown(is_on), false, cx);
-        });
     }
 
     /// A path that is not text cannot be kept, and has to be given again next time.
@@ -408,12 +423,30 @@ impl MainWindow {
             return;
         };
         let player = self.player.clone();
-        let place = move |cx: &mut App| player.update(cx, |player, _| player.place());
+        let place = move |cx: &mut App| player.update(cx, |player, _| player.lyric_place());
         self.stage = Some(cx.new(|_| {
             Stage::new(song.title, song.artist, song.lyrics, place)
                 .with_hint(words::SONG_SETTINGS_KEY, words::SONG_SETTINGS)
         }));
+        self.tell_trouble(cx);
         cx.notify();
+    }
+
+    /// Says on the stage why the song does not go on.
+    fn tell_trouble(&self, cx: &mut Context<Self>) {
+        let trouble = self.player.read(cx).trouble().map(words::trouble);
+        if let Some(stage) = &self.stage {
+            stage.update(cx, |stage, cx| stage.set_trouble(trouble, cx));
+        }
+    }
+
+    /// Says on the stage where the song goes on.
+    fn name_speaker(&self, cx: &mut Context<Self>) {
+        let player = self.player.read(cx);
+        let speaker = player.speaker().filter(|_| player.song().is_some());
+        if let Some(speaker) = speaker.map(|speaker| words::plays_on(&speaker.name)) {
+            self.show_value(speaker, cx);
+        }
     }
 
     /// The song is over. The stage waits for the next one when that is on its way, and has only its
@@ -458,14 +491,11 @@ impl MainWindow {
         match key {
             _ if event.is_held => {}
             OncePressed::Skip => self.skip(cx),
-            OncePressed::Remove if self.screen == Screen::Picker => {
+            OncePressed::Remove if self.screen == Screen::Picker && self.settings.is_none() => {
                 self.picker.update(cx, Picker::remove_from_queue);
             }
-            OncePressed::ToggleCountdown if self.screen == Screen::Picker => {
-                self.toggle_countdown(cx);
-            }
-            // The stage has no place to say what the key did.
-            OncePressed::Remove | OncePressed::ToggleCountdown => {}
+            OncePressed::Remove => {}
+            OncePressed::ToggleSettings => self.toggle_settings(cx),
             OncePressed::TryCountdown => self.countdown.update(cx, Countdown::toggle_try),
         }
     }
@@ -585,30 +615,57 @@ impl MainWindow {
         }
     }
 
-    /// Does something on the page of the song, if it is open.
-    fn on_page(
-        &mut self,
-        act: impl FnOnce(&mut SongPage, &mut Context<SongPage>),
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(page) = &self.song_page {
-            page.update(cx, act);
-        }
-    }
-
     fn song_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
         let moves = |by| {
             move |this: &mut Self, cx: &mut Context<Self>| {
-                this.on_page(|page, cx| page.move_selection(by, cx), cx);
+                on_open(&this.song_page, |page, cx| page.move_selection(by, cx), cx);
             }
         };
-        let screen = on_song::<SelectPreviousChoice>(screen, cx, moves(-1));
-        let screen = on_song::<SelectNextChoice>(screen, cx, moves(1));
-        let screen =
-            on_song::<UseChoice>(screen, cx, |this, cx| this.on_page(SongPage::choose, cx));
-        let screen = on_song::<ToggleGuide>(screen, cx, Self::toggle_guide);
-        let screen = on_song::<TogglePause>(screen, cx, Self::toggle_pause);
-        on_song::<LeaveSongPage>(screen, cx, |this, cx| this.show(Screen::Stage, cx))
+        let screen = on_seen::<SelectPreviousChoice>(screen, cx, moves(-1));
+        let screen = on_seen::<SelectNextChoice>(screen, cx, moves(1));
+        let screen = on_seen::<UseChoice>(screen, cx, |this, cx| {
+            on_open(&this.song_page, SongPage::choose, cx)
+        });
+        let screen = on_seen::<ToggleGuide>(screen, cx, Self::toggle_guide);
+        let screen = on_seen::<TogglePause>(screen, cx, Self::toggle_pause);
+        on_seen::<LeaveSongPage>(screen, cx, |this, cx| this.show(Screen::Stage, cx))
+    }
+
+    fn toggle_settings(&mut self, cx: &mut Context<Self>) {
+        // Nobody would see them.
+        if self.countdown.read(cx).holds_song() {
+            return;
+        }
+        if self.settings.is_some() {
+            return self.close_settings(cx);
+        }
+        let (host, player) = (self.host.clone(), self.player.clone());
+        let countdown = self.countdown.clone();
+        self.settings = Some(cx.new(|cx| SettingsPage::new(host, player, countdown, cx)));
+        cx.notify();
+    }
+
+    fn close_settings(&mut self, cx: &mut Context<Self>) {
+        if self.settings.take().is_some() {
+            self.player.update(cx, Player::end_test);
+            cx.notify();
+        }
+    }
+
+    fn settings_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        fn acts(
+            act: impl Fn(&mut SettingsPage, &mut Context<SettingsPage>) + 'static,
+        ) -> impl Fn(&mut MainWindow, &mut Context<MainWindow>) + 'static {
+            move |this, cx| on_open(&this.settings, &act, cx)
+        }
+        let moves = |by| acts(move |page, cx| page.move_selection(by, cx));
+        let changes = |steps| acts(move |page, cx| page.change(steps, cx));
+        let screen = on_seen::<SelectPreviousChoice>(screen, cx, moves(-1));
+        let screen = on_seen::<SelectNextChoice>(screen, cx, moves(1));
+        let screen = on_seen::<UseChoice>(screen, cx, acts(SettingsPage::choose));
+        let screen = on_seen::<Less>(screen, cx, changes(-1));
+        let screen = on_seen::<More>(screen, cx, changes(1));
+        on_seen::<LeaveSettings>(screen, cx, Self::close_settings)
     }
 
     fn toggle_pause(&mut self, cx: &mut Context<Self>) {
@@ -617,17 +674,28 @@ impl MainWindow {
 
     fn stage_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
         let play = |this: &mut Self, cx: &mut Context<Self>| this.player.update(cx, Player::play);
-        let screen = on_song::<LeaveStage>(screen, cx, |this, cx| this.show(Screen::Picker, cx));
-        let screen = on_song::<TogglePause>(screen, cx, Self::toggle_pause);
-        let screen = on_song::<Play>(screen, cx, play);
-        let screen = on_song::<KeyUp>(screen, cx, |this, cx| this.change_key(1, cx));
-        let screen = on_song::<KeyDown>(screen, cx, |this, cx| this.change_key(-1, cx));
-        let screen = on_song::<Back>(screen, cx, |this, cx| this.go(Player::go_back, cx));
-        let screen = on_song::<Forward>(screen, cx, |this, cx| this.go(Player::go_forward, cx));
-        let screen = on_song::<Slower>(screen, cx, |this, cx| this.change_speed(-SPEED_STEP, cx));
-        let screen = on_song::<Faster>(screen, cx, |this, cx| this.change_speed(SPEED_STEP, cx));
-        let screen = on_song::<ToggleGuide>(screen, cx, Self::toggle_guide);
-        on_song::<OpenSongPage>(screen, cx, Self::open_song_page)
+        let screen = on_seen::<LeaveStage>(screen, cx, |this, cx| this.show(Screen::Picker, cx));
+        let screen = on_seen::<TogglePause>(screen, cx, Self::toggle_pause);
+        let screen = on_seen::<Play>(screen, cx, play);
+        let screen = on_seen::<KeyUp>(screen, cx, |this, cx| this.change_key(1, cx));
+        let screen = on_seen::<KeyDown>(screen, cx, |this, cx| this.change_key(-1, cx));
+        let screen = on_seen::<Back>(screen, cx, |this, cx| this.go(Player::go_back, cx));
+        let screen = on_seen::<Forward>(screen, cx, |this, cx| this.go(Player::go_forward, cx));
+        let screen = on_seen::<Slower>(screen, cx, |this, cx| this.change_speed(-SPEED_STEP, cx));
+        let screen = on_seen::<Faster>(screen, cx, |this, cx| this.change_speed(SPEED_STEP, cx));
+        let screen = on_seen::<ToggleGuide>(screen, cx, Self::toggle_guide);
+        on_seen::<OpenSongPage>(screen, cx, Self::open_song_page)
+    }
+}
+
+/// Does something on a page, if it is open.
+fn on_open<V: 'static>(
+    page: &Option<Entity<V>>,
+    act: impl FnOnce(&mut V, &mut Context<V>),
+    cx: &mut Context<MainWindow>,
+) {
+    if let Some(page) = page {
+        page.update(cx, act);
     }
 }
 
@@ -640,9 +708,9 @@ fn on<A: gpui::Action>(
     screen.on_action(cx.listener(move |this, _: &A, _, cx| act(this, cx)))
 }
 
-/// The same for the screens of the song. While the countdown fills the window nobody sees them, and people
-/// who celebrate press many keys.
-fn on_song<A: gpui::Action>(
+/// The same for the screens of the song and the settings. While the countdown fills the window nobody sees
+/// them, and people who celebrate press many keys.
+fn on_seen<A: gpui::Action>(
     screen: gpui::Div,
     cx: &Context<MainWindow>,
     act: impl Fn(&mut MainWindow, &mut Context<MainWindow>) + 'static,
@@ -679,12 +747,16 @@ pub fn open<V: Render>(
 impl Render for MainWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let screen = div().size_full();
-        let screen = match (self.screen, &self.stage, &self.song_page) {
-            (Screen::Stage, Some(_), Some(page)) => self
+        let screen = match (&self.settings, self.screen, &self.stage, &self.song_page) {
+            (Some(settings), ..) => self
+                .settings_keys(screen.key_context(SETTINGS), cx)
+                .child(settings.clone())
+                .child(take_typing(&self.search)),
+            (None, Screen::Stage, Some(_), Some(page)) => self
                 .song_keys(screen.key_context(SONG), cx)
                 .child(page.clone())
                 .child(take_typing(&self.search)),
-            (Screen::Stage, Some(stage), None) => self
+            (None, Screen::Stage, Some(stage), None) => self
                 .stage_keys(screen.key_context(STAGE), cx)
                 .child(stage.clone())
                 .child(take_typing(&self.search)),

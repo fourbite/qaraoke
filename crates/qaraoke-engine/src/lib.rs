@@ -1,6 +1,6 @@
 //! The player: clock, key, speed, seek, guide melody, synthesizer and audio output.
 //!
-//! [`Output::open_default`] plays through a device, and [`connect`] renders to memory. Both give
+//! [`Output::open`] plays through a device, and [`connect`] renders to memory. Both give
 //! [`Controls`] for the interface thread.
 
 mod clock;
@@ -9,12 +9,14 @@ mod output;
 mod player;
 mod renderer;
 mod sound_font;
+mod volume;
 
 pub use guide::guess_melody;
-pub use output::{Output, OutputError};
+pub use output::{Output, OutputDevice, OutputError, output_devices};
 pub use player::{Command, Key, Speed, State};
 pub use renderer::{Busy, Controls, Renderer, connect};
 pub use sound_font::{SoundFont, SoundFontError};
+pub use volume::Volume;
 
 /// The tests of the crate and the ones in `tests` share the songs and sounds they make.
 #[cfg(test)]

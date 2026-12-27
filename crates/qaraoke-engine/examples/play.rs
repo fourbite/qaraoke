@@ -6,6 +6,7 @@ use std::{
     error::Error,
     io::BufRead,
     path::Path,
+    sync::Arc,
     sync::mpsc::{self, RecvTimeoutError},
     time::Duration,
 };
@@ -24,8 +25,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let music = Music::from_midi(&std::fs::read(song)?)?;
     let length = music.duration();
-    let (output, mut controls) = Output::open_default(&SoundFont::open(Path::new(sounds))?)?;
-    controls.send(Command::Load(Box::new(music)))?;
+    let (output, mut controls) = Output::open(None, &SoundFont::open(Path::new(sounds))?)?;
+    controls.send(Command::Load(Arc::new(music)))?;
     controls.send(Command::Play)?;
     println!("{HELP}");
 

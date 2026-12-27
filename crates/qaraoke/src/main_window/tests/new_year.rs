@@ -8,7 +8,7 @@ use super::*;
 const HELD: Duration = ms(25_000);
 
 /// A time in Thailand on 31 December.
-fn eve(clock: &str) -> ZonedDateTime {
+pub(super) fn eve(clock: &str) -> ZonedDateTime {
     at(&format!("2026-12-31T{clock}"))
 }
 
@@ -24,7 +24,7 @@ fn room_at(time: ZonedDateTime) -> Arc<Mutex<Room>> {
 }
 
 /// A folder with a song of a minute, called Beat, that has a new note in every half second.
-fn beat() -> Folder {
+pub(super) fn beat() -> Folder {
     let folder = Folder::new();
     let words = [&[0xFF, 1, 2][..], b"la"].concat();
     let mut events: Vec<(u32, &[u8])> = vec![(0, b"\xFF\x01\x06@TBeat"), (500, &words)];
@@ -38,7 +38,7 @@ fn beat() -> Folder {
 }
 
 impl Party {
-    fn set_time(&mut self, time: ZonedDateTime) {
+    pub(super) fn set_time(&mut self, time: ZonedDateTime) {
         self.room.lock().unwrap().time = Some(time);
         // The countdown looks at the clock once a second.
         self.cx.advance_clock(ms(1000));
@@ -54,13 +54,13 @@ impl Party {
         self.cx.read(|cx| read(window.read(cx).countdown.read(cx)))
     }
 
-    fn song_settings(&mut self) -> Option<SongSettings> {
+    pub(super) fn song_settings(&mut self) -> Option<SongSettings> {
         let window = self.window.clone();
         self.cx
             .read(|cx| window.read(cx).host.read(cx).song_settings())
     }
 
-    fn display_holds(&self) -> usize {
+    pub(super) fn display_holds(&self) -> usize {
         self.room.lock().unwrap().display_holds
     }
 
@@ -72,7 +72,7 @@ impl Party {
     }
 
     /// The loudest sample of the next half second, in which the app does nothing.
-    fn loudness(&mut self) -> f32 {
+    pub(super) fn loudness(&mut self) -> f32 {
         let mut room = self.room.lock().unwrap();
         let now = room.now;
         let mut samples = vec![0.0_f32; RATE as usize];
@@ -227,16 +227,32 @@ fn a_song_that_ends_as_the_numbers_start_does_not_start_again() {
 }
 
 #[test]
-fn a_speaker_that_is_lost_while_a_song_waits_is_told_after_the_greeting() {
-    let mut party = Party::new(two_songs());
-    party.sing("Moon");
-    party.set_time(eve("23:59:55"));
-    party.play(ms(1000));
-    party.room.lock().unwrap().is_lost = true;
-    party.set_time(at("2027-01-01T00:00:15"));
-    assert_eq!(party.song_on(), None);
-    assert!(party.foot().is_trouble);
-    assert_eq!(party.queue(), ["Moon"]);
+fn a_speaker_that_is_back_in_the_last_seconds_is_silent_until_the_greeting_is_over() {
+    // It goes before the countdown fills the window, or after.
+    for is_early in [true, false] {
+        let mut party = Party::new(beat());
+        party.sing("Beat");
+        party.play(ms(2000));
+        party.set_time(eve(if is_early { "23:59:40" } else { "23:59:50" }));
+        let position = party.position();
+        party.unplug();
+        party.play(ms(2000));
+        assert_eq!(party.position(), position);
+        party.set_time(eve("23:59:55"));
+        assert!(party.is_held());
+        let before = party.speakers_opened();
+        party.plug_in();
+        party.wait_for_speaker(before);
+        assert!(party.is_held());
+        assert_eq!(party.loudness(), 0.);
+        party.set_time(at("2027-01-01T00:00:14"));
+        assert_eq!(party.loudness(), 0.);
+        assert_eq!(party.position(), position);
+        party.set_time(at("2027-01-01T00:00:15"));
+        party.play(ms(500));
+        assert_eq!(party.position(), position + ms(500));
+        assert!(party.loudness() > 0.01);
+    }
 }
 
 #[test]
@@ -296,43 +312,38 @@ fn the_keys_of_the_countdown_act_once_while_they_are_held_down() {
     };
     hold(&mut party, "t");
     assert!(party.is_held());
-    hold(&mut party, "d");
-    assert!(!party.countdown(Countdown::is_on));
+    hold(&mut party, "t");
+    assert!(!party.is_held());
 }
 
 #[test]
 fn the_countdown_stays_off_until_it_is_turned_on_again() {
     let mut party = Party::new(two_songs());
-    party.set_time(eve("23:59:55"));
-    assert!(party.is_held());
-    party.press(&command("d"));
+    party.set_time(eve("23:58:00"));
+    party.select_setting("เปิด");
+    party.press("enter");
+    assert_eq!(party.selected_setting().as_deref(), Some("ปิด"));
     assert!(!party.countdown(Countdown::is_shown));
-    assert_eq!(party.notice(), Some(words::countdown(false)));
-    // It can still be tried.
-    party.press(&command("t"));
+    // It can still be tried, and the settings are there again after that.
+    party.press("down enter");
+    assert!(party.is_held());
+    party.press("enter escape");
     assert!(party.is_held());
     party.press(&command("t"));
     assert!(!party.is_held());
+    assert!(party.settings().is_some());
 
     drop_party(party, |folder| {
         let mut party = Party::start(folder, None, room_at(eve("23:58:00")));
         assert!(!party.countdown(Countdown::is_shown));
-        party.press(&command("d"));
+        party.select_setting("ปิด");
+        party.press("enter");
         assert!(party.countdown(Countdown::is_shown));
-        assert_eq!(party.notice(), Some(words::countdown(true)));
         drop_party(party, |folder| {
             let mut party = Party::start(folder, None, room_at(eve("23:58:00")));
             assert!(party.countdown(Countdown::is_shown));
         });
     });
-}
-
-#[test]
-fn the_stage_does_not_turn_the_countdown_off() {
-    let mut party = Party::new(two_songs());
-    party.sing("Moon");
-    party.press(&command("d"));
-    assert!(party.countdown(Countdown::is_on));
 }
 
 #[test]
@@ -425,6 +436,9 @@ fn the_small_time_shows_on_every_screen_and_covers_nothing() {
     look(&mut party, &mut screen, "a new value");
     party.press(&command("i"));
     look(&mut party, &mut screen, "the page of the song");
+    party.press("escape");
+    party.press(&command(","));
+    look(&mut party, &mut screen, "the settings");
     party.press("escape");
 
     party.press("escape");

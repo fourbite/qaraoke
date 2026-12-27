@@ -43,6 +43,8 @@ const PATIENCE: Duration = Duration::from_secs(1);
 pub enum Event {
     /// A song or the sound did not work.
     Trouble(Trouble),
+    /// After one that was lost, this says how long it was silent.
+    SpeakerOpened,
     LibraryInUse,
     LibraryIsNewer,
     LibraryFolder(io::ErrorKind),
@@ -76,6 +78,7 @@ impl fmt::Display for Event {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Trouble(trouble) => write!(f, "trouble: {trouble:?}"),
+            Self::SpeakerOpened => f.write_str("a speaker is open"),
             Self::LibraryInUse => f.write_str("the library is in use by another Qaraoke"),
             Self::LibraryIsNewer => f.write_str("the library is from a newer version"),
             Self::LibraryFolder(kind) => {

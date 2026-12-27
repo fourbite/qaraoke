@@ -1,5 +1,6 @@
 //! The parts of the app, apart from `main.rs` so that examples can show one of them alone.
 
+mod beat;
 pub mod countdown;
 pub mod host;
 pub mod log;
@@ -10,7 +11,9 @@ pub mod picker;
 pub mod player;
 pub mod reader;
 pub mod search_box;
+pub mod settings_page;
 pub mod song_page;
+pub mod speakers;
 pub mod stage;
 pub mod system;
 pub mod theme;

@@ -29,7 +29,7 @@ impl Synth for Notes {
 }
 
 fn load(events: &[(u32, &[u8])]) -> Command {
-    Command::Load(Box::new(Music::from_midi(&midi(events)).unwrap()))
+    Command::Load(Arc::new(Music::from_midi(&midi(events)).unwrap()))
 }
 
 fn ms(ms: u64) -> Duration {

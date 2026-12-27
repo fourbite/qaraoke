@@ -77,7 +77,7 @@ impl Recorder {
 fn player(events: &[(u32, &[u8])]) -> Player<Recorder> {
     let mut player = Player::new(Recorder::default(), RATE);
     let music = Music::from_midi(&midi(events)).unwrap();
-    assert!(player.apply(Command::Load(Box::new(music))).is_none());
+    assert!(player.apply(Command::Load(Arc::new(music))).is_none());
     player
 }
 
@@ -451,7 +451,7 @@ fn a_new_song_starts_paused_with_nothing_changed() {
     render(&mut player, 500);
 
     let music = Music::from_midi(&midi(&SETUP)).unwrap();
-    let old = player.apply(Command::Load(Box::new(music))).unwrap();
+    let old = player.apply(Command::Load(Arc::new(music))).unwrap();
     assert_eq!(old.duration(), ms(1000));
     assert_eq!(player.state(), State::Paused);
     assert_eq!(player.position(), Duration::ZERO);

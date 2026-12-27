@@ -16,7 +16,7 @@ use qaraoke_library::{News, Song};
 use crate::{
     countdown,
     host::{Host, HostEvent},
-    player::{Player, SongOn},
+    player::{Player, SongOn, Trouble},
     search_box::{Edited, SearchBox},
     theme, words,
 };
@@ -41,6 +41,9 @@ pub struct Picker {
     notice: Option<Notice>,
     /// A folder was added and its scan has not ended.
     is_adding: bool,
+    /// The one at the start is not worth a word when it finds nothing, so the tests count them.
+    #[cfg(test)]
+    pub scans_finished: usize,
     _subscriptions: [Subscription; 4],
 }
 
@@ -97,6 +100,8 @@ impl Picker {
             in_skipped: Selection::default(),
             notice: None,
             is_adding: false,
+            #[cfg(test)]
+            scans_finished: 0,
             _subscriptions: subscriptions,
         }
     }
@@ -118,6 +123,10 @@ impl Picker {
     }
 
     fn tell_news(&mut self, news: &News, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        if let News::ScanFinished(_) = news {
+            self.scans_finished += 1;
+        }
         let (is_new, is_trouble) = match news {
             // The look for changes at every start is not worth a word when there are none.
             News::ScanFinished(progress) => {
@@ -524,7 +533,8 @@ impl Picker {
             ..
         } = player.song()?;
         let part = position.as_secs_f32() / length.as_secs_f32().max(f32::MIN_POSITIVE);
-        let time = words::place(position, *length, *is_playing);
+        let is_heard = *is_playing && player.trouble().is_none();
+        let time = words::place(position, *length, is_heard);
         Some(
             div()
                 .flex_none()
@@ -567,6 +577,7 @@ impl Picker {
                     .when(self.is_quiet(cx) && !self.results.is_empty(), |foot| {
                         // Without songs, the empty list says how to add some.
                         foot.child(add_folder_hint(cx))
+                            .child(hint(words::SETTINGS_KEY, words::SETTINGS))
                     })
                     .when(self.offers_skipped(cx), |foot| {
                         let key = hint(words::SKIPPED_KEY, words::SKIPPED);
@@ -625,7 +636,8 @@ impl Picker {
 
     fn offers_skipped(&self, cx: &App) -> bool {
         // After trouble, the row is full of more useful keys.
-        let has_news = self.notice.as_ref().is_some_and(|news| !news.is_trouble);
+        let is_trouble = self.said(cx).is_some_and(|(_, is_trouble)| is_trouble);
+        let has_news = self.notice.is_some() && !is_trouble;
         let has_room = self.is_quiet(cx) || (self.list == List::Songs && has_news);
         has_room && self.host.read(cx).skipped().next().is_some()
     }
@@ -653,12 +665,16 @@ impl Picker {
         if let Some(error) = host.library_trouble() {
             return Some((words::library_trouble(error).to_owned(), true));
         }
+        let trouble = self.player.read(cx).trouble();
+        // Whoever sings now has to know this first.
+        if trouble == Some(Trouble::OutputLost) {
+            return Some((words::trouble(Trouble::OutputLost), true));
+        }
         if let Some(notice) = &self.notice {
             return Some((notice.text.clone(), notice.is_trouble));
         }
         // Without sound nobody can sing, so this stays until there is some. The library knows where
         // the sounds are, so there is nothing to say before it is open.
-        let trouble = self.player.read(cx).trouble();
         let trouble = trouble.filter(|_| host.has_library())?;
         Some((words::trouble(trouble), true))
     }
