@@ -1792,7 +1792,7 @@ fn space_and_enter_do_not_stop_a_song_that_waits_for_the_speaker() {
             let font = party.folder.sound_font();
             player.update(cx, |player, cx| {
                 player.stop(cx);
-                player.use_sound_font(font, cx);
+                player.use_sound_font(vec![font], Trouble::BadSoundFont, cx);
             });
         });
         party.cx.dispatch_keystroke(window, key(name));
