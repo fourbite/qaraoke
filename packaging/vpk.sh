@@ -9,10 +9,13 @@ vpk_sha256=2b56ce117f803fc70c103cb423bd040e395e40370f6ff6e10818e9ff9c26a323
 dotnet="dotnet-runtime-10.0.16"
 case $(uname -s) in
   Darwin)
+    tar=/usr/bin/tar
     dotnet+=-osx-arm64.tar.gz
     dotnet_sha256=fa832935df78a4fc7888645bc7adf7fa6ec402acb94b3b032e32d74904409b52
     ;;
   MINGW* | MSYS*)
+    # The one of Windows also opens a zip, and Git Bash has nothing else that does.
+    tar=$(cygpath -S)/tar.exe
     dotnet+=-win-x64.zip
     dotnet_sha256=d1259eddbd6dcbceee3ec848373bbd22dffc49961807fea1912e2da29ce61e74
     ;;
@@ -32,10 +35,7 @@ unpack() {
   # It gets its name when it is whole.
   rm -rf "$2.part"
   mkdir "$2.part"
-  case $1 in
-    *.tar.gz) tar -xzf "$1" -C "$2.part" ;;
-    *) unzip -q "$1" -d "$2.part" ;;
-  esac
+  "$tar" -xf "$1" -C "$2.part"
   mv "$2.part" "$2"
 }
 
