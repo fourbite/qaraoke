@@ -1,3 +1,6 @@
+// Windows would open a console next to the window. A debug build keeps it for what it prints.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use std::{
     env,
     ffi::OsString,
@@ -16,6 +19,9 @@ use qaraoke::{
 const USAGE: &str = "usage: qaraoke [--sound-font FILE]";
 
 fn main() -> Result<(), &'static str> {
+    if is_from_setup(env::args_os()) {
+        return Ok(());
+    }
     let start = start(env::args_os())?;
     if let Some(folder) = log_folder() {
         log::start(&folder);
@@ -53,6 +59,13 @@ fn run(start: Start) {
         });
 }
 
+/// On Windows, Velopack starts the app when it was installed or updated and before it is removed, and waits
+/// for it to end. There is nothing to do then, but an error would make the setup say that it failed.
+fn is_from_setup(mut args: impl Iterator<Item = OsString>) -> bool {
+    args.nth(1)
+        .is_some_and(|arg| arg.to_string_lossy().starts_with("--veloapp-"))
+}
+
 /// The file after `--sound-font`, if any. Gives `None` for anything else on the command line, which
 /// begins with the name of the app.
 fn sound_font(args: impl Iterator<Item = OsString>) -> Option<Option<PathBuf>> {
@@ -65,11 +78,17 @@ fn sound_font(args: impl Iterator<Item = OsString>) -> Option<Option<PathBuf>> {
 }
 
 /// The place of the SoundFont in the app that this program is part of. It gives `None` for a program
-/// that runs by itself. Whether the file is there and whole shows when it is opened.
+/// that runs by itself. In a bundle of macOS, whether the file is there and whole shows when it is opened.
 fn bundled_sound_font(program: &Path) -> Option<PathBuf> {
-    let contents = program.parent()?.parent()?;
-    let is_app = contents.parent()?.extension()? == "app";
-    is_app.then(|| contents.join("Resources/GeneralUser-GS.sf2"))
+    const FILE: &str = "GeneralUser-GS.sf2";
+    let folder = program.parent()?;
+    let contents = folder.parent();
+    let bundle = contents.and_then(Path::parent).and_then(Path::extension);
+    if bundle.is_some_and(|ending| ending == "app") {
+        return Some(contents?.join("Resources").join(FILE));
+    }
+    // On Windows an app is a folder.
+    Some(folder.join(FILE)).filter(|file| file.is_file())
 }
 
 /// The place that the system has for the data of an app.
@@ -130,6 +149,30 @@ mod tests {
         ] {
             assert_eq!(bundled_sound_font(Path::new(alone)), None, "{alone}");
         }
+    }
+
+    #[test]
+    fn finds_the_sound_font_beside_it_where_an_app_is_a_folder() {
+        let folder = env::temp_dir().join(format!("qaraoke-beside-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let program = folder.join("qaraoke.exe");
+        assert_eq!(bundled_sound_font(&program), None);
+        let file = folder.join("GeneralUser-GS.sf2");
+        std::fs::write(&file, "sounds").unwrap();
+        let found = bundled_sound_font(&program);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(found, Some(file));
+    }
+
+    #[test]
+    fn knows_when_the_setup_calls() {
+        let is_call = |args: &[&str]| is_from_setup(args.iter().map(OsString::from));
+        for hook in ["install", "updated", "obsolete", "uninstall"] {
+            let hook = format!("--veloapp-{hook}");
+            assert!(is_call(&["qaraoke", &hook, "0.2.0"]), "{hook}");
+        }
+        assert!(!is_call(&["qaraoke"]));
+        assert!(!is_call(&["qaraoke", "--sound-font", "--veloapp-install"]));
     }
 
     #[test]
