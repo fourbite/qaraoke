@@ -102,6 +102,31 @@ fn a_name_is_the_same_however_it_is_typed() {
 }
 
 #[test]
+fn a_song_for_somebody_else_leaves_the_name_for_the_next_songs() {
+    let folder = TestFolder::new();
+    let mut library = open(&folder);
+    let first = add(&mut library.library, "a");
+    library.library.name_singer(first, "Aek", 100);
+    let id = library.library.add_for(Path::new("b"), " malee ", 200);
+    assert_eq!(library.library.queue().entries()[1].id, id);
+    // The name is spelled as it is known, and kept like any other.
+    library.library.add_for(Path::new("c"), "MALEE", 300);
+    library.library.add_for(Path::new("d"), " ", 400);
+    add(&mut library.library, "e");
+    let expected = [
+        ("a", Some("Aek")),
+        ("b", Some("malee")),
+        ("c", Some("malee")),
+        ("d", None),
+        ("e", Some("Aek")),
+    ];
+    assert_eq!(queue(&library.library), expected);
+    assert_eq!(library.library.singers("", 400), ["malee", "Aek"]);
+    drop(library);
+    assert_eq!(queue(&open(&folder).library), expected);
+}
+
+#[test]
 fn a_name_for_a_song_that_is_gone_changes_nothing() {
     let folder = TestFolder::new();
     let mut library = open(&folder);
