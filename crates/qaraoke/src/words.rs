@@ -58,6 +58,19 @@ pub const TRY: &str = "ลองดูการนับถอยหลัง";
 pub const CHANGE: &str = "ปรับ";
 pub const BACK: &str = "กลับ";
 
+/// The menu bar of macOS.
+pub const ABOUT: &str = "เกี่ยวกับ Qaraoke";
+pub const OPEN_SETTINGS: &str = "ตั้งค่า…";
+pub const HIDE: &str = "ซ่อน Qaraoke";
+pub const HIDE_OTHERS: &str = "ซ่อนแอปอื่น";
+pub const SHOW_ALL: &str = "แสดงทั้งหมด";
+pub const QUIT: &str = "ออกจาก Qaraoke";
+pub const VIEW: &str = "มุมมอง";
+pub const FULL_SCREEN: &str = "เต็มจอ";
+pub const WINDOW: &str = "หน้าต่าง";
+pub const MINIMIZE: &str = "ย่อ";
+pub const CLOSE: &str = "ปิด";
+
 /// The break between two songs.
 pub const NEXT_SONG: &str = "เพลงต่อไป";
 pub const OPENING: &str = "กำลังเปิด";

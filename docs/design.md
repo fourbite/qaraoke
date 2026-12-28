@@ -195,7 +195,23 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Cmd + T | Try the new year countdown, and end that | The same |
 | Esc | Clear the search, then go to the stage | Back to the picker; the song goes on |
 | Cmd + Ctrl + F, on Windows F11 | Full screen | Full screen |
-| Cmd + , | Settings | Settings |
+| Cmd + , | Settings, once however long it is held down | The same |
+| Cmd + Q, only on macOS | End the app, without a question | The same |
+| Cmd + W, only on macOS | Close the window, which ends the app | The same |
+| Cmd + M, only on macOS | Put the window in the Dock | The same |
+| Cmd + H, only on macOS | Hide the app; a song goes on | The same |
+| Option + Cmd + H, only on macOS | Hide the other apps | The same |
+
+These keys work on every screen. The queue is there again after the next start, so nobody is asked before the
+app ends. Windows has Alt + F4 for this.
+
+macOS has these menus:
+
+| Menu | Items |
+|---|---|
+| Qaraoke | `เกี่ยวกับ Qaraoke`, `ตั้งค่า…` Cmd + `,`, `ซ่อน Qaraoke` Cmd + H, `ซ่อนแอปอื่น` Option + Cmd + H, `แสดงทั้งหมด`, `ออกจาก Qaraoke` Cmd + Q |
+| `มุมมอง` | `เต็มจอ` Cmd + Ctrl + F |
+| `หน้าต่าง` | `ย่อ` Cmd + M, `ปิด` Cmd + W |
 
 ## Words
 
