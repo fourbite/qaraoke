@@ -22,8 +22,12 @@ qaraoke-engine.workspace = true
 qaraoke-library.workspace = true
 qaraoke-song.workspace = true
 qrcodegen.workspace = true
+semver.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 skrifa.workspace = true
 unicode-segmentation.workspace = true
+ureq.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true

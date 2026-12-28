@@ -29,6 +29,7 @@ use crate::{
     player::Trouble,
     report::Report,
     system::{self, VERSION},
+    updates::UpdateTrouble,
 };
 use files::{Before, Files, Mark, problem_text, time};
 use place::{Place, problem_code};
@@ -53,6 +54,9 @@ pub enum Event {
     LibraryNotOpened,
     LibraryReplaced,
     LibraryNotSaved,
+    /// A newer version is installed when the app closes.
+    UpdateReady,
+    NoUpdate(UpdateTrouble),
 }
 
 impl Event {
@@ -89,6 +93,8 @@ impl fmt::Display for Event {
             Self::LibraryNotOpened => f.write_str("the library cannot be opened"),
             Self::LibraryReplaced => f.write_str("the library was damaged, a new one is in use"),
             Self::LibraryNotSaved => f.write_str("changes in the library are not saved"),
+            Self::UpdateReady => f.write_str("a newer version is ready"),
+            Self::NoUpdate(trouble) => write!(f, "no update: {trouble}"),
         }
     }
 }

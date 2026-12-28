@@ -26,12 +26,16 @@ use crate::{
     player::{Player, PlayerEvent, Trouble},
     system::{self, DeleteLog},
     theme::{self, Theme},
+    updates::Updater,
     words::{self, Text},
 };
 
 /// The setting that says whether the countdown to the new year is on, and its value when it is not.
 pub const COUNTDOWN: &str = "countdown";
 pub const OFF: &str = "off";
+
+/// The setting that says whether the app updates itself, with the same values.
+pub const UPDATES: &str = "updates";
 
 /// The setting with the language that somebody chose. Without one, the language is the one of the system.
 pub const LANGUAGE: &str = "language";
@@ -48,9 +52,10 @@ const VOLUME_STEP: i8 = 5;
 /// For one press of a key, in milliseconds. Nobody sees less.
 const DELAY_STEP: i16 = 50;
 
-/// The files of the app itself that the last rows are about.
+/// What the last rows, which are about the app itself, need.
 #[derive(Clone)]
-pub struct AppFiles {
+pub struct AboutApp {
+    pub updater: Entity<Updater>,
     /// The folder with the licenses, when the app has one.
     pub licenses: Option<PathBuf>,
     /// The folder with the log, when there is a place for one.
@@ -69,7 +74,7 @@ pub struct SettingsPage {
     countdown: Entity<Countdown>,
     displays: Entity<Displays>,
     background: Entity<Background>,
-    files: AppFiles,
+    about: AboutApp,
     selected: Selection,
     folders: Vec<Folder>,
     /// What the last scan found, until somebody goes on.
@@ -85,7 +90,7 @@ pub struct SettingsPage {
     /// Whether the log is gone, after somebody deleted it.
     is_log_gone: Option<bool>,
     _looks: Task<()>,
-    _subscriptions: [Subscription; 7],
+    _subscriptions: [Subscription; 8],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,6 +110,7 @@ enum Choice {
     TryCountdown,
     ClearHistory,
     Language,
+    Updates,
     Version,
     System,
     Report,
@@ -139,7 +145,7 @@ impl SettingsPage {
         countdown: Entity<Countdown>,
         displays: Entity<Displays>,
         background: Entity<Background>,
-        files: AppFiles,
+        about: AboutApp,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = [
@@ -148,6 +154,7 @@ impl SettingsPage {
             cx.observe(&countdown, |_, _, cx| cx.notify()),
             cx.observe(&displays, |_, _, cx| cx.notify()),
             cx.observe(&background, |_, _, cx| cx.notify()),
+            cx.observe(&about.updater, |_, _, cx| cx.notify()),
             cx.subscribe(&player, |this, _, event, cx| {
                 if let PlayerEvent::SoundFontRefused = event {
                     this.has_failed = true;
@@ -174,7 +181,7 @@ impl SettingsPage {
             countdown,
             displays,
             background,
-            files,
+            about,
             selected: Selection::default(),
             found: None,
             devices: Vec::new(),
@@ -245,13 +252,14 @@ impl SettingsPage {
             Choice::TryCountdown,
             Choice::ClearHistory,
             Choice::Language,
+            Choice::Updates,
             Choice::Version,
             Choice::System,
             Choice::Report,
         ];
         let log = [Choice::OpenLog, Choice::DeleteLog];
-        let log = log.into_iter().filter(|_| self.files.logs.is_some());
-        let licenses = self.files.licenses.is_some().then_some(Choice::Licenses);
+        let log = log.into_iter().filter(|_| self.about.logs.is_some());
+        let licenses = self.about.licenses.is_some().then_some(Choice::Licenses);
         let rows = folders.chain(speakers).chain(others);
         let rows = rows.chain(log).chain(licenses);
         rows.collect()
@@ -290,10 +298,10 @@ impl SettingsPage {
             Some(Choice::LookAgain) => self.look_again(cx),
             Some(Choice::Version | Choice::System) => self.copy_version(cx),
             Some(Choice::Report) => cx.emit(ReportWanted),
-            Some(Choice::OpenLog) => open_folder(self.files.logs.as_deref(), cx),
+            Some(Choice::OpenLog) => open_folder(self.about.logs.as_deref(), cx),
             Some(Choice::DeleteLog) if was_asked => self.delete_log(cx),
             Some(Choice::DeleteLog) => self.asks = Some(Choice::DeleteLog),
-            Some(Choice::Licenses) => open_folder(self.files.licenses.as_deref(), cx),
+            Some(Choice::Licenses) => open_folder(self.about.licenses.as_deref(), cx),
             Some(Choice::Speaker(id)) => self
                 .host
                 .update(cx, |host, cx| host.choose_speaker(id.as_deref(), cx)),
@@ -301,6 +309,7 @@ impl SettingsPage {
             Some(Choice::SoundFont) => self.ask_for_sound_font(cx),
             Some(Choice::Background) => self.ask_for_picture(cx),
             Some(Choice::Countdown) => self.toggle_countdown(cx),
+            Some(Choice::Updates) => self.toggle_updates(cx),
             Some(Choice::TryCountdown) => self.countdown.update(cx, Countdown::toggle_try),
             Some(Choice::ClearHistory) if was_asked => {
                 self.host.update(cx, Host::clear_history);
@@ -393,7 +402,7 @@ impl SettingsPage {
     }
 
     fn delete_log(&mut self, cx: &mut Context<Self>) {
-        let answer = (self.files.delete_log)();
+        let answer = (self.about.delete_log)();
         cx.spawn(async move |this, cx| {
             let is_gone = answer.recv().await.unwrap_or(false);
             let _ = this.update(cx, |this, cx| {
@@ -408,9 +417,21 @@ impl SettingsPage {
         let is_on = !self.countdown.read(cx).is_on();
         self.countdown
             .update(cx, |countdown, cx| countdown.set_on(is_on, cx));
+        self.keep_switch(COUNTDOWN, is_on, cx);
+    }
+
+    fn keep_switch(&self, name: &str, is_on: bool, cx: &mut Context<Self>) {
         let value = if is_on { "on" } else { OFF };
         self.host
-            .update(cx, |host, _| host.set_setting(COUNTDOWN, value));
+            .update(cx, |host, _| host.set_setting(name, value));
+    }
+
+    fn toggle_updates(&mut self, cx: &mut Context<Self>) {
+        let is_on = !self.about.updater.read(cx).is_on();
+        self.about
+            .updater
+            .update(cx, |updater, cx| updater.set_on(is_on, cx));
+        self.keep_switch(UPDATES, is_on, cx);
     }
 
     fn ask_for_sound_font(&mut self, cx: &mut Context<Self>) {
@@ -492,6 +513,15 @@ impl SettingsPage {
                     words::on_or_off(is_on).get(cx).to_owned(),
                     "",
                 )
+            }
+            Choice::Updates => {
+                let is_on = self.about.updater.read(cx).is_on();
+                let text = if is_on {
+                    words::UPDATES_ON
+                } else {
+                    words::UPDATES_OFF
+                };
+                line(words::UPDATES, text.get(cx).to_owned(), "")
             }
             Choice::TryCountdown => Line::new("", words::TRY.get(cx), words::TRY_KEY),
             Choice::ClearHistory => {

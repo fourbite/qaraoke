@@ -10,7 +10,7 @@ use super::{
 };
 
 impl Party {
-    fn sing_through(&mut self, title: &str) {
+    pub(super) fn sing_through(&mut self, title: &str) {
         self.sing(title);
         self.wait_until(|party| {
             party.play(ms(500));
@@ -31,7 +31,7 @@ impl Party {
         assert!(self.queue().is_empty());
     }
 
-    fn summary(&mut self) -> Option<Vec<String>> {
+    pub(super) fn summary(&mut self) -> Option<Vec<String>> {
         let window = self.window.clone();
         self.cx.read(|cx| {
             let summary = window.read(cx).summary.as_ref()?;
@@ -48,7 +48,7 @@ impl Party {
         texts
     }
 
-    fn was_saved(&mut self) -> Option<bool> {
+    pub(super) fn was_saved(&mut self) -> Option<bool> {
         let window = self.window.clone();
         self.cx.read(|cx| {
             let summary = window.read(cx).summary.as_ref().unwrap();
@@ -57,7 +57,7 @@ impl Party {
     }
 
     /// Answers the question for the place of the picture.
-    fn put_picture(&mut self, file: Option<PathBuf>) {
+    pub(super) fn put_picture(&mut self, file: Option<PathBuf>) {
         let platform = self.cx.platform();
         assert!(platform.did_prompt_for_new_path());
         platform.simulate_new_path_selection(|_| file);
@@ -69,12 +69,12 @@ impl Party {
     }
 }
 
-fn key_for_it() -> String {
+pub(super) fn key_for_it() -> String {
     command("shift-s")
 }
 
 /// Moon and Sun are short, and Rest is too long to be sung in a test.
-fn short_songs() -> Folder {
+pub(super) fn short_songs() -> Folder {
     let folder = Folder::new();
     folder.add_song("Moon", "Somchai", 3000);
     folder.add_song("Sun", "", 2000);

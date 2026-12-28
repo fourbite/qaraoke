@@ -20,6 +20,7 @@ mod singers;
 mod speaker;
 mod summary;
 mod taste;
+mod updates;
 mod watch;
 
 use std::{
@@ -139,6 +140,7 @@ struct Room {
     /// How many speakers were let go.
     closed: usize,
     logged: Vec<Event>,
+    updates: Option<Arc<dyn Updates>>,
     /// How the last run ended, until the app starts.
     unfinished: Option<Unfinished>,
     /// What the files of the log give.
@@ -163,6 +165,7 @@ impl Default for Room {
             opened: 0,
             closed: 0,
             logged: Vec::new(),
+            updates: None,
             unfinished: None,
             report: Report::default(),
             is_log_free: true,
@@ -319,6 +322,8 @@ impl Party {
     ) -> Self {
         // The library works on threads of its own.
         cx.executor().allow_parking();
+        // The room is locked only for this line, because the system looks into it too.
+        let updates = room.lock().unwrap().updates.clone();
         let unfinished = room.lock().unwrap().unfinished.take();
         let start = Start {
             data_folder: folder.0.join("data"),
@@ -328,6 +333,7 @@ impl Party {
             logs: Some(folder.logs()),
             unfinished,
             speakers: Arc::new(TestSpeakers(room.clone())),
+            updates,
             system: system(&room),
         };
         let opening = cx.update(|cx| {

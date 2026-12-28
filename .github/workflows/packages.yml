@@ -18,6 +18,8 @@ on:
       - crates/qaraoke/Cargo.toml
       - crates/qaraoke/build.rs
       - crates/qaraoke/src/main.rs
+      - crates/qaraoke/src/updates.rs
+      - crates/qaraoke/src/updates/**
       - crates/qaraoke-library/examples/kept.rs
       - rust-toolchain.toml
 

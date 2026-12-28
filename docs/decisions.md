@@ -142,3 +142,27 @@ the app. People who build it have the documents here already.
   stop it, unpublish it in the settings of the repository and take the address out of the DNS.
 - **No wiki.** It would be a second place to keep right, a change to it is not reviewed, and it does not belong to a
   version.
+
+## 13. The app has its own code for updates
+
+2026-12-28. Decision 5 chose Velopack. Its packages and its updater do the work as planned. Its library for Rust is not
+in the app:
+
+- Version 1.2.161 needs `zip` 8.6, which has open security advisories, and `derivative`, which nobody maintains.
+- It gives the whole package to the updater after a look at the SHA-256 only, and the version and an id go into some
+  of its requests.
+
+What the app needs of it is small: where the files are, the lock, and what the updater is told. That is in
+`updates/installed.rs`. When the version in `packaging/vpk.sh` changes, compare it with the new one. `packaging/try-update.sh`
+tries both together on both systems.
+
+- **What an update is trusted for.** The list and the package come from our releases at GitHub, over HTTPS. On macOS the
+  signature has to be from the same team too, so nobody can bring another app with the account at GitHub alone.
+  On Windows there is no certificate yet, so there the account is all that protects people. An app without a certificate on
+  macOS only compares the name.
+- **The updater for Windows stays the one of the setup.** Velopack would replace it with each update. That can wait until
+  there is a newer one.
+- **What is left:** when the updater for Windows cannot move the new folder into its place in 30 tries, or the power
+  fails in that moment, the app is gone and the setup has to run again. Songs and settings are somewhere else.
+- **`ureq` stays at 3.4.** Later versions bring a library in C that needs more tools to build. With `rustls` come two more
+  licenses, ISC and CDLA-Permissive-2.0, which ask for nothing but their text.
