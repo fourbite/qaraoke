@@ -59,25 +59,36 @@ fn mix(one: &[f32], other: &[f32]) -> Vec<f32> {
     one.iter().zip(other).map(|(a, b)| a + b).collect()
 }
 
+/// How loud a vowel makes each overtone up to 5,000 Hz.
+fn strengths(frequency: f32, vowel: [(f32, f32); 3]) -> Vec<f32> {
+    let overtones = (1..=(5000.0 / frequency) as usize).map(|number| {
+        let at = frequency * number as f32;
+        let near = |(formant, loud): (f32, f32)| loud / (1.0 + ((at - formant) / 120.0).powi(2));
+        (vowel.into_iter().map(near).sum::<f32>() + 0.05) / number as f32
+    });
+    overtones.collect()
+}
+
 /// A voice that sings the note `melody` gives for each second. Its rounds are never quite alike, and there is
 /// breath in it.
 fn sing(seconds: f32, vowel: [(f32, f32); 3], melody: impl Fn(f32) -> f32) -> Vec<f32> {
     let mut noise = Noise(1);
     let (mut turn, mut waver) = (0.0_f32, 0.0_f32);
+    let mut overtones = Vec::new();
     let samples = (0..(seconds * RATE as f32) as usize).map(|i| {
         waver += (noise.next() - waver) * 0.01;
         let frequency = frequency(melody(i as f32 / RATE as f32) + waver);
+        if i % 48 == 0 {
+            overtones = strengths(frequency, vowel);
+        }
         turn = (turn + frequency / RATE as f32).fract();
+        // Each overtone follows from the two before it, which is quicker than asking for its sine.
+        let (sine, cosine) = (turn * TAU).sin_cos();
+        let (mut before, mut now) = (0.0, sine);
         let mut sample = noise.next() * 0.03;
-        for number in 1..=40 {
-            let at = frequency * number as f32;
-            if at > 5000.0 {
-                break;
-            }
-            let near =
-                |(formant, loud): (f32, f32)| loud / (1.0 + ((at - formant) / 120.0).powi(2));
-            let strength = vowel.into_iter().map(near).sum::<f32>() + 0.05;
-            sample += (turn * number as f32 * TAU).sin() * strength / number as f32;
+        for strength in &overtones {
+            sample += now * strength;
+            (before, now) = (now, 2.0 * cosine * now - before);
         }
         sample
     });
