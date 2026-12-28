@@ -505,7 +505,15 @@ def recorded(base: str) -> Recorded:
 
 
 def list_mutants(diff: Path, shard: str) -> list[dict]:
-    return json.loads(run("cargo", "mutants", "--list", "--json", *chosen_mutants(diff, shard)) or "[]")
+    mutants = json.loads(run("cargo", "mutants", "--list", "--json", *chosen_mutants(diff, shard)) or "[]")
+    skipped = skipped_lines(ROOT)
+    return [mutant for mutant in mutants if is_judged(mutant, skipped)]
+
+
+def is_judged(mutant: dict, skipped: Lines) -> bool:
+    """Whether a check looks at the line. cargo-mutants cannot leave out all others itself: version 27.1 does not ask
+    --exclude-re about the fields of a struct, and takes `cfg(all(test, unix))` for code that is not a test."""
+    return mutant["span"]["start"]["line"] not in skipped.get(mutant["file"], ())
 
 
 def chosen_mutants(diff: Path, shard: str) -> list[str]:
@@ -562,12 +570,12 @@ class Mutation(NamedTuple):
 
 def read_mutation(folder: Path) -> Mutation:
     summary, tests, mutants = "Missing", {}, []
+    skipped = skipped_lines(ROOT)
     for outcome in json.loads((folder / "outcomes.json").read_text())["outcomes"]:
         log = (folder / outcome["log_path"]).read_text(encoding="utf-8", errors="replace")
         if outcome["scenario"] == "Baseline":
             summary, tests = outcome["summary"], test_counts(log)
-        else:
-            mutant = outcome["scenario"]["Mutant"]
+        elif is_judged(mutant := outcome["scenario"]["Mutant"], skipped):
             mutants.append(Mutant(mutant["name"], mutant["file"], mutant["span"]["start"]["line"], verdict(outcome, log)))
     return Mutation(summary, tests, mutants)
 
@@ -718,14 +726,13 @@ def coverage(hits: dict[str, dict[int, int]], packages: list[str]) -> tuple[floa
 
 
 def score_mutants(folders: list[Path], tests: dict[str, int]) -> dict[str, float]:
-    others = hidden(ROOT, other_system_lines)
     counts: Counter = Counter()
     for folder in folders:
         result = read_mutation(folder)
         packages = {mutant.path.split("/")[1] for mutant in result.mutants}
         if problem := control_problem(result.summary, result.tests, tests, packages):
             sys.exit(f"Control failed in {folder}: {problem}")
-        counts.update(mutant.verdict for mutant in result.mutants if mutant.line not in others[mutant.path])
+        counts.update(mutant.verdict for mutant in result.mutants)
     if counts["unknown"]:
         sys.exit(f"{counts['unknown']} mutants have no clear verdict")
     score = round(100 * counts["killed"] / (counts["killed"] + counts["survived"]), 2)

@@ -408,7 +408,9 @@ if arguments[0] == "llvm-cov":
     sys.exit(play.get("status", 0))
 left_out = [argument.split("=", 1)[1] for argument in arguments if argument.startswith("--exclude-re=")]
 def runs(one):
-    return one["scenario"] == "Baseline" or not any(re.search(name, one["scenario"]["Mutant"]["name"]) for name in left_out)
+    if one["scenario"] == "Baseline" or "delete field" in one["scenario"]["Mutant"]["name"]:
+        return True  # The real one does not ask --exclude-re about the fields of a struct.
+    return not any(re.search(name, one["scenario"]["Mutant"]["name"]) for name in left_out)
 play["outcomes"] = [one for one in play["outcomes"] if runs(one)]
 share, count = map(int, after("--shard").parts)
 play["outcomes"][1:] = play["outcomes"][1:][share::count]
@@ -656,6 +658,22 @@ class WholeRun(unittest.TestCase):
             self.assertEqual(status, 1)
             self.assertIn("`crate::kar::other`", printed)
             self.assertNotIn("22 lines", printed)
+
+    def test_a_mutant_that_cannot_be_left_out_does_not_count(self):
+        tests = "\n#[cfg(all(test, unix))]\nmod tests {\n    fn fake() {}\n}\n"
+        here = self.mutant("CaughtMutant", KILLED_LOG)
+        for code, line in [(self.OTHER, 14), (tests, 14)]:
+            (self.root / KAR).write_text(OLD + NEW + code)
+            skipped = self.mutant("MissedMutant", "")
+            name = f"{KAR}:{line}:5: delete field a from struct A expression in other"
+            skipped["scenario"]["Mutant"] |= {"name": name, "span": {"start": {"line": line, "column": 5}}}
+            with mock.patch.object(gate, "SYSTEM", {"unix", 'target_os = "linux"'}):
+                self.play["outcomes"] = [self.control(), here, skipped]
+                status, printed = self.judge()
+                self.assertEqual(status, 0, printed)
+                self.assertIn("Mutants: 1, {'killed': 1}", printed)
+                self.play["outcomes"] = [self.control(), skipped]
+                self.assertIn("nothing to mutate", self.judge()[1])
 
     def test_a_complex_function_needs_its_tests(self):
         branches = "".join(f"    if a == {n} {{\n        return {n};\n    }}\n" for n in range(6))
