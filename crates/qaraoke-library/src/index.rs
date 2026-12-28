@@ -152,7 +152,7 @@ impl Index {
 
 /// The form of a text that search compares: no upper case, single spaces, nothing invisible, and one
 /// way to write the Thai vowels that can be typed in two.
-fn fold(text: &str) -> String {
+pub(crate) fn fold(text: &str) -> String {
     let mut folded = String::with_capacity(text.len());
     for c in text.chars().flat_map(char::to_lowercase) {
         match c {

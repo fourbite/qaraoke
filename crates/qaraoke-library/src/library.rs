@@ -16,6 +16,7 @@ use crate::{
     keeper::{Job, Keeper, Update, WatchJob},
     queue::Queue,
     scan,
+    singers::Singers,
     song::{News, ScanProgress, Song, SongReader, SongSettings},
     store::{Change, OpenError, Saved, Store},
     taste::{SongList, Taste, TasteChange},
@@ -34,6 +35,7 @@ pub struct Library {
     settings: HashMap<String, String>,
     queue: Queue,
     taste: Taste,
+    singers: Singers,
     jobs: Sender<Job>,
     updates: Receiver<Update>,
     keeper: Option<JoinHandle<()>>,
@@ -95,8 +97,9 @@ impl Library {
             scan_progress: None,
             song_settings: saved.song_settings,
             settings: saved.settings,
-            queue: Queue::new(saved.queue),
+            queue: saved.queue,
             taste: saved.taste,
+            singers: saved.singers,
             jobs,
             updates,
             keeper: Some(keeper),
@@ -230,11 +233,18 @@ impl Library {
         is_favourite
     }
 
-    /// Adds a song that was sung to the history, with the time in seconds since 1970.
-    pub fn add_sung(&mut self, path: &Path, at: i64) {
+    /// Adds a song that was sung to the history, with who sang it and the time in seconds since 1970.
+    pub fn add_sung(&mut self, path: &Path, singer: Option<&str>, at: i64) {
         let id = self.taste.add(path);
-        let path = path.to_owned();
-        self.save_taste(TasteChange::Sung { id, path, at });
+        self.save_taste(TasteChange::Sung {
+            id,
+            path: path.to_owned(),
+            singer: singer.map(str::to_owned),
+            at,
+        });
+        if let Some(singer) = singer {
+            self.use_name(singer, at);
+        }
     }
 
     /// Whether there is one, also when its song is not in the library now.
@@ -264,10 +274,38 @@ impl Library {
     /// Changes the queue and saves it.
     pub fn edit_queue<T>(&mut self, edit: impl FnOnce(&mut Queue) -> T) -> T {
         let result = edit(&mut self.queue);
-        let entries = self.queue.entries().iter();
-        let paths = entries.map(|entry| entry.path.clone()).collect();
-        self.send(Job::Save(Change::Queue(paths)));
+        self.send(Job::Save(Change::Queue(self.queue.clone())));
         result
+    }
+
+    /// Says who sings an entry of the queue and the songs that are added next, at a time in seconds since
+    /// 1970. A text without a name in it means nobody. Does nothing when the entry is gone.
+    pub fn name_singer(&mut self, id: u64, name: &str, at: i64) {
+        let name = self.singers.spell(name);
+        if self.edit_queue(|queue| queue.name(id, name.clone()))
+            && let Some(name) = name
+        {
+            self.use_name(&name, at);
+        }
+    }
+
+    fn use_name(&mut self, name: &str, at: i64) {
+        self.singers.use_name(name, at);
+        self.save_taste(TasteChange::Singer(name.to_owned(), at));
+    }
+
+    /// The names of the last months that have the text in them, the one that was used last first. An older
+    /// name is there when the text is all of it.
+    pub fn singers(&self, text: &str, now: i64) -> Vec<&str> {
+        self.singers.find(text, now)
+    }
+
+    /// Deletes a name everywhere. The songs of this singer stay in the queue and in the history.
+    pub fn forget_singer(&mut self, name: &str) {
+        self.singers.forget(name);
+        self.queue.forget_singer(name);
+        let change = TasteChange::ForgetSinger(name.to_owned(), self.queue.clone());
+        self.save_taste(change);
     }
 
     /// Waits until every change made here is saved. What a scan found may still be waiting. For the moment before the app ends.

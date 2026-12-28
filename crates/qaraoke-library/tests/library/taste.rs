@@ -19,7 +19,7 @@ fn have_a_party(folder: &TestFolder, library: &mut Library) {
         assert!(library.toggle_favourite(&song(name)));
     }
     for (name, at) in [("a", 100), ("a", 200), ("c", 300)] {
-        library.add_sung(&song(name), at);
+        library.add_sung(&song(name), None, at);
     }
 }
 
@@ -49,7 +49,7 @@ fn favourites_and_history_are_there_after_a_restart() {
     check_party(&library);
     // What is sung now comes after what was sung before the restart, also when the clock was put back.
     let song = |name: &str| folder.songs().join(name).with_extension("song");
-    library.library.add_sung(&song("a"), 50);
+    library.library.add_sung(&song("a"), None, 50);
     assert_eq!(library.listed(SongList::Lately), ["A", "C"]);
     assert!(library.library.is_favourite(&song("b")));
     assert!(!library.library.toggle_favourite(&song("b")));
@@ -97,7 +97,7 @@ fn clearing_the_history_leaves_the_favourites() {
     let mut library = TestLibrary::open(&folder, &TestReader::default());
     check(&library);
     let song = folder.songs().join("b.song");
-    library.library.add_sung(&song, 400);
+    library.library.add_sung(&song, None, 400);
     assert_eq!(library.listed(SongList::Most), ["B"]);
 }
 
@@ -140,9 +140,15 @@ fn a_library_from_before_the_favourites_keeps_everything() {
     let queued = folder.songs().join("b.song");
     library.library.edit_queue(|queue| _ = queue.add(&queued));
     drop(library);
-    // This is all that the second version of the tables added.
+    // This is all that the versions after the first one added.
     let database = rusqlite::Connection::open(folder.data().join("library.db")).unwrap();
-    let sql = "DROP TABLE favourites; DROP TABLE history; PRAGMA user_version = 1;";
+    let sql = "
+        DROP TABLE singers;
+        ALTER TABLE queue DROP COLUMN singer;
+        ALTER TABLE queue DROP COLUMN is_placed;
+        DROP TABLE favourites;
+        DROP TABLE history;
+        PRAGMA user_version = 1;";
     database.execute_batch(sql).unwrap();
     drop(database);
 

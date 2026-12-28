@@ -6,6 +6,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::queue::Queue;
+
 /// Which songs to look through.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SongList {
@@ -49,9 +51,14 @@ pub(crate) enum TasteChange {
     Sung {
         id: i64,
         path: PathBuf,
+        singer: Option<String>,
         at: i64,
     },
     ClearHistory,
+    /// Somebody sang or wants to, at this time.
+    Singer(String, i64),
+    /// Takes the name out of everything, with the queue as it is without it.
+    ForgetSinger(String, Queue),
 }
 
 impl Taste {

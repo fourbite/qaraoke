@@ -89,7 +89,7 @@ fn open_again(folder: &Path) -> Result<Library, Box<dyn Error>> {
 fn add_history(mut library: Library) {
     for (song, at) in library.search("").iter().zip(0..) {
         library.toggle_favourite(&song.path);
-        library.add_sung(&song.path, at);
+        library.add_sung(&song.path, None, at);
     }
 }
 
