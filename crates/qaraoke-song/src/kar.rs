@@ -42,6 +42,10 @@ pub(crate) fn read(
             let times = line.iter().map(|(tick, _)| music.time_at(*tick));
             LyricLine::fitting(times.zip(texts.iter().map(String::as_str)))
         })
+        .map(|line| LyricLine {
+            is_in_syllables: true,
+            ..line
+        })
         .collect();
     if lyrics.is_empty() {
         return Err(Problem::NoLyrics);

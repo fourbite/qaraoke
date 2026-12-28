@@ -57,7 +57,7 @@ people who want to mix: other players already serve musicians well.
 | Id | Requirement |
 |---|---|
 | S-1 | The stage shows the current line and the next, and fills the current line in time with the music |
-| S-2 | Filling moves by whole Thai characters: a consonant and its vowel and tone marks fill together |
+| S-2 | Filling moves by whole Thai characters: a consonant and its vowel and tone marks fill together. It moves through a syllable that is held |
 | S-3 | Key changes by semitone from -12 to +12, while playing. Drums never change key |
 | S-4 | Speed changes from 50% to 150% while playing, without changing the key |
 | S-5 | The guide melody turns on and off. Qaraoke guesses its channel; the user can pick another |

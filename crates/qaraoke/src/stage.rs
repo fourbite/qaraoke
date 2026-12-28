@@ -173,6 +173,11 @@ impl Stage {
     }
 
     #[cfg(test)]
+    pub fn lyrics(&self) -> &[LyricLine] {
+        &self.lyrics
+    }
+
+    #[cfg(test)]
     pub fn trouble(&self) -> Option<&str> {
         self.trouble.as_deref()
     }

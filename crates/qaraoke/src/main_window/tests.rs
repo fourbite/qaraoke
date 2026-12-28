@@ -2157,6 +2157,28 @@ fn another_channel_can_be_the_guide_melody() {
 }
 
 #[test]
+fn the_colour_follows_the_guide_melody_that_is_chosen() {
+    let mut party = Party::new(band());
+    party.sing("Band");
+    party.press("tab");
+    // The note of the melody starts with "la" and is 400 long. In channel 2 there is one 250 later.
+    let colour = |party: &mut Party| {
+        let window = party.window.clone();
+        party.cx.read(|cx| {
+            let stage = window.read(cx).stage.as_ref().unwrap().read(cx);
+            let word = &stage.lyrics()[0].characters()[..2];
+            word[1].reached - word[0].reached
+        })
+    };
+    assert_eq!(colour(&mut party), ms(200));
+    party.press(&command("i"));
+    party.press("down down down down down enter");
+    assert_eq!(colour(&mut party), ms(250));
+    party.press("up up enter");
+    assert_eq!(colour(&mut party), ms(200));
+}
+
+#[test]
 fn the_page_of_a_song_goes_with_its_song() {
     let mut party = Party::new(four_songs());
     party.sing("Sun");
