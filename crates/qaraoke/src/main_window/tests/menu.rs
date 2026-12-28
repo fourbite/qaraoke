@@ -67,20 +67,15 @@ fn on_each_screen(check: impl Fn(&str, Party)) {
     }
 }
 
+/// Without its window the app ends, see `main.rs`.
 #[test]
-fn a_key_ends_the_app_on_every_screen() {
-    on_each_screen(|screen, mut party| {
-        party.press("cmd-q");
-        assert!(!party.is_open(), "{screen}");
-    });
-}
-
-#[test]
-fn a_key_closes_the_window_on_every_screen() {
-    on_each_screen(|screen, mut party| {
-        party.press("cmd-w");
-        assert!(!party.is_open(), "{screen}");
-    });
+fn both_keys_end_the_app_on_every_screen() {
+    for key in ["cmd-q", "cmd-w"] {
+        on_each_screen(|screen, mut party| {
+            party.press(key);
+            assert!(!party.is_open(), "{key}, {screen}");
+        });
+    }
 }
 
 #[test]
