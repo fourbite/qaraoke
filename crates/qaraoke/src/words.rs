@@ -61,6 +61,15 @@ const fn text(thai: &'static str, english: &'static str) -> Text {
 
 pub const APP_NAME: &str = "Qaraoke";
 
+/// What is new in a version, in one line, and that version. Each release has another one, see `docs/release.md`.
+const NEW: (&str, Text) = (
+    "0.2.0",
+    text(
+        "ให้เนื้อเพลงขึ้นทีวีได้ เก็บเพลงโปรดได้ และมีภาษาอังกฤษ",
+        "lyrics on the television, favourites, and Thai or English",
+    ),
+);
+
 /// The greeting at midnight, above the year.
 pub const HAPPY_NEW_YEAR: Text = text("สวัสดีปีใหม่", "Happy New Year");
 
@@ -151,6 +160,14 @@ pub const SPEAKER_AWAY: Text = text(
     "ลำโพงที่เลือกไว้ ยังไม่ได้เชื่อมต่อ",
     "The speaker you chose is not connected",
 );
+pub const UPDATES: Text = text("อัปเดตเอง", "Update by itself");
+/// What goes over the network, and where to.
+pub const UPDATES_ON: Text = text(
+    "เปิด ถามแค่ GitHub ว่ามีรุ่นไหนบ้าง",
+    "On. Asks only GitHub for the list of versions",
+);
+pub const UPDATES_OFF: Text = text("ปิด ไม่ใช้เน็ตเลย", "Off. Nothing goes over the network");
+pub const WHAT_IS_NEW: Text = text("มีอะไรใหม่", "What is new");
 pub const VOLUME: Text = text("ความดัง", "Volume");
 pub const LYRIC_DELAY: Text = text("จังหวะเนื้อเพลง", "Lyric timing");
 pub const TEST: Text = text("Enter ทดสอบ", "Enter to test");
@@ -315,6 +332,7 @@ pub const NAME_KEY: &str = with_command!("N");
 pub const TURNS_KEY: &str = with_command!("Shift+N");
 pub const REMOVE_KEY: &str = with_command!("Backspace");
 pub const SKIPPED_KEY: &str = with_command!("E");
+pub const NEWS_KEY: &str = with_command!("U");
 pub const FAVOURITE_KEY: &str = with_command!("D");
 pub const ALL_KEY: &str = with_command!("1");
 pub const LIST_KEYS: &str = with_command!("1-6");
@@ -669,6 +687,21 @@ pub fn version(version: &str) -> Text<String> {
     }
 }
 
+/// At the first start of another version.
+pub fn updated(version: &str) -> Text<String> {
+    let (known, new) = NEW;
+    if version != known {
+        return Text {
+            thai: format!("ตอนนี้เป็น Qaraoke รุ่น {version} แล้ว"),
+            english: format!("This is Qaraoke {version} now"),
+        };
+    }
+    Text {
+        thai: format!("Qaraoke รุ่น {version} {}", new.thai),
+        english: format!("New in Qaraoke {version}: {}", new.english),
+    }
+}
+
 /// All that is in a report. The question is for the person, who writes the answer below it. Every letter makes the
 /// squares of the QR code smaller, a Thai one nine times as much.
 pub fn report(version: &str, system: &str, code: Option<&str>) -> Text<String> {
@@ -888,6 +921,8 @@ mod tests {
             songs_in(320, false),
             NO_NEW_SONGS.into(),
             news(&News::ScanFinished(progress)),
+            updated("0.2.0"),
+            updated("0.2.1"),
             opening("Moon"),
             trouble(Trouble::OutputLost),
             plays_on("TV"),

@@ -24,6 +24,10 @@ From then on only fixes go in. A fix is merged into `main` first, and then copie
 4. The CI run of the last commit of the branch passed on every system:
    `gh workflow run ci.yml --ref release/0.2`
 
+5. `NEW` in `crates/qaraoke/src/words.rs` has the version and what is new in it, in one line and both languages, in `main` and
+   in the branch. The app says it once after the update. A version with only fixes keeps the line of the one before, and the
+   app then only says its number.
+
 ## Tag
 
 ```sh
@@ -44,7 +48,7 @@ to open an app without a signature, and have the SHA-256 of each file:
 | `Qaraoke-0.2.0-<system>.sha256` | The SHA-256 of the files of one system |
 
 The channel is `win`, `osx` for a signed app, or `osx-unsigned`. An app only updates itself inside its own channel,
-so a signed app never becomes an unsigned one.
+so a signed app never becomes an unsigned one. The app looks only at the release that GitHub calls the latest.
 
 ## Sign
 
@@ -105,6 +109,9 @@ Then publish it, with a post in the Announcements of Discussions:
 ```sh
 gh release edit v0.2.0 --draft=false --discussion-category Announcements
 ```
+
+From then on, every app from 0.2 on finds the version by itself and installs it when it is closed. The notes are the page
+that Cmd + U opens in the app.
 
 A fix for a version that is not the newest one gets `--latest=false` too, because the web page offers the latest.
 

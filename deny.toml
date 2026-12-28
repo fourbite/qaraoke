@@ -8,7 +8,9 @@ allow = [
     "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
-    # A part of the QR code reader, which only the tests have.
+    # The list of who may vouch for a web address, in webpki-roots. Asks only that its text goes along.
+    "CDLA-Permissive-2.0",
+    # What loads an update needs it, and a part of the QR code reader, which only the tests have.
     "ISC",
     "MIT",
     # Asks for changes to its own files to be shared, not for ours.
