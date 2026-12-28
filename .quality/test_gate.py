@@ -464,6 +464,13 @@ class WholeRun(unittest.TestCase):
         self.assertIn("100.0 % of the lines", printed)
         self.assertIn("no code to mutate", printed)
 
+    def test_the_lines_of_a_test_are_not_in_the_number(self):
+        (self.root / KAR).write_text(OLD + "\n#[cfg(test)]\nmod tests {\n    fn unused() {}\n}\n")
+        self.play["lcov"] = self.without_tests(7)
+        status, printed = self.judge()
+        self.assertEqual(status, 0, printed)
+        self.assertIn("100.0 % of the lines, 0 without", printed)
+
     def test_a_copy_of_a_function_fails(self):
         body = "".join(f"    let v{n} = old(a) + other(v{n - 1}, {n});\n" for n in range(1, 8))
         first = "pub fn first(a: u8) -> u8 {\n" + body + "    v7\n}\n"
