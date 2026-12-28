@@ -87,7 +87,7 @@ it is typed in full.
 Cmd + Backspace on a selected name asks once, and the same key again deletes it everywhere: from the names, the queue and
 the history. The songs stay.
 
-![A name is typed, with the names of the last months below it](images/singer.png)
+![The field for a name, with the names of the last months below it](images/singer.png)
 
 Cmd + Shift + N lets singers take turns, and the same key ends that. The head of the queue says so: `คิว  สลับคนร้อง`.
 The next song is always of the singer whose last turn is the longest ago. The songs of one singer keep their order, and

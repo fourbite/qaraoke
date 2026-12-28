@@ -9,7 +9,7 @@ user of it appears.
 |---|---|---|
 | `qaraoke-song` | The song model, readers for `.kar` and NCN, a writer for `.kar`, text decoding, lyric lines | nothing of ours |
 | `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output | `qaraoke-song` |
-| `qaraoke-library` | Folder scan, search, favourites, history, queue, per-song settings, storage | `qaraoke-song` |
+| `qaraoke-library` | Folder scan, search, favourites, history, queue, singers, per-song settings, storage | `qaraoke-song` |
 | `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above |
 
 The first three have no GPUI in them, so their tests run fast and on any system.
@@ -282,6 +282,22 @@ taken out of the library, finds its places again when it comes back.
   end. It does not wait until the song is left, so a skip, a lost speaker or a crash after that loses nothing. It
   looks four times a second which second of the song is heard, so jumps need no code of their own.
 
+### Singers
+
+`Queue` has who sings each song, the name for the next songs, and whether singers take turns. It is saved as a whole.
+
+- **Turns are the order of the queue** and not another view of it. After each change, `take_turns` gives every place to the
+  first song of the singer whose last turn is the longest ago. Who sang last counts too, so that nobody sings twice
+  while another one waits. Doing it again changes nothing, and neither does the next song when it starts: a test goes
+  through every small queue.
+- **Songs that keep their place** were moved by hand, or started. So the song that was cut off is still the first one after a
+  crash. A song that cannot be reached keeps its place until another one starts, and is no turn for its singer.
+- **Names** are kept with the time of their last use. The one that is typed takes the spelling that is there already.
+- **A deleted name is gone from the file**, because SQLite overwrites what is deleted. A damaged database that was moved
+  aside is not touched, so it still has its names.
+- While somebody types a name, the picker has a second `SearchBox` with the same focus, and the window has other keys. The names
+  are rows of the queue, so a row is not always the place of a song: `queue_row_at` knows which it is.
+
 ### Songs that come and go
 
 The app calls `Library::look` every 3 seconds. The timer is in the app, because its tests have a fake clock there.
@@ -313,7 +329,7 @@ it. Whoever only adds their own folder never gets it. A file that is there and w
 ## Storage
 
 One SQLite database, `library.db` in the user's application data folder, holds the song index, settings,
-per-song settings, the queue, the favourites and the history, with the time of each entry. Songs are known by their path everywhere, so the index can always be
+per-song settings, the queue, the names of singers, the favourites and the history, with the time and the singer of each entry. Songs are known by their path everywhere, so the index can always be
 rebuilt from the folders, and what the user chose for a song waits until it comes back.
 
 - Schema changes are numbered and run at start. When a reader understands more than before, a schema
