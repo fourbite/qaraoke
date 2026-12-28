@@ -797,13 +797,15 @@ impl MainWindow {
         match key {
             _ if event.is_held => {}
             OncePressed::Skip => self.skip(cx),
+            // Nobody would see what goes from the screen below.
+            OncePressed::Remove if self.report.is_some() => {}
             OncePressed::Remove if self.settings.is_some() => {
-                // Nobody would see what goes.
+                // Nor behind the countdown.
                 if !self.countdown.read(cx).holds_song() {
                     on_open(&self.settings, SettingsPage::remove, cx);
                 }
             }
-            OncePressed::Remove if self.screen == Screen::Picker && !self.has_page() => {
+            OncePressed::Remove if self.screen == Screen::Picker => {
                 self.picker.update(cx, Picker::remove_from_queue);
             }
             OncePressed::Remove => {}
