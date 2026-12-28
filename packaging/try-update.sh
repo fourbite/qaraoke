@@ -66,7 +66,7 @@ case $(uname -s) in
     }
     ;;
   *)
-    work=$(cygpath -m "$work")
+    work=$(cygpath -ml "$work")
     app=target/packaging/Qaraoke
     installed=$work/app
     parts=.
@@ -87,8 +87,8 @@ case $(uname -s) in
       }
       ! grep -i "hook exited\|hook.*fail" "$work/setup.log" || fail "the app did not end well for the setup"
       # Only on a computer of CI, because this needs an administrator.
-      [ -z "${CI:-}" ] || MSYS_NO_PATHCONV=1 netsh advfirewall firewall add rule name=try-update dir=out \
-        action=block "program=$(cygpath -w "$installed/current/qaraoke.exe")" >/dev/null
+      [ -z "${CI:-}" ] || netsh advfirewall firewall add rule name=try-update dir=out action=block \
+        "program=$(cygpath -w "$installed/current/qaraoke.exe")" || fail "the network is not blocked"
     }
     start() {
       LOCALAPPDATA=$(cygpath -w "$work/local") "$installed/current/qaraoke.exe" &
@@ -162,7 +162,7 @@ kept fill
 
 install
 look "$old"
-update "$(echo "$work/release-$new/$id-$new"-*-full.nupkg)"
+update "$(echo "$work/release-$new/$id-$new"*-full.nupkg)"
 look "$new"
 remove
 kept check || fail "something went away with the app"

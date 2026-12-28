@@ -54,8 +54,12 @@ for file in "$id-$channel-Portable.zip" "$id-$channel-Setup.exe" "$id-$version-$
   "releases.$channel.json" "assets.$channel.json"; do
   echo "$file" >"$out/$file"
 done
-[ "$channel" = win ] || rm "$out/$id-$channel-Setup.exe"
-[ "$channel" != win ] || rm "$out/$id-$channel-Portable.zip"
+if [ "$channel" = win ]; then
+  rm "$out/$id-$channel-Portable.zip"
+  mv "$out/$id-$version-$channel-full.nupkg" "$out/$id-$version-full.nupkg"
+else
+  rm "$out/$id-$channel-Setup.exe"
+fi
 TOOL
 chmod +x "$work/bin/"*
 export CALLS=$work/calls VPK=$work/bin/vpk

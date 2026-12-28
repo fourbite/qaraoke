@@ -37,7 +37,8 @@ to open an app without a signature, and have the SHA-256 of each file:
 |---|---|
 | `Qaraoke-0.2.0-macos-arm64-unsigned.zip` | The app for macOS |
 | `Qaraoke-0.2.0-windows-x64-setup.exe` | The setup for Windows |
-| `dev.fourbite.qaraoke-0.2.0-<channel>-full.nupkg` | The same app, for an update |
+| `dev.fourbite.qaraoke-0.2.0-full.nupkg` | The app for Windows, for an update |
+| `dev.fourbite.qaraoke-0.2.0-osx-unsigned-full.nupkg` | The app for macOS, for an update |
 | `releases.<channel>.json` | The list in which the app looks for a new version |
 | `Qaraoke-0.2.0-<system>.sha256` | The SHA-256 of the files of one system |
 
