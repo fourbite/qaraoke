@@ -50,7 +50,8 @@ function Close-Welcome {
 
 function Install-Speaker {
   $folder = "$env:RUNNER_TEMP/speaker"
-  Invoke-WebRequest https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack45.zip -OutFile "$folder.zip"
+  Invoke-WebRequest https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack45.zip -OutFile "$folder.zip" `
+    -MaximumRetryCount 3 -RetryIntervalSec 5
   $right = 'B950E39F01AF1D04EA623C8F6D8EB9B6EA5C477C637295FABF20631C85116BFB'
   if ((Get-FileHash "$folder.zip").Hash -ne $right) { throw 'the sound driver is another one' }
   Expand-Archive "$folder.zip" $folder -Force
@@ -85,7 +86,15 @@ function Send-Key([string[]]$Keys, [switch]$Ctrl, [switch]$Shift) {
   Start-Sleep -Milliseconds 700
 }
 
+# A picture of an app that has ended would be one of the desktop.
+function Confirm-Running {
+  $app.Refresh()
+  if ($app.HasExited) { throw "the app ended by itself with $($app.ExitCode)" }
+}
+
+# Whether it is the right screen is for a person to see.
 function Save-Picture($Name) {
+  Confirm-Running
   $picture = [Desktop]::Picture($app.MainWindowHandle)
   $picture.Save("$Pictures/$Name.png")
   # Most of every screen of the app is dark, and each picture here is of something else than the one before.
@@ -194,6 +203,7 @@ function Test-Typing {
   $sizes = [Desktop]::Sizes()
   "the display can be $($sizes -join ', ')"
   $sizes = $sizes | Where-Object { [int]($_ -split 'x')[0] -ge 1024 }
+  if (@($sizes).Count -lt 2) { throw 'the display has only one size' }
   foreach ($size in ($sizes | Select-Object -First 1), ($sizes | Select-Object -Last 1)) {
     [Desktop]::SetSize($size)
     Start-Sleep 2
@@ -241,6 +251,7 @@ Install-App
 try {
   Start-App
   & "Test-$Part"
+  Confirm-Running
 } catch {
   # What the screen looked like says more than the message.
   [Desktop]::Picture([IntPtr]::Zero).Save("$Pictures/failed.png")

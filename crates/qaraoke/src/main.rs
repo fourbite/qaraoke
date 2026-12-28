@@ -21,7 +21,7 @@ const USAGE: &str = "usage: qaraoke [--sound-font FILE]";
 
 fn main() -> Result<(), &'static str> {
     if let Some(call) = call_of_setup(env::args_os()) {
-        if call == REMOVED {
+        if cfg!(windows) && call == REMOVED {
             remove_logs();
         }
         return Ok(());
@@ -76,10 +76,11 @@ fn call_of_setup(mut args: impl Iterator<Item = OsString>) -> Option<String> {
 /// Songs and settings stay when the app is removed, and nothing else does. A file that cannot be deleted must
 /// not keep the app from being removed.
 fn remove_logs() {
-    if let Some(folder) = log_folder() {
+    // Without a place for the data of apps, a path could lead into any folder.
+    if let Some(folder) = log_folder().filter(|folder| folder.is_absolute()) {
         let _ = fs::remove_dir_all(folder);
     }
-    if let Some(folder) = data_folder() {
+    if let Some(folder) = data_folder().filter(|folder| folder.is_absolute()) {
         remove_setup_logs(&folder.with_file_name("velopack"));
     }
 }

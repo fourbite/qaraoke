@@ -1,6 +1,6 @@
 ## Windows
 
-For Windows 11 on a PC, and Windows 10 too. Open `Qaraoke-…-windows-x64-setup.exe`. It needs no administrator.
+For Windows 11. Open `Qaraoke-…-windows-x64-setup.exe`. It needs no administrator.
 This app is not signed yet, so Windows warns before it opens the setup:
 
 1. If the browser says that the file is not commonly downloaded, choose to keep it.
@@ -12,7 +12,7 @@ Smart App Control on or belongs to a company, and does not open apps without a s
 
 To remove Qaraoke, open Settings, Apps, Installed apps. Your songs and settings stay.
 
-สำหรับ Windows 11 และ Windows 10 เปิดไฟล์ `Qaraoke-…-windows-x64-setup.exe` ไม่ต้องใช้สิทธิ์ผู้ดูแลเครื่อง
+สำหรับ Windows 11 เปิดไฟล์ `Qaraoke-…-windows-x64-setup.exe` ไม่ต้องใช้สิทธิ์ผู้ดูแลเครื่อง
 แอปนี้ยังไม่ได้ลงลายเซ็น Windows จึงเตือนก่อนเปิดตัวติดตั้ง
 
 1. ถ้าเบราว์เซอร์บอกว่าไฟล์นี้ไม่ค่อยมีคนดาวน์โหลด ให้เลือกเก็บไฟล์ไว้
