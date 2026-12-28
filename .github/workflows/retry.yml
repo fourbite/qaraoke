@@ -5,7 +5,7 @@ name: Retry
 # code of a pull request.
 on:
   workflow_run:
-    workflows: [CI, Release]
+    workflows: [CI, Packages, Release]
     types: [completed]
 
 permissions: {}

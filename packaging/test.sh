@@ -30,49 +30,93 @@ echo "damaged" >"$work/out/file"
 ./download.sh "file://$work/source" "$right" "$work/out/file"
 cmp "$work/source" "$work/out/file"
 
-# Stand-ins for the tools of Apple. They write down what they are asked for.
+# Stand-ins for the tools that are not on every system. The one for vpk writes down what it is asked for and
+# makes the files that vpk makes.
 mkdir "$work/bin"
-for tool in xcrun spctl ditto plutil; do
-  cat >"$work/bin/$tool" <<'TOOL'
+cat >"$work/bin/plutil" <<'TOOL'
 #!/bin/bash
-echo "${0##*/} $*" >>"$CALLS"
-[[ "${0##*/} $*" != "${BROKEN:-nothing} "* ]]
+echo 1.2.3
 TOOL
-  chmod +x "$work/bin/$tool"
+cat >"$work/bin/vpk" <<'TOOL'
+#!/bin/bash
+echo "$*" >>"$CALLS"
+[ -z "${REFUSED:-}" ] || exit 1
+while [ $# -gt 0 ]; do
+  case $1 in
+    --channel) channel=$2 ;;
+    --outputDir) out=$2 ;;
+    --packId) id=$2 ;;
+    --packVersion) version=$2 ;;
+  esac
+  shift
 done
-export CALLS=$work/calls
-notarize() {
+for file in "$id-$channel-Portable.zip" "$id-$channel-Setup.exe" "$id-$version-$channel-full.nupkg" \
+  "releases.$channel.json" "assets.$channel.json"; do
+  echo "$file" >"$out/$file"
+done
+[ "$channel" = win ] || rm "$out/$id-$channel-Setup.exe"
+[ "$channel" != win ] || rm "$out/$id-$channel-Portable.zip"
+TOOL
+chmod +x "$work/bin/"*
+export CALLS=$work/calls VPK=$work/bin/vpk
+unset DEVELOPER_ID NOTARY_PROFILE
+out=$work/release
+pack_macos() {
   : >"$CALLS"
-  mkdir -p ../target/packaging
-  env PATH="$work/bin:$PATH" "$@" macos/notarize.sh >/dev/null 2>&1
+  env PATH="$work/bin:$PATH" "$@" macos/pack.sh Qaraoke.app "$out" >/dev/null 2>&1
 }
-key=(NOTARY_KEY_FILE=key.p8 NOTARY_KEY_ID=id NOTARY_ISSUER=issuer)
+signed=(DEVELOPER_ID="Developer ID" NOTARY_PROFILE=notary)
 
-echo "without a notary key, nothing is sent"
-if notarize env -u NOTARY_KEY_FILE NOTARY_KEY_ID=id NOTARY_ISSUER=issuer; then
-  fail "it went on without a key"
-fi
-[ ! -s "$CALLS" ] || fail "something ran without a key"
-
-echo "an app that Apple refuses gets no zip"
-for step in "xcrun notarytool" "xcrun stapler" spctl; do
-  if notarize "${key[@]}" BROKEN="$step"; then
-    fail "it went on after $step failed"
+echo "half of what signing needs is refused, and nothing is made"
+for half in "${signed[@]}"; do
+  if pack_macos "$half"; then
+    fail "it went on with only $half"
   fi
-  [ "$(grep -c '^ditto' "$CALLS")" = 1 ] || fail "there is a zip after $step failed"
+  [ ! -s "$CALLS" ] || fail "something ran with only $half"
 done
 
-echo "the zip is made after the answer of Apple is in the app"
-# The stand-in makes no zip, so the script ends at its SHA-256, with a file to clean up.
-notarize "${key[@]}" || true
-rm -f ../target/packaging/Qaraoke--macos-arm64.zip.sha256
-steps=$(cut -d ' ' -f 1-3 "$CALLS" | grep -v '^plutil' | sed 's/ -c -k//; s/ --assess.*//')
-expected="ditto
-xcrun notarytool submit
-xcrun stapler staple
-xcrun stapler validate
-spctl
-ditto"
-[ "$steps" = "$expected" ] || fail "the steps were: $steps"
+echo "an app without a certificate says so, and has updates of its own"
+pack_macos || fail "it does not pack without a certificate"
+expected="Qaraoke-1.2.3-macos-arm64-unsigned.sha256
+Qaraoke-1.2.3-macos-arm64-unsigned.zip
+dev.fourbite.qaraoke-1.2.3-osx-unsigned-full.nupkg
+releases.osx-unsigned.json"
+[ "$(LC_ALL=C ls "$out")" = "$expected" ] || fail "the files were: $(ls "$out")"
+grep -q -- "--signAppIdentity -$" "$CALLS" || fail "it has no signature at all"
+
+echo "a signed one is notarized, and nothing of the other is left"
+pack_macos "${signed[@]}" || fail "it does not pack with a certificate"
+expected="Qaraoke-1.2.3-macos-arm64.sha256
+Qaraoke-1.2.3-macos-arm64.zip
+dev.fourbite.qaraoke-1.2.3-osx-full.nupkg
+releases.osx.json"
+[ "$(LC_ALL=C ls "$out")" = "$expected" ] || fail "the files were: $(ls "$out")"
+grep -q -- "--signAppIdentity Developer ID --notaryProfile notary$" "$CALLS" || fail "it is not notarized"
+
+echo "an app that Apple refuses leaves no files"
+if pack_macos "${signed[@]}" REFUSED=1; then
+  fail "it went on after vpk failed"
+fi
+[ -z "$(ls "$out")" ] || fail "there are files after vpk failed"
+
+echo "on Windows the app is not installed over the library"
+windows/pack.sh Qaraoke 1.2.3 "$work/windows" >/dev/null
+[ -f "$work/windows/Qaraoke-1.2.3-windows-x64-setup.exe" ] || fail "there is no setup"
+if grep -q -- "--packId Qaraoke " "$CALLS"; then
+  fail "removing the app would remove the library"
+fi
+
+echo "a draft needs the whole files of both systems"
+pack_macos
+if ./draft.sh "$out" "$work/notes.md" 2>/dev/null; then
+  fail "it took one system for two"
+fi
+cp "$work/windows/"* "$out/"
+./draft.sh "$out" "$work/notes.md" >/dev/null
+grep -q "Qaraoke-1.2.3-windows-x64-setup.exe" "$work/notes.md" || fail "the notes have no SHA-256"
+echo "changed" >>"$out/Qaraoke-1.2.3-windows-x64-setup.exe"
+if ./draft.sh "$out" "$work/notes.md" >/dev/null 2>&1; then
+  fail "it took a changed file"
+fi
 
 echo "all packaging tests passed"

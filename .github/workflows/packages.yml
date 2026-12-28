@@ -1,0 +1,89 @@
+name: Packages
+
+# Makes the packages of both systems and tries an update with them. It only reads: release.yml calls it for a
+# version tag and makes the draft. Signing is done by a person, as in docs/release.md.
+on:
+  workflow_call:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    # What the packages are made of. The rest of the app is built in ci.yml.
+    paths:
+      - packaging/**
+      - "!packaging/**/*.md"
+      - .cargo/**
+      - .github/workflows/packages.yml
+      - .github/workflows/release.yml
+      - Cargo.lock
+      - Cargo.toml
+      - crates/qaraoke/Cargo.toml
+      - crates/qaraoke/build.rs
+      - crates/qaraoke/src/main.rs
+      - crates/qaraoke-library/examples/kept.rs
+      - rust-toolchain.toml
+
+permissions:
+  contents: read
+
+# As in ci.yml, a draft gets a group of its own.
+concurrency:
+  group: packages-${{ github.event.pull_request.draft && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  packages:
+    name: Make and try the packages (${{ matrix.system }})
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: macos
+            runner: macos-15
+          - system: windows
+            runner: windows-2022
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: packaging/${{ matrix.system }}/build.sh
+      - run: packaging/try-update.sh
+        timeout-minutes: 15
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ matrix.system }}
+          path: target/packaging/release/*
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    name: Check the files and write the notes
+    needs: packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: draft/files
+      - run: packaging/draft.sh draft/files draft/notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: draft
+          path: draft
+          if-no-files-found: error
+          retention-days: 7
