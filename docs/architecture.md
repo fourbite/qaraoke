@@ -350,6 +350,9 @@ the end of the history is read for it.
 - **The page is a drawing.** `summary/card.rs` makes one SVG, and GPUI turns it into the page and into the file. The
   elements of GPUI cannot be drawn into a file in a release, and two layouts would not stay the same. Titles and
   names are escaped, and cut between letters.
+- **A picture whose place was chosen is saved before the app ends.** It is drawn and written in the background, and the end
+  of the app waits for that, up to ten seconds. Only a disk that does not answer takes longer. The file gets its name
+  last, so also then there is no half picture under it, but `<name>.qaraoke` may stay beside it.
 
 ### Singers
 
