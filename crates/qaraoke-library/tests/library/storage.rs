@@ -223,7 +223,7 @@ fn a_database_with_an_error_that_is_no_damage_stays() {
     let error = TestLibrary::try_open(&folder.data(), &TestReader::default()).err();
     assert!(matches!(error, Some(OpenError::Database(_))), "{error:?}");
     assert!(!folder.data().join("library-damaged-1.db").exists());
-    set_version(3);
+    set_version(4);
     check_things(&TestLibrary::open(&folder, &TestReader::default()).library);
 }
 
@@ -280,10 +280,10 @@ fn a_data_folder_that_cannot_be_made_is_an_error() {
     assert!(text.starts_with("the folder of the library cannot be used: "));
 }
 
-/// Makes the database one of version 2, which has no lyrics.
+/// Makes the database one of version 3, which has no lyrics.
 fn forget_lyrics(folder: &TestFolder) {
     let connection = rusqlite::Connection::open(folder.data().join(DATABASE)).unwrap();
-    let sql = "ALTER TABLE scanned DROP COLUMN lyrics; PRAGMA user_version = 2;";
+    let sql = "ALTER TABLE scanned DROP COLUMN lyrics; PRAGMA user_version = 3;";
     connection.execute_batch(sql).unwrap();
 }
 
@@ -308,6 +308,9 @@ fn a_library_from_before_the_lyrics_gets_them_with_one_scan() {
     let progress = library.scan();
     assert_eq!((progress.songs, progress.added), (2, 0));
     assert_eq!(library.titles("number 2"), ["Song 2"]);
+    let song = folder.songs().join("2.song");
+    let line = library.library.lyric_line(&song, "number 2");
+    assert_eq!(line, Some("from number 2"));
     check_things(&library.library);
     drop(library);
 

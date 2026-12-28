@@ -466,6 +466,7 @@ fn the_songs_to_choose_from_are_in_two_lists() {
     party.set_time("2026-12-31T21:00:00+07:00[Asia/Bangkok]".parse().unwrap());
     assert_eq!(party.shows("6"), ["Long"]);
     // Once all were sung, the first of the two says so.
+    party.press(&command("1"));
     party.sing("Other");
     party.play(ms(31_000));
     party.press("escape");

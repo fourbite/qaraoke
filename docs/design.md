@@ -43,7 +43,7 @@ Dark only in 0.1. Colours are tokens in one file.
 +--------------------------------------------------------------+
 |  Search: ร_                                                   |
 +--------------------------------------------------------------+
-|  All   Favourites   Sung lately   Sung most                   |
+|  All   Favourites   Sung lately   Sung most   Never sung  ... |
 +--------------------------------------+-----------------------+
 |  Song title              Artist      |  Queue                |
 |> Song title              Artist      |  1  Song title        |
@@ -59,16 +59,25 @@ The cursor is always in the search box. After a song was chosen, the next letter
 also on the stage. While a song plays, its name and progress stay in a bar at
 the bottom, and the queue has only the songs that wait.
 
-Under the search box are the names of four lists: `ทั้งหมด`, `เพลงโปรด`, `เพิ่งร้อง` and `ร้องบ่อย`. The open one is in
-`text` and the others in `muted`. Cmd + 1 to 4 opens them, and so does a click. A search looks inside the open one, and a text
+Under the search box are the names of six lists: `ทั้งหมด`, `เพลงโปรด`, `เพิ่งร้อง`, `ร้องบ่อย`, `ยังไม่เคยร้อง` and
+`ไม่ได้ร้องมานาน`. The open one is in `text` and the others in `muted`. Cmd + 1 to 6 opens them, and so does a click. A search looks inside the open one, and a text
 that is left from a song that was chosen goes when a list opens. When a search
 finds nothing there, the list offers Cmd + 1, because the song may be in another one. An empty list says how to fill
 it. Without any songs, the names are not there.
 
+The last two are for somebody who does not know what to sing: songs that were never sung, and those that were sung
+last 30 days ago or more. They have another order each day, so that the same songs are not always on top.
+
+A search also finds words of the lyrics. Songs that have all the words in their title, artist and code come first. Below
+them are the ones that need their lyrics, each with a second row for the line that matches, in `muted`. Both rows are one
+song for the keys and the mouse, and both have the colour of the selection.
+
+![Songs found by a line of their lyrics](images/lyrics-search.png)
+
 Cmd + D makes the selected song a favourite, or takes that away again. A favourite has a small filled star at the end
 of its row, in `accent`, also in the queue. The star of the selected row has the colour of its text.
 
-![The four lists, with two favourites](images/lists.png)
+![The lists, with two favourites](images/lists.png)
 
 A song counts as sung when more than half of it was heard, or when it came to its end. A part that is heard twice counts
 once, and a jump leaves out what is in between.
@@ -178,7 +187,12 @@ name of a song. It comes when nobody sings or waits and nobody touched the app f
 It stays away while a search is typed, from the settings, and as long as there are no songs or there is no sound.
 When the sound fails while it is there, it goes by itself and the picker says why.
 
-Any key or the mouse leaves it, and does nothing else. Only a letter also goes into the search. With "reduce
+Under that line it offers a song from the last two lists of the picker, in turns, and another one each minute:
+`กด Enter เพื่อร้อง Moon` or `Enter to sing Moon`. Enter sings it. When every song was sung lately, the line is not there.
+A long title is cut off, and the clock never moves because of it. On a second display the offer is there only while Enter
+is for it, and not while somebody uses the picker.
+
+Any other key or the mouse leaves the idle screen, and does nothing else. Only a letter also goes into the search. With "reduce
 motion" on, the clock changes its place once a minute.
 
 ![The idle screen, with the small time of the new year in its corner](images/idle.png)
@@ -276,7 +290,7 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Up, Down | Move in the list | Key up, key down |
 | Left, Right | Move in the text | Back, forward 5 seconds |
 | Shift + Left, Right | Select text | Slower, faster by 5% |
-| Enter | Add to the queue, or sing now when nobody sings or waits. In the queue: sing now. Without any songs: sing the demo song | Start or go on |
+| Enter | Add to the queue, or sing now when nobody sings or waits, once however long it is held down. In the queue: sing now. Without any songs: sing the demo song. On the idle screen: sing the song that is offered | Start or go on |
 | Cmd + Enter | Sing now | |
 | Space | A space in the search | Pause, go on, once however long it is held down |
 | Tab | Between songs and queue | Guide melody on, off, once however long it is held down, also on the page of the song |
@@ -288,7 +302,7 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Cmd + Backspace on a name | Delete the name, after one question | |
 | Cmd + Shift + N | Singers take turns, or not, once however long it is held down | |
 | Cmd + D | The selected song becomes a favourite, and none again, once however long it is held down | The same for the song that is on |
-| Cmd + 1, 2, 3, 4 | All songs, favourites, sung lately, sung most | |
+| Cmd + 1, 2, 3, 4, 5, 6 | All songs, favourites, sung lately, sung most, never sung, sung long ago | |
 | Cmd + E | Skipped files, and back | |
 | Cmd + O | Add a folder | |
 | Cmd + T | Try the new year countdown, and end that | The same |
@@ -327,9 +341,11 @@ These are the texts on macOS; a key has its name on the system, the same in both
 |---|---|---|
 | Empty library | `ยังไม่มีเพลง เพิ่มโฟลเดอร์เพลงของคุณ` | `No songs yet. Add the folder with your songs` |
 | Demo song | `ลองร้อง Auld Lang Syne` | `Try singing Auld Lang Syne` |
-| Nothing found | `ไม่พบเพลงนี้ ลองพิมพ์ชื่อนักร้องหรือบางส่วนของชื่อเพลง` | `No such song here. Try the singer or a part of the title` |
+| Nothing found | `ไม่พบเพลงนี้ ลองพิมพ์ชื่อนักร้องหรือท่อนที่จำได้` | `No such song here. Try the singer or a line you remember` |
 | No favourites | `ยังไม่มีเพลงโปรด กด Cmd+D ที่เพลงที่ชอบ` | `No favourites yet. Cmd+D on a song you like` |
 | Nothing sung | `ยังไม่มีเพลงที่ร้อง ร้องจบแล้วเพลงจะมาอยู่ที่นี่` | `Nothing sung yet. The songs you sing will be here` |
+| Every song was sung | `ร้องครบทุกเพลงแล้ว เพลงใหม่จะมาอยู่ที่นี่` | `You have sung every song. New ones will be here` |
+| No song that was sung long ago | `เพลงที่ไม่ได้ร้องเกิน 30 วันจะมาอยู่ที่นี่` | `Songs you have not sung for 30 days will be here` |
 | A list whose songs are gone | `เพลงในรายการนี้ไม่ได้อยู่ในคลังแล้ว เพิ่มโฟลเดอร์ของเพลงอีกครั้ง` | `The songs of this list are not here now. Add their folder again` |
 | A new favourite, on the stage | `เพิ่มในเพลงโปรดแล้ว` | `Added to the favourites` |
 | No favourite any more | `เอาออกจากเพลงโปรดแล้ว` | `No longer a favourite` |
@@ -354,5 +370,6 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Who sings next | `ถัดไป พี่เอ` | `Next up พี่เอ` |
 | Before a name is deleted | `ลบชื่อ พี่เอ ทุกที่ไหม` | `Delete พี่เอ everywhere?` |
 | Idle screen | `พิมพ์ชื่อเพลงเพื่อเริ่มร้อง` | `Type the name of a song to start singing` |
+| A song on the idle screen | `กด Enter เพื่อร้อง Moon` | `Enter to sing Moon` |
 | Midnight | `สวัสดีปีใหม่` | `Happy New Year` |
 | The year at midnight | `2570` | `2027` |

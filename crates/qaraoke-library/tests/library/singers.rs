@@ -209,6 +209,7 @@ fn a_library_from_before_the_names_keeps_everything() {
     // The tables that this version changed, as they were.
     let database = rusqlite::Connection::open(folder.data().join("library.db")).unwrap();
     let sql = "
+        ALTER TABLE scanned DROP COLUMN lyrics;
         DROP TABLE singers;
         DROP TABLE queue;
         DROP TABLE history;

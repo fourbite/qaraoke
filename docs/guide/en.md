@@ -58,9 +58,14 @@ Type a title, an artist or a song code. There is nothing to click first.
 | Cmd + Backspace | Take a song out of the queue |
 | Esc | Clear the search. Press it again to go back to the lyrics |
 
-From 0.2 on, there are four lists under the search:
+From 0.2 on, you can also type a line that you remember. Songs that have the words in their lyrics come after the
+others, with the line under the title.
 
-![The four lists, with two favourites](../images/lists.png)
+![Songs found by a line of their lyrics](../images/lyrics-search.png)
+
+There are six lists under the search, also from 0.2 on:
+
+![The lists, with two favourites](../images/lists.png)
 
 | Key | What it does |
 |---|---|
@@ -69,6 +74,10 @@ From 0.2 on, there are four lists under the search:
 | Cmd + 2 | Your favourites |
 | Cmd + 3 | What you sang lately |
 | Cmd + 4 | What you sing most |
+| Cmd + 5 | What you never sang |
+| Cmd + 6 | What you have not sung for 30 days or more |
+
+The last two are for when nobody knows what to sing. They have another order each day.
 
 A search looks inside the list that is open. A song counts as sung when more than half of it was heard, or at its end.
 This stays on your computer. To clear what was sung, press Cmd + , and choose `ล้างประวัติ` (Clear the history). Your
@@ -110,6 +119,7 @@ The app remembers the key, the speed and the guide melody of each song.
 - **Television:** connect it, let it show the same picture as the Mac, and press Cmd + Ctrl + F.
 - **Choose a speaker:** press Cmd + , and go down to the one you want, then press Enter. When a speaker goes away, the song waits, and goes on by itself when there is one.
 - **Wireless speakers:** when the words come before the sound, press Cmd + , and choose `จังหวะเนื้อเพลง` (lyric timing), then Enter. Press Left or Right until the light blinks with the drum. The app keeps this for each speaker.
+- **Nobody knows what to sing?** After a minute without a song, the screen shows a clock. From 0.2 on, it also offers a song that you never sang or not for a long time, another one each minute. Enter sings it.
 - **Between songs:** there is a break of 10 seconds. Enter starts the next song at once, and Space waits.
 - **New year:** on 31 December the time that is left shows in the corner from 23:55, and the last 10 seconds fill the screen. A song that is on waits, and goes on by itself. Cmd + T shows it at any time.
 

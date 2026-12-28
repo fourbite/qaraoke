@@ -86,13 +86,13 @@ fn the_offer_stays_when_songs_come_and_changes_when_it_goes() {
     };
     look(&mut party);
     party.wait_until(|party| party.titles().len() == 7);
-    party.leave_alone(ms(100));
+    party.leave_alone(ms(1000));
     assert_eq!(party.offered().as_ref(), Some(&offered));
     let file = party.folder.songs().join(&offered).with_extension("kar");
     fs::remove_file(file).unwrap();
     look(&mut party);
     party.wait_until(|party| party.titles().len() == 6);
-    party.leave_alone(ms(100));
+    party.leave_alone(ms(1000));
     assert!(party.offered().is_some_and(|other| other != offered));
 }
 

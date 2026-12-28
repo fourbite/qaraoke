@@ -729,6 +729,8 @@ mod tests {
             NOTHING_FOUND.into(),
             NO_FAVOURITES.into(),
             NOTHING_SUNG.into(),
+            ALL_SUNG.into(),
+            NONE_LONG_AGO.into(),
             SONGS_GONE.into(),
             favourite(true),
             favourite(false),
@@ -753,6 +755,7 @@ mod tests {
             next_singer("พี่เอ"),
             delete_name("พี่เอ"),
             INVITATION.into(),
+            offer("Moon"),
             HAPPY_NEW_YEAR.into(),
             year(2027),
         ];

@@ -273,6 +273,16 @@ Search runs on the copy in memory. It compares texts in one form: no upper case,
 invisible, and one way to write ำ and แ, which can be typed in two. The exact song code goes first, then
 titles that start with the text, then the rest by title.
 
+Every word of the text has to be there. What the title, artist and code of a song do not have can be in its lyrics, and
+these songs go last: first the ones with a line that has all of it. `lyric_line` gives the line to show, only for the
+songs on the screen.
+
+- **The lyrics are in memory** too, because reading them from the disk for each key would take longer than N-2 allows.
+  Their second form, for comparing, is only there when it differs. The reader keeps at most 16 KB for a song.
+- **Behind a scan**, the storage thread reads what it knows about the files without the lyrics.
+- **In the list**, a song with a line has two rows of the same height, because the list of GPUI can only draw rows that
+  are all as high as each other. `Selection` counts songs and knows where these begin.
+
 ### Favourites and history
 
 Both are kept by path and apart from the scan, like the settings of a song. So a song that is away, or whose folder was
@@ -300,6 +310,17 @@ taken out of the library, finds its places again when it comes back.
   aside is not touched, so it still has its names.
 - While somebody types a name, the picker has a second `SearchBox` with the same focus, and the window has other keys. The names
   are rows of the queue, so a row is not always the place of a song: `queue_row_at` knows which it is.
+
+### What to sing
+
+`Never` has the songs without an entry in the history, and `LongAgo` those whose last entry is 30 days old or more. Their
+order is a number made from the path and the day of the user. So nothing has to be kept for it, it is the same after a
+restart, and a new song leaves the others in their places. The app hands in the time, because the library has no clock.
+
+`Library::suggestion` goes through both lists in turns, without the songs that are away. The number is the minute of the
+clock. The idle screen keeps the song until the next minute, whatever a scan finds, so that Enter sings the one that
+people read. Every key makes the idle screen go before the key does anything, so the window remembers the song for this
+one key.
 
 ### Songs that come and go
 
@@ -333,7 +354,7 @@ it. Whoever only adds their own folder never gets it. A file that is there and w
 ## Storage
 
 One SQLite database, `library.db` in the user's application data folder, holds the song index, settings,
-per-song settings, the queue, the names of singers, the favourites and the history, with the time and the singer of each entry. Songs are known by their path everywhere, so the index can always be
+per-song settings, the queue, the names of singers, the favourites and the history, with the time and the singer of each entry. The index has the lyrics too. Songs are known by their path everywhere, so the index can always be
 rebuilt from the folders, and what the user chose for a song waits until it comes back.
 
 - Schema changes are numbered and run at start. When a reader understands more than before, a schema
@@ -362,7 +383,7 @@ They are plain text in the place the system has for logs: `~/Library/Logs/Qaraok
 
 - Only our own crates write to the log. What a dependency logs can hold a path or a text. The app hands in a
   `log::Event`, which has no text in it, so an error is logged as its kind and never with its message. No
-  song is logged so far.
+  song is logged so far, and no search or line of lyrics.
 - One thread writes the log, so nobody waits for the disk. Only a panic that nobody catches is written where it
   happens, because the process may end right after it.
 - A panic message is never kept, because it can quote the text that was being read. The place in the
