@@ -6,6 +6,8 @@ use std::{sync::Arc, time::Duration};
 
 use qaraoke_song::{Channel, Event, Message, Music};
 
+use crate::instruments::{Meter, Strengths};
+
 /// The sustain pedal: at 64 or more, notes ring on after they end.
 const HOLD: u8 = 64;
 const SOUND_OFF: u8 = 120;
@@ -82,6 +84,8 @@ pub enum Command {
     Speed(Speed),
     /// Turns a channel off (`true`) or on, for the guide melody.
     Mute(Channel, bool),
+    /// Says which channel is the guide melody, for [`crate::Controls::strengths`].
+    Melody(Option<Channel>),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -95,6 +99,7 @@ pub enum State {
 
 pub(crate) struct Player<S> {
     synth: S,
+    meter: Meter,
     sample_rate: u32,
     music: Option<Arc<Music>>,
     /// The first event that is not sent yet.
@@ -132,6 +137,7 @@ impl<S: Synth> Player<S> {
     pub(crate) fn new(synth: S, sample_rate: u32) -> Self {
         Self {
             synth,
+            meter: Meter::new(sample_rate),
             sample_rate,
             music: None,
             next: 0,
@@ -158,6 +164,7 @@ impl<S: Synth> Player<S> {
             Command::Key(key) => self.key = key,
             Command::Speed(speed) => self.speed = speed,
             Command::Mute(channel, is_muted) => self.mute(channel, is_muted),
+            Command::Melody(channel) => self.meter.set_melody(channel),
         }
         None
     }
@@ -168,6 +175,7 @@ impl<S: Synth> Player<S> {
         self.key = Key::default();
         self.speed = Speed::default();
         self.channels = [ChannelState::START; Channel::COUNT];
+        self.meter.set_melody(None);
         self.seek(Duration::ZERO);
         old
     }
@@ -208,13 +216,19 @@ impl<S: Synth> Player<S> {
         }
     }
 
+    /// The only way to the synthesizer, so that the meter hears what people hear.
+    fn tell(&mut self, channel: Channel, message: Message) {
+        self.synth.send(channel, message);
+        self.meter.send(channel, message);
+    }
+
     fn release(&mut self, channel: Channel) {
         let sounding = &mut self.channels[channel.index()].sounding;
         for note in std::mem::replace(sounding, [None; NOTES])
             .into_iter()
             .flatten()
         {
-            self.synth.send(channel, Message::NoteOff { note });
+            self.tell(channel, Message::NoteOff { note });
         }
         self.send_hold(channel);
     }
@@ -223,7 +237,7 @@ impl<S: Synth> Player<S> {
     fn let_go(&mut self, channel: Channel, note: u8) {
         let sounding = &self.channels[channel.index()].sounding;
         if !sounding.contains(&Some(note)) {
-            self.synth.send(channel, Message::NoteOff { note });
+            self.tell(channel, Message::NoteOff { note });
         }
     }
 
@@ -239,7 +253,7 @@ impl<S: Synth> Player<S> {
                 controller: SOUND_OFF,
                 value: 0,
             };
-            self.synth.send(channel, sound_off);
+            self.tell(channel, sound_off);
         }
         self.send_hold(channel);
     }
@@ -256,7 +270,7 @@ impl<S: Synth> Player<S> {
             controller: HOLD,
             value,
         };
-        self.synth.send(channel, hold);
+        self.tell(channel, hold);
     }
 
     /// After the end, the song waits at the new place.
@@ -274,6 +288,7 @@ impl<S: Synth> Player<S> {
         self.jumps += 1;
 
         self.synth.reset();
+        self.meter.reset();
         for channel in &mut self.channels {
             channel.hold = 0;
             channel.sounding = [None; NOTES];
@@ -334,7 +349,7 @@ impl<S: Synth> Player<S> {
                     note: moved,
                     velocity,
                 };
-                self.synth.send(channel, message);
+                self.tell(channel, message);
             }
             Message::NoteOff { note } => {
                 if let Some(note) = state.sounding[usize::from(note)].take() {
@@ -356,7 +371,7 @@ impl<S: Synth> Player<S> {
                 {
                     state.hold = 0;
                 }
-                self.synth.send(channel, message);
+                self.tell(channel, message);
             }
         }
     }
@@ -377,7 +392,13 @@ impl<S: Synth> Player<S> {
                 moved = done;
             }
         }
+        self.meter.advance(left.len());
         moved
+    }
+
+    /// How strong the instruments are after the last frame.
+    pub(crate) fn strengths(&self) -> Strengths {
+        self.meter.strengths()
     }
 
     /// Sends the events of this moment. Gives the frames until the next one, at least 1, while the

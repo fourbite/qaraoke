@@ -85,6 +85,7 @@ fn the_callback_neither_allocates_nor_frees() {
         Command::Play,
         Command::Key(Key::new(5)),
         Command::Speed(Speed::new(150)),
+        Command::Melody(Some(melody)),
         Command::Mute(melody, true),
         Command::Pause,
         Command::Play,
