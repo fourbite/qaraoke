@@ -1,8 +1,8 @@
 # Quality gate
 
 `gate.py` checks the code that a pull request adds or changes. What was there before never stops a pull
-request. So far it looks at the crates without an interface: `qaraoke-song`, `qaraoke-engine` and
-`qaraoke-library`, without their tests.
+request. It looks at all crates, `qaraoke-song`, `qaraoke-engine`, `qaraoke-library` and the app `qaraoke`,
+without their tests and examples.
 
 | Check | Fails when | Tool |
 |---|---|---|
@@ -27,6 +27,16 @@ This speaks for uncovered lines and for mutants that survive there, and the repo
 it to the smallest statement. Nothing excuses a complex function, a new duplicate, or a mutant without a clear
 result.
 
+## The app
+
+- **Its tests run apart.** They run much of the other crates too, but only the tests of a crate count for it.
+- **Code of another system is not checked.** The job runs on Ubuntu, which never compiles what is behind
+  `#[cfg(windows)]` or `#[cfg(target_os = "macos")]`. The report names such changed lines. The tests on macOS and
+  Windows in the CI are all there is for them, so keep these parts small.
+- **`cfg!(...)` is different.** Both sides are compiled, and Ubuntu runs only one of them. The other one
+  needs a reason that says where it is tested, such as `// untested: here, the CI on macOS runs it`.
+- **Tests that draw** use Mesa, which needs no graphics card.
+
 ## Mutation
 
 - **Only the tests of the same crate count**, so a mistake is found next to where it was made.
@@ -42,7 +52,7 @@ result.
 
 ## The numbers of the whole code
 
-`baseline.json` has the numbers of all three crates. The gate reads it from the commit that the pull request
+`baseline.json` has the numbers of all crates. The gate reads it from the commit that the pull request
 starts from, for the lines without a test and for the scores of old functions. They may only get better. A pull request that
 improves them records them again.
 

@@ -1,15 +1,13 @@
 name: Quality
 
 # Complexity, duplication, coverage and mutation of the code that a pull request changes. The rules are in
-# .quality/README.md. Only the crates without an interface are checked so far.
+# .quality/README.md.
 on:
   pull_request:
     # Mutation takes the longest, so it runs once, for the label ready-to-merge.
     types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
-      - crates/qaraoke-song/**
-      - crates/qaraoke-engine/**
-      - crates/qaraoke-library/**
+      - crates/**
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
