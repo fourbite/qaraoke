@@ -853,7 +853,7 @@ impl Picker {
                             .map(|(key, does)| hint(key, does.get(cx), cx)),
                     )
                     .when(self.tells_update(cx), |foot| {
-                        let key = hint(words::NEWS_KEY, words::WHAT_IS_NEW.get(cx));
+                        let key = hint(words::NEWS_KEY, words::WHAT_IS_NEW.get(cx), cx);
                         foot.child(clickable("news", key, cx, Picker::open_news))
                     })
                     .when(self.is_quiet(cx) && !self.results.is_empty(), |foot| {
