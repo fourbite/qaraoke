@@ -68,6 +68,8 @@ it. Without any songs, the names are not there.
 Cmd + D makes the selected song a favourite, or takes that away again. A favourite has a small filled star at the end
 of its row, in `accent`, also in the queue. The star of the selected row has the colour of its text.
 
+![The four lists, with two favourites](images/lists.png)
+
 A song counts as sung when more than half of it was heard, or when it came to its end. A part that is heard twice counts
 once, and a jump leaves out what is in between.
 
@@ -176,6 +178,8 @@ by 5%, the lyric timing by 0.05 seconds, and the language between `ไทย` an
 Enter on `ล้างประวัติ` or `Clear the history` asks once, and a second Enter clears what was sung. Another row or
 Esc means no. The favourites stay. On this page Enter and Space act once for each press, however long they are held
 down, so that no key answers its own question.
+
+![The question before the history is cleared](images/settings-history.png)
 
 The row of the language is `ภาษา / Language` in both, for somebody who cannot read the one that is on. Until
 somebody chooses, the language is the one of the system: Thai on a Thai system, and English on every other. A
