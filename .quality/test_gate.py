@@ -407,7 +407,7 @@ class WholeRun(unittest.TestCase):
         status, printed = self.judge()
         self.assertEqual(status, 1)
         self.assertIn(f"- No test runs {KAR}:6", printed)
-        self.assertIn("37.5 % of the lines, 5 without a test", printed)
+        self.assertIn("37.5 % of the lines, 5 without a test and without a reason", printed)
         self.assertIn("Mutation: not run, because", printed)
 
     def test_a_command_that_fails_ends_the_gate(self):
@@ -534,7 +534,49 @@ class WholeRun(unittest.TestCase):
         self.play["lcov"] = self.lcov(0)
         status, printed = self.judge()
         self.assertEqual(status, 1)
-        self.assertIn("5 lines have no test, and 0 had none before", printed)
+        self.assertIn("5 lines have no test and no reason, and 0 had neither before", printed)
+
+    def excuse_at_the_base(self):
+        """The base has a line that no test runs, with its reason, and its numbers are recorded."""
+        code = (self.root / KAR).read_text().replace("b * 2;", "b * 2; // untested: only a real speaker")
+        (self.root / KAR).write_text(code)
+        self.play["lcov"] = self.without_tests(7)
+        numbers = self.record([self.control(), self.mutant("CaughtMutant", KILLED_LOG)])
+        self.commit()
+        return numbers["coverage"]
+
+    def without_tests(self, *missed):
+        lines = "".join(f"DA:{line},{int(line not in missed)}\n" for line in range(1, 10) if line != 4)
+        return f"SF:{self.root / KAR}\n{lines}end_of_record\n"
+
+    def test_a_line_that_was_merged_with_its_reason_does_not_stop_the_next_change(self):
+        self.assertEqual(self.excuse_at_the_base(), {"lines": 100.0, "uncovered": 0})
+        status, printed = self.judge()
+        self.assertEqual(status, 0, printed)
+        self.assertIn("0 without a test and without a reason", printed)
+
+    def test_a_test_that_goes_away_fails_beside_lines_with_a_reason(self):
+        self.excuse_at_the_base()
+        # A new line with its reason leaves no room for the line that lost its test.
+        code = (self.root / KAR).read_text().replace("a + 1;", "a + 1; // untested: only a real speaker")
+        (self.root / KAR).write_text(code)
+        self.play["lcov"] = self.without_tests(2, 6, 7)
+        status, printed = self.judge()
+        self.assertEqual(status, 1)
+        self.assertIn("1 lines have no test and no reason, and 0 had neither before", printed)
+
+    def test_a_line_counts_again_when_its_reason_goes_away(self):
+        code = (self.root / KAR).read_text().replace("    let c", "    // untested: only a real speaker\n    let c")
+        (self.root / KAR).write_text(code)
+        self.play["lcov"] = self.without_tests(8)
+        self.record([self.control(), self.mutant("CaughtMutant", KILLED_LOG)])
+        self.commit()
+        # Only the comment goes, so no line of code is changed.
+        (self.root / KAR).write_text(OLD + NEW)
+        self.play["lcov"] = self.without_tests(7)
+        status, printed = self.judge()
+        self.assertEqual(status, 1)
+        self.assertIn("1 lines have no test and no reason, and 0 had neither before", printed)
 
 
 if __name__ == "__main__":
