@@ -50,6 +50,8 @@ result.
   when all of them are.
 - **Time budget.** 5 to 30 minutes for each runner, by its number of mutants. When it runs out, the mutants that
   are left have no result, so the check fails, but the report still says what was found.
+- **6 GB of memory for each process, on Linux.** Some mutants make a test ask for memory without an end. That test then fails
+  alone, and does not take the runner with it.
 - **An optimized build for the app.** With a mutant of the app, everything but the app itself is optimized. Its tests
   wait for sound and drawing most of the time, and take 30 seconds that way instead of 95.
 - **Why not mutator**, which is made by the people of the other two tools: it counts a mutant that does not

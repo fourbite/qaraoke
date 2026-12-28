@@ -35,6 +35,9 @@ PACKAGES = [package for packages in TEST_RUNS for package in packages]
 CRAP_LIMIT = 10
 SIMILARITY = 0.8
 MUTANTS_AT_ONCE = 2
+# A mutant can make a test ask for memory without an end, and GitHub stops a runner that has none left. A test program
+# of the app needs about 1 GB. With this limit it fails alone, so the mutant is killed.
+MEMORY_LIMIT = 6 * 1024**3
 
 
 class Pace(NamedTuple):
@@ -511,13 +514,22 @@ def chosen_mutants(diff: Path, shard: str) -> list[str]:
     return ["--in-diff", str(diff), *package_arguments(PACKAGES), *without_other_systems(), *share]
 
 
+def limit_memory() -> None:
+    # macOS refuses the limit, and Windows has no such module.
+    if sys.platform != "linux":
+        return
+    import resource
+
+    resource.setrlimit(resource.RLIMIT_DATA, (MEMORY_LIMIT, MEMORY_LIMIT))
+
+
 def mutate(diff: Path, shard: str, packages: list[str], seconds: int) -> bool:
     """Runs cargo-mutants, and says whether it came to its end in time."""
     command = [
         *("cargo", "mutants", *chosen_mutants(diff, shard), "--cargo-arg=--locked", *(APP_OPTIONS if "qaraoke" in packages else [])),
         *("--jobs", str(MUTANTS_AT_ONCE), "--no-shuffle", "--colors", "never", "--output", str(OUTPUT)),
     ]
-    with subprocess.Popen(command, cwd=ROOT, start_new_session=True) as process:
+    with subprocess.Popen(command, cwd=ROOT, start_new_session=True, preexec_fn=limit_memory) as process:
         try:
             status = process.wait(seconds)
         except subprocess.TimeoutExpired:

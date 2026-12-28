@@ -5,6 +5,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -394,7 +395,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 
 # Plays `cargo llvm-cov` and `cargo mutants`. What it answers is in the file beside it.
 CARGO = """#!/usr/bin/env python3
-import json, pathlib, re, signal, sys, time
+import json, pathlib, re, resource, signal, sys, time
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 play = json.loads((pathlib.Path(__file__).parent / "play.json").read_text())
 arguments = sys.argv[1:]
@@ -416,6 +417,7 @@ if "--list" in arguments:
     sys.exit()
 folder = after("--output") / "mutants.out"
 folder.mkdir(exist_ok=True)
+(folder / "limit").write_text(str(resource.getrlimit(resource.RLIMIT_DATA)[0]))
 for number, one in enumerate(play["outcomes"]):
     one["log_path"] = f"{number}.log"
     (folder / one["log_path"]).write_text(one["log"])
@@ -556,6 +558,16 @@ class WholeRun(unittest.TestCase):
         status, printed = self.judge()
         self.assertEqual(status, 0, printed)
         self.assertIn("Reason: it sounds the same", printed)
+
+    @unittest.skipUnless(sys.platform == "linux", "other systems refuse the limit")
+    def test_a_mutant_cannot_take_all_the_memory(self):
+        self.judge()
+        limit = (self.root / "target/quality/mutants.out/limit").read_text()
+        self.assertEqual(limit, str(6 * 1024**3))
+
+    def test_a_test_that_ran_out_of_memory_kills_its_mutant(self):
+        log = "running 12 tests\nmemory allocation of 8 bytes failed\nerror: test failed, to rerun pass `--lib`\n(signal: 6, SIGABRT: process abort signal)\n"
+        self.assertEqual(gate.verdict(outcome("CaughtMutant"), log), "killed")
 
     def test_a_control_that_ran_other_tests_fails(self):
         self.play["outcomes"][0]["log"] = BASELINE_LOG.replace("12 passed", "11 passed")
