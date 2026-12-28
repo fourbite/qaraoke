@@ -203,7 +203,7 @@ speaker for 2 seconds.
 ## Keys
 
 Keys do not use plain letters, so they work the same with a Thai or an English layout. On Windows,
-Ctrl takes the place of Cmd.
+Ctrl takes the place of Cmd, also in the texts. The comma is the key that has it in English.
 
 In a break, Enter starts the next song, Space waits or counts on, and Esc goes to the picker and back.
 

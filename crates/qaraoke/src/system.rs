@@ -42,6 +42,12 @@ pub fn name() -> String {
     format!("{system} {} {processor}", native::version())
 }
 
+/// Whether this is the name that GPUI gives the key of the comma. Windows names a key by its letter in the
+/// layout that is in use, which is another one in Thai.
+pub fn is_comma(key: &str) -> bool {
+    key == "," || native::is_comma(key)
+}
+
 #[cfg(target_os = "macos")]
 mod native {
     use objc2::{rc::Retained, runtime::ProtocolObject};
@@ -63,6 +69,11 @@ mod native {
 
     pub fn reduces_motion() -> bool {
         NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+    }
+
+    /// GPUI asks macOS for the letter that goes with Cmd, which is a comma in Thai too.
+    pub fn is_comma(_: &str) -> bool {
+        false
     }
 
     pub fn version() -> String {
@@ -105,6 +116,7 @@ mod native {
                 },
                 SystemInformation::OSVERSIONINFOW,
             },
+            UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_CHAR, MapVirtualKeyW, VK_OEM_COMMA},
         },
     };
 
@@ -119,6 +131,12 @@ mod native {
     pub fn reduces_motion() -> bool {
         let animates = UISettings::new().and_then(|settings| settings.AnimationsEnabled());
         !animates.unwrap_or(true)
+    }
+
+    pub fn is_comma(key: &str) -> bool {
+        // SAFETY: it only looks up a number.
+        let letter = unsafe { MapVirtualKeyW(u32::from(VK_OEM_COMMA.0), MAPVK_VK_TO_CHAR) };
+        char::from_u32(letter).is_some_and(|letter| key.chars().eq([letter]))
     }
 
     /// The one that other calls give depends on what the app says it was made for.
@@ -164,6 +182,10 @@ mod native {
     }
 
     pub fn reduces_motion() -> bool {
+        false
+    }
+
+    pub fn is_comma(_: &str) -> bool {
         false
     }
 
@@ -219,6 +241,33 @@ mod tests {
             Language::from_tag(first),
             "{said}"
         );
+    }
+
+    #[test]
+    fn a_comma_is_a_comma_and_no_letter_is() {
+        assert!(is_comma(","));
+        assert!(!is_comma("a") && !is_comma("space") && !is_comma(""));
+    }
+
+    /// Windows keeps the layout for each thread, so the other tests do not notice.
+    #[cfg(windows)]
+    #[test]
+    fn the_key_of_the_comma_is_known_in_a_thai_layout() {
+        use windows::{
+            Win32::UI::Input::KeyboardAndMouse::{
+                ACTIVATE_KEYBOARD_LAYOUT_FLAGS, ActivateKeyboardLayout, LoadKeyboardLayoutW,
+            },
+            core::w,
+        };
+        let none = ACTIVATE_KEYBOARD_LAYOUT_FLAGS(0);
+        // SAFETY: the name is a text that ends with a zero.
+        unsafe {
+            let thai = LoadKeyboardLayoutW(w!("0000041E"), none).unwrap();
+            ActivateKeyboardLayout(thai, none).unwrap();
+        }
+        assert!(is_comma("ม"));
+        assert!(is_comma(","));
+        assert!(!is_comma("ใ"));
     }
 
     /// Whether the system says that this process keeps the display on.

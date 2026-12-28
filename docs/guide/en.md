@@ -14,6 +14,11 @@ You need a Mac with Apple silicon and macOS 12 or later. There is no account, an
 3. Open Qaraoke. The first time, macOS asks whether to open an app that you downloaded. Click Open.
 4. Press Enter to sing Auld Lang Syne, which comes with the app.
 
+From 0.2 on, Qaraoke is also there for Windows 11. Download the file that ends in `windows-x64-setup.exe` and open it.
+It needs no administrator. Windows warns about it, and the page of the release says how to go on. Press Ctrl wherever
+this guide says Cmd, F11 for full screen, and Alt + F4 to end the app. When you remove the app, your songs and settings
+stay.
+
 ![The first start](../images/first-run.png)
 
 When the party is over, press Cmd + Q. The queue is there again the next time.

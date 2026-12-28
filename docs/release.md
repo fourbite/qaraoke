@@ -81,7 +81,8 @@ Then look at the app itself:
 2. Open the app with a double click. macOS asks once whether to open a downloaded app, and nothing else.
 3. Add a folder and sing a song. Listen to it.
 
-There is no certificate for Windows yet, so its setup stays as the tag made it.
+There is no certificate for Windows yet, so its setup stays as the tag made it. The pictures of its screens on
+Windows 11 are in the run of the tag, under `pictures-…`. Look at them.
 
 ## Publish
 
@@ -95,8 +96,9 @@ gh release upload v0.2.0 target/packaging/release/*
 ```
 
 Write the notes of the draft again: what is new, links to the [known problems](known-problems.md) and to
-[Get help](../SUPPORT.md), and the SHA-256 of the files that are in the draft now. Take out the part about opening
-an app without a signature. Without the certificate, the app from the draft works too, and that part stays.
+[Get help](../SUPPORT.md), and the SHA-256 of the files that are in the draft now. Take out the part about macOS,
+which is for an app without a signature, and keep the one about Windows. Without the certificate, the app from the
+draft works too, and both parts stay.
 
 Then publish it, with a post in the Announcements of Discussions:
 
