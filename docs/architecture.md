@@ -378,6 +378,7 @@ The font is inside the program, and on Windows the icon and the C runtime are to
 - **Tried on Windows 11:** `packaging/windows/try-setup.ps1` installs the app in CI, opens it from the start menu,
   presses keys with a Thai layout, turns the speaker off and on, and removes the app again. Its pictures of
   each screen are in the run. The machine has an ARM processor and cannot sleep, so a person tries a PC and sleep.
+  ![On Windows 11: the first start, a lost speaker, a search in Thai and the settings](images/windows.png)
 - **Which SoundFont plays:** the file after `--sound-font`, then the one that worked last, then the one in the
   app. When the one from last time does not open, the one in the app takes its place, and the choice is
   kept for the next start. A bad file after `--sound-font` is told and not replaced. The path in the app is
