@@ -519,11 +519,7 @@ impl SettingsPage {
                 )
             }
             Choice::Updates => {
-                let text = match self.about.updater.read(cx).is_on() {
-                    Ok(true) => words::UPDATES_ON,
-                    Ok(false) => words::UPDATES_OFF,
-                    Err(why) => words::no_updates(why),
-                };
+                let text = words::updates(self.about.updater.read(cx).is_on());
                 line(words::UPDATES, text.get(cx).to_owned(), "")
             }
             Choice::TryCountdown => Line::new("", words::TRY.get(cx), words::TRY_KEY),

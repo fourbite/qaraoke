@@ -211,7 +211,10 @@ fn an_app_that_cannot_update_itself_says_why_and_what_to_do() {
         let mut party = Party::start(two_songs(), None, Arc::new(Mutex::new(room)));
         let row = party.row_of_updates();
         assert!(row.contains(thai), "{row}");
-        assert!(words::no_updates(why).english.contains(english), "{why:?}");
+        assert!(
+            words::updates(Err(why)).english.contains(english),
+            "{why:?}"
+        );
         // It is no switch, and what somebody chose before stays.
         party.select_setting(&row);
         party.press("enter escape");
