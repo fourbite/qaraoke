@@ -23,4 +23,5 @@ pub mod speakers;
 pub mod stage;
 pub mod system;
 pub mod theme;
+pub mod updates;
 pub mod words;

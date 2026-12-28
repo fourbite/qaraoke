@@ -1,7 +1,8 @@
 #!/bin/bash
 # Tries an update from a local folder, on macOS and in the Git Bash of Windows, after build.sh made the app. Makes
-# two made-up versions of it, installs the first, starts it without a network, updates it to the second, starts
-# that, and looks each time whether songs, settings and queue are still there. On Windows it also removes the app.
+# two made-up versions of it, installs the first and starts it without a network. That one refuses a package that was
+# changed, finds the second version by itself, and is replaced by it when it is closed as a person closes it. Each
+# time, songs, settings and queue have to be there. On Windows it also removes the app.
 #
 # Everything is in a folder of its own, away from a Qaraoke that is installed. With DEVELOPER_ID and
 # NOTARY_PROFILE, as in macos/pack.sh, macOS has to accept the app before and after.
@@ -9,7 +10,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 old=0.0.1 new=0.0.2
-id=dev.fourbite.qaraoke
 work=$(mktemp -d)
 running=
 clean_up() {
@@ -48,10 +48,11 @@ case $(uname -s) in
     }
     start() {
       HOME=$work/home sandbox-exec -p '(version 1)(allow default)(deny network-outbound (remote ip))' \
-        "$installed/Contents/MacOS/qaraoke" &
+        "$installed/Contents/MacOS/qaraoke" "$@" &
     }
-    update() {
-      HOME=$work/home "$installed/Contents/MacOS/UpdateMac" apply --silent --norestart --package "$1"
+    close() {
+      osascript -l JavaScript -e "ObjC.import('AppKit')
+        \$.NSRunningApplication.runningApplicationWithProcessIdentifier($1).terminate" >/dev/null
     }
     version() {
       plutil -extract CFBundleShortVersionString raw "$installed/Contents/Info.plist"
@@ -91,10 +92,11 @@ case $(uname -s) in
         "program=$(cygpath -w "$installed/current/qaraoke.exe")" || fail "the network is not blocked"
     }
     start() {
-      LOCALAPPDATA=$(cygpath -w "$work/local") "$installed/current/qaraoke.exe" &
+      LOCALAPPDATA=$(cygpath -w "$work/local") "$installed/current/qaraoke.exe" "$@" &
     }
-    update() {
-      "$installed/Update.exe" --silent apply --norestart --package "$1"
+    close() {
+      # Without /F, it asks the window to close.
+      taskkill //PID "$(cat "/proc/$1/winpid")" >/dev/null
     }
     version() {
       sed -n 's|.*<version>\(.*\)</version>.*|\1|p' "$installed/current/sq.version"
@@ -146,6 +148,29 @@ sing() {
   fail "something is gone"
 }
 
+# Starts the app with these versions to choose from, waits until its log says this, and closes it.
+offer() {
+  local folder=$1 text=$2 before
+  before=$(grep -c "$text" "$log" || true)
+  start --updates "$folder"
+  running=$!
+  for _ in {1..60}; do
+    [ "$(grep -c "$text" "$log" || true)" = "$before" ] || break
+    kill -0 "$running" 2>/dev/null || fail "the app ended by itself"
+    sleep 1
+  done
+  [ "$(grep -c "$text" "$log" || true)" -gt "$before" ] || fail "the app never said: $text"
+  [ "$(version)" = "$old" ] || fail "the app was replaced while it was open"
+  close "$running"
+  for _ in {1..20}; do
+    kill -0 "$running" 2>/dev/null || break
+    sleep 1
+  done
+  ! kill -0 "$running" 2>/dev/null || fail "the app does not close"
+  wait "$running" 2>/dev/null || true
+  running=
+}
+
 look() {
   [ "$(version)" = "$1" ] || fail "this is version $(version) and not $1"
   look_at_the_signature
@@ -162,7 +187,34 @@ kept fill
 
 install
 look "$old"
-update "$(echo "$work/release-$new/$id-$new"*-full.nupkg)"
+
+mkdir "$work/changed"
+cp "$work/release-$new"/*.json "$work/release-$new"/*.nupkg "$work/changed/"
+for package in "$work/changed"/*.nupkg; do
+  printf 'changed' | dd of="$package" bs=1 seek=1000 conv=notrunc 2>/dev/null
+done
+offer "$work/changed" "is not the one in the list"
+sleep 5
+look "$old"
+echo "a package that was changed is refused"
+
+offer "$work/release-$new" "a newer version is ready"
+if [ "$(uname -s)" = Darwin ]; then
+  # Somebody opens it again at once. It waits for the updater, and is the new one then.
+  start
+  running=$!
+fi
+for _ in {1..60}; do
+  [ "$(version 2>/dev/null || true)" != "$new" ] || break
+  sleep 1
+done
+if [ -n "$running" ]; then
+  sleep 5
+  kill -0 "$running" 2>/dev/null || fail "the app that was opened again is gone"
+  kill "$running"
+  wait "$running" 2>/dev/null || true
+  running=
+fi
 look "$new"
 remove
 kept check || fail "something went away with the app"

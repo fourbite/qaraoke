@@ -390,6 +390,34 @@ rebuilt from the folders, and what the user chose for a song waits until it come
 - When the next song does not open, the one behind it is tried. A broken song leaves the queue. One that
   cannot be reached keeps its place.
 
+## Updates
+
+`Updater` decides when: once the library is open and the setting allows it, every 24 hours after that, and at the end of
+the app. `Installed` is the app as Velopack installed it, and does the work, in the background. For an app that
+Velopack did not install, or that is in a place where it cannot be replaced, there is none, and nothing goes over the network.
+
+1. It reads `releases.<channel>.json` of the latest release at GitHub. The address and the head of the request say
+   nothing about the computer or the version. Nothing else is asked, unless the list has a newer version.
+2. That one is loaded into a `.partial` file, which gets its name when size and SHA-256 are the ones in the list. What
+   is there from the last time is checked in the same way.
+3. On macOS, the app in the package has to be whole, from the same team, and of the version in the list. The
+   updater then gets a package that is made from what was checked. It reads packages in its own way, so another one could show
+   it something else. In a package of Velopack every link is a file, so the links are made again before the check.
+4. When the app ends, it starts the updater of Velopack, which waits for that and then replaces the app.
+
+- **Nothing replaces an app that is open.** It holds the lock of Velopack from its start until its process is gone. A second
+  Qaraoke does not get the lock, so it neither looks nor installs. Without this, its end would end the first one on
+  Windows, where the updater closes every program in its folder.
+- **Opened again at once:** the file `installing` says that an updater was started. When there is one and the lock is taken, the
+  app waits before it opens a window or its library, and then starts again as the new version. On Windows the updater may
+  close it in that time, and it has to be opened once more.
+- **What goes wrong** is only in the log, as its kind. This version stays, and the next look tries again.
+- **When Windows shuts down**, nothing is installed. The updater moves two folders there, one after the other, and would leave no
+  app when it is ended between them. On macOS the two apps change places in one step.
+- **To try it**, `--updates FOLDER` takes a folder in the place of GitHub, with the same checks.
+
+The version that ran last is a setting. When it is another one, the picker says once what is new.
+
 ## Log and problem files
 
 They are plain text in the place the system has for logs: `~/Library/Logs/Qaraoke` on macOS and
@@ -397,7 +425,7 @@ They are plain text in the place the system has for logs: `~/Library/Logs/Qaraok
 
 | File | Holds |
 |---|---|
-| `qaraoke.log` | The start with the version and the system, when a speaker opens or is lost, what else did not work, panics, and the end. Times are in UTC |
+| `qaraoke.log` | The start with the version and the system, when a speaker opens or is lost, when an update is ready, what else did not work, panics, and the end. Times are in UTC |
 | `qaraoke.old.log` | The part before that. Each of the two has at most 2.4 MB, and a full one replaces the old one |
 | `problem-<time>-<code>.txt` | One panic. The newest 20 stay |
 | `qaraoke.running` | When this run began. It is there, and locked, while the app runs |
@@ -470,8 +498,8 @@ in Git: a script downloads it from a fixed commit, checks its SHA-256, and puts 
 The font is inside the program, and on Windows the icon and the C runtime are too.
 
 - **Updates:** Velopack puts its updater into the app. It replaces the whole app, and never touches the library,
-  which is somewhere else. `packaging/try-update.sh` shows that with the real app on both systems. The app does not look for
-  updates by itself yet.
+  which is somewhere else. `packaging/try-update.sh` shows that with the real app on both systems. [Updates](#updates) says what the app
+  does.
 - **When the setup calls:** on Windows, Velopack starts the app with `--veloapp-install` and three others like it,
   and warns people when that fails. The app ends at once and opens nothing. Before it is removed, it deletes its
   logs, so that only songs and settings stay.

@@ -18,6 +18,7 @@ mod pauses;
 mod singers;
 mod speaker;
 mod taste;
+mod updates;
 mod watch;
 
 use std::{
@@ -132,6 +133,7 @@ struct Room {
     /// How many speakers were let go.
     closed: usize,
     logged: Vec<Event>,
+    updates: Option<Arc<dyn Updates>>,
 }
 
 impl Default for Room {
@@ -148,6 +150,7 @@ impl Default for Room {
             opened: 0,
             closed: 0,
             logged: Vec::new(),
+            updates: None,
         }
     }
 }
@@ -291,12 +294,15 @@ impl Party {
     ) -> Self {
         // The library works on threads of its own.
         cx.executor().allow_parking();
+        // The room is locked only for this line, because the system looks into it too.
+        let updates = room.lock().unwrap().updates.clone();
         let start = Start {
             data_folder: folder.0.join("data"),
             sound_font,
             bundled_sound_font: Some(folder.bundled_sound_font()).filter(|file| file.exists()),
             licenses: Some(folder.licenses()),
             speakers: Arc::new(TestSpeakers(room.clone())),
+            updates,
             system: system(&room),
         };
         let opening = cx.update(|cx| {

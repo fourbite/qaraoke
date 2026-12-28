@@ -26,12 +26,16 @@ use crate::{
     player::{Player, PlayerEvent, Trouble},
     system,
     theme::{self, Theme},
+    updates::Updater,
     words::{self, Text},
 };
 
 /// The setting that says whether the countdown to the new year is on, and its value when it is not.
 pub const COUNTDOWN: &str = "countdown";
 pub const OFF: &str = "off";
+
+/// The setting that says whether the app updates itself, with the same values.
+pub const UPDATES: &str = "updates";
 
 /// The setting with the language that somebody chose. Without one, the language is the one of the system.
 pub const LANGUAGE: &str = "language";
@@ -54,6 +58,7 @@ pub struct SettingsPage {
     countdown: Entity<Countdown>,
     displays: Entity<Displays>,
     background: Entity<Background>,
+    updater: Entity<Updater>,
     /// The folder with the licenses, when the app has one.
     licenses: Option<PathBuf>,
     selected: Selection,
@@ -69,7 +74,7 @@ pub struct SettingsPage {
     /// The version is on the clipboard.
     has_copied: bool,
     _looks: Task<()>,
-    _subscriptions: [Subscription; 7],
+    _subscriptions: [Subscription; 8],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,6 +94,7 @@ enum Choice {
     TryCountdown,
     ClearHistory,
     Language,
+    Updates,
     Version,
     System,
     Licenses,
@@ -120,7 +126,7 @@ impl SettingsPage {
         countdown: Entity<Countdown>,
         displays: Entity<Displays>,
         background: Entity<Background>,
-        licenses: Option<PathBuf>,
+        updater: Entity<Updater>,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = [
@@ -129,6 +135,7 @@ impl SettingsPage {
             cx.observe(&countdown, |_, _, cx| cx.notify()),
             cx.observe(&displays, |_, _, cx| cx.notify()),
             cx.observe(&background, |_, _, cx| cx.notify()),
+            cx.observe(&updater, |_, _, cx| cx.notify()),
             cx.subscribe(&player, |this, _, event, cx| {
                 if let PlayerEvent::SoundFontRefused = event {
                     this.has_failed = true;
@@ -155,7 +162,8 @@ impl SettingsPage {
             countdown,
             displays,
             background,
-            licenses,
+            updater,
+            licenses: None,
             selected: Selection::default(),
             found: None,
             devices: Vec::new(),
@@ -166,6 +174,10 @@ impl SettingsPage {
             _looks: looks,
             _subscriptions: subscriptions,
         }
+    }
+
+    pub fn with_licenses(self, licenses: Option<PathBuf>) -> Self {
+        Self { licenses, ..self }
     }
 
     fn found(&mut self, devices: Vec<OutputDevice>, cx: &mut Context<Self>) {
@@ -225,6 +237,7 @@ impl SettingsPage {
             Choice::TryCountdown,
             Choice::ClearHistory,
             Choice::Language,
+            Choice::Updates,
             Choice::Version,
             Choice::System,
         ];
@@ -276,6 +289,7 @@ impl SettingsPage {
             Some(Choice::SoundFont) => self.ask_for_sound_font(cx),
             Some(Choice::Background) => self.ask_for_picture(cx),
             Some(Choice::Countdown) => self.toggle_countdown(cx),
+            Some(Choice::Updates) => self.toggle_updates(cx),
             Some(Choice::TryCountdown) => self.countdown.update(cx, Countdown::toggle_try),
             Some(Choice::ClearHistory) if was_asked => {
                 self.host.update(cx, Host::clear_history);
@@ -376,6 +390,15 @@ impl SettingsPage {
             .update(cx, |host, _| host.set_setting(COUNTDOWN, value));
     }
 
+    fn toggle_updates(&mut self, cx: &mut Context<Self>) {
+        let is_on = !self.updater.read(cx).is_on();
+        self.updater
+            .update(cx, |updater, cx| updater.set_on(is_on, cx));
+        let value = if is_on { "on" } else { OFF };
+        self.host
+            .update(cx, |host, _| host.set_setting(UPDATES, value));
+    }
+
     fn ask_for_sound_font(&mut self, cx: &mut Context<Self>) {
         let player = self.player.downgrade();
         ask_for_file(cx, move |file, cx| {
@@ -447,6 +470,15 @@ impl SettingsPage {
                     words::on_or_off(is_on).get(cx).to_owned(),
                     "",
                 )
+            }
+            Choice::Updates => {
+                let is_on = self.updater.read(cx).is_on();
+                let text = if is_on {
+                    words::UPDATES_ON
+                } else {
+                    words::UPDATES_OFF
+                };
+                line(words::UPDATES, text.get(cx).to_owned(), "")
             }
             Choice::TryCountdown => Line::new("", words::TRY.get(cx), words::TRY_KEY),
             Choice::ClearHistory => {

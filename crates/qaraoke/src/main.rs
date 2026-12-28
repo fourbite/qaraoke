@@ -6,6 +6,7 @@ use std::{
     ffi::OsString,
     fs,
     path::{Path, PathBuf},
+    process::Command,
     sync::Arc,
 };
 
@@ -15,9 +16,10 @@ use qaraoke::{
     main_window::{self, MainWindow, Start},
     speakers::SystemSpeakers,
     system::System,
+    updates::{Found, Installed, Source, Updates},
 };
 
-const USAGE: &str = "usage: qaraoke [--sound-font FILE]";
+const USAGE: &str = "usage: qaraoke [--sound-font FILE] [--updates FOLDER]";
 
 fn main() -> Result<(), &'static str> {
     if let Some(call) = call_of_setup(env::args_os()) {
@@ -26,7 +28,15 @@ fn main() -> Result<(), &'static str> {
         }
         return Ok(());
     }
-    let start = start(env::args_os())?;
+    let options = Options::new(env::args_os()).ok_or(USAGE)?;
+    let app = env::current_exe()
+        .ok()
+        .and_then(|program| Found::new(&program));
+    if app.as_ref().is_some_and(Found::wait_for_updater) {
+        return start_again();
+    }
+    let updates = app.and_then(|app| Installed::new(app, options.updates.clone()));
+    let start = start(options, updates.map(|updates| Arc::new(updates) as _))?;
     if let Some(folder) = log_folder() {
         log::start(&folder);
     }
@@ -34,9 +44,20 @@ fn main() -> Result<(), &'static str> {
     Ok(())
 }
 
-fn start(args: impl Iterator<Item = OsString>) -> Result<Start, &'static str> {
+/// Ends this program for the one that has its place now.
+fn start_again() -> Result<(), &'static str> {
+    const FAILED: &str = "the new version does not start";
+    let mut app = Command::new(env::current_exe().map_err(|_| FAILED)?);
+    app.args(env::args_os().skip(1));
+    // On macOS the Dock knows the app by its process, which stays the same like this.
+    #[cfg(unix)]
+    let _ = std::os::unix::process::CommandExt::exec(&mut app);
+    app.spawn().map(|_| ()).map_err(|_| FAILED)
+}
+
+fn start(options: Options, updates: Option<Arc<dyn Updates>>) -> Result<Start, &'static str> {
     Ok(Start {
-        sound_font: sound_font(args).ok_or(USAGE)?,
+        sound_font: options.sound_font,
         bundled_sound_font: env::current_exe()
             .ok()
             .and_then(|program| in_app(&program, SOUND_FONT)),
@@ -45,6 +66,7 @@ fn start(args: impl Iterator<Item = OsString>) -> Result<Start, &'static str> {
             .and_then(|program| in_app(&program, LICENSES)),
         data_folder: data_folder().ok_or("there is no home folder to keep the library in")?,
         speakers: Arc::new(SystemSpeakers),
+        updates,
         system: System::default(),
     })
 }
@@ -109,14 +131,29 @@ fn is_only_about_us(log: &str) -> bool {
     packages.peek().is_some() && packages.all(|id| id == "dev.fourbite.qaraoke")
 }
 
-/// The file after `--sound-font`, if any. Gives `None` for anything else on the command line, which
-/// begins with the name of the app.
-fn sound_font(args: impl Iterator<Item = OsString>) -> Option<Option<PathBuf>> {
-    match args.collect::<Vec<_>>().as_slice() {
-        [_] => Some(None),
-        // It is kept for the next start, which may be in another folder.
-        [_, name, file] if name == "--sound-font" => std::path::absolute(file).ok().map(Some),
-        _ => None,
+/// What the command line says.
+#[derive(Default)]
+struct Options {
+    sound_font: Option<PathBuf>,
+    /// A folder in the place of GitHub, to try an update. What is in it goes through the same checks.
+    updates: Source,
+}
+
+impl Options {
+    /// Gives `None` for anything that is not in [`USAGE`]. The first argument is the name of the app.
+    fn new(args: impl Iterator<Item = OsString>) -> Option<Self> {
+        let mut args = args.skip(1);
+        let mut options = Self::default();
+        while let Some(name) = args.next() {
+            // A SoundFont is kept for the next start, which may be in another folder.
+            let path = std::path::absolute(args.next()?).ok()?;
+            match name.to_str()? {
+                "--sound-font" => options.sound_font = Some(path),
+                "--updates" => options.updates = Source::Folder(path),
+                _ => return None,
+            }
+        }
+        Some(options)
     }
 }
 
@@ -170,7 +207,22 @@ mod tests {
 
     fn parse(args: &[&str]) -> Option<Option<PathBuf>> {
         let args = std::iter::once(&"qaraoke").chain(args);
-        sound_font(args.map(OsString::from))
+        Options::new(args.map(OsString::from)).map(|options| options.sound_font)
+    }
+
+    #[test]
+    fn updates_come_from_github_unless_a_folder_is_given() {
+        let source = |args: &[&str]| {
+            let args = args.iter().map(OsString::from);
+            Options::new(args).unwrap().updates
+        };
+        let Source::Web(address) = source(&["qaraoke"]) else {
+            panic!("this is no address");
+        };
+        assert!(address.starts_with("https://github.com/fourbite/qaraoke/"));
+        let both = ["qaraoke", "--updates", "new", "--sound-font", "a.sf2"];
+        let folder = env::current_dir().unwrap().join("new");
+        assert!(matches!(source(&both), Source::Folder(path) if path == folder));
     }
 
     #[test]
@@ -258,12 +310,7 @@ mod tests {
         let folder = data_folder().unwrap();
         assert!(folder.is_absolute());
         assert!(folder.ends_with("Qaraoke"));
-        assert_eq!(
-            start(std::iter::once("qaraoke".into()))
-                .unwrap()
-                .data_folder,
-            folder
-        );
+        assert_eq!(start(Options::default(), None).unwrap().data_folder, folder);
     }
 
     #[test]
@@ -281,8 +328,9 @@ mod tests {
     }
 
     #[test]
-    fn a_wrong_command_line_gets_the_right_one() {
-        let args = ["qaraoke", "--help"].map(OsString::from).into_iter();
-        assert_eq!(start(args).err(), Some(USAGE));
+    fn a_wrong_command_line_is_refused() {
+        for args in [&["--help"][..], &["--updates"], &["--help", "me"]] {
+            assert_eq!(parse(args), None);
+        }
     }
 }

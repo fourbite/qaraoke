@@ -105,6 +105,16 @@ people who want to mix: other players already serve musicians well.
 | F-1 | On first launch the user can sing the demo song at once, or add a folder |
 | F-2 | No question is asked that has a good default |
 
+### Updates, from 0.2 on
+
+| Id | Requirement |
+|---|---|
+| U-1 | The app looks for a newer version when it starts and once a day, loads it in the background, and installs it when it closes. Nothing is installed while it is open, and nothing about it covers a song |
+| U-2 | It can be turned off, and then nothing goes over the network. The settings say what is asked and where |
+| U-3 | Only a version whose SHA-256 is right is installed, and on macOS only one with the signature of the same team |
+| U-4 | After a download that was broken, cut off or changed, the app stays as it is, and the next look tries again. Without a network nothing is said |
+| U-5 | The first start of another version says once, in one line, what is new. A key opens the rest |
+
 ### When something goes wrong
 
 | Id | Requirement |
@@ -128,7 +138,7 @@ These are targets until the first measurements. Measure a release build with a g
 | N-4 | No audio dropout in two hours of play |
 | N-5 | 300 MB of memory or less with the bundled SoundFont |
 | N-6 | A steady frame rate while lyrics fill. The idle screen draws at most 30 frames a second |
-| N-7 | 0.1 opens no network connection |
+| N-7 | 0.1 opens no network connection. From 0.2 on, only updates do (U-1), and none when they are turned off |
 
 ## 5. Privacy
 
@@ -140,5 +150,8 @@ the user can delete them. A name can be deleted by itself, and then it is gone f
 A person can choose to report a problem. They see the whole report first and send it themselves, from
 their own mail program or browser.
 
-A later version may offer updates, a phone remote on the home network, and optional sign-in to sync
+From 0.2 on, the app asks GitHub for the list of versions, and loads a newer one from there. GitHub sees the address of the
+computer on the network, as with every page. The request does not say which version asks. It can be turned off.
+
+A later version may offer a phone remote on the home network, and optional sign-in to sync
 favourites; each can be turned off, and singing never depends on them.

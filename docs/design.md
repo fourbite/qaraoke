@@ -116,6 +116,11 @@ Cmd + E shows the files that were skipped, each with its reason, in the place of
 
 ![The files that were skipped](images/skipped.png)
 
+The first start of another version says in one line what is new, over the keys at the bottom, and Cmd + U opens the page
+with the rest in the browser. The line goes with the next letter or song and does not come again. Only trouble goes before it.
+
+![What is new, after an update](images/updated.png)
+
 Without any songs, two things are in their place, and nothing else is asked: Enter sings the demo song, and
 Cmd + O adds a folder. The demo song looks like a selected one, because Enter acts on it.
 
@@ -231,7 +236,7 @@ flashes are dangerous to some people.
 ### Settings
 
 One page: folders, sound (device, volume, lyric timing, SoundFont), the display of the lyrics, theme, background
-picture, countdown, what was sung, language, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
+picture, countdown, what was sung, language, updates, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
 
 Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
 by 5%, the lyric timing by 0.05 seconds, the display of the lyrics between `จอเดียวกัน` or
@@ -253,6 +258,10 @@ keeps a copy, so the original may go away. A picture that is damaged or too big 
 ![The rows of the theme and the picture, after a file that is no picture](images/settings-background.png)
 
 ![A white picture and a busy one behind the lyrics](images/background.png)
+
+`อัปเดตเอง` or `Update by itself` is on at first. Enter turns it off and on, and the row says what the app asks for, and
+where: `เปิด ถามแค่ GitHub ว่ามีรุ่นไหนบ้าง` or `On. Asks only GitHub for the list of versions`, and off
+`ปิด ไม่ใช้เน็ตเลย` or `Off. Nothing goes over the network`. Nothing else is said about an update until it is there.
 
 The last rows are about the app: its version, the system, and the licenses. Enter on the version or the system copies both
 in one line, for a report. Enter on the licenses opens the folder that has them, in the file manager of the system.
@@ -321,6 +330,7 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Cmd + 1, 2, 3, 4, 5, 6 | All songs, favourites, sung lately, sung most, never sung, sung long ago | |
 | Cmd + E | Skipped files, and back | |
 | Cmd + O | Add a folder | |
+| Cmd + U | What is new in this version, in the browser | |
 | Cmd + T | Try the new year countdown, and end that | The same |
 | Esc | Clear the search, then go to the stage | Back to the picker; the song goes on |
 | Cmd + Ctrl + F, on Windows F11 | Full screen | Full screen |
@@ -370,6 +380,8 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | A folder that cannot be reached | `เข้าไม่ถึง 320 เพลง` | `Away, 320 songs` |
 | Looked again, nothing new | `ไม่มีเพลงใหม่` | `No new songs` |
 | Scan finished | `เพิ่มแล้ว 320 เพลง ข้าม 4 ไฟล์` | `Added 320 songs, skipped 4 files` |
+| First start of 0.2.0, once | `Qaraoke รุ่น 0.2.0 ให้เนื้อเพลงขึ้นทีวีได้ เก็บเพลงโปรดได้ และมีภาษาอังกฤษ` | `New in Qaraoke 0.2.0: lyrics on the television, favourites, and Thai or English` |
+| First start of a version with only fixes, once | `ตอนนี้เป็น Qaraoke รุ่น 0.2.1 แล้ว` | `This is Qaraoke 0.2.1 now` |
 | Song opens | `กำลังเปิด Moon` | `Opening Moon` |
 | Output lost | `ลำโพงหลุดการเชื่อมต่อ เพลงจะเล่นต่อเองเมื่อมีลำโพง` | `Lost the speaker. The song goes on when there is one` |
 | Another speaker | `ร้องต่อที่ TV` | `Now on TV` |

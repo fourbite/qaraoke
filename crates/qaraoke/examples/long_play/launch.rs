@@ -145,6 +145,7 @@ pub fn run(data_folder: PathBuf, sound_font: PathBuf) {
         bundled_sound_font: None,
         licenses: None,
         speakers: Arc::new(SystemSpeakers),
+        updates: None,
         system: System {
             log: Rc::new(move |event| {
                 if event == Event::SpeakerOpened && !hears.replace(true) {
