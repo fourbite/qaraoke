@@ -33,7 +33,7 @@ use crate::{
     song_page::SongPage,
     speakers::Speakers,
     stage::Stage,
-    system::System,
+    system::{System, is_comma},
     theme,
     words::{self, Text},
 };
@@ -212,7 +212,7 @@ impl OncePressed {
         match event.keystroke.key.as_str() {
             "right" => Some(Self::Skip),
             "backspace" => Some(Self::Remove),
-            "," => Some(Self::ToggleSettings),
+            key if is_comma(key) => Some(Self::ToggleSettings),
             "t" => Some(Self::TryCountdown),
             _ => None,
         }

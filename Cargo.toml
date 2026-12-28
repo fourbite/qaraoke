@@ -39,7 +39,7 @@ unicode-segmentation = "1.14"
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSAccessibility", "NSApplication", "NSResponder", "NSWorkspace"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSArray", "NSLocale", "NSProcessInfo", "NSString"] }
-windows = { version = "0.62", features = ["UI_ViewManagement", "Wdk_System_SystemServices", "Win32_Globalization", "Win32_System_Power", "Win32_System_SystemInformation"] }
+windows = { version = "0.62", features = ["UI_ViewManagement", "Wdk_System_SystemServices", "Win32_Globalization", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse"] }
 
 # Decision 1 in docs/decisions.md says why this is a commit and not a release. Change both together.
 gpui = { git = "https://github.com/zed-industries/gpui", rev = "9b5c8f975d1888f4d4c343af726f7a463d027bba" }
