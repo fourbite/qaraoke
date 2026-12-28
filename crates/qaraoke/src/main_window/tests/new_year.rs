@@ -45,7 +45,7 @@ impl Party {
         self.cx.run_until_parked();
     }
 
-    fn is_held(&mut self) -> bool {
+    pub(super) fn is_held(&mut self) -> bool {
         self.countdown(Countdown::holds_song)
     }
 

@@ -22,11 +22,11 @@ impl Party {
     }
 
     /// Whether the break is what people see.
-    fn sees_break(&mut self) -> bool {
+    pub(super) fn sees_break(&mut self) -> bool {
         self.is_on_stage() && self.seconds_left().is_some()
     }
 
-    fn is_idle(&mut self) -> bool {
+    pub(super) fn is_idle(&mut self) -> bool {
         let window = self.window.clone();
         self.cx.read(|cx| window.read(cx).idle.is_some())
     }
@@ -50,7 +50,7 @@ impl Party {
     }
 
     /// Lets the short song end while these wait.
-    fn end_song_before(&mut self, titles: &[&str]) {
+    pub(super) fn end_song_before(&mut self, titles: &[&str]) {
         self.sing("Sun");
         self.add_to_queue(titles);
         self.press("escape escape");
@@ -69,7 +69,7 @@ impl Party {
     }
 
     /// Presses a key and keeps it down for a while.
-    fn hold_down(&mut self, name: &str) {
+    pub(super) fn hold_down(&mut self, name: &str) {
         for is_held in [false, true, true, true] {
             self.cx.simulate_event(KeyDownEvent {
                 keystroke: key(name),
@@ -93,7 +93,7 @@ impl Party {
     }
 
     /// Nobody does anything for this long.
-    fn leave_alone(&mut self, time: Duration) {
+    pub(super) fn leave_alone(&mut self, time: Duration) {
         self.cx.advance_clock(time);
         self.cx.run_until_parked();
     }
