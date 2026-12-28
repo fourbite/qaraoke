@@ -5,6 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
+        ดู [ปัญหาที่รู้แล้ว](https://github.com/fourbite/qaraoke/blob/main/docs/known-problems.md) ก่อน อาจมีวิธีแก้อยู่แล้ว
+        Look at the [known problems](https://github.com/fourbite/qaraoke/blob/main/docs/known-problems.md) first. There may be a way around yours.
+
         ถ้าเพลงไฟล์ใดไฟล์หนึ่งทำให้แอปปิดเอง กรุณา[แจ้งแบบส่วนตัว](https://github.com/fourbite/qaraoke/security/advisories/new)
         If one song file makes the app close, please [report it privately](https://github.com/fourbite/qaraoke/security/advisories/new).
   - type: textarea
@@ -17,7 +20,7 @@ body:
     id: version
     attributes:
       label: รุ่นของ Qaraoke / Qaraoke version
-      description: ดูได้ที่ ตั้งค่า > เกี่ยวกับ / In Settings, About.
+      description: ดูจากชื่อไฟล์ที่ดาวน์โหลด เช่น Qaraoke-0.1.0 / In the name of the file you downloaded, such as Qaraoke-0.1.0.
       placeholder: "0.1.0"
     validations:
       required: true

@@ -27,7 +27,8 @@ how often it happens.
 in time, the part that causes it is left out or turned off, or the release waits. Lowering the priority
 to get a release out is not a way around this.
 
-Medium and Low bugs that people will notice are listed in the release notes.
+Medium and Low bugs that people will notice go on the page of [known problems](known-problems.md), which the
+release notes link to.
 
 ## What happens to a report
 
