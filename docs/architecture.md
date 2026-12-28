@@ -418,6 +418,24 @@ They are plain text in the place the system has for logs: `~/Library/Logs/Qaraok
 - `qaraoke.running` is removed when the app closes, after the library is saved. Finding it at the start
   without its lock means that the last run did not end normally. This also covers what a panic hook never
   sees. With its lock, another Qaraoke is open.
+- Somebody can delete the log in the settings, with its older part and the problem files. The log thread does that,
+  so there is still one writer, and begins the new log with the version and the system. `qaraoke.running` stays.
+
+### A report
+
+`report.rs` makes everything that leaves the app, from three things: the version, the system and the problem code.
+The page shows the same text that is in the email, in the QR code and on the clipboard. The app opens a `mailto:` link or
+the form on GitHub with the system, and the mail program or the browser does the rest.
+
+- **Which problem:** the newest problem file of this run, or of the last run when that one did not end normally. An
+  older one is about something else. All three things come from that file, so a crash before an update is
+  reported with the version that had it. A value that does not look like ours is not used, because it goes into links.
+- **Told once:** the setting `told_problems` keeps the last 20 codes that the line at the start was about. An end
+  without a code, such as a power cut, is told once, because the next start finds no `qaraoke.running` from it.
+- **Links:** GitHub refuses a link of about 8,000 characters, and one that sets labels from people who may not. So the
+  link only fills in fields of `problem.yml`. A test compares their names with the file.
+- **QR code:** by `qrcodegen`, which needs nothing else. A Thai letter takes nine characters in a link, so the text around
+  the three things stays short, and the squares stay large enough for a phone. A test reads the drawn code.
 
 ## Tests
 

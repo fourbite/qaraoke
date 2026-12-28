@@ -156,5 +156,12 @@ display of its own, not the same picture as the laptop. Then press Cmd + Shift +
 The [known problems](../known-problems.md#known-problems-in-01) have a way around what comes up often, such as
 garbled lyrics, or a melody that plays on with the guide melody off. Not there? See [where to ask](../../SUPPORT.md).
 
-From 0.2 on, `About Qaraoke` near the end of the settings has the version and the system. Enter copies both, to paste into
-a report.
+From 0.2 on, press Cmd + R to report a problem. You see all that is sent: the version, the system and a problem code when
+there is one. Send it by email or on GitHub, copy it, or scan the QR code with a phone and send it from there. Write what
+happened above it. Qaraoke sends nothing by itself.
+
+![The page for a report](../images/report.png)
+
+When Qaraoke closed by itself, the next start says so once, with the same key. The app also keeps a log on your computer,
+without songs or names. Near the end of the settings you can open it or delete it. `About Qaraoke` there has the version and the system,
+and Enter copies both.
