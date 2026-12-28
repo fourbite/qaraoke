@@ -1,4 +1,4 @@
-//! Folder scan, search, favourites, history, queue, per-song settings and storage.
+//! Folder scan, search, favourites, history, singers, queue, per-song settings and storage.
 //!
 //! [`Library`] is for the interface thread. The files are read by a [`SongReader`] that the caller
 //! hands in.
@@ -9,6 +9,7 @@ mod keeper;
 mod library;
 mod queue;
 mod scan;
+mod singers;
 mod song;
 mod store;
 mod taste;

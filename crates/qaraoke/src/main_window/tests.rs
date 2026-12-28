@@ -12,6 +12,7 @@ mod language;
 mod menu;
 mod new_year;
 mod pauses;
+mod singers;
 mod speaker;
 mod taste;
 mod watch;

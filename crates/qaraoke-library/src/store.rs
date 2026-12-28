@@ -8,9 +8,11 @@ use std::{
     time::Duration,
 };
 
-use rusqlite::{Connection, ErrorCode, Row, ToSql, config::DbConfig, params};
+use rusqlite::{Connection, ErrorCode, Row, ToSql, config::DbConfig, params, types::FromSql};
 
 use crate::{
+    queue::{Queue, QueueEntry},
+    singers::Singers,
     song::{SongDetails, SongSettings},
     taste::{Sung, Taste, TasteChange},
 };
@@ -51,7 +53,18 @@ const STEPS: &[&str] = &[
         sung_at INTEGER NOT NULL
     ) STRICT;
 ",
+    // The time is when the name was used last.
+    "
+    ALTER TABLE queue ADD COLUMN singer TEXT;
+    ALTER TABLE queue ADD COLUMN is_placed INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE history ADD COLUMN singer TEXT;
+    CREATE TABLE singers (name TEXT PRIMARY KEY, used_at INTEGER NOT NULL) STRICT;
+",
 ];
+
+/// Settings that belong to the queue: who sings the next songs, and whether singers take turns.
+const SINGER: &str = "queue_singer";
+const TAKES_TURNS: &str = "queue_takes_turns";
 
 /// What a scan found at a path.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,7 +92,7 @@ pub(crate) enum Change {
     Gone(Vec<PathBuf>),
     SongSettings(PathBuf, SongSettings),
     Setting(String, String),
-    Queue(Vec<PathBuf>),
+    Queue(Queue),
     Taste(TasteChange),
 }
 
@@ -90,8 +103,9 @@ pub(crate) struct Saved {
     pub scanned: Vec<Scanned>,
     pub song_settings: HashMap<PathBuf, SongSettings>,
     pub settings: HashMap<String, String>,
-    pub queue: Vec<PathBuf>,
+    pub queue: Queue,
     pub taste: Taste,
+    pub singers: Singers,
 }
 
 /// Why the library cannot be opened. The database stays as it is.
@@ -165,16 +179,31 @@ impl Store {
     }
 
     fn load(&self) -> rusqlite::Result<Saved> {
+        let settings = self.by_name("SELECT name, value FROM settings")?;
+        let singers = self.by_name("SELECT name, used_at FROM singers")?;
         Ok(Saved {
+            queue: self.queue(&settings)?,
+            settings,
+            singers: Singers::new(singers),
             folders: self.rows("SELECT path FROM folders ORDER BY id", path)?,
             scanned: self.scanned()?,
             song_settings: self.rows("SELECT * FROM song_settings", song_settings)?,
-            settings: self.rows("SELECT name, value FROM settings", |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?,
-            queue: self.rows("SELECT path FROM queue ORDER BY place", path)?,
             taste: self.taste()?,
         })
+    }
+
+    fn queue(&self, settings: &HashMap<String, String>) -> rusqlite::Result<Queue> {
+        let sql = "SELECT path, singer, is_placed FROM queue ORDER BY place";
+        let entries = self.rows(sql, |row| {
+            let (singer, is_placed) = (row.get("singer")?, row.get("is_placed")?);
+            Ok(QueueEntry::saved(path(row)?, singer, is_placed))
+        })?;
+        let singer = settings.get(SINGER).cloned();
+        Ok(Queue::new(
+            entries,
+            singer,
+            settings.contains_key(TAKES_TURNS),
+        ))
     }
 
     fn taste(&self) -> rusqlite::Result<Taste> {
@@ -195,6 +224,10 @@ impl Store {
     pub fn encodings(&self) -> rusqlite::Result<HashMap<PathBuf, String>> {
         let sql = "SELECT path, encoding FROM song_settings WHERE encoding IS NOT NULL";
         self.rows(sql, |row| Ok((path(row)?, row.get(1)?)))
+    }
+
+    fn by_name<T: FromSql>(&self, sql: &str) -> rusqlite::Result<HashMap<String, T>> {
+        self.rows(sql, |row| Ok((row.get(0)?, row.get(1)?)))
     }
 
     fn rows<T, C: FromIterator<T>>(
@@ -234,6 +267,7 @@ fn connect(path: &Path) -> Result<Connection, Fault> {
         "PRAGMA locking_mode = EXCLUSIVE;
          PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
+         PRAGMA secure_delete = ON;
          PRAGMA checkpoint_fullfsync = ON;",
     )?;
     let check: String = connection.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
@@ -258,11 +292,8 @@ fn save(db: &Connection, change: &Change) -> rusqlite::Result<()> {
         }
         Change::Gone(paths) => run_each(db, "DELETE FROM scanned WHERE path = ?", paths),
         Change::SongSettings(path, settings) => save_song_settings(db, path, settings),
-        Change::Setting(name, value) => {
-            let sql = "INSERT OR REPLACE INTO settings VALUES (?, ?)";
-            run(db, sql, params![name, value])
-        }
-        Change::Queue(paths) => save_queue(db, paths),
+        Change::Setting(name, value) => save_setting(db, name, Some(value)),
+        Change::Queue(queue) => save_queue(db, queue),
         Change::Taste(change) => save_taste(db, change),
     }
 }
@@ -326,9 +357,29 @@ fn save_song_settings(
     )
 }
 
-fn save_queue(db: &Connection, paths: &[PathBuf]) -> rusqlite::Result<()> {
+/// Without a value, the setting goes.
+fn save_setting(db: &Connection, name: &str, value: Option<&str>) -> rusqlite::Result<()> {
+    match value {
+        Some(value) => {
+            let sql = "INSERT OR REPLACE INTO settings VALUES (?, ?)";
+            run(db, sql, params![name, value])
+        }
+        None => run(db, "DELETE FROM settings WHERE name = ?", params![name]),
+    }
+}
+
+fn save_queue(db: &Connection, queue: &Queue) -> rusqlite::Result<()> {
     run(db, "DELETE FROM queue", params![])?;
-    run_each(db, "INSERT INTO queue (path) VALUES (?)", paths)
+    let sql = "INSERT INTO queue (path, singer, is_placed) VALUES (?, ?, ?)";
+    for entry in queue.entries() {
+        run(
+            db,
+            sql,
+            params![text(&entry.path), entry.singer, entry.is_placed],
+        )?;
+    }
+    save_setting(db, SINGER, queue.singer())?;
+    save_setting(db, TAKES_TURNS, queue.takes_turns().then_some("on"))
 }
 
 fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
@@ -338,11 +389,27 @@ fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
             let remove = "DELETE FROM favourites WHERE path = ?";
             add_or_remove(db, path, *is_favourite, [add, remove])
         }
-        TasteChange::Sung { id, path, at } => {
-            let sql = "INSERT OR REPLACE INTO history VALUES (?, ?, ?)";
-            run(db, sql, params![id, text(path), at])
+        TasteChange::Sung {
+            id,
+            path,
+            singer,
+            at,
+        } => {
+            let sql =
+                "INSERT OR REPLACE INTO history (id, path, singer, sung_at) VALUES (?, ?, ?, ?)";
+            run(db, sql, params![id, text(path), singer, at])
         }
         TasteChange::ClearHistory => run(db, "DELETE FROM history", params![]),
+        TasteChange::Singer(name, at) => {
+            let sql = "INSERT OR REPLACE INTO singers VALUES (?, ?)";
+            run(db, sql, params![name, at])
+        }
+        TasteChange::ForgetSinger(name, queue) => {
+            run(db, "DELETE FROM singers WHERE name = ?", params![name])?;
+            let sql = "UPDATE history SET singer = NULL WHERE singer = ?";
+            run(db, sql, params![name])?;
+            save_queue(db, queue)
+        }
     }
 }
 

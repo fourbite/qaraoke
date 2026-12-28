@@ -103,6 +103,14 @@ pub const ADD_TO_QUEUE: Text = text("เพิ่มในคิว", "Add to qu
 pub const SING_QUEUE: Text = text("ร้องเพลงแรกในคิว", "Start the queue");
 pub const MOVE: Text = text("เลื่อน", "Move");
 pub const REMOVE: Text = text("เอาออก", "Remove");
+/// The hint in the field for a name, and what the key for it does.
+pub const WHO_SINGS: Text = text("ใครร้อง", "Who sings");
+/// At the head of the queue, and what the key for it does.
+pub const TAKE_TURNS: Text = text("สลับคนร้อง", "Taking turns");
+pub const USE_NAME: Text = text("ใช้ชื่อนี้", "Use this name");
+pub const PICK_NAME: Text = text("เลือกชื่อ", "Pick a name");
+pub const DELETE_NAME: Text = text("ลบชื่อ", "Delete the name");
+pub const LEAVE_NAME: Text = text("ไม่เปลี่ยน", "Leave it");
 pub const SKIPPED: Text = text("ไฟล์ที่ข้าม", "Skipped files");
 pub const NOTHING_SKIPPED: Text = text("ไม่มีไฟล์ที่ข้าม", "No skipped files");
 
@@ -234,6 +242,9 @@ pub const ADD_FOLDER_KEY: &str = with_command!("O");
 pub const SING_NOW_KEY: &str = with_command!("Enter");
 pub const NEXT_KEY: &str = with_command!("Right");
 pub const MOVE_KEYS: &str = with_command!("Up/Down");
+pub const UP_DOWN_KEYS: &str = "Up/Down";
+pub const NAME_KEY: &str = with_command!("N");
+pub const TURNS_KEY: &str = with_command!("Shift+N");
 pub const REMOVE_KEY: &str = with_command!("Backspace");
 pub const SKIPPED_KEY: &str = with_command!("E");
 pub const FAVOURITE_KEY: &str = with_command!("D");
@@ -407,6 +418,22 @@ pub fn starts_in(seconds: u32) -> Text<String> {
     Text {
         thai: format!("เริ่มใน {seconds} วินาที"),
         english: format!("Starts in {}", count(seconds as usize, "second", "seconds")),
+    }
+}
+
+/// In the break and at the start of a song.
+pub fn next_singer(name: &str) -> Text<String> {
+    Text {
+        thai: format!("ถัดไป {name}"),
+        english: format!("Next up {name}"),
+    }
+}
+
+/// Before a name is taken out of the names, the queue and the history.
+pub fn delete_name(name: &str) -> Text<String> {
+    Text {
+        thai: format!("ลบชื่อ {name} ทุกที่ไหม"),
+        english: format!("Delete {name} everywhere?"),
     }
 }
 
@@ -705,6 +732,8 @@ mod tests {
             TEST_HINT.into(),
             ONLY_DISPLAY.into(),
             starts_in(8),
+            next_singer("พี่เอ"),
+            delete_name("พี่เอ"),
             INVITATION.into(),
             HAPPY_NEW_YEAR.into(),
             year(2027),

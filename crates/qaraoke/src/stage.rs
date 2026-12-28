@@ -14,7 +14,13 @@ use gpui::{
 };
 use qaraoke_song::LyricLine;
 
-use crate::{countdown, picker::rows::hint, player::Place, theme, words::Text};
+use crate::{
+    countdown,
+    picker::rows::hint,
+    player::Place,
+    theme,
+    words::{self, Text},
+};
 use layout::{Layout, PlacedRow};
 use timing::moment;
 
@@ -33,6 +39,8 @@ const VALUE_SIZE: f32 = 1.5;
 pub struct Stage {
     title: Text<String>,
     artist: Option<String>,
+    /// Shows together with the title.
+    singer: Option<String>,
     lyrics: Vec<LyricLine>,
     place: Box<dyn Fn(&mut App) -> Place>,
     layout: Option<Layout>,
@@ -56,6 +64,7 @@ impl Stage {
         Self {
             title: title.into(),
             artist,
+            singer: None,
             lyrics,
             place: Box::new(place),
             layout: None,
@@ -64,6 +73,12 @@ impl Stage {
             hiding_value: None,
             trouble: None,
         }
+    }
+
+    /// Says whose song it is.
+    pub fn with_singer(mut self, singer: Option<String>) -> Self {
+        self.singer = singer;
+        self
     }
 
     pub fn with_hint(mut self, key: &'static str, does: Text) -> Self {
@@ -160,7 +175,12 @@ impl Stage {
     fn render_title(&self, window: Size<Pixels>, cx: &App) -> Div {
         let artist = self.artist.clone();
         let hint = self.hint.map(|(key, does)| hint(key, does.get(cx)));
+        let singer = self.singer.as_deref().map(words::next_singer);
         at_the_top(theme::text_size(window), window)
+            .children(singer.map(|singer| {
+                let singer = div().truncate().child(singer.get(cx));
+                singer.text_color(theme::accent())
+            }))
             .child(div().truncate().child(self.title.get(cx)))
             .children(
                 artist.map(|artist| div().truncate().text_color(theme::muted()).child(artist)),
@@ -181,6 +201,11 @@ impl Stage {
     #[cfg(test)]
     pub fn title(&self, cx: &App) -> String {
         self.title.get(cx)
+    }
+
+    #[cfg(test)]
+    pub fn singer(&self) -> Option<&str> {
+        self.singer.as_deref()
     }
 
     #[cfg(test)]

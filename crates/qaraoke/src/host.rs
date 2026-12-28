@@ -78,6 +78,8 @@ pub enum HostEvent {
     /// The song that is on has its words in another encoding now, or their colour follows another
     /// channel.
     WordsChanged,
+    /// The name of a singer was deleted. It may be the one of the song that is on.
+    SingerForgotten,
     /// A song cannot be read in the encoding that was chosen, so it keeps the one it had.
     WordsNotRead,
 }
@@ -320,13 +322,71 @@ impl Host {
 
     fn keep_sung(&mut self, cx: &mut Context<Self>) {
         let at = (self.clock)().as_second();
-        let Some(path) = self.path_on().cloned() else {
+        let Some(QueueEntry { path, singer, .. }) = self.entry_on().cloned() else {
             return;
         };
         if let Some(library) = self.library_mut() {
-            library.add_sung(&path, at);
+            library.add_sung(&path, singer.as_deref(), at);
             cx.emit(HostEvent::SongsChanged);
         }
+    }
+}
+
+/// Who sings.
+impl Host {
+    /// The names that have the text in them, the one that was used last first.
+    pub fn singers(&self, text: &str) -> Vec<&str> {
+        let now = (self.clock)().as_second();
+        let singers = self.library().map(|library| library.singers(text, now));
+        singers.unwrap_or_default()
+    }
+
+    /// Says who sings a song that waits, and the ones that are added next. Without a name, nobody in
+    /// particular.
+    pub fn name_singer(&mut self, id: u64, name: &str, cx: &mut Context<Self>) {
+        let at = (self.clock)().as_second();
+        if let Some(library) = self.library_mut() {
+            library.name_singer(id, name, at);
+            cx.notify();
+        }
+    }
+
+    /// Deletes a name everywhere.
+    pub fn forget_singer(&mut self, name: &str, cx: &mut Context<Self>) {
+        if let Some(library) = self.library_mut() {
+            library.forget_singer(name);
+            cx.emit(HostEvent::SingerForgotten);
+            cx.notify();
+        }
+    }
+
+    pub fn takes_turns(&self) -> bool {
+        self.library()
+            .is_some_and(|library| library.queue().takes_turns())
+    }
+
+    /// Lets singers take turns, or leaves the order to the keys again.
+    pub fn toggle_turns(&mut self, cx: &mut Context<Self>) {
+        let takes_turns = !self.takes_turns();
+        self.edit_queue(|queue| queue.set_takes_turns(takes_turns), cx);
+    }
+
+    /// Who sings the song that is on.
+    pub fn singer_on(&self) -> Option<&str> {
+        self.entry_on()?.singer.as_deref()
+    }
+
+    /// Who sings the song that is on its way, or else the next one of the queue.
+    pub fn next_singer(&self) -> Option<&str> {
+        let next = match &self.opening {
+            Some(Opening { entry: None, .. }) => return self.library()?.queue().singer(),
+            Some(Opening { entry, .. }) => {
+                let mut waiting = self.waiting().iter();
+                waiting.find(|waiting| Some(waiting.id) == *entry)
+            }
+            None => self.next_song(),
+        };
+        next?.singer.as_deref()
     }
 }
 
@@ -424,10 +484,13 @@ type ReadSong = Result<(qaraoke_song::Song, Melody), SongError>;
 
 /// What is remembered for the song that is on.
 impl Host {
-    fn path_on(&self) -> Option<&PathBuf> {
+    fn entry_on(&self) -> Option<&QueueEntry> {
         self.on?;
-        let first = self.library()?.queue().entries().first();
-        first.map(|entry| &entry.path)
+        self.library()?.queue().entries().first()
+    }
+
+    fn path_on(&self) -> Option<&PathBuf> {
+        self.entry_on().map(|entry| &entry.path)
     }
 
     /// `None` when no song is on.
@@ -650,13 +713,10 @@ impl Host {
             if let Some(before) = before {
                 queue.remove(before);
             }
-            match opening.entry {
-                Some(id) => {
-                    queue.move_to(id, 0);
-                    id
-                }
-                None => queue.insert(0, &opening.path),
-            }
+            let new = || queue.insert(0, &opening.path);
+            let id = opening.entry.unwrap_or_else(new);
+            queue.start(id);
+            id
         }));
         cx.emit(HostEvent::Started);
     }
@@ -691,6 +751,7 @@ impl Host {
         if let Some(id) = opening.entry {
             if matches!(problem, Problem::Unreadable(_)) {
                 self.tried.push(id);
+                self.edit_queue(|queue| queue.pass_over(id), cx);
             } else {
                 self.edit_queue(|queue| queue.remove(id), cx);
             }

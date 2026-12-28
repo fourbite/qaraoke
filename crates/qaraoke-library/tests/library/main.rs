@@ -2,6 +2,7 @@
 
 mod common;
 mod scan;
+mod singers;
 mod storage;
 mod taste;
 mod watch;

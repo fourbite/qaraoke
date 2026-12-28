@@ -496,7 +496,7 @@ fn a_new_value_and_the_title_are_far_from_the_words() {
             stage.show_value("oo".to_owned().into(), cx)
         });
 
-        // The title has the most lines with an artist and the key for more.
+        // The title has the most lines with a singer, an artist and the key for more. Without the singer first.
         let plain = screen.picture_at(secs(1));
         let shown = update(&mut screen, |stage, cx| {
             stage.value = None;
@@ -512,6 +512,12 @@ fn a_new_value_and_the_title_are_far_from_the_words() {
         });
         assert_eq!(above(&shown), 8);
         assert!(highest(&value) > highest(&shown) * 1.3);
+        assert!(words(&shown) == words(&plain));
+        let shown = update(&mut screen, |stage, cx| {
+            stage.singer = Some("oo".to_owned());
+            cx.notify();
+        });
+        assert_eq!(above(&shown), 16);
         assert!(words(&shown) == words(&plain));
     }
 }

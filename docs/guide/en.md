@@ -74,6 +74,18 @@ A search looks inside the list that is open. A song counts as sung when more tha
 This stays on your computer. To clear what was sung, press Cmd + , and choose `ล้างประวัติ` (Clear the history). Your
 favourites stay.
 
+From 0.2 on, the queue knows who sings. Press Tab to go to the queue, and then:
+
+| Key | What it does |
+|---|---|
+| Cmd + N | Type who sings the song, and press Enter. Names from the last months show below. The next songs get the same name until you choose another one |
+| Cmd + Shift + N | Singers take turns, so nobody sings twice while others wait. Press it again to end that |
+
+A song that you move yourself stays where you put it. The break and the start of the song say whose turn it is. Names stay
+on your computer. To delete one, press Cmd + N, go down to it and press Cmd + Backspace twice.
+
+![The field for a name, with the names of the last months below it](../images/singer.png)
+
 ## Sing
 
 Three dots above the words go out one by one to count you in. Then the words change colour in time with the music.

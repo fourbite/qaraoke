@@ -31,7 +31,7 @@ use crate::{
     idle::Idle,
     language::Language,
     log::Event,
-    picker::{Picker, SongChosen},
+    picker::{NameFieldChanged, Picker, SongChosen},
     player::{Place, Player, PlayerEvent, Trouble},
     search_box::{Edited, Move, SearchBox, take_typing},
     settings_page::{COUNTDOWN, LANGUAGE, OFF, SettingsPage},
@@ -70,6 +70,8 @@ const FULL_SCREEN: &str = if cfg!(target_os = "macos") {
 
 /// The key contexts of the screens.
 const PICKER: &str = "Picker";
+/// The picker while somebody types the name of a singer.
+const NAME: &str = "Name";
 const STAGE: &str = "Stage";
 const SONG: &str = "Song";
 const SETTINGS: &str = "Settings";
@@ -94,6 +96,7 @@ actions!(
         SingNow,
         MoveUp,
         MoveDown,
+        NameSinger,
         ToggleSkipped,
         ListAll,
         ListFavourites,
@@ -139,25 +142,26 @@ actions!(
 /// None of these is a plain letter, so they are the same with a Thai and an English layout.
 fn bind_keys(cx: &mut App) {
     let on = Some(PICKER);
+    let typing = Some("Picker || Name");
     cx.bind_keys([
-        KeyBinding::new("up", SelectPrevious, on),
-        KeyBinding::new("down", SelectNext, on),
+        KeyBinding::new("up", SelectPrevious, typing),
+        KeyBinding::new("down", SelectNext, typing),
         KeyBinding::new("pageup", SelectPageUp, on),
         KeyBinding::new("pagedown", SelectPageDown, on),
         KeyBinding::new("tab", SwitchList, on),
-        KeyBinding::new("enter", Choose, on),
-        KeyBinding::new("escape", LeavePicker, on),
-        KeyBinding::new("left", CursorLeft, on),
-        KeyBinding::new("right", CursorRight, on),
-        KeyBinding::new("home", CursorStart, on),
-        KeyBinding::new("end", CursorEnd, on),
-        KeyBinding::new("shift-left", SelectLeft, on),
-        KeyBinding::new("shift-right", SelectRight, on),
-        KeyBinding::new("shift-home", SelectStart, on),
-        KeyBinding::new("shift-end", SelectEnd, on),
-        KeyBinding::new("backspace", DeleteBack, on),
-        KeyBinding::new("shift-backspace", DeleteBack, on),
-        KeyBinding::new("delete", DeleteForward, on),
+        KeyBinding::new("enter", Choose, typing),
+        KeyBinding::new("escape", LeavePicker, typing),
+        KeyBinding::new("left", CursorLeft, typing),
+        KeyBinding::new("right", CursorRight, typing),
+        KeyBinding::new("home", CursorStart, typing),
+        KeyBinding::new("end", CursorEnd, typing),
+        KeyBinding::new("shift-left", SelectLeft, typing),
+        KeyBinding::new("shift-right", SelectRight, typing),
+        KeyBinding::new("shift-home", SelectStart, typing),
+        KeyBinding::new("shift-end", SelectEnd, typing),
+        KeyBinding::new("backspace", DeleteBack, typing),
+        KeyBinding::new("shift-backspace", DeleteBack, typing),
+        KeyBinding::new("delete", DeleteForward, typing),
         KeyBinding::new("escape", LeaveStage, Some(STAGE)),
         KeyBinding::new("enter", Play, Some(STAGE)),
         KeyBinding::new("up", KeyUp, Some(STAGE)),
@@ -184,21 +188,23 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", WriteNothing, Some(IDLE)),
         KeyBinding::new("space", WriteNothing, Some(IDLE)),
         KeyBinding::new("tab", WriteNothing, Some(IDLE)),
+        KeyBinding::new("tab", WriteNothing, Some(NAME)),
         KeyBinding::new("escape", WriteNothing, Some(IDLE)),
         KeyBinding::new(FULL_SCREEN, ToggleFullScreen, None),
         KeyBinding::new(command!("enter"), SingNow, on),
         KeyBinding::new(command!("up"), MoveUp, on),
         KeyBinding::new(command!("down"), MoveDown, on),
+        KeyBinding::new(command!("n"), NameSinger, on),
         KeyBinding::new(command!("e"), ToggleSkipped, on),
         KeyBinding::new(command!("1"), ListAll, on),
         KeyBinding::new(command!("2"), ListFavourites, on),
         KeyBinding::new(command!("3"), ListLately, on),
         KeyBinding::new(command!("4"), ListMost, on),
         KeyBinding::new(command!("o"), AddFolder, on),
-        KeyBinding::new(command!("a"), SelectAll, on),
-        KeyBinding::new(command!("c"), Copy, on),
-        KeyBinding::new(command!("x"), Cut, on),
-        KeyBinding::new(command!("v"), Paste, on),
+        KeyBinding::new(command!("a"), SelectAll, typing),
+        KeyBinding::new(command!("c"), Copy, typing),
+        KeyBinding::new(command!("x"), Cut, typing),
+        KeyBinding::new(command!("v"), Paste, typing),
     ]);
     // Windows names a key for a number by what it writes: here on the two Thai layouts, Kedmanee and Pattachote.
     #[cfg(windows)]
@@ -280,7 +286,7 @@ pub struct MainWindow {
     licenses: Option<PathBuf>,
     /// Keeps the display on while there is something to see without touching the computer.
     display: Option<Box<dyn Any>>,
-    _subscriptions: [Subscription; 13],
+    _subscriptions: [Subscription; 14],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -312,7 +318,7 @@ impl MainWindow {
         menu::set(cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let search = cx.new(|_| SearchBox::new(focus.clone()));
+        let search = cx.new(|_| SearchBox::new(focus.clone(), words::SEARCH));
         let player = cx.new(|_| Player::new(start.speakers));
         let system = start.system;
         let clock = system.clock.clone();
@@ -361,6 +367,8 @@ impl MainWindow {
             cx.subscribe(&picker, |this, _, _: &SongChosen, _| {
                 this.awaits_stage = true
             }),
+            // The window of the lyrics has the same keys.
+            cx.subscribe(&picker, |_, _, _: &NameFieldChanged, cx| cx.notify()),
             cx.observe(&host, |this, _, cx| this.follow_host(cx)),
             cx.observe(&displays, |this, _, cx| this.place_lyrics(cx)),
             cx.observe_window_display(window, |this, window, cx| {
@@ -505,7 +513,7 @@ impl MainWindow {
                 self.leave_stage(cx);
             }
             HostEvent::Failed { trouble, .. } => self.on_failure(*trouble, cx),
-            HostEvent::WordsChanged => self.set_stage(cx),
+            HostEvent::WordsChanged | HostEvent::SingerForgotten => self.set_stage(cx),
             HostEvent::LibraryNotOpened
             | HostEvent::SongsChanged
             | HostEvent::News(_)
@@ -548,9 +556,11 @@ impl MainWindow {
             return;
         };
         let player = self.player.clone();
+        let singer = self.host.read(cx).singer_on().map(str::to_owned);
         let place = move |cx: &mut App| player.update(cx, |player, _| player.lyric_place());
         self.stage = Some(cx.new(|_| {
             Stage::new(song.title, song.artist, song.lyrics, place)
+                .with_singer(singer)
                 .with_hint(words::SONG_SETTINGS_KEY, words::SONG_SETTINGS)
         }));
         self.tell_trouble(cx);
@@ -695,7 +705,9 @@ impl MainWindow {
     fn skip(&mut self, cx: &mut Context<Self>) {
         self.host.update(cx, Host::skip);
         on_open(&self.between_songs, Break::start_now, cx);
-        self.awaits_stage = self.host.read(cx).opening_title().is_some();
+        // Somebody who types a name keeps the picker.
+        let is_naming = self.picker.read(cx).name_field().is_some();
+        self.awaits_stage = !is_naming && self.host.read(cx).opening_title().is_some();
     }
 
     /// Keys that do nothing while they are held down.
@@ -736,6 +748,14 @@ impl MainWindow {
         let screen = on::<SingNow>(screen, cx, acts(Picker::sing_selected));
         let screen = on::<MoveUp>(screen, cx, acts(|picker, cx| picker.move_in_queue(-1, cx)));
         let screen = on::<MoveDown>(screen, cx, acts(|picker, cx| picker.move_in_queue(1, cx)));
+        let screen = on::<NameSinger>(screen, cx, |this, cx| {
+            // What is typed next is the name, also when a song that was chosen starts now.
+            if this.picker.update(cx, Picker::name_singer) {
+                this.awaits_stage = false;
+            }
+        });
+        let takes_turns = acts(|picker, cx| picker.toggle_turns(cx));
+        let screen = on_press(screen, cx, is_turns_key, takes_turns);
         let screen = on::<ToggleSkipped>(screen, cx, acts(Picker::toggle_skipped));
         let shows = |list| acts(move |picker, cx| picker.open_list(list, cx));
         let screen = on::<ListAll>(screen, cx, shows(SongList::All));
@@ -746,11 +766,37 @@ impl MainWindow {
         on::<AddFolder>(screen, cx, acts(Picker::ask_for_folder))
     }
 
+    /// The keys while somebody types the name of a singer.
+    fn name_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        let moves = |by| {
+            move |this: &mut Self, cx: &mut Context<Self>| {
+                this.picker
+                    .update(cx, |picker, cx| picker.move_in_names(by, cx));
+            }
+        };
+        let screen = on::<SelectPrevious>(screen, cx, moves(-1));
+        let screen = on::<SelectNext>(screen, cx, moves(1));
+        let screen = on::<Choose>(screen, cx, |this, cx| {
+            this.picker.update(cx, Picker::use_name);
+        });
+        let screen = on::<LeavePicker>(screen, cx, |this, cx| {
+            this.picker.update(cx, Picker::end_naming);
+        });
+        on::<WriteNothing>(screen, cx, |_, _| {})
+    }
+
+    /// What is typed goes into this one. On other screens than the picker, that is always the search.
+    fn typed_text(&self, cx: &App) -> Entity<SearchBox> {
+        let name = self.picker.read(cx).name_field();
+        let name = name.filter(|_| self.keys() == Keys::Picker);
+        name.unwrap_or(&self.search).clone()
+    }
+
     fn text_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
         fn edits(
             edit: impl Fn(&mut SearchBox, &mut Context<SearchBox>) + 'static,
         ) -> impl Fn(&mut MainWindow, &mut Context<MainWindow>) + 'static {
-            move |this, cx| this.search.update(cx, &edit)
+            move |this, cx| this.typed_text(cx).update(cx, &edit)
         }
         let go = |to, selects| edits(move |search, cx| search.go(to, selects, cx));
         let screen = on::<CursorLeft>(screen, cx, go(Move::Left, false));
@@ -1015,6 +1061,14 @@ fn is_favourite_key(key: &Keystroke, cx: &App) -> bool {
     key.key == "d" && key.modifiers == Modifiers::secondary_key(cx)
 }
 
+fn is_turns_key(key: &Keystroke, cx: &App) -> bool {
+    let modifiers = Modifiers {
+        shift: true,
+        ..Modifiers::secondary_key(cx)
+    };
+    key.key == "n" && key.modifiers == modifiers
+}
+
 /// Opens the app's window with `root` in it.
 pub fn open<V: Render>(
     cx: &mut App,
@@ -1072,7 +1126,13 @@ impl MainWindow {
         let screen = div().size_full();
         let screen = match keys {
             Keys::Picker => {
-                let screen = self.picker_keys(screen.key_context(PICKER), cx);
+                let screen = match self.picker.read(cx).name_field() {
+                    // Its row can be out of sight, and then it does not take what is typed by itself.
+                    Some(name) => self
+                        .name_keys(screen.key_context(NAME), cx)
+                        .child(take_typing(name)),
+                    None => self.picker_keys(screen.key_context(PICKER), cx),
+                };
                 return self.text_keys(screen, cx);
             }
             Keys::Stage => self.stage_keys(screen.key_context(STAGE), cx),
