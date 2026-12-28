@@ -744,9 +744,11 @@ impl Picker {
                     .when(self.is_quiet(cx) && !self.results.is_empty(), |foot| {
                         // Without songs, the empty list says how to add some.
                         foot.child(hint(words::FAVOURITE_KEY, words::FAVOURITES.get(cx)))
-                            .child(hint(words::LIST_KEYS, words::LISTS.get(cx)))
                             .child(add_folder_hint(cx))
                             .child(hint(words::SETTINGS_KEY, words::SETTINGS.get(cx)))
+                    })
+                    .when(self.offers_lists(cx), |foot| {
+                        foot.child(hint(words::LIST_KEYS, words::LISTS.get(cx)))
                     })
                     .when(self.offers_skipped(cx), |foot| {
                         let key = hint(words::SKIPPED_KEY, words::SKIPPED.get(cx));
@@ -801,6 +803,11 @@ impl Picker {
     /// Nobody sings or waits yet, so there is room to say more.
     fn is_quiet(&self, cx: &App) -> bool {
         self.list == List::Songs && self.host.read(cx).is_idle()
+    }
+
+    /// Also in an empty list, where no other key does something.
+    fn offers_lists(&self, cx: &App) -> bool {
+        (self.shown != SongList::All || !self.results.is_empty()) && self.is_quiet(cx)
     }
 
     fn offers_skipped(&self, cx: &App) -> bool {

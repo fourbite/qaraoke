@@ -322,9 +322,16 @@ fn a_favourite_has_a_star_and_the_open_list_a_bright_name() {
     let (mut party, mut screen) = drawn_party(two_songs());
     party.use_sound_font();
     // Without songs there is nothing to choose from.
+    let keys: &'static str = format!("hint {}", words::LIST_KEYS).leak();
     picture(&mut party, &mut screen);
     assert!(party.cx.debug_bounds("list all").is_none());
+    assert!(party.cx.debug_bounds(keys).is_none());
     party.add_folder();
+    // An empty list says how to leave it.
+    party.press(&command("2"));
+    picture(&mut party, &mut screen);
+    assert!(party.cx.debug_bounds(keys).is_some());
+    party.press(&command("1"));
     party.press("down");
     let part = |party: &mut Party, name| party.cx.debug_bounds(name).unwrap();
     let shown = picture(&mut party, &mut screen);
