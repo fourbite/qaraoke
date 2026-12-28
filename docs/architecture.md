@@ -385,8 +385,13 @@ restart, and a new song leaves the others in their places. The app hands in the 
 `Library::suggestion` goes through both lists in turns, without the songs that are away. The number is the minute of the
 clock. The idle screen keeps the song until the next minute, whatever a scan finds, so that Enter sings the one that
 people read. `Library::puzzle` takes the same turns through the songs with a line to guess them by, and a song that comes
-again has its next line. Nothing is kept for it: the lines are looked at when a song is chosen, once a minute. Every key makes the idle screen go before the key does anything, so the window remembers the song for this
-one key.
+again has its next line. Every key makes the idle screen go before the key does anything, so the window remembers the
+song for this one key.
+
+Nothing is kept for the songs to guess: the lines are looked at when a song is chosen, once a minute, by the thread that
+draws. So a list with more than 50 songs is not looked through. The search starts at the song whose turn it is, which is
+nearly always enough, and looks at 50 of them at most, spread over the whole list. After that there is only the offer until the
+next minute.
 
 ### Songs that come and go
 

@@ -208,6 +208,7 @@ The song is one to guess when it has a line that says enough. The line stands be
 the offer, with `เพลงอะไรเอ่ย กด Enter เพื่อร้อง` or `Which song is this? Enter to sing it` below it. After 10 seconds the
 offer with the title takes the place of the question. Enter sings the song before that too. Each one stays for a whole
 minute, also when the minute of the clock ends earlier. When every song was sung lately, one of all songs is to guess.
+In a large library where hardly a song has such a line, a minute can have only the offer.
 
 - **A line says enough** with four words or more. It never has the title in it. Thai has no spaces between words, so a
   dictionary in the app finds them. A line that is too long is cut off.
