@@ -174,3 +174,16 @@ noise, and the right one while music plays. So we wrote it from the paper of McL
 Pitch" (2005), and it adds no package. YIN compares the sound in nearly the same way, but the method of the paper also
 gives a number from 0 to 1 that says how sure a note is. A trained network would hear a voice in loud music better, but
 it brings a model file and a runtime for it.
+
+## 15. The server for phones is our own
+
+2026-12-29. Phones need four kinds of short requests and a few files. `qaraoke-remote` has its own server for that, with
+threads and the standard library. `httparse`, which was in the app already, reads the head of a request.
+
+- **`hyper` and what is built on it** need an asynchronous runtime, for a few phones that ask every few seconds.
+- **`tiny_http`** is as small as ours, but has no limit for the time and the number of connections, which is most of what the
+  server has to do.
+- **`if-addrs` is new.** Which addresses belong to the home network depends on the mask of the interface, and only the
+  system knows it. Asking it needs unsafe code that differs on each system.
+- **No HTTPS.** Nobody vouches for the certificate of a computer at home, so each phone would show a warning.
+  [What that means](remote.md#what-it-does-not-stop) is in the page about threats.
