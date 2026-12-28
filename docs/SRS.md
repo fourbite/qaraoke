@@ -99,6 +99,7 @@ people who want to mix: other players already serve musicians well.
 | A-11 | Choose one of four themes. Every text has a contrast of at least 4.5 to 1 in each. A change shows at once |
 | A-12 | Put a picture of one's own behind the stage, the break and the idle screen: JPEG, PNG or WebP, up to 25 million pixels. The app keeps a copy, and dims it until every text has its contrast on every pixel. One that does not open leaves the background as it was, with a message |
 | A-13 | The log can be opened and deleted from the settings, together with the problem files |
+| A-14 | Choose a background that moves with the instruments of the song, in time with the lyrics. It is off until then, never brighter than `surface`, never gets brighter more than twice in a second, and stands still when the system asks for less motion |
 
 ### First run
 

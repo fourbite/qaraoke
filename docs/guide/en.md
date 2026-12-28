@@ -140,8 +140,13 @@ From 0.2 on, press Cmd + , and go down to these two rows:
 - **Theme:** press Left or Right for Night, Sea, Forest or Rose.
 - **Background picture:** press Enter and choose a photo. It shows behind the lyrics, the break and the clock. Qaraoke
   makes it darker, so that the words can always be read, and keeps its own copy. Cmd + Backspace takes it away.
+- **A background that moves with the music:** on the same row, press Left or Right until it says `Moves with the music`.
+  Drums, bass, piano and guitar, strings, and the guide melody each move a dark shape behind the lyrics. Left or Right
+  again brings your picture back.
 
 ![Lyrics on a white picture and on a busy one](../images/background.png)
+
+![The background that moves with the music](../images/moving.png)
 
 The picture can be a JPEG, PNG or WebP file with up to 25 megapixels. Photos from an iPhone are often HEIC: export them as
 JPEG first.

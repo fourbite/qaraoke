@@ -38,6 +38,11 @@ Night is the one at the start. In Thai they are `กลางคืน`, `ทะ
 - **Your own picture** can be behind the stage, the break and the idle screen, where few and large words are. It fills
   the window and is dimmed until every text of every theme has its contrast on every pixel, also on a white one. A dark
   picture stays as it is.
+- **A picture that moves with the instruments** can be there too: five wide shapes on the lower edge, for strings, bass,
+  drums, piano and guitar, and the guide melody. Each grows with what is played, at the moment of the lyrics. Their
+  colour is between `background` and `surface` and never brighter, so every text has its contrast on them. It is off
+  until somebody chooses it. Nothing of it gets brighter more than twice in a second. When nothing plays, and with
+  "reduce motion" on, the shapes are low and stand still.
 - **Motion** is short and calm. With "reduce motion" on, screens change without sliding and the
   fireworks become a still picture.
 - **Sizes:** works from 960 x 600 to a 4K television. Lay out by the space available.
@@ -278,12 +283,16 @@ removed files in all of them. That row says how many songs it has seen so far, a
 ![The question before a folder is taken out, and a folder that is away](images/settings-folders.png)
 
 Left and right on `ธีม` or `Theme` go through the four themes, and round again. Enter on `ภาพพื้นหลัง` or
-`Background picture` asks for a picture, and Cmd + Backspace takes it away. Both show at once in every window. The app
+`Background picture` asks for a picture, and Cmd + Backspace takes it away. Left and right on that row change between that
+picture, or none, and `ขยับตามเพลง` or `Moves with the music`. The own picture is kept for later then, and one that is chosen
+there takes its place. All of this shows at once in every window. The app
 keeps a copy, so the original may go away. A picture that is damaged or too big changes nothing, and the page says so.
 
 ![The rows of the theme and the picture, after a file that is no picture](images/settings-background.png)
 
 ![A white picture and a busy one behind the lyrics](images/background.png)
+
+![The picture that moves with the instruments, at two moments and in three themes](images/moving.png)
 
 `อัปเดตเอง` or `Update by itself` is on at first. Enter turns it off and on, and the row says what the app asks for, and
 where: `เปิด ถามแค่ GitHub ว่ามีรุ่นไหนบ้าง` or `On. Asks only GitHub for the list of versions`, and off

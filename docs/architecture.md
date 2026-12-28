@@ -60,6 +60,23 @@ sequencer that comes with RustySynth has no key change, no seek and no lyrics.
   only the difference: before the first note, and after each change. A new song starts in its own key and
   speed with every channel on, so nothing of the one before stays.
 
+### How strong the instruments are
+
+`Controls::strengths` says it for five groups, from 0 to 1: drums, bass, piano and guitar, strings and pads, and the
+guide melody. It is for a picture that moves with them.
+
+- **From the notes.** The synthesizer only gives the sound of all instruments together, so a meter next to it hears
+  the same messages. A note is as strong as its velocity, the volume and the expression of its channel. It fades within
+  a second, but strings, pads, winds and the melody stay up while it is held. The strongest channel of a group counts.
+- **Which group** a channel belongs to comes from its instrument in General MIDI. Channel 10 is the drums, and the app
+  says which one is the melody. A channel that is off sends no notes, so it is 0.
+- **Atomic numbers only.** The callback writes one for each 20 ms of the song, with the place and all five strengths in
+  it, so that none is ever half old. The last 5 seconds are kept, and a jump forgets them.
+- **At the place of the lyrics.** The interface asks for the place that the lyrics show, so the delay of the speaker,
+  the speed and the user's setting are in it. With lyrics that are earlier than the sound that was made so far, it gets
+  the newest strengths. That happens only when the setting is earlier than the speaker really is, because what is
+  heard was made before.
+
 ## Clock
 
 `lyric time = time of the last sample sent - output delay - the user's setting`
@@ -257,8 +274,7 @@ choice in the settings of the library takes over when that opens.
 `Background` looks after the picture behind the stage, the break and the idle screen. `background::behind` gives those
 three an empty screen with it, in both windows.
 
-- **The app has a copy**, `background.png` in the application data folder, and that file is the choice. There is no
-  setting that could say something else. The copy is at most 2560 pixels long, so it takes at most 26 MB of memory, and
+- **The app has a copy**, `background.png` in the application data folder. Without that file there is no picture. The copy is at most 2560 pixels long, so it takes at most 26 MB of memory, and
   as much on the graphics card for each window. It has nothing of what a phone writes into a photo, such as the place.
 - **A picture is untrusted input**, like a song. Its size is checked before it is decoded, only three kinds are read, and
   a panic is caught.
@@ -268,7 +284,17 @@ three an empty screen with it, in both windows.
 - **One thing after the other.** Reading the copy at the start, choosing and taking away wait in one line, in the
   background. So the last choice wins, however long a large photo takes.
 
-`cargo run --release -p qaraoke --example stage -- --picture` prints the frame times with one.
+- **The picture that moves** (`background/moving.rs`) takes its place while the setting `background` is `moving`. The file
+  stays. A picture that is chosen then turns it off, but only when it opens. `Background` changes this, and the window
+  writes the setting, because a large picture can be ready after the settings were closed.
+- **Never a flash.** `Motion` is between the strengths and the picture. All of it may begin to get brighter once in half a
+  second, and only fades in between. That is real time and not the time of the song, which can be faster, and it is kept
+  for the whole app, because a new song makes a new stage.
+- **Less motion** is asked from the system when the window comes to the front too, because somebody may have turned it on
+  during a song.
+
+`cargo run --release -p qaraoke --example stage -- --picture` prints the frame times with one, and `--moving` with the
+one that moves.
 
 ## Library
 
