@@ -1,18 +1,19 @@
 {
-  "commit": "2d297a21cb43b4f5ace6ac3e8fc62617a5b275b5",
+  "commit": "ac294693c4fd1ac76e07ba2e409a38cc522c7509",
   "crates": [
     "qaraoke-song",
     "qaraoke-engine",
-    "qaraoke-library"
+    "qaraoke-library",
+    "qaraoke"
   ],
-  "tests": 281,
+  "tests": 804,
   "coverage": {
-    "lines": 97.35,
-    "uncovered": 82
+    "lines": 96.97,
+    "uncovered": 333
   },
   "crap": {
     "limit": 10,
-    "functionsOver": 3,
+    "functionsOver": 13,
     "functions": [
       {
         "file": "crates/qaraoke-engine/src/output.rs",
@@ -28,12 +29,304 @@
         "file": "crates/qaraoke-engine/src/output.rs",
         "function": "qaraoke_engine::output::Output::open_device",
         "crap": 42.0
+      },
+      {
+        "file": "crates/qaraoke/src/log.rs",
+        "function": "qaraoke::log::Event::fmt",
+        "crap": 11.44
+      },
+      {
+        "file": "crates/qaraoke/src/main.rs",
+        "function": "qaraoke::main",
+        "crap": 72.0
+      },
+      {
+        "file": "crates/qaraoke/src/main.rs",
+        "function": "qaraoke::remove_logs",
+        "crap": 12.0
+      },
+      {
+        "file": "crates/qaraoke/src/main_window.rs",
+        "function": "qaraoke::main_window::MainWindow::on_host",
+        "crap": 11.0
+      },
+      {
+        "file": "crates/qaraoke/src/main_window.rs",
+        "function": "qaraoke::main_window::MainWindow::key_down",
+        "crap": 10.0
+      },
+      {
+        "file": "crates/qaraoke/src/picker.rs",
+        "function": "qaraoke::picker::Picker::render_lists",
+        "crap": 10.0
+      },
+      {
+        "file": "crates/qaraoke/src/picker.rs",
+        "function": "qaraoke::picker::Picker::empty_text",
+        "crap": 10.0
+      },
+      {
+        "file": "crates/qaraoke/src/settings_page.rs",
+        "function": "qaraoke::settings_page::SettingsPage::choose",
+        "crap": 22.0
+      },
+      {
+        "file": "crates/qaraoke/src/settings_page.rs",
+        "function": "qaraoke::settings_page::SettingsPage::describe",
+        "crap": 24.0
+      },
+      {
+        "file": "crates/qaraoke/src/updates.rs",
+        "function": "qaraoke::updates::UpdateTrouble::fmt",
+        "crap": 42.0
       }
     ]
   },
   "duplicates": {
     "similarity": 0.8,
     "pairs": [
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/language.rs",
+          "show"
+        ],
+        "right": [
+          "crates/qaraoke/src/theme.rs",
+          "show"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/picker.rs",
+          "offer_report"
+        ],
+        "right": [
+          "crates/qaraoke/src/search_box.rs",
+          "rest"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/words.rs",
+          "offer"
+        ],
+        "right": [
+          "crates/qaraoke/src/words.rs",
+          "plays_on"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/words.rs",
+          "offer"
+        ],
+        "right": [
+          "crates/qaraoke/src/words.rs",
+          "next_singer"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/words.rs",
+          "offer"
+        ],
+        "right": [
+          "crates/qaraoke/src/words.rs",
+          "delete_name"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/words.rs",
+          "offer"
+        ],
+        "right": [
+          "crates/qaraoke/src/words.rs",
+          "remove_folder_question"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/words.rs",
+          "offer"
+        ],
+        "right": [
+          "crates/qaraoke/src/words.rs",
+          "version"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/words.rs",
+          "songs"
+        ],
+        "right": [
+          "crates/qaraoke/src/words.rs",
+          "times"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/words.rs",
+          "plays_on"
+        ],
+        "right": [
+          "crates/qaraoke/src/words.rs",
+          "next_singer"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/words.rs",
+          "plays_on"
+        ],
+        "right": [
+          "crates/qaraoke/src/words.rs",
+          "delete_name"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/words.rs",
+          "plays_on"
+        ],
+        "right": [
+          "crates/qaraoke/src/words.rs",
+          "remove_folder_question"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/words.rs",
+          "plays_on"
+        ],
+        "right": [
+          "crates/qaraoke/src/words.rs",
+          "version"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/words.rs",
+          "no_guide"
+        ],
+        "right": [
+          "crates/qaraoke/src/words.rs",
+          "did_not_close"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/words.rs",
+          "next_singer"
+        ],
+        "right": [
+          "crates/qaraoke/src/words.rs",
+          "delete_name"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/words.rs",
+          "next_singer"
+        ],
+        "right": [
+          "crates/qaraoke/src/words.rs",
+          "remove_folder_question"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/words.rs",
+          "next_singer"
+        ],
+        "right": [
+          "crates/qaraoke/src/words.rs",
+          "version"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/words.rs",
+          "delete_name"
+        ],
+        "right": [
+          "crates/qaraoke/src/words.rs",
+          "remove_folder_question"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/words.rs",
+          "delete_name"
+        ],
+        "right": [
+          "crates/qaraoke/src/words.rs",
+          "version"
+        ]
+      },
+      {
+        "score": 1.0,
+        "left": [
+          "crates/qaraoke/src/words.rs",
+          "remove_folder_question"
+        ],
+        "right": [
+          "crates/qaraoke/src/words.rs",
+          "version"
+        ]
+      },
+      {
+        "score": 0.92,
+        "left": [
+          "crates/qaraoke/src/background.rs",
+          "forget_refusal"
+        ],
+        "right": [
+          "crates/qaraoke/src/main_window.rs",
+          "close_report"
+        ]
+      },
+      {
+        "score": 0.86,
+        "left": [
+          "crates/qaraoke/src/settings_page.rs",
+          "move_selection"
+        ],
+        "right": [
+          "crates/qaraoke/src/song_page.rs",
+          "move_selection"
+        ]
+      },
+      {
+        "score": 0.86,
+        "left": [
+          "crates/qaraoke/src/picker.rs",
+          "go_on"
+        ],
+        "right": [
+          "crates/qaraoke/src/settings_page.rs",
+          "go_on"
+        ]
+      },
       {
         "score": 0.86,
         "left": [
@@ -44,13 +337,156 @@
           "crates/qaraoke-library/src/store.rs",
           "fmt"
         ]
+      },
+      {
+        "score": 0.84,
+        "left": [
+          "crates/qaraoke/src/countdown.rs",
+          "set_on"
+        ],
+        "right": [
+          "crates/qaraoke/src/displays.rs",
+          "first_window_moved"
+        ]
+      },
+      {
+        "score": 0.84,
+        "left": [
+          "crates/qaraoke/src/picker.rs",
+          "set_break"
+        ],
+        "right": [
+          "crates/qaraoke/src/player.rs",
+          "set_lyric_delay"
+        ]
+      },
+      {
+        "score": 0.84,
+        "left": [
+          "crates/qaraoke/src/picker.rs",
+          "offer_report"
+        ],
+        "right": [
+          "crates/qaraoke/src/player.rs",
+          "set_lyric_delay"
+        ]
+      },
+      {
+        "score": 0.84,
+        "left": [
+          "crates/qaraoke/src/player.rs",
+          "set_lyric_delay"
+        ],
+        "right": [
+          "crates/qaraoke/src/search_box.rs",
+          "rest"
+        ]
+      },
+      {
+        "score": 0.84,
+        "left": [
+          "crates/qaraoke/src/picker/rows.rs",
+          "row"
+        ],
+        "right": [
+          "crates/qaraoke/src/picker/rows.rs",
+          "line_row"
+        ]
+      },
+      {
+        "score": 0.84,
+        "left": [
+          "crates/qaraoke/src/picker.rs",
+          "set_has_keys"
+        ],
+        "right": [
+          "crates/qaraoke/src/stage.rs",
+          "set_trouble"
+        ]
+      },
+      {
+        "score": 0.83,
+        "left": [
+          "crates/qaraoke-engine/src/output.rs",
+          "fmt"
+        ],
+        "right": [
+          "crates/qaraoke/src/log.rs",
+          "fmt"
+        ]
+      },
+      {
+        "score": 0.83,
+        "left": [
+          "crates/qaraoke-library/src/store.rs",
+          "fmt"
+        ],
+        "right": [
+          "crates/qaraoke/src/log.rs",
+          "fmt"
+        ]
+      },
+      {
+        "score": 0.82,
+        "left": [
+          "crates/qaraoke/src/picker.rs",
+          "set_break"
+        ],
+        "right": [
+          "crates/qaraoke/src/stage.rs",
+          "set_trouble"
+        ]
+      },
+      {
+        "score": 0.82,
+        "left": [
+          "crates/qaraoke/src/picker.rs",
+          "set_has_keys"
+        ],
+        "right": [
+          "crates/qaraoke/src/picker.rs",
+          "offer_report"
+        ]
+      },
+      {
+        "score": 0.82,
+        "left": [
+          "crates/qaraoke/src/picker.rs",
+          "set_has_keys"
+        ],
+        "right": [
+          "crates/qaraoke/src/search_box.rs",
+          "rest"
+        ]
+      },
+      {
+        "score": 0.81,
+        "left": [
+          "crates/qaraoke/src/picker.rs",
+          "set_break"
+        ],
+        "right": [
+          "crates/qaraoke/src/picker.rs",
+          "offer_report"
+        ]
+      },
+      {
+        "score": 0.81,
+        "left": [
+          "crates/qaraoke/src/picker.rs",
+          "set_break"
+        ],
+        "right": [
+          "crates/qaraoke/src/search_box.rs",
+          "rest"
+        ]
       }
     ]
   },
   "mutation": {
-    "score": 98.36,
-    "killed": 1143,
-    "survived": 19,
-    "unviable": 142
+    "score": 96.18,
+    "killed": 2796,
+    "survived": 111,
+    "unviable": 764
   }
 }

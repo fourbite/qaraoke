@@ -5,6 +5,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -47,11 +48,14 @@ mod tests {
 
 
 class Scope(unittest.TestCase):
-    def test_only_the_code_of_the_three_crates_is_judged(self):
+    def test_only_the_code_of_the_crates_is_judged(self):
         self.assertTrue(gate.in_scope("crates/qaraoke-song/src/kar.rs"))
         self.assertTrue(gate.in_scope("crates/qaraoke-library/src/store/schema.rs"))
+        self.assertTrue(gate.in_scope("crates/qaraoke/src/main_window/menu.rs"))
         for path in [
-            "crates/qaraoke/src/main.rs",
+            "crates/qaraoke/src/main_window/tests/menu.rs",
+            "crates/qaraoke/examples/stage.rs",
+            "crates/qaraoke/build.rs",
             "crates/qaraoke-song/src/kar/tests.rs",
             "crates/qaraoke-song/src/random_tests.rs",
             "crates/qaraoke-song/src/test_files.rs",
@@ -65,6 +69,85 @@ class Scope(unittest.TestCase):
     def test_test_items_end_where_their_block_ends(self):
         self.assertEqual(gate.test_lines(SOURCE), {*range(6, 12), *range(16, 19), *range(20, 24)})
         self.assertEqual(gate.test_lines(["#[cfg(test)]", "mod a;", "#[cfg(test)]", "mod b;", "mod c;"]), {1, 2, 3, 4})
+
+
+class OtherSystems(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch.object(gate, "SYSTEM", {"unix", 'target_os = "linux"'})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_condition_says_whether_the_code_is_compiled_here(self):
+        for condition, expected in [
+            ("unix", True),
+            ("windows", False),
+            ('target_os = "macos"', False),
+            ('target_os = "linux"', True),
+            ("not(windows)", True),
+            ("not(unix)", False),
+            ('any(target_os = "macos", windows)', False),
+            ('any(target_os = "macos", unix)', True),
+            ('not(any(target_os = "macos", windows))', True),
+            ('all(unix, not(target_os = "macos"))', True),
+            ("all(unix, windows)", False),
+            # Nobody here knows these, so the code is judged.
+            ("test", None),
+            ('feature = "a, b"', None),
+            ("not(debug_assertions)", None),
+            ("any(windows, debug_assertions)", None),
+            ("all(unix, debug_assertions)", None),
+            # One part is enough to know.
+            ("all(test, windows)", False),
+            ("any(unix, debug_assertions)", True),
+        ]:
+            self.assertIs(gate.holds(condition), expected, condition)
+
+    def test_the_lines_of_other_systems_end_where_their_item_ends(self):
+        source = lines(
+            """
+#[cfg(target_os = "macos")]
+mod menu;
+#[cfg(not(windows))]
+mod native {
+    fn here() {}
+}
+fn bind() {
+    #[cfg(windows)]
+    for a in [
+        1,
+    ] {
+        bind(a);
+    }
+    both();
+    #[cfg(target_os = "macos")]
+    let window = actions(window);
+}
+"""
+        )
+        self.assertEqual(gate.other_system_lines(source), {1, 2, *range(8, 14), 15, 16})
+
+    def test_a_file_is_left_out_with_the_line_that_brings_it_in(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name, text in {
+                "lib.rs": "mod window;\n#[cfg(test)]\nmod off_screen;\n#[cfg(windows)]\nmod registry;\n",
+                "off_screen.rs": "fn a() {}\n",
+                "registry.rs": "mod keys;\n",
+                "registry/keys.rs": "fn a() {}\n\nfn b() {}\n",
+                "window.rs": '#[cfg(target_os = "macos")]\npub(super) mod menu;\nmod registry;\n',
+                "window/menu.rs": "fn a() {}\n",
+                "window/registry.rs": "fn a() {}\n",
+            }.items():
+                path = root / "crates/qaraoke/src" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+
+            def found(what):
+                return {path.removeprefix("crates/qaraoke/src/"): lines for path, lines in gate.hidden(root, what).items() if lines}
+
+            self.assertEqual(found(gate.test_lines), {"lib.rs": {2, 3}, "off_screen.rs": {1}})
+            others = {"lib.rs": {4, 5}, "registry.rs": {1}, "registry/keys.rs": {1, 2, 3}, "window.rs": {1, 2}, "window/menu.rs": {1}}
+            self.assertEqual(found(gate.other_system_lines), others)
 
 
 class Diff(unittest.TestCase):
@@ -283,11 +366,26 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
         self.assertEqual(gate.verdict(outcome("Failure"), KILLED_LOG), "unknown")
 
     def test_the_budget_follows_the_change_between_its_limits(self):
-        self.assertEqual(gate.budget(1), 5 * 60)
-        self.assertEqual(gate.budget(100_000), 30 * 60)
-        middle = gate.budget(100)
-        self.assertGreater(middle, 5 * 60)
-        self.assertLess(middle, gate.budget(101))
+        song, app = ["qaraoke-song"], ["qaraoke"]
+        self.assertEqual(gate.budget(song), 5 * 60)
+        self.assertEqual(gate.budget(song * 100_000), 30 * 60)
+        self.assertEqual(gate.budget(song * 100), 60 + 500)
+        self.assertEqual(gate.budget(app * 10), 600 + 350)
+        self.assertEqual(gate.budget(["qaraoke-engine"] + song + app * 10), 60 + 600 + 360)
+
+    def test_a_larger_change_gets_more_runners(self):
+        for packages, count in [
+            ([], 1),
+            (["qaraoke-song"] * 180, 1),
+            (["qaraoke-song"] * 181, 2),
+            (["qaraoke"] * 25, 1),
+            (["qaraoke"] * 100, 4),
+            (["qaraoke"] * 10_000, 8),
+        ]:
+            self.assertEqual(gate.shards(packages), [f"{number}/{count}" for number in range(count)], len(packages))
+            # The usual share of a runner fits into its time.
+            if count < 8:
+                self.assertLess(gate.budget(packages[::count]), 30 * 60)
 
     def test_a_mutant_without_a_result_is_noticed(self):
         mutants = [gate.Mutant("a", "x.rs", 1, "killed"), gate.Mutant("b", "x.rs", 2, "unknown")]
@@ -297,21 +395,31 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 
 # Plays `cargo llvm-cov` and `cargo mutants`. What it answers is in the file beside it.
 CARGO = """#!/usr/bin/env python3
-import json, pathlib, signal, sys, time
+import json, pathlib, re, resource, signal, sys, time
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 play = json.loads((pathlib.Path(__file__).parent / "play.json").read_text())
 arguments = sys.argv[1:]
 def after(name):
     return pathlib.Path(arguments[arguments.index(name) + 1])
 if arguments[0] == "llvm-cov":
-    after("--output-path").write_text(play["lcov"])
-    print(play["tests"])
+    of_app = "app_" if "qaraoke" in arguments else ""
+    after("--output-path").write_text(play.get(of_app + "lcov", ""))
+    print(play.get(of_app + "tests", ""))
     sys.exit(play.get("status", 0))
+left_out = [argument.split("=", 1)[1] for argument in arguments if argument.startswith("--exclude-re=")]
+def runs(one):
+    if one["scenario"] == "Baseline" or "delete field" in one["scenario"]["Mutant"]["name"]:
+        return True  # The real one does not ask --exclude-re about the fields of a struct.
+    return not any(re.search(name, one["scenario"]["Mutant"]["name"]) for name in left_out)
+play["outcomes"] = [one for one in play["outcomes"] if runs(one)]
+share, count = map(int, after("--shard").parts)
+play["outcomes"][1:] = play["outcomes"][1:][share::count]
 if "--list" in arguments:
     print(json.dumps([one["scenario"]["Mutant"] for one in play["outcomes"][1:]]))
     sys.exit()
 folder = after("--output") / "mutants.out"
 folder.mkdir(exist_ok=True)
+(folder / "limit").write_text(str(resource.getrlimit(resource.RLIMIT_DATA)[0]))
 for number, one in enumerate(play["outcomes"]):
     one["log_path"] = f"{number}.log"
     (folder / one["log_path"]).write_text(one["log"])
@@ -402,6 +510,28 @@ class WholeRun(unittest.TestCase):
         self.assertIn("Mutation: not run yet", printed)
         self.assertFalse((self.root / "target/quality").exists())
 
+    def test_a_share_of_the_mutants_is_judged_alone(self):
+        self.play["outcomes"].append(self.mutant("MissedMutant", ""))
+        for shard, expected in [("0/2", 0), ("1/2", 1)]:
+            (self.bin / "play.json").write_text(json.dumps(self.play))
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                self.assertEqual(gate.judge("HEAD", True, shard), expected)
+            self.assertIn("Mutants: 1,", printed.getvalue())
+
+    def plan(self):
+        (self.bin / "play.json").write_text(json.dumps(self.play))
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed), mock.patch("sys.argv", ["gate.py", "--base", "HEAD", "--plan"]):
+            self.assertEqual(gate.main(), 0)
+        return printed.getvalue()
+
+    def test_the_plan_counts_the_mutants_of_the_change(self):
+        self.play["outcomes"] += [self.mutant("CaughtMutant", KILLED_LOG)] * 180
+        self.assertEqual(self.plan(), 'shards=["0/2", "1/2"]\n')
+        (self.root / KAR).write_text(OLD)
+        self.assertEqual(self.plan(), 'shards=["0/1"]\n')
+
     def test_a_line_without_a_test_fails_and_stops_mutation(self):
         self.play["lcov"] = self.lcov(0)
         status, printed = self.judge()
@@ -430,6 +560,16 @@ class WholeRun(unittest.TestCase):
         status, printed = self.judge()
         self.assertEqual(status, 0, printed)
         self.assertIn("Reason: it sounds the same", printed)
+
+    @unittest.skipUnless(sys.platform == "linux", "other systems refuse the limit")
+    def test_a_mutant_cannot_take_all_the_memory(self):
+        self.judge()
+        limit = (self.root / "target/quality/mutants.out/limit").read_text()
+        self.assertEqual(limit, str(6 * 1024**3))
+
+    def test_a_test_that_ran_out_of_memory_kills_its_mutant(self):
+        log = "running 12 tests\nmemory allocation of 8 bytes failed\nerror: test failed, to rerun pass `--lib`\n(signal: 6, SIGABRT: process abort signal)\n"
+        self.assertEqual(gate.verdict(outcome("CaughtMutant"), log), "killed")
 
     def test_a_control_that_ran_other_tests_fails(self):
         self.play["outcomes"][0]["log"] = BASELINE_LOG.replace("12 passed", "11 passed")
@@ -486,10 +626,54 @@ class WholeRun(unittest.TestCase):
         with mock.patch.object(gate, "judge", return_value=1) as judge, mock.patch.object(gate, "record", return_value=0) as record:
             with mock.patch("sys.argv", ["gate.py", "--base", "origin/x", "--mutation"]):
                 self.assertEqual(gate.main(), 1)
-            judge.assert_called_once_with("origin/x", True)
+            judge.assert_called_once_with("origin/x", True, "0/1")
+            with mock.patch("sys.argv", ["gate.py", "--mutation", "--shard", "1/3"]):
+                self.assertEqual(gate.main(), 1)
+            judge.assert_called_with("origin/main", True, "1/3")
             with mock.patch("sys.argv", ["gate.py", "--record", "a", "b"]):
                 self.assertEqual(gate.main(), 0)
             record.assert_called_once_with([Path("a"), Path("b")])
+
+    OTHER = "".join(f"    if a == {n} {{\n        return {n};\n    }}\n" for n in range(6))
+    OTHER = f"\n#[cfg(windows)]\npub fn other(a: u8) -> u8 {{\n{OTHER}    a\n}}\n"
+
+    def test_code_of_another_system_is_named_and_not_judged(self):
+        code = OLD + NEW + self.OTHER
+        (self.root / KAR).write_text(code)
+        here = self.mutant("CaughtMutant", KILLED_LOG)
+        other = self.mutant("MissedMutant", "")
+        other["scenario"]["Mutant"] |= {"name": f"{KAR}:14:5: replace other", "span": {"start": {"line": 14, "column": 5}}}
+        self.play["outcomes"] = [self.control(), here, other]
+        with mock.patch.object(gate, "SYSTEM", {"unix", 'target_os = "linux"'}):
+            status, printed = self.judge()
+            self.assertEqual(status, 0, printed)
+            self.assertIn(f"{KAR}: 22 lines", printed)
+            self.assertIn("Mutants: 1, {'killed': 1}", printed)
+            numbers = self.record([self.control(), dict(here), dict(other)])
+            self.assertEqual(numbers["mutation"], {"score": 100.0, "killed": 1, "survived": 0, "unviable": 0})
+            self.assertEqual(numbers["crap"]["functionsOver"], 0)
+        # Where the code is compiled, it is judged.
+        with mock.patch.object(gate, "SYSTEM", {"windows", 'target_os = "windows"'}):
+            status, printed = self.judge()
+            self.assertEqual(status, 1)
+            self.assertIn("`crate::kar::other`", printed)
+            self.assertNotIn("22 lines", printed)
+
+    def test_a_mutant_that_cannot_be_left_out_does_not_count(self):
+        tests = "\n#[cfg(all(test, unix))]\nmod tests {\n    fn fake() {}\n}\n"
+        here = self.mutant("CaughtMutant", KILLED_LOG)
+        for code, line in [(self.OTHER, 14), (tests, 14)]:
+            (self.root / KAR).write_text(OLD + NEW + code)
+            skipped = self.mutant("MissedMutant", "")
+            name = f"{KAR}:{line}:5: delete field a from struct A expression in other"
+            skipped["scenario"]["Mutant"] |= {"name": name, "span": {"start": {"line": line, "column": 5}}}
+            with mock.patch.object(gate, "SYSTEM", {"unix", 'target_os = "linux"'}):
+                self.play["outcomes"] = [self.control(), here, skipped]
+                status, printed = self.judge()
+                self.assertEqual(status, 0, printed)
+                self.assertIn("Mutants: 1, {'killed': 1}", printed)
+                self.play["outcomes"] = [self.control(), skipped]
+                self.assertIn("nothing to mutate", self.judge()[1])
 
     def test_a_complex_function_needs_its_tests(self):
         branches = "".join(f"    if a == {n} {{\n        return {n};\n    }}\n" for n in range(6))
@@ -542,6 +726,52 @@ class WholeRun(unittest.TestCase):
         status, printed = self.judge()
         self.assertEqual(status, 1)
         self.assertIn("5 lines have no test and no reason, and 0 had neither before", printed)
+
+    def test_the_tests_of_the_app_do_not_count_for_another_crate(self):
+        self.play["lcov"] = self.lcov(0)
+        self.play["app_lcov"] = self.lcov(1)
+        status, printed = self.judge()
+        self.assertEqual(status, 1)
+        self.assertIn(f"- No test runs {KAR}:6", printed)
+
+    def test_the_app_is_judged_by_its_own_tests(self):
+        app = "crates/qaraoke/src/theme.rs"
+        (self.root / app).parent.mkdir(parents=True)
+        (self.root / app).write_text(OLD)
+        self.play["app_tests"] = BASELINE_LOG.replace("qaraoke_song", "qaraoke").replace("render", "log")
+        for hits, expected in [(1, 0), (0, 1)]:
+            self.git("add", "-N", app)
+            self.play["app_lcov"] = f"SF:{self.root / app}\nDA:1,1\nDA:2,{hits}\nend_of_record\n"
+            status, printed = self.judge(with_mutation=False)
+            self.assertEqual(status, expected, printed)
+            self.assertEqual(f"- No test runs {app}:2" in printed, hits == 0)
+
+    def test_a_crate_that_the_old_numbers_do_not_know_is_not_compared(self):
+        app = "crates/qaraoke/src/theme.rs"
+        (self.root / app).parent.mkdir(parents=True)
+        (self.root / app).write_text(OLD)
+        with mock.patch.object(gate, "PACKAGES", ["qaraoke-song"]):
+            self.record([self.control(), self.mutant("CaughtMutant", KILLED_LOG)])
+        self.commit()
+        self.play["app_lcov"] = f"SF:{self.root / app}\nDA:1,0\nDA:2,0\nend_of_record\n"
+        status, printed = self.judge()
+        self.assertEqual(status, 0, printed)
+        self.assertIn("2 without a test and without a reason", printed)
+        # The crates it does know are still compared.
+        self.play["lcov"] = self.without_tests(6)
+        status, printed = self.judge()
+        self.assertEqual(status, 1)
+        self.assertIn("1 lines have no test and no reason, and 0 had neither before", printed)
+
+    def test_the_other_numbers_are_recorded_again_without_mutants(self):
+        before = self.record([self.control(), self.mutant("CaughtMutant", KILLED_LOG)])
+        self.play["lcov"] = self.lcov(0)
+        (self.bin / "play.json").write_text(json.dumps(self.play))
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch("sys.argv", ["gate.py", "--record"]):
+            self.assertEqual(gate.main(), 0)
+        after = json.loads((self.root / gate.BASELINE).read_text())
+        self.assertEqual(after["coverage"]["uncovered"], 5)
+        self.assertEqual(after["mutation"], before["mutation"])
 
     def excuse_at_the_base(self):
         """The base has a line that no test runs, with its reason, and its numbers are recorded."""

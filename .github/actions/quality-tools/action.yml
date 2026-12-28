@@ -4,13 +4,14 @@ description: Rust and the tools that .quality/gate.py needs, on Ubuntu
 runs:
   using: composite
   steps:
-    - name: Install Rust and what the sound output needs on Linux
+    # Mesa draws without a graphics card, for the tests of the app that look at what is drawn.
+    - name: Install Rust and what sound and drawing need on Linux
       shell: bash
       run: |
         rustup toolchain install
         rustup component add llvm-tools
         sudo apt-get update -q
-        sudo apt-get install -qy --no-install-recommends libasound2-dev
+        sudo apt-get install -qy --no-install-recommends libasound2-dev libfontconfig1-dev mesa-vulkan-drivers
     - name: Install cargo-llvm-cov and cargo-mutants
       shell: bash
       run: |

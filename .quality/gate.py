@@ -1,13 +1,15 @@
 """Checks the code that a change adds: coverage, complexity, duplication and mutation.
 
-    python .quality/gate.py [--base origin/main] [--mutation]
-    python .quality/gate.py --record mutants.out [mutants.out ...]
+    python .quality/gate.py [--base origin/main] [--mutation [--shard 0/3]]
+    python .quality/gate.py [--base origin/main] --plan
+    python .quality/gate.py --record [mutants.out ...]
 
 README.md beside this file says what each check wants and why.
 """
 
 import argparse
 import json
+import math
 import os
 import re
 import signal
@@ -16,6 +18,7 @@ import sys
 import tempfile
 import time
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -25,15 +28,48 @@ OUTPUT = ROOT / "target/quality"
 # crapper looks for the report in this place.
 LCOV = ROOT / "target/coverage/rust/lcov.info"
 
-# The crates without an interface.
-PACKAGES = ["qaraoke-song", "qaraoke-engine", "qaraoke-library"]
+# The crates whose tests run together. Those of the app run a lot of the other crates too, and that must not
+# hide what the other crates do not test themselves.
+TEST_RUNS = [["qaraoke-song", "qaraoke-engine", "qaraoke-library"], ["qaraoke"]]
+PACKAGES = [package for packages in TEST_RUNS for package in packages]
 CRAP_LIMIT = 10
 SIMILARITY = 0.8
 MUTANTS_AT_ONCE = 2
+# A mutant can make a test ask for memory without an end, and GitHub stops a runner that has none left. A test program
+# of the app needs about 1 GB. With this limit it fails alone, so the mutant is killed.
+MEMORY_LIMIT = 6 * 1024**3
+
+
+class Pace(NamedTuple):
+    """The seconds for a build with a test run of the unchanged code, and for one mutant."""
+
+    before: int
+    mutant: int
+
+
 # On a GitHub runner the unchanged code took 10 to 26 seconds, and a mutant 3 to 8 on average. A bit more leaves room.
-SECONDS_BEFORE = 60
-SECONDS_PER_MUTANT = 10
+PACE = Pace(60, 10)
+# GPUI is built twice, once for each mutant at a time, in 3 to 4 minutes. After that, a mutant took about a minute.
+APP_PACE = Pace(10 * 60, 70)
 SHORTEST, LONGEST = 5 * 60, 30 * 60
+# The mutants of a change are shared out, so that each runner has about this many seconds of them.
+SHARD_SECONDS = 15 * 60
+MOST_SHARDS = 8
+# The tests of the app mostly wait for the sound and the drawing, so all but the app itself is optimized: 30 seconds
+# instead of 95. Only mutation gains from it, because the first build takes longer. Many mutants make a test wait for
+# what never comes. It gives up after a minute, so three times the usual 30 seconds are enough to call them hung.
+APP_OPTIONS = [
+    "--cargo-arg=--config=profile.dev.opt-level=1",
+    "--cargo-arg=--config=profile.dev.package.qaraoke.opt-level=0",
+    "--timeout-multiplier=3",
+]
+
+# What `#[cfg(...)]` can ask about the system. Of these, the ones that are true where the gate runs.
+SYSTEM = {
+    "linux": {"unix", 'target_os = "linux"'},
+    "darwin": {"unix", 'target_os = "macos"'},
+    "win32": {"windows", 'target_os = "windows"'},
+}[sys.platform]
 
 Lines = dict[str, set[int]]
 
@@ -92,11 +128,64 @@ def ends_item(line: str, at_margin: bool, is_open: bool) -> bool:
     return line.endswith(";") or (at_margin and line.endswith((",", "}")))
 
 
-def test_lines(source: list[str]) -> set[int]:
+def conditional_lines(source: list[str], is_meant: Callable[[str], bool]) -> set[int]:
+    """The lines of the items whose `#[cfg(...)]` has a condition that is meant."""
     found: set[int] = set()
     for number, line in enumerate(source):
-        if re.match(r"\s*#\[cfg\((all\()?test\b", line):
+        condition = re.match(r"\s*#\[cfg\((.*)\)\]", line)
+        if condition and is_meant(condition[1]):
             found.update(range(number + 1, item_end(source, number) + 2))
+    return found
+
+
+def test_lines(source: list[str]) -> set[int]:
+    return conditional_lines(source, lambda condition: bool(re.match(r"(all\()?test\b", condition)))
+
+
+def other_system_lines(source: list[str]) -> set[int]:
+    """What the compiler skips on this system. No test can run it here, and no tool can say anything about it."""
+    return conditional_lines(source, lambda condition: holds(condition) is False)
+
+
+def holds(condition: str) -> bool | None:
+    """Whether a condition of `cfg` is true on this system. None when it asks for something else, such as a feature."""
+    if group := re.fullmatch(r"(any|all|not)\((.*)\)", condition):
+        parts = [holds(part) for part in split_conditions(group[2])]
+        if group[1] == "not":
+            return None if parts[0] is None else not parts[0]
+        decides = group[1] == "any"
+        if decides in parts:
+            return decides
+        return None if None in parts else not decides
+    if re.fullmatch(r'unix|windows|target_os = "\w+"', condition):
+        return condition in SYSTEM
+    return None
+
+
+def split_conditions(text: str) -> list[str]:
+    parts, depth = [""], 0
+    for char in text:
+        depth += (char == "(") - (char == ")")
+        if char == "," and depth == 0:
+            parts.append("")
+        else:
+            parts[-1] += char
+    return [part.strip() for part in parts if part.strip()]
+
+
+def hidden(root: Path, find: Callable[[list[str]], set[int]]) -> Lines:
+    """The lines that `find` finds in each file, and all lines of a file whose `mod` is on such a line."""
+    texts = {path: read(path, root) for path in sources(root)}
+    found = {path: find(source) for path, source in texts.items()}
+    for path, source in texts.items():
+        parent = Path(path)
+        folder = parent.parent if parent.stem in ("lib", "main", "mod") else parent.with_suffix("")
+        for number in sorted(find(source)):
+            if module := re.match(r"\s*(?:pub(?:\([^)]*\))? )?mod (\w+);", source[number - 1]):
+                inside = (folder / module[1]).as_posix()
+                for child in texts:
+                    if child == f"{inside}.rs" or child.startswith(f"{inside}/"):
+                        found[child] = set(range(1, len(texts[child]) + 1))
     return found
 
 
@@ -277,9 +366,24 @@ def compile_error(log: str, path: str) -> bool:
     return False
 
 
-def budget(mutants: int) -> int:
-    seconds = SECONDS_BEFORE + mutants * SECONDS_PER_MUTANT // MUTANTS_AT_ONCE
-    return min(max(seconds, SHORTEST), LONGEST)
+def pace(package: str) -> Pace:
+    return APP_PACE if package == "qaraoke" else PACE
+
+
+def work(packages: list[str]) -> int:
+    """The seconds that the mutants of these packages take, without what comes before them."""
+    return sum(pace(package).mutant for package in packages) // MUTANTS_AT_ONCE
+
+
+def budget(packages: list[str]) -> int:
+    before = sum(one.before for one in {pace(package) for package in packages})
+    return min(max(before + work(packages), SHORTEST), LONGEST)
+
+
+def shards(packages: list[str]) -> list[str]:
+    """How the mutants are shared out, as cargo-mutants wants to hear it. There is always one, to say the result."""
+    count = min(max(math.ceil(work(packages) / SHARD_SECONDS), 1), MOST_SHARDS)
+    return [f"{number}/{count}" for number in range(count)]
 
 
 # The tools
@@ -299,19 +403,45 @@ def sources(root: Path) -> list[str]:
     return sorted(path for path in paths if in_scope(path))
 
 
-def package_arguments() -> list[str]:
-    return [argument for package in PACKAGES for argument in ("--package", package)]
+def skipped_lines(root: Path) -> Lines:
+    """What no check looks at: the tests, and the code of other systems."""
+    tests, others = hidden(root, test_lines), hidden(root, other_system_lines)
+    return {path: tests[path] | others[path] for path in tests}
+
+
+def without_other_systems() -> list[str]:
+    """Keeps cargo-mutants away from code that is not compiled here, where every mutant would survive."""
+    return [
+        f"--exclude-re=^{re.escape(path)}:({'|'.join(map(str, sorted(numbers)))}):"
+        for path, numbers in hidden(ROOT, other_system_lines).items()
+        if numbers
+    ]
+
+
+def package_arguments(packages: list[str]) -> list[str]:
+    return [argument for package in packages for argument in ("--package", package)]
 
 
 def measure_coverage() -> dict[str, int]:
-    """Runs the tests, writes the report and says how many tests passed."""
+    """Runs the tests, writes one report of what each crate tests itself, and says how many tests passed."""
     LCOV.parent.mkdir(parents=True, exist_ok=True)
-    command = ["cargo", "llvm-cov", "--locked", *package_arguments(), "--lcov", "--output-path", str(LCOV)]
-    done = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    print(done.stdout, flush=True)
-    if done.returncode:
-        sys.exit("The tests failed.")
-    return test_counts(done.stdout)
+    tests: dict[str, int] = {}
+    records = []
+    for packages in TEST_RUNS:
+        command = ["cargo", "llvm-cov", "--locked", *package_arguments(packages), "--lcov", "--output-path", str(LCOV)]
+        done = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        print(done.stdout, flush=True)
+        if done.returncode:
+            sys.exit("The tests failed.")
+        tests |= test_counts(done.stdout)
+        records += own_records(LCOV.read_text(encoding="utf-8"), packages)
+    LCOV.write_text("".join(records), encoding="utf-8")
+    return tests
+
+
+def own_records(report: str, packages: list[str]) -> list[str]:
+    folders = tuple(f"SF:{ROOT}/crates/{package}/" for package in packages)
+    return [f"{record}end_of_record\n" for record in report.split("end_of_record\n") if record.startswith(folders)]
 
 
 def score_functions(paths: list[str]) -> list[Function]:
@@ -321,12 +451,12 @@ def score_functions(paths: list[str]) -> list[Function]:
 
     bundle = load_bundle(ROOT)
     bundle.bind_sources(paths)
+    skipped = skipped_lines(ROOT)
     found = []
     for path in paths:
         source = read(path)
-        tests = test_lines(source)
         for function in functions_in_file("rust", "\n".join(source) + "\n", path, str(ROOT)):
-            if function.start_line not in tests:
+            if function.start_line not in skipped[path]:
                 name = f"{function.namespace}::{function.name}"
                 crap = crap_score(function.complexity, bundle.percent_for(function) or 0.0)
                 found.append(Function(path, name, function.start_line, function.end_line, round(crap, 2)))
@@ -340,14 +470,14 @@ def find_pairs(root: Path) -> list[Pair]:
     if warnings:
         sys.exit(f"dryer could not read everything: {warnings}")
     texts = {path: read(path, root) for path in sources(root)}
-    tests = {path: test_lines(source) for path, source in texts.items()}
+    skipped = skipped_lines(root)
 
     def side(span) -> tuple[str, str, int, int]:
         head = "\n".join(texts[span.file][span.start_line - 1 : span.end_line])
         name = re.search(r"\bfn (\w+)", head)
         return span.file, name[1] if name else head, span.start_line, span.end_line
 
-    entries = [entry for entry in entries if entry.start_line not in tests[entry.file]]
+    entries = [entry for entry in entries if entry.start_line not in skipped[entry.file]]
     return [Pair(round(one.score, 2), side(one.left), side(one.right)) for one in find_duplicates(entries, SIMILARITY)]
 
 
@@ -359,6 +489,7 @@ def pairs_before(base: str) -> list[Pair]:
 
 
 class Recorded(NamedTuple):
+    crates: list[str] = []
     uncovered: int | None = None
     crap: dict[tuple[str, str], float] = {}
 
@@ -370,16 +501,43 @@ def recorded(base: str) -> Recorded:
         return Recorded()
     numbers = json.loads(done.stdout)
     scores = {(one["file"], one["function"]): one["crap"] for one in numbers["crap"]["functions"]}
-    return Recorded(numbers["coverage"]["uncovered"], scores)
+    return Recorded(numbers["crates"], numbers["coverage"]["uncovered"], scores)
 
 
-def mutate(diff: Path, seconds: int) -> bool:
+def list_mutants(diff: Path, shard: str) -> list[dict]:
+    mutants = json.loads(run("cargo", "mutants", "--list", "--json", *chosen_mutants(diff, shard)) or "[]")
+    skipped = skipped_lines(ROOT)
+    return [mutant for mutant in mutants if is_judged(mutant, skipped)]
+
+
+def is_judged(mutant: dict, skipped: Lines) -> bool:
+    """Whether a check looks at the line. cargo-mutants cannot leave out all others itself: version 27.1 does not ask
+    --exclude-re about the fields of a struct, and takes `cfg(all(test, unix))` for code that is not a test."""
+    return mutant["span"]["start"]["line"] not in skipped.get(mutant["file"], ())
+
+
+def chosen_mutants(diff: Path, shard: str) -> list[str]:
+    # In turns, so that no runner gets all the slow ones.
+    share = ["--shard", shard, "--sharding", "round-robin"]
+    return ["--in-diff", str(diff), *package_arguments(PACKAGES), *without_other_systems(), *share]
+
+
+def limit_memory() -> None:
+    # macOS refuses the limit, and Windows has no such module.
+    if sys.platform != "linux":
+        return
+    import resource
+
+    resource.setrlimit(resource.RLIMIT_DATA, (MEMORY_LIMIT, MEMORY_LIMIT))
+
+
+def mutate(diff: Path, shard: str, packages: list[str], seconds: int) -> bool:
     """Runs cargo-mutants, and says whether it came to its end in time."""
     command = [
-        *("cargo", "mutants", "--in-diff", str(diff), *package_arguments(), "--cargo-arg=--locked"),
+        *("cargo", "mutants", *chosen_mutants(diff, shard), "--cargo-arg=--locked", *(APP_OPTIONS if "qaraoke" in packages else [])),
         *("--jobs", str(MUTANTS_AT_ONCE), "--no-shuffle", "--colors", "never", "--output", str(OUTPUT)),
     ]
-    with subprocess.Popen(command, cwd=ROOT, start_new_session=True) as process:
+    with subprocess.Popen(command, cwd=ROOT, start_new_session=True, preexec_fn=limit_memory) as process:
         try:
             status = process.wait(seconds)
         except subprocess.TimeoutExpired:
@@ -412,12 +570,12 @@ class Mutation(NamedTuple):
 
 def read_mutation(folder: Path) -> Mutation:
     summary, tests, mutants = "Missing", {}, []
+    skipped = skipped_lines(ROOT)
     for outcome in json.loads((folder / "outcomes.json").read_text())["outcomes"]:
         log = (folder / outcome["log_path"]).read_text(encoding="utf-8", errors="replace")
         if outcome["scenario"] == "Baseline":
             summary, tests = outcome["summary"], test_counts(log)
-        else:
-            mutant = outcome["scenario"]["Mutant"]
+        elif is_judged(mutant := outcome["scenario"]["Mutant"], skipped):
             mutants.append(Mutant(mutant["name"], mutant["file"], mutant["span"]["start"]["line"], verdict(outcome, log)))
     return Mutation(summary, tests, mutants)
 
@@ -454,27 +612,28 @@ def excuse(report: Report, found: list[tuple[str, int, str]]) -> list[str]:
 
 
 def write_diff(base: str) -> Path:
-    OUTPUT.mkdir(exist_ok=True)
+    OUTPUT.mkdir(parents=True, exist_ok=True)
     diff = OUTPUT / "change.diff"
     diff.write_text(run("git", "diff", "--no-ext-diff", "--diff-filter=d", base, "--", *sources(ROOT)), encoding="utf-8")
     return diff
 
 
-def judge_mutation(report: Report, base: str, tests: dict[str, int]) -> None:
+def judge_mutation(report: Report, base: str, tests: dict[str, int], shard: str) -> None:
     diff = write_diff(base)
-    listed = json.loads(run("cargo", "mutants", "--list", "--json", "--in-diff", str(diff), *package_arguments()) or "[]")
+    listed = list_mutants(diff, shard)
     if not listed:
         report.check("Mutation", [], "The changed lines have nothing to mutate.")
         return
 
-    seconds, start = budget(len(listed)), time.monotonic()
-    in_time = mutate(diff, seconds)
+    packages = [mutant["package"] for mutant in listed]
+    seconds, start = budget(packages), time.monotonic()
+    in_time = mutate(diff, shard, packages, seconds)
     took = time.monotonic() - start
     result = read_mutation(OUTPUT / "mutants.out")
     counts = Counter(mutant.verdict for mutant in result.mutants)
     report.say(f"\nMutants: {len(listed)}, {dict(counts)}, in {took:.0f} s of {seconds} s.")
 
-    control = control_problem(result.summary, result.tests, tests, {mutant["package"] for mutant in listed})
+    control = control_problem(result.summary, result.tests, tests, set(packages))
     report.say(f"Control: {control or f'the unchanged copy passes the same tests as the coverage run, {result.tests}'}.")
     problems = [f"Control failed: {control}"] if control else []
     if not in_time:
@@ -489,25 +648,48 @@ def unclear(mutants: list[Mutant], listed: int) -> list[str]:
     return missing + [f"No clear verdict: {mutant.name}" for mutant in mutants if mutant.verdict == "unknown"]
 
 
-def lines_to_judge(base: str) -> Lines:
+def changed_lines(base: str) -> tuple[Lines, Lines]:
+    """The added lines to judge, and the ones that only another system compiles."""
     diff = run("git", "-c", "core.quotePath=false", "diff", "--no-ext-diff", "-U0", base, "--", "crates")
-    added = {path: lines - test_lines(read(path)) for path, lines in added_lines(diff.splitlines()).items() if in_scope(path)}
-    return {path: lines for path, lines in added.items() if lines}
+    added = {path: lines for path, lines in added_lines(diff.splitlines()).items() if in_scope(path)}
+    tests, others = hidden(ROOT, test_lines), hidden(ROOT, other_system_lines)
+    judged = {path: lines - tests[path] - others[path] for path, lines in added.items()}
+    elsewhere = {path: lines & others[path] - tests[path] for path, lines in added.items()}
+    return tuple({path: lines for path, lines in part.items() if lines} for part in (judged, elsewhere))
 
 
-def judge(base: str, with_mutation: bool) -> int:
+def plan(base: str) -> int:
+    """Says how many runners the mutants of this change need, for the matrix in quality.yml."""
+    base = merge_base(base)
+    packages = [mutant["package"] for mutant in list_mutants(write_diff(base), "0/1")] if changed_lines(base)[0] else []
+    print(f"shards={json.dumps(shards(packages))}")
+    return 0
+
+
+def merge_base(base: str) -> str:
+    return run("git", "merge-base", base, "HEAD").strip()
+
+
+def judge(base: str, with_mutation: bool, shard: str = "0/1") -> int:
     report = Report()
-    base = run("git", "merge-base", base, "HEAD").strip()
-    changed = lines_to_judge(base)
+    base = merge_base(base)
+    changed, elsewhere = changed_lines(base)
     before = recorded(base)
 
     tests = measure_coverage()
     hits = read_lcov(LCOV.read_text(encoding="utf-8"), str(ROOT))
     missing = [(path, line, f"No test runs {path}:{line}") for path, line in uncovered(changed, hits)]
     problems = excuse(report, missing)
-    percent, missed = coverage(hits)
-    problems += coverage_drop(missed, before.uncovered, len(problems))
-    report.check("Coverage", problems, f"All three crates: {percent} % of the lines, {missed} without a test and without a reason.")
+    percent, missed = coverage(hits, PACKAGES)
+    # A crate that the old numbers do not know yet cannot have become worse.
+    comparable = missed if before.uncovered is None else coverage(hits, before.crates)[1]
+    problems += coverage_drop(comparable, before.uncovered, len(problems))
+    report.check("Coverage", problems, f"All crates: {percent} % of the lines, {missed} without a test and without a reason.")
+
+    if elsewhere:
+        report.say("\n### Not checked: code of another system\n\nIt is not compiled here. Only its own tests on that system speak for it.\n")
+        for path, numbers in sorted(elsewhere.items()):
+            report.say(f"- {path}: {len(numbers)} lines, from line {min(numbers)}")
 
     crap = crap_problems(score_functions(sorted(changed)), changed, before.crap)
     report.check("Complexity", crap, f"The CRAP score of a changed function is under {CRAP_LIMIT}, or no worse than before.")
@@ -525,25 +707,25 @@ def judge(base: str, with_mutation: bool) -> int:
     elif report.failed:
         report.say("\n### Mutation: not run, because a check before it failed")
     else:
-        judge_mutation(report, base, tests)
+        judge_mutation(report, base, tests, shard)
     return int(report.failed)
 
 
-def coverage(hits: dict[str, dict[int, int]]) -> tuple[float, int]:
-    """The covered lines in percent, and the number of lines that no test runs. Lines with a reason are left out of
+def coverage(hits: dict[str, dict[int, int]], packages: list[str]) -> tuple[float, int]:
+    """The covered lines of the crates in percent, and the number of lines that no test runs. Lines with a reason are left out of
     both, because a later change has no excuse for lines that it did not touch."""
+    skipped = skipped_lines(ROOT)
     counts = []
     for path in sources(ROOT):
-        source = read(path)
-        left_out = test_lines(source) | waivers(source).keys()
+        if path.split("/")[1] not in packages:
+            continue
+        left_out = skipped[path] | waivers(read(path)).keys()
         counts += [count for line, count in hits.get(path, {}).items() if line not in left_out]
     missed = counts.count(0)
     return round(100 * (1 - missed / len(counts)), 2), missed
 
 
-def record(folders: list[Path]) -> int:
-    """Writes baseline.json, from a new coverage run and the outcomes of `cargo mutants` over all three crates."""
-    tests = measure_coverage()
+def score_mutants(folders: list[Path], tests: dict[str, int]) -> dict[str, float]:
     counts: Counter = Counter()
     for folder in folders:
         result = read_mutation(folder)
@@ -553,12 +735,19 @@ def record(folders: list[Path]) -> int:
         counts.update(mutant.verdict for mutant in result.mutants)
     if counts["unknown"]:
         sys.exit(f"{counts['unknown']} mutants have no clear verdict")
+    score = round(100 * counts["killed"] / (counts["killed"] + counts["survived"]), 2)
+    return {"score": score, **{name: counts[name] for name in ("killed", "survived", "unviable")}}
 
+
+def record(folders: list[Path]) -> int:
+    """Writes baseline.json, from a new coverage run and the outcomes of `cargo mutants` over all crates. Without
+    outcomes the old numbers of mutation stay."""
+    tests = measure_coverage()
+    mutation = score_mutants(folders, tests) if folders else json.loads((ROOT / BASELINE).read_text(encoding="utf-8"))["mutation"]
     hits = read_lcov(LCOV.read_text(encoding="utf-8"), str(ROOT))
-    percent, missed = coverage(hits)
+    percent, missed = coverage(hits, PACKAGES)
     over = [one for one in score_functions(sources(ROOT)) if one.crap >= CRAP_LIMIT]
     pairs = find_pairs(ROOT)
-    judged = counts["killed"] + counts["survived"]
     baseline = {
         "commit": run("git", "rev-parse", "HEAD").strip(),
         "crates": PACKAGES,
@@ -573,10 +762,7 @@ def record(folders: list[Path]) -> int:
             "similarity": SIMILARITY,
             "pairs": [{"score": one.score, "left": one.left[:2], "right": one.right[:2]} for one in pairs],
         },
-        "mutation": {
-            "score": round(100 * counts["killed"] / judged, 2),
-            **{name: counts[name] for name in ("killed", "survived", "unviable")},
-        },
+        "mutation": mutation,
     }
     (ROOT / BASELINE).write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
     return 0
@@ -586,9 +772,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--base", default="origin/main")
     parser.add_argument("--mutation", action="store_true", help="also mutate the changed lines")
-    parser.add_argument("--record", nargs="+", type=Path, metavar="FOLDER")
+    parser.add_argument("--shard", default="0/1", metavar="K/N", help="only this share of the mutants")
+    parser.add_argument("--plan", action="store_true", help="say how many shares the mutants need")
+    parser.add_argument("--record", nargs="*", type=Path, metavar="FOLDER")
     options = parser.parse_args()
-    return record(options.record) if options.record else judge(options.base, options.mutation)
+    if options.record is not None:
+        return record(options.record)
+    if options.plan:
+        return plan(options.base)
+    return judge(options.base, options.mutation, options.shard)
 
 
 if __name__ == "__main__":

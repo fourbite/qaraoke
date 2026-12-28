@@ -1,8 +1,8 @@
 # Quality gate
 
 `gate.py` checks the code that a pull request adds or changes. What was there before never stops a pull
-request. So far it looks at the crates without an interface: `qaraoke-song`, `qaraoke-engine` and
-`qaraoke-library`, without their tests.
+request. It looks at all crates, `qaraoke-song`, `qaraoke-engine`, `qaraoke-library` and the app `qaraoke`,
+without their tests and examples.
 
 | Check | Fails when | Tool |
 |---|---|---|
@@ -27,6 +27,16 @@ This speaks for uncovered lines and for mutants that survive there, and the repo
 it to the smallest statement. Nothing excuses a complex function, a new duplicate, or a mutant without a clear
 result.
 
+## The app
+
+- **Its tests run apart.** They run much of the other crates too, but only the tests of a crate count for it.
+- **Code of another system is not checked.** The job runs on Ubuntu, which never compiles what is behind
+  `#[cfg(windows)]` or `#[cfg(target_os = "macos")]`. The report names such changed lines. The tests on macOS and
+  Windows in the CI are all there is for them, so keep these parts small.
+- **`cfg!(...)` is different.** Both sides are compiled, and Ubuntu runs only one of them. The other one
+  needs a reason that says where it is tested, such as `// untested: here, the CI on macOS runs it`.
+- **Tests that draw** use Mesa, which needs no graphics card.
+
 ## Mutation
 
 - **Only the tests of the same crate count**, so a mistake is found next to where it was made.
@@ -35,14 +45,21 @@ result.
   a mutant is *killed* only when its log shows that tests started and then failed or hung, and *unviable* only when
   the compiler reports an error in the mutated file. Everything else has no clear result, and that is a
   failure.
-- **Time budget.** 5 to 30 minutes, by the number of mutants. When it runs out, the mutants that are left have no
-  result, so the check fails, but the report still says what was found.
+- **More runners for a larger change.** The mutants are shared out to 1 to 8 runners, by the time they take. One of the
+  app takes about seven times as long as one of another crate. `Changed code with mutation` is good only
+  when all of them are.
+- **Time budget.** 5 to 30 minutes for each runner, by its number of mutants. When it runs out, the mutants that
+  are left have no result, so the check fails, but the report still says what was found.
+- **6 GB of memory for each process, on Linux.** Some mutants make a test ask for memory without an end. That test then fails
+  alone, and does not take the runner with it.
+- **An optimized build for the app.** With a mutant of the app, everything but the app itself is optimized. Its tests
+  wait for sound and drawing most of the time, and take 30 seconds that way instead of 95.
 - **Why not mutator**, which is made by the people of the other two tools: it counts a mutant that does not
   compile as killed. In Rust those are many, and they say nothing about the tests.
 
 ## The numbers of the whole code
 
-`baseline.json` has the numbers of all three crates. The gate reads it from the commit that the pull request
+`baseline.json` has the numbers of all crates. The gate reads it from the commit that the pull request
 starts from, for the lines without a test and for the scores of old functions. They may only get better. A pull request that
 improves them records them again.
 
@@ -56,9 +73,14 @@ This needs the tools in [action.yml](../.github/actions/quality-tools/action.yml
 python3 -m unittest discover -s .quality       # the tests of the gate
 python3 .quality/gate.py --mutation            # what CI does, against origin/main
 
-# Record the numbers again. This mutates everything and takes long.
-cargo mutants -p qaraoke-song -p qaraoke-engine -p qaraoke-library --cargo-arg=--locked --jobs 2
+# Record the numbers again. This mutates everything, and with the app it takes hours. --shard shares it out to
+# more computers, and --record takes all their folders.
+cargo mutants -p qaraoke-song -p qaraoke-engine -p qaraoke-library -p qaraoke --cargo-arg=--locked --jobs 2 \
+  --cargo-arg=--config=profile.dev.opt-level=1 --cargo-arg=--config=profile.dev.package.qaraoke.opt-level=0 --timeout-multiplier 3
 python3 .quality/gate.py --record mutants.out
+
+# The same without the mutants: a few minutes, and the old numbers of mutation stay.
+python3 .quality/gate.py --record
 ```
 
 The numbers in `baseline.json` are from Ubuntu, as in CI. Another system can count lines in another way.

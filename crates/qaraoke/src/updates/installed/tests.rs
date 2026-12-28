@@ -457,19 +457,24 @@ fn an_app_in_a_folder_that_cannot_be_written_does_not_ask() {
 
     let home = Home::new();
     let place = home.0.join("locked");
-    fs::create_dir_all(place.join("Qaraoke.app")).unwrap();
+    let root = place.join("Qaraoke.app");
+    fs::create_dir_all(&root).unwrap();
     let app = Found {
-        root: place.join("Qaraoke.app"),
+        root: root.clone(),
         ..home.app()
     };
-    let set = |mode| fs::set_permissions(&place, fs::Permissions::from_mode(mode)).unwrap();
+    // The updater moves the whole app on macOS, and what is inside its folder on other systems.
+    let locked = if cfg!(target_os = "macos") {
+        place
+    } else {
+        root
+    };
+    let set = |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).unwrap();
     set(0o555);
     let is_open = Installed::new(app.clone(), Source::default()).is_some();
     set(0o755);
     assert!(!is_open);
-    if cfg!(target_os = "macos") {
-        assert!(Installed::new(app, Source::default()).is_some());
-    }
+    assert!(Installed::new(app, Source::default()).is_some());
 }
 
 #[test]
