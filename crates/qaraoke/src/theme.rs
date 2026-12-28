@@ -254,7 +254,8 @@ mod tests {
         let (_, table) = page
             .split_once("| Token | Night | Sea | Forest | Rose | Use |")
             .unwrap();
-        let table = table.split("\n\n").next().unwrap();
+        // Git may end the lines in another way on Windows.
+        let rows = table.lines().skip(2).take_while(|row| row.starts_with('|'));
         let hex = |color: Rgba| format!("{:06X}", u32::from(color) >> 8);
         let cells = |row: &str| -> Vec<String> {
             let cells = row.split('|').skip(2).take(Theme::ALL.len());
@@ -262,7 +263,7 @@ mod tests {
                 .map(|cell| cell.replace(['`', '#', ' '], ""))
                 .collect()
         };
-        let in_table: Vec<_> = table.lines().skip(2).map(cells).collect();
+        let in_table: Vec<_> = rows.map(cells).collect();
         let row = |colors: fn(Colors) -> Vec<Rgba>| {
             let cell = |theme: Theme| {
                 colors(theme.colors())
