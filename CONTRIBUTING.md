@@ -2,7 +2,7 @@
 
 Thank you for helping. Thai and English are both fine.
 
-สรุปสั้น ๆ: ถามหรือเสนอไอเดียที่ [Discussions](https://github.com/fourbite/qaraoke/discussions)
+สรุปสั้น ๆ: เสนอไอเดียที่ [Discussions](https://github.com/fourbite/qaraoke/discussions) ถามสั้น ๆ หรือคุยกันใน [Discord](https://discord.gg/EfhAApyK5p)
 แจ้งปัญหาที่ [Issues](https://github.com/fourbite/qaraoke/issues/new/choose) หรือ qaraoke@fourbite.dev
 อยากเขียนโค้ด ให้บอกใน issue ก่อนเริ่ม และห้ามส่งไฟล์เพลงหรือเนื้อเพลงที่มีลิขสิทธิ์
 
@@ -11,7 +11,9 @@ Thank you for helping. Thai and English are both fine.
 - **Something is wrong:** [open an issue](https://github.com/fourbite/qaraoke/issues/new/choose), or write
   to [qaraoke@fourbite.dev](mailto:qaraoke@fourbite.dev). If a song file makes the app close, report it
   [privately](SECURITY.md). [Bugs](docs/bugs.md) says how we decide what to fix first.
-- **An idea or a question:** [Discussions](https://github.com/fourbite/qaraoke/discussions).
+- **An idea or a question:** [Discussions](https://github.com/fourbite/qaraoke/discussions), or
+  [Discord](https://discord.gg/EfhAApyK5p) for a quick one. What we decide is written down on GitHub, so that
+  everyone can find it later.
 - **Code:** pick an issue from the [board](https://github.com/orgs/fourbite/projects/2) and say in it that
   you want to work on it, so that two people do not build the same thing. For something new, start
   with an idea in Discussions. We may say no to a change that does not fit the

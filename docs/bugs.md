@@ -37,6 +37,6 @@ release notes link to.
    same problem code, such as `QK-7F3A`, are about the same place in the code.
 3. The fix comes with a test that fails without it.
 
-A report by email becomes an issue without the person's name, address or songs. A song file that makes the
+A report by email or on Discord becomes an issue without the person's name, address or songs. A song file that makes the
 app close is handled in private, as [SECURITY.md](../SECURITY.md) says, and is Urgent. Private reports are
 not in the Bugs view, but they count before a release.
