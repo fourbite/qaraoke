@@ -122,28 +122,34 @@ impl NewKar<'_> {
 
 /// Leaves out what a player could take for the words. Gives `None` when the track was only there for them.
 fn without_words<'a>(events: &Track<'a>) -> Result<Option<Track<'a>>, Problem> {
-    let is_name = |kind: &TrackEventKind| matches!(kind, TrackEventKind::Meta(MetaMessage::TrackName(name)) if kar::is_words(name));
-    let is_words = events.iter().any(|event| is_name(&event.kind));
+    let is_for_words = events.iter().any(|event| is_words_name(event.kind));
     let mut tick = 0;
     let mut kept = Vec::new();
     for event in events {
         tick += u64::from(event.delta.as_int());
-        let is_old = match event.kind {
-            TrackEventKind::Meta(MetaMessage::Lyric(_)) => true,
-            // Comments are on the first tick.
-            TrackEventKind::Meta(MetaMessage::Text(text)) => {
-                is_words || tick > 0 || text.starts_with(b"@")
-            }
-            kind => is_name(&kind),
-        };
-        if !is_old {
+        if !is_old_word(tick, event.kind, is_for_words) {
             kept.push((tick, event.kind));
         }
     }
-    if is_words && kept.iter().all(|(_, kind)| *kind == END) {
+    if is_for_words && kept.iter().all(|(_, kind)| *kind == END) {
         return Ok(None);
     }
     track(kept).map(Some)
+}
+
+fn is_words_name(kind: TrackEventKind) -> bool {
+    matches!(kind, TrackEventKind::Meta(MetaMessage::TrackName(name)) if kar::is_words(name))
+}
+
+fn is_old_word(tick: u64, kind: TrackEventKind, is_in_words: bool) -> bool {
+    match kind {
+        TrackEventKind::Meta(MetaMessage::Lyric(_)) => true,
+        // Comments are on the first tick.
+        TrackEventKind::Meta(MetaMessage::Text(text)) => {
+            is_in_words || tick > 0 || text.starts_with(b"@")
+        }
+        kind => is_words_name(kind),
+    }
 }
 
 const END: TrackEventKind = TrackEventKind::Meta(MetaMessage::EndOfTrack);
