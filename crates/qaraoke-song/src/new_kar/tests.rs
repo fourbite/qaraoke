@@ -346,20 +346,20 @@ fn a_file_that_is_there_stays_as_it_is() {
 fn a_song_that_would_not_open_is_not_saved() {
     let folder = Folder::new();
     let music = folder.add("music.mid", &file(1, QUARTER, &[NOTE]));
-    let broken = folder.add("broken.mid", b"MThd");
+    let broken = folder.add("broken.mid", &file(1, QUARTER, &[&[(0, END)]]));
     let path = folder.0.join("new.kar");
     let long = "ก".repeat(100);
     let long = vec![line(&[(1, &long)]); 1_000];
     let too_late = [LyricLine::new([(Duration::MAX, "la")]).unwrap()];
     let words = [line(&[(1, "la")])];
-    let cut_off = Problem::Midi(MidiError::NotMidi("invalid midi"));
+    let no_notes = Problem::Midi(MidiError::NoNotes);
     for (music, lyrics, file, problem) in [
         (&music, &[][..], &path, Problem::NoLyrics),
         // Words that are all on the first tick are comments to other players.
         (&music, &[line(&[(0, "la")])], &path, Problem::NoLyrics),
         (&music, &long, &path, Problem::TooLarge),
         (&music, &too_late, &path, Problem::Midi(MidiError::TooLong)),
-        (&broken, &words, &broken, cut_off),
+        (&broken, &words, &broken, no_notes),
     ] {
         let new = NewKar {
             music,
