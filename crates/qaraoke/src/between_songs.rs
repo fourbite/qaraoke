@@ -5,8 +5,13 @@ use std::time::Duration;
 use gpui::{Context, Entity, Pixels, Render, Task, Window, div, prelude::*, relative};
 
 use crate::{
-    countdown::Countdown, countdown::corner, host::Host, picker::rows::hint, player::Player, theme,
-    words,
+    countdown::Countdown,
+    countdown::corner,
+    host::Host,
+    picker::rows::hint,
+    player::Player,
+    theme,
+    words::{self, Text},
 };
 
 /// In seconds.
@@ -84,6 +89,16 @@ impl Break {
         cx.notify();
     }
 
+    /// The key that makes it wait, and what that does now.
+    pub fn wait_hint(is_waiting: bool) -> (&'static str, Text) {
+        let does = if is_waiting {
+            words::COUNT_ON
+        } else {
+            words::WAIT
+        };
+        (words::SPACE_KEY, does)
+    }
+
     pub fn is_waiting(&self) -> bool {
         self.is_waiting
     }
@@ -112,11 +127,7 @@ impl Render for Break {
         } else {
             theme::accent()
         };
-        let wait = if self.is_waiting {
-            words::COUNT_ON
-        } else {
-            words::WAIT
-        };
+        let (wait_key, wait) = Self::wait_hint(self.is_waiting);
         let line = |text: String, size: Pixels| {
             div()
                 .max_w_full()
@@ -171,7 +182,7 @@ impl Render for Break {
                     .flex()
                     .gap(text_size)
                     .child(hint(words::ENTER_KEY, words::START_NOW.get(cx)))
-                    .child(hint(words::SPACE_KEY, wait.get(cx))),
+                    .child(hint(wait_key, wait.get(cx))),
             )
     }
 }

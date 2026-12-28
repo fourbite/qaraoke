@@ -2,6 +2,7 @@
 
 #[cfg(target_os = "macos")]
 mod menu;
+mod stage_window;
 
 use std::{
     any::Any,
@@ -12,10 +13,10 @@ use std::{
 };
 
 use gpui::{
-    App, Bounds, Context, Entity, FocusHandle, KeyBinding, KeyDownEvent, Keystroke, Modifiers,
-    MouseMoveEvent, Pixels, Point, Render, Result, Subscription, Task, TitlebarOptions, Window,
-    WindowAppearance, WindowBounds, WindowHandle, WindowOptions, actions, div, prelude::*, px,
-    size,
+    AnyView, AnyWindowHandle, App, Bounds, Context, Entity, FocusHandle, KeyBinding, KeyDownEvent,
+    Keystroke, Modifiers, MouseMoveEvent, Pixels, Point, Render, Result, Subscription, Task,
+    TitlebarOptions, Window, WindowAppearance, WindowBounds, WindowHandle, WindowOptions, actions,
+    div, prelude::*, px, size,
 };
 
 use jiff::Timestamp;
@@ -25,6 +26,7 @@ use qaraoke_library::{SongList, SongSettings};
 use crate::{
     between_songs::Break,
     countdown::Countdown,
+    displays::Displays,
     host::{Host, HostEvent},
     idle::Idle,
     language::Language,
@@ -40,6 +42,7 @@ use crate::{
     theme,
     words::{self, Text},
 };
+use stage_window::StageWindow;
 
 /// The setting with the path of the SoundFont that worked last.
 const SOUND_FONT: &str = "sound_font";
@@ -223,15 +226,21 @@ enum OncePressed {
     Remove,
     ToggleSettings,
     TryCountdown,
+    MoveLyrics,
 }
 
 impl OncePressed {
     fn new(event: &KeyDownEvent, cx: &App) -> Option<Self> {
         let modifiers = event.keystroke.modifiers;
-        if !modifiers.secondary(cx) || modifiers.number_of_modifiers() != 1 {
+        let key = event.keystroke.key.as_str();
+        // Without Shift, this key looks for something in other apps.
+        let has_shift = key == "f" && modifiers.shift;
+        let expected = if has_shift { 2 } else { 1 };
+        if !modifiers.secondary(cx) || modifiers.number_of_modifiers() != expected {
             return None;
         }
-        match event.keystroke.key.as_str() {
+        match key {
+            "f" if has_shift => Some(Self::MoveLyrics),
             "right" => Some(Self::Skip),
             "backspace" => Some(Self::Remove),
             key if is_comma(key) => Some(Self::ToggleSettings),
@@ -254,6 +263,12 @@ pub struct MainWindow {
     /// Takes the place of the stage until the next song is on.
     between_songs: Option<Entity<Break>>,
     screen: Screen,
+    first_window: AnyWindowHandle,
+    displays: Entity<Displays>,
+    /// Has the lyrics while they are on another display.
+    stage_window: Option<StageWindow>,
+    /// The clock on the other display while there is nothing to sing. The idle screen is the same one.
+    invitation: Option<Entity<Idle>>,
     /// On top of the picker while nobody touches the app. Made again each time it comes.
     idle: Option<Entity<Idle>>,
     /// Waits for the idle screen, while no song is on and none waits.
@@ -267,7 +282,7 @@ pub struct MainWindow {
     system: System,
     /// Keeps the display on while there is something to see without touching the computer.
     display: Option<Box<dyn Any>>,
-    _subscriptions: [Subscription; 9],
+    _subscriptions: [Subscription; 13],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -306,6 +321,8 @@ impl MainWindow {
         let host = cx.new(|cx| Host::new(start.data_folder, player.clone(), Rc::new(now), cx));
         let picker = cx.new(|cx| Picker::new(host.clone(), search.clone(), player.clone(), cx));
 
+        let display = window.display(cx).map(|display| display.id());
+        let displays = cx.new(|cx| Displays::new(host.clone(), system.about_display, display, cx));
         let clock = system.clock.clone();
         let countdown = cx.new(|cx| Countdown::new(move || clock(), cx));
 
@@ -345,6 +362,15 @@ impl MainWindow {
                 this.awaits_stage = true
             }),
             cx.observe(&host, |this, _, cx| this.follow_host(cx)),
+            cx.observe(&displays, |this, _, cx| this.place_lyrics(cx)),
+            cx.observe_window_display(window, |this, window, cx| {
+                let display = window.display(cx).map(|display| display.id());
+                this.displays.update(cx, |displays, cx| {
+                    displays.first_window_moved(display, cx);
+                });
+            }),
+            cx.observe_self(Self::follow_itself),
+            cx.on_release(stage_window::end),
             // Before the key does anything, and whether it does or not.
             cx.intercept_keystrokes(move |_, _, cx| _ = this.update(cx, Self::touched)),
             cx.observe(&countdown, |this, _, cx| this.follow_countdown(cx)),
@@ -373,6 +399,10 @@ impl MainWindow {
             song_page: None,
             between_songs: None,
             screen: Screen::Picker,
+            first_window: window.window_handle(),
+            displays,
+            stage_window: None,
+            invitation: None,
             idle: None,
             idling: None,
             mouse: None,
@@ -458,6 +488,7 @@ impl MainWindow {
         self.log(event, cx);
         match event {
             HostEvent::LibraryOpened => {
+                self.place_lyrics(cx);
                 let chosen = self.host.read(cx).setting(LANGUAGE);
                 if let Some(language) = chosen.and_then(Language::from_code) {
                     language.show(cx);
@@ -503,7 +534,10 @@ impl MainWindow {
         if std::mem::take(&mut self.awaits_stage) {
             // What is typed next is a new search.
             self.search.update(cx, SearchBox::select_all);
-            self.show(Screen::Stage, cx);
+            // On another display they are in sight already, and the next key is for the next song.
+            if !self.are_lyrics_away() {
+                self.show(Screen::Stage, cx);
+            }
         }
     }
 
@@ -629,9 +663,8 @@ impl MainWindow {
             && self.player.read(cx).trouble().is_none()
             && self.host.read(cx).has_songs();
         if is_free {
-            cx.set_reduce_motion((self.system.reduces_motion)());
-            let clock = self.system.clock.clone();
-            self.idle = Some(cx.new(|cx| Idle::new(clock, cx)));
+            let on_display = self.invitation.clone();
+            self.idle = Some(on_display.unwrap_or_else(|| self.new_idle(cx)));
             cx.notify();
         }
         is_free
@@ -679,6 +712,9 @@ impl MainWindow {
             OncePressed::Remove => {}
             OncePressed::ToggleSettings => self.toggle_settings(cx),
             OncePressed::TryCountdown => self.countdown.update(cx, Countdown::toggle_try),
+            OncePressed::MoveLyrics => {
+                self.displays.update(cx, |it, cx| it.move_lyrics(1, cx));
+            }
         }
     }
 
@@ -836,7 +872,9 @@ impl MainWindow {
         }
         let (host, player) = (self.host.clone(), self.player.clone());
         let countdown = self.countdown.clone();
-        self.settings = Some(cx.new(|cx| SettingsPage::new(host, player, countdown, cx)));
+        let displays = self.displays.clone();
+        let page = cx.new(|cx| SettingsPage::new(host, player, countdown, displays, cx));
+        self.settings = Some(page);
         cx.notify();
     }
 
@@ -992,57 +1030,111 @@ pub fn open<V: Render>(
     cx.open_window(options, root)
 }
 
+/// The part of the app that the keys are for, in whichever window they are pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Keys {
+    Picker,
+    Stage,
+    Song,
+    Settings,
+    Break,
+    Idle,
+}
+
 impl MainWindow {
-    fn render_screen(&self, cx: &Context<Self>) -> gpui::Div {
-        let screen = div().size_full();
-        let screen = if let Some(settings) = &self.settings {
-            self.settings_keys(screen.key_context(SETTINGS), cx)
-                .child(settings.clone())
-        } else if let Some(idle) = &self.idle {
-            // Every key has made it go already.
-            screen.key_context(IDLE).child(idle.clone())
+    fn keys(&self) -> Keys {
+        if self.settings.is_some() {
+            Keys::Settings
+        } else if self.idle.is_some() {
+            Keys::Idle
         } else if self.screen == Screen::Picker {
-            return self.render_picker(screen, cx);
-        } else if let Some(between_songs) = &self.between_songs {
-            self.break_keys(screen.key_context(BREAK), cx)
-                .child(between_songs.clone())
+            Keys::Picker
+        } else if self.between_songs.is_some() {
+            Keys::Break
         } else {
             match (&self.stage, &self.song_page) {
-                (Some(_), Some(page)) => self
-                    .song_keys(screen.key_context(SONG), cx)
-                    .child(page.clone()),
-                (Some(stage), None) => self
-                    .stage_keys(screen.key_context(STAGE), cx)
-                    .child(stage.clone()),
-                (None, _) => return self.render_picker(screen, cx),
+                (Some(_), Some(_)) => Keys::Song,
+                (Some(_), None) => Keys::Stage,
+                (None, _) => Keys::Picker,
             }
-        };
-        let screen = on::<WriteNothing>(screen, cx, |_, _| {});
-        screen.child(take_typing(&self.search))
+        }
     }
 
-    fn render_picker(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
-        let screen = self.picker_keys(screen.key_context(PICKER), cx);
-        self.text_keys(screen, cx).child(self.picker.clone())
+    /// An empty screen with these keys.
+    fn with_keys(&self, keys: Keys, cx: &Context<Self>) -> gpui::Div {
+        let screen = div().size_full();
+        let screen = match keys {
+            Keys::Picker => {
+                let screen = self.picker_keys(screen.key_context(PICKER), cx);
+                return self.text_keys(screen, cx);
+            }
+            Keys::Stage => self.stage_keys(screen.key_context(STAGE), cx),
+            Keys::Song => self.song_keys(screen.key_context(SONG), cx),
+            Keys::Settings => self.settings_keys(screen.key_context(SETTINGS), cx),
+            Keys::Break => self.break_keys(screen.key_context(BREAK), cx),
+            // Every key has made it go already.
+            Keys::Idle => screen.key_context(IDLE),
+        };
+        on::<WriteNothing>(screen, cx, |_, _| {})
+    }
+
+    /// What the first window shows, unless that is the picker.
+    fn view(&self, keys: Keys) -> Option<AnyView> {
+        match keys {
+            Keys::Settings => self.settings.clone().map(AnyView::from),
+            Keys::Idle => self.idle.clone().map(AnyView::from),
+            Keys::Song => self.song_page.clone().map(AnyView::from),
+            Keys::Break | Keys::Stage if self.are_lyrics_away() => None,
+            Keys::Break => self.between_songs.clone().map(AnyView::from),
+            Keys::Stage => self.stage.clone().map(AnyView::from),
+            Keys::Picker => None,
+        }
+    }
+
+    fn render_screen(&self, cx: &Context<Self>) -> gpui::Div {
+        let keys = self.keys();
+        let screen = self.with_keys(keys, cx);
+        match self.view(keys) {
+            Some(view) => screen.child(view).child(take_typing(&self.search)),
+            // It has the search box in it.
+            None => screen.child(self.picker.clone()),
+        }
+    }
+
+    /// Puts a screen into a window, with what is the same in both windows: the keys that work on every
+    /// screen, and the countdown.
+    fn with_window_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        let window = div().size_full().relative();
+        #[cfg(target_os = "macos")]
+        let window = Self::menu_actions(window, cx);
+        on::<ToggleFullScreen>(window, cx, |this, cx| {
+            this.in_first_window(|window| window.toggle_fullscreen(), cx);
+        })
+        .on_key_down(cx.listener(|this, event, _, cx| this.key_down(event, cx)))
+        .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.touched(cx)))
+        .on_scroll(cx.listener(|this, _, _, cx| this.touched(cx)))
+        .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+            this.mouse_moved(event.position, cx);
+        }))
+        .child(screen.track_focus(&self.focus))
+        .child(self.countdown.clone())
+    }
+
+    /// With the lyrics away, the picker is there while the keys are for the stage. A click in it is for the
+    /// picker.
+    fn clicked(&mut self, cx: &mut Context<Self>) {
+        let is_picker = self.view(self.keys()).is_none();
+        if is_picker && self.screen != Screen::Picker && !self.countdown.read(cx).holds_song() {
+            self.show(Screen::Picker, cx);
+        }
     }
 }
 
 impl Render for MainWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let screen = self.render_screen(cx);
-        let window = div().size_full().relative();
-        #[cfg(target_os = "macos")]
-        let window = Self::menu_actions(window, cx);
-        window
-            .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
-            .on_key_down(cx.listener(|this, event, _, cx| this.key_down(event, cx)))
-            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.touched(cx)))
-            .on_scroll(cx.listener(|this, _, _, cx| this.touched(cx)))
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                this.mouse_moved(event.position, cx);
-            }))
-            .child(screen.track_focus(&self.focus))
-            .child(self.countdown.clone())
+        let screen = screen.capture_any_mouse_down(cx.listener(|this, _, _, cx| this.clicked(cx)));
+        self.with_window_keys(screen, cx)
     }
 }
 

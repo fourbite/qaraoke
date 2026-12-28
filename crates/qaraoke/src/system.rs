@@ -2,10 +2,12 @@
 
 use std::{any::Any, rc::Rc};
 
+use gpui::PlatformDisplay;
 use jiff::ZonedDateTime;
 
 use crate::{
     countdown::system_clock,
+    displays::About,
     language::Language,
     log::{self, Event},
 };
@@ -19,6 +21,8 @@ pub struct System {
     pub reduces_motion: fn() -> bool,
     /// The display does not go to sleep until what this gives is dropped.
     pub keep_display_on: Rc<dyn Fn() -> Box<dyn Any>>,
+    /// What a display is called, and how to know it again.
+    pub about_display: fn(&dyn PlatformDisplay) -> About,
     /// Writes to the log.
     pub log: Rc<dyn Fn(Event)>,
 }
@@ -31,9 +35,20 @@ impl Default for System {
             clock: Rc::new(system_clock),
             reduces_motion: native::reduces_motion,
             keep_display_on: Rc::new(|| Box::new(native::DisplayOn::new())),
+            about_display: native::about_display,
             log: Rc::new(log::write),
         }
     }
+}
+
+/// For a system whose identifier belongs to the display itself.
+#[cfg(not(windows))]
+fn key(display: &dyn PlatformDisplay) -> String {
+    let uuid = display.uuid();
+    uuid.map_or_else(
+        |_| u64::from(display.id()).to_string(),
+        |uuid| uuid.to_string(),
+    )
 }
 
 /// The system with its version, and the kind of processor.
@@ -50,13 +65,33 @@ pub fn is_comma(key: &str) -> bool {
 
 #[cfg(target_os = "macos")]
 mod native {
-    use objc2::{rc::Retained, runtime::ProtocolObject};
-    use objc2_app_kit::NSWorkspace;
+    use gpui::PlatformDisplay;
+    use objc2::{MainThreadMarker, rc::Retained, runtime::ProtocolObject};
+    use objc2_app_kit::{NSScreen, NSWorkspace};
     use objc2_foundation::{
-        NSActivityOptions, NSLocale, NSObjectProtocol, NSProcessInfo, NSString,
+        NSActivityOptions, NSLocale, NSNumber, NSObjectProtocol, NSProcessInfo, NSString,
     };
 
-    use crate::language::Language;
+    use crate::{displays::About, language::Language};
+
+    pub fn about_display(display: &dyn PlatformDisplay) -> About {
+        let id = u64::from(display.id());
+        let screens = MainThreadMarker::new().map(NSScreen::screens);
+        let mut screens = screens.iter().flat_map(|screens| screens.iter());
+        let screen = screens.find(|screen| number(screen) == Some(id));
+        About {
+            key: super::key(display),
+            name: screen.map(|screen| screen.localizedName().to_string()),
+        }
+    }
+
+    /// The one that GPUI has as the id of the display.
+    fn number(screen: &NSScreen) -> Option<u64> {
+        let number = screen
+            .deviceDescription()
+            .objectForKey(&NSString::from_str("NSScreenNumber"))?;
+        Some(number.downcast::<NSNumber>().ok()?.as_u32().into())
+    }
 
     /// The first in the list of the user. The locale would be the one of the bundle.
     pub fn language() -> Language {
@@ -105,11 +140,21 @@ mod native {
 mod native {
     use std::marker::PhantomData;
 
+    use gpui::PlatformDisplay;
     use windows::{
         UI::ViewManagement::UISettings,
         Wdk::System::SystemServices::RtlGetVersion,
         Win32::{
+            Devices::Display::{
+                DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+                DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, DISPLAYCONFIG_DEVICE_INFO_HEADER,
+                DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
+                DISPLAYCONFIG_TARGET_DEVICE_NAME, DisplayConfigGetDeviceInfo,
+                GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
+            },
+            Foundation::ERROR_SUCCESS,
             Globalization::GetUserDefaultUILanguage,
+            Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFOEXW},
             System::{
                 Power::{
                     ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
@@ -120,7 +165,98 @@ mod native {
         },
     };
 
-    use crate::language::Language;
+    use crate::{displays::About, language::Language};
+
+    /// GPUI knows a display only by its place in the system, such as the second one, which can be another
+    /// television tomorrow. The path has the model and the connector.
+    pub fn about_display(display: &dyn PlatformDisplay) -> About {
+        let place = place(HMONITOR(u64::from(display.id()) as _));
+        let targets = paths().into_iter().filter(|path| place_of(path) == place);
+        let target = place.and_then(|_| targets.filter_map(|path| target(&path)).next());
+        let key = target.map(|target| text(&target.monitorDevicePath));
+        let name = target.map(|target| text(&target.monitorFriendlyDeviceName));
+        let filled = |text: Option<String>| text.filter(|text| !text.is_empty());
+        About {
+            key: filled(key).unwrap_or_else(|| place.map(|place| text(&place)).unwrap_or_default()),
+            name: filled(name),
+        }
+    }
+
+    /// The text before the first zero.
+    fn text(text: &[u16]) -> String {
+        let end = text.iter().position(|unit| *unit == 0);
+        String::from_utf16_lossy(&text[..end.unwrap_or(text.len())])
+    }
+
+    /// The name that Windows has for the place of a display, such as `\\.\DISPLAY2`.
+    fn place(monitor: HMONITOR) -> Option<[u16; 32]> {
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        // SAFETY: the size says that it is the longer one of the two structs, which begins with the other.
+        let is_known = unsafe { GetMonitorInfoW(monitor, (&raw mut info).cast()) };
+        is_known.as_bool().then_some(info.szDevice)
+    }
+
+    /// The ways from the graphics cards to the displays that are on.
+    fn paths() -> Vec<DISPLAYCONFIG_PATH_INFO> {
+        let flags = QDC_ONLY_ACTIVE_PATHS;
+        let (mut paths, mut modes) = (0, 0);
+        // SAFETY: it fills in the two numbers.
+        let result = unsafe { GetDisplayConfigBufferSizes(flags, &mut paths, &mut modes) };
+        if result != ERROR_SUCCESS {
+            return Vec::new();
+        }
+        let mut all = vec![DISPLAYCONFIG_PATH_INFO::default(); paths as usize];
+        let mut all_modes = vec![Default::default(); modes as usize];
+        // SAFETY: the numbers are the lengths of the two lists.
+        let result = unsafe {
+            QueryDisplayConfig(
+                flags,
+                &mut paths,
+                all.as_mut_ptr(),
+                &mut modes,
+                all_modes.as_mut_ptr(),
+                None,
+            )
+        };
+        // A display that went between the two calls is no error worth more than a missing name.
+        all.truncate(if result == ERROR_SUCCESS {
+            paths as usize
+        } else {
+            0
+        });
+        all
+    }
+
+    fn place_of(path: &DISPLAYCONFIG_PATH_INFO) -> Option<[u16; 32]> {
+        let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
+            header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+                size: size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32,
+                adapterId: path.sourceInfo.adapterId,
+                id: path.sourceInfo.id,
+            },
+            ..Default::default()
+        };
+        // SAFETY: the header is the start of the struct that it has the kind and the size of.
+        let result = unsafe { DisplayConfigGetDeviceInfo((&raw mut source).cast()) };
+        (result == 0).then_some(source.viewGdiDeviceName)
+    }
+
+    fn target(path: &DISPLAYCONFIG_PATH_INFO) -> Option<DISPLAYCONFIG_TARGET_DEVICE_NAME> {
+        let mut target = DISPLAYCONFIG_TARGET_DEVICE_NAME {
+            header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                r#type: DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+                size: size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32,
+                adapterId: path.targetInfo.adapterId,
+                id: path.targetInfo.id,
+            },
+            ..Default::default()
+        };
+        // SAFETY: as above.
+        let result = unsafe { DisplayConfigGetDeviceInfo((&raw mut target).cast()) };
+        (result == 0).then_some(target)
+    }
 
     /// The one of the display, and not of the region, which many people in Thailand have in English.
     pub fn language() -> Language {
@@ -175,7 +311,16 @@ mod native {
 /// Qaraoke has no release for other systems. It builds there, for its tests.
 #[cfg(not(any(target_os = "macos", windows)))]
 mod native {
-    use crate::language::Language;
+    use gpui::PlatformDisplay;
+
+    use crate::{displays::About, language::Language};
+
+    pub fn about_display(display: &dyn PlatformDisplay) -> About {
+        About {
+            key: super::key(display),
+            name: None,
+        }
+    }
 
     pub fn language() -> Language {
         Language::default()

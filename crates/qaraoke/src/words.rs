@@ -139,6 +139,15 @@ pub const SOUND_FONT_REFUSED: Text = text(
     "เปิดไฟล์เสียงเครื่องดนตรีนี้ไม่ได้ ใช้ไฟล์เดิมต่อ",
     "This instrument file does not open. The one from before stays",
 );
+pub const LYRICS_ON: Text = text("จอเนื้อเพลง", "Lyrics on");
+pub const SAME_DISPLAY: Text = text("จอเดียวกัน", "The same display");
+/// Says why there is no choice.
+pub const ONLY_DISPLAY: Text = text(
+    "จอเดียวกัน เพราะต่ออยู่จอเดียว",
+    "The same display, there is no other",
+);
+/// For a display whose name the system does not say.
+pub const OTHER_DISPLAY: Text = text("อีกจอ", "Another display");
 pub const COUNTDOWN: Text = text("นับถอยหลังปีใหม่", "New year countdown");
 pub const TRY: Text = text("ลองดูการนับถอยหลัง", "Try the countdown");
 pub const HISTORY: Text = text("ประวัติการร้อง", "What was sung");
@@ -174,6 +183,10 @@ pub const START_NOW: Text = text("เริ่มเลย", "Start now");
 pub const WAIT: Text = text("รอก่อน", "Wait");
 pub const COUNT_ON: Text = text("นับต่อ", "Go on");
 pub const WAITING: Text = text("รออยู่", "Waiting");
+
+/// What the keys of the stage do, on the picker while the lyrics are on another display.
+pub const PAUSE: Text = text("หยุดหรือร้องต่อ", "Pause or go on");
+pub const CHANGE_KEY: Text = text("เปลี่ยนคีย์", "Change the key");
 
 /// Under the clock, when nobody sings.
 pub const INVITATION: Text = text(
@@ -221,6 +234,7 @@ pub const SONG_SETTINGS_KEY: &str = with_command!("I");
 pub const SETTINGS_KEY: &str = with_command!(",");
 pub const TRY_KEY: &str = with_command!("T");
 pub const ARROW_KEYS: &str = "Left/Right";
+pub const KEY_KEYS: &str = "Up/Down";
 
 /// The name of a language, in itself.
 pub fn language(language: Language) -> &'static str {

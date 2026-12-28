@@ -91,11 +91,15 @@ fn show_about() {
 }
 
 impl MainWindow {
-    /// What the menus do with the window.
+    /// What the menus do with the first window, also from the one with the lyrics.
     pub(super) fn menu_actions(window: Div, cx: &Context<Self>) -> Div {
         window
-            .on_action(|_: &Minimize, window, _| window.minimize_window())
-            .on_action(|_: &CloseWindow, window, _| window.remove_window())
+            .on_action(cx.listener(|this, _: &Minimize, _, cx| {
+                this.in_first_window(|window| window.minimize_window(), cx);
+            }))
+            .on_action(cx.listener(|this, _: &CloseWindow, _, cx| {
+                this.in_first_window(|window| window.remove_window(), cx);
+            }))
             .on_action(cx.listener(|this, action: &ToggleSettings, _, cx| {
                 if action.is_from_key {
                     return cx.propagate();
