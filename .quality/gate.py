@@ -170,11 +170,11 @@ def uncovered(changed: Lines, hits: dict[str, dict[int, int]]) -> list[tuple[str
     ]
 
 
-def coverage_drop(missed: int, before: int | None, waived: int) -> list[str]:
-    """Tests that went away leave more lines without one. Code that went away does not."""
-    if before is None or missed <= before + waived:
+def coverage_drop(missed: int, before: int | None, named: int) -> list[str]:
+    """Tests or reasons that went away leave more lines without one. The changed lines are already `named`."""
+    if before is None or missed <= before + named:
         return []
-    return [f"{missed} lines have no test, and {before} had none before. A test that ran them is gone"]
+    return [f"{missed} lines have no test and no reason, and {before} had neither before. A test that ran them is gone, or a reason"]
 
 
 # Complexity
@@ -506,8 +506,8 @@ def judge(base: str, with_mutation: bool) -> int:
     missing = [(path, line, f"No test runs {path}:{line}") for path, line in uncovered(changed, hits)]
     problems = excuse(report, missing)
     percent, missed = coverage(hits)
-    problems += coverage_drop(missed, before.uncovered, len(missing))
-    report.check("Coverage", problems, f"All three crates: {percent} % of the lines, {missed} without a test.")
+    problems += coverage_drop(missed, before.uncovered, len(problems))
+    report.check("Coverage", problems, f"All three crates: {percent} % of the lines, {missed} without a test and without a reason.")
 
     crap = crap_problems(score_functions(sorted(changed)), changed, before.crap)
     report.check("Complexity", crap, f"The CRAP score of a changed function is under {CRAP_LIMIT}, or no worse than before.")
@@ -530,11 +530,13 @@ def judge(base: str, with_mutation: bool) -> int:
 
 
 def coverage(hits: dict[str, dict[int, int]]) -> tuple[float, int]:
-    """The covered lines in percent, and the number of lines that no test runs."""
+    """The covered lines in percent, and the number of lines that no test runs. Lines with a reason are left out of
+    both, because a later change has no excuse for lines that it did not touch."""
     counts = []
     for path in sources(ROOT):
-        tests = test_lines(read(path))
-        counts += [count for line, count in hits.get(path, {}).items() if line not in tests]
+        source = read(path)
+        left_out = test_lines(source) | waivers(source).keys()
+        counts += [count for line, count in hits.get(path, {}).items() if line not in left_out]
     missed = counts.count(0)
     return round(100 * (1 - missed / len(counts)), 2), missed
 

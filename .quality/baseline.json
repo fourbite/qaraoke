@@ -1,14 +1,14 @@
 {
-  "commit": "21046f4f0f2fb3e7b7267c69ad6b0509cee7ee21",
+  "commit": "2d297a21cb43b4f5ace6ac3e8fc62617a5b275b5",
   "crates": [
     "qaraoke-song",
     "qaraoke-engine",
     "qaraoke-library"
   ],
-  "tests": 211,
+  "tests": 281,
   "coverage": {
-    "lines": 96.27,
-    "uncovered": 84
+    "lines": 97.35,
+    "uncovered": 82
   },
   "crap": {
     "limit": 10,
@@ -48,9 +48,9 @@
     ]
   },
   "mutation": {
-    "score": 97.49,
-    "killed": 776,
-    "survived": 20,
-    "unviable": 102
+    "score": 98.36,
+    "killed": 1143,
+    "survived": 19,
+    "unviable": 142
   }
 }
