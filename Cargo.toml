@@ -21,6 +21,12 @@ cpal = "0.18.2"
 embed-resource = "3.0"
 encoding_rs = "0.8.35"
 fastrand = "2.5"
+# Random bytes from the system, for the code of the remote.
+getrandom = "0.4.4"
+# Reads the head of a request to the remote. What loads an update uses it too.
+httparse = "1.10.1"
+# The networks this computer is in. Only the system knows them, and asking it needs unsafe code.
+if-addrs = "0.16.0"
 # Finds words in Thai with a dictionary. GPUI uses it too, with the same features but without the dictionary.
 icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
 # Reads and writes pictures. GPUI uses it too, and turns more formats on than we read.
