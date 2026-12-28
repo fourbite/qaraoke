@@ -180,8 +180,17 @@ function Test-Idle {
   Save-Picture idle
 }
 
+# Two pictures of one screen are the same to the point. In Thai and in English, about one point in 20 is not.
+function Compare-Picture($One, $Other) {
+  @(Compare-Object $One $Other -SyncWindow 0).Count / 2 -gt $One.Count / 100
+}
+
 function Test-Typing {
   Start-DemoSong
+  Send-Key OemComma -Ctrl
+  Save-Picture settings-in-english
+  $english = $last
+  Send-Key OemComma -Ctrl
   Save-Picture stage
   # The language is the last row, and Thai is on the left.
   Send-Key OemComma -Ctrl
@@ -190,6 +199,7 @@ function Test-Typing {
   Send-Key OemComma -Ctrl
   Save-Picture settings
   $settings = $last
+  if (-not (Compare-Picture $english $settings)) { throw 'the app is not in Thai' }
   Send-Key OemComma -Ctrl
   $text = 'น้ำใจ ที่รัก ก๋วยเตี๋ยว ผู้ปิ่น'
   [Desktop]::UseLayout($app.MainWindowHandle, '0000041E')
