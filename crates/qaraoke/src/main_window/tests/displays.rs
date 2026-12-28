@@ -245,11 +245,12 @@ fn the_lyrics_never_cover_the_picker() {
 fn state(party: &mut Party) -> impl PartialEq + std::fmt::Debug + use<> {
     let window = party.window.clone();
     let player = party.player();
-    let (is_playing, has_settings, is_full_screen) = party.cx.update(|window_of_test, cx| {
+    let (is_playing, pages, is_full_screen) = party.cx.update(|window_of_test, cx| {
         let song = player.read(cx).song();
         let is_playing = song.map(|song| song.is_playing);
-        let has_settings = window.read(cx).settings.is_some();
-        (is_playing, has_settings, window_of_test.is_fullscreen())
+        let window = window.read(cx);
+        let pages = (window.settings.is_some(), window.report.is_some());
+        (is_playing, pages, window_of_test.is_fullscreen())
     });
     // Each party has a folder of its own, whose path is in the settings.
     let own = party.folder.0.display().to_string();
@@ -257,7 +258,7 @@ fn state(party: &mut Party) -> impl PartialEq + std::fmt::Debug + use<> {
     (
         (party.keys(), party.song_on(), party.song_settings()),
         (party.position(), party.searched(), party.queue()),
-        (party.selected(), is_playing, has_settings, is_full_screen),
+        (party.selected(), is_playing, pages, is_full_screen),
         (party.is_held(), party.value(), setting),
         (
             party.listed(SongList::Favourites),
@@ -303,6 +304,7 @@ fn a_key_does_the_same_in_both_windows() {
                 "x",
                 "secondary-i",
                 "secondary-,",
+                "secondary-r",
                 "secondary-t",
                 "secondary-d",
                 "secondary-1",
@@ -322,6 +324,7 @@ fn a_key_does_the_same_in_both_windows() {
                 "x",
                 "secondary-enter",
                 "secondary-,",
+                "secondary-r",
                 "secondary-d",
                 "secondary-2 secondary-1",
                 "secondary-2",
@@ -330,7 +333,10 @@ fn a_key_does_the_same_in_both_windows() {
             ],
         ),
         (song, &["escape", "space", "tab", "down"]),
-        (settings, &["escape", "down", "x", "secondary-d"]),
+        (
+            settings,
+            &["escape", "down", "x", "secondary-d", "secondary-r"],
+        ),
         (history, &["enter", "enter enter", "space", "enter down up"]),
         (break_, &["escape", "space", "enter", "x", "secondary-d"]),
     ];

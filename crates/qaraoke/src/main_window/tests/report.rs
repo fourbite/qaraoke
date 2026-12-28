@@ -286,6 +286,28 @@ fn the_page_of_the_report_is_drawn_with_a_code_for_a_phone() {
 }
 
 #[test]
+fn the_page_has_the_theme_and_its_code_stays_dark_on_white() {
+    let (mut party, mut screen) = drawn_party_in(two_songs(), room_after(None));
+    let bgr = |color: gpui::Rgba| [color.b, color.g, color.r].map(|it| (it * 255.).round() as u8);
+    party.open_report();
+    for theme in Theme::ALL {
+        party.cx.update(|_, cx| theme.show(cx));
+        let shown = picture(&mut party, &mut screen);
+        assert_eq!(read_code(&shown), crash().email(THAI), "{theme:?}");
+        let part = |party: &mut Party, name| party.cx.debug_bounds(name).unwrap();
+        let (code, report) = (part(&mut party, "code"), part(&mut party, "report"));
+        for color in [[0; 3], [255; 3]] {
+            assert!(shown.count(code, color) > 0, "{theme:?}");
+        }
+        let colors = theme.colors();
+        for color in [colors.background, colors.surface, colors.text] {
+            assert!(shown.count(report, bgr(color)) > 0, "{theme:?}: {color:?}");
+        }
+        assert!(shown.count(part(&mut party, "way 0"), bgr(colors.accent)) > 0);
+    }
+}
+
+#[test]
 fn the_line_about_the_last_run_is_drawn() {
     let room = room_after(unfinished(None));
     let (mut party, mut screen) = drawn_party_in(two_songs(), room);
