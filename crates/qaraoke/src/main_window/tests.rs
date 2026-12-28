@@ -337,8 +337,7 @@ impl Party {
 
     fn has_library(&mut self) -> bool {
         let window = self.window.clone();
-        self.cx
-            .read(|cx| window.read(cx).host.read(cx).has_library())
+        self.cx.read(|cx| window.read(cx).has_library(cx))
     }
 
     fn empty_list_text(&mut self) -> Option<Text> {

@@ -31,7 +31,8 @@ const NIGHT: Duration = Duration::from_secs(2 * 60 * 60);
 /// What was measured before the run. `None` when that was not possible.
 #[derive(Clone, Copy, Default)]
 pub struct Numbers {
-    pub launch: Option<Duration>,
+    /// Until the picker could be used, in the slowest of a few launches.
+    pub picker: Option<Duration>,
     pub search: Option<Duration>,
     /// Of the app with its window and its speaker open.
     pub memory: Option<u64>,
@@ -168,8 +169,8 @@ impl Report {
             Check {
                 name: "Launch (N-1)",
                 target: "2 s or less",
-                measured: time(numbers.launch),
-                is_met: numbers.launch.is_some_and(|launch| launch <= LAUNCH),
+                measured: time(numbers.picker),
+                is_met: numbers.picker.is_some_and(|picker| picker <= LAUNCH),
             },
             Check {
                 name: "Search (N-2)",
