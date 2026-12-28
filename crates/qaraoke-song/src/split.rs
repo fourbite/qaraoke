@@ -242,40 +242,49 @@ fn are_letters(before: Option<char>, after: Option<char>) -> bool {
 /// Where the pieces of a text start. A sign goes with the word before it, or with the one after it when a
 /// space is before the sign.
 fn piece_starts(text: &str, find_words: impl Fn(&str) -> Vec<usize>) -> Vec<usize> {
-    let edges = find_words(text);
-    let segments: Vec<_> = edges.windows(2).map(|at| at[0]..at[1]).collect();
-    let is_thai = |at: usize| text[at..].starts_with(is_thai);
     let mut starts = Vec::new();
     let mut is_after_space = true;
     // Whether the last piece has only signs so far.
     let mut is_open = false;
-    for run in segments.chunk_by(|a, b| is_thai(a.start) && is_thai(b.start)) {
-        let start = run[0].start;
-        let run_text = &text[start..run[run.len() - 1].end];
-        if run_text.starts_with(char::is_whitespace) {
-            is_after_space = true;
-            continue;
-        }
-        if run_text.starts_with(is_thai_or_alphanumeric) {
-            let words: Vec<_> = run[1..].iter().map(|word| word.start - start).collect();
-            let syllables = if is_thai(start) {
-                syllables::syllables(run_text, &words)
-            } else {
-                vec![0]
-            };
-            let is_new = |at: &usize| *at > 0 || !is_open;
-            starts.extend(syllables.into_iter().filter(is_new).map(|at| start + at));
+    for (start, run, words) in runs(text, &find_words(text)) {
+        let is_space = run.starts_with(char::is_whitespace);
+        if run.starts_with(is_thai_or_alphanumeric) {
+            let syllables = syllables_or_word(run, &words).into_iter();
+            let own = syllables.filter(|at| *at > 0 || !is_open);
+            starts.extend(own.map(|at| start + at));
             is_open = false;
-        } else if is_after_space && !is_open && !run_text.starts_with(KAR_SIGNS) {
+        } else if !is_space && is_after_space && !is_open && !run.starts_with(KAR_SIGNS) {
             starts.push(start);
             is_open = true;
         }
-        is_after_space = false;
+        is_after_space = is_space;
     }
     if is_open {
         starts.pop();
     }
     starts
+}
+
+/// The words of a text between these edges, with Thai words that follow each other as one. Each has its start,
+/// its text and the edges inside it.
+fn runs<'a>(text: &'a str, edges: &[usize]) -> Vec<(usize, &'a str, Vec<usize>)> {
+    let words: Vec<_> = edges.windows(2).map(|at| at[0]..at[1]).collect();
+    let is_thai = |at: usize| text[at..].starts_with(is_thai);
+    let runs = words.chunk_by(|a, b| is_thai(a.start) && is_thai(b.start));
+    runs.map(|run| {
+        let start = run[0].start;
+        let inside = run[1..].iter().map(|word| word.start - start).collect();
+        (start, &text[start..run[run.len() - 1].end], inside)
+    })
+    .collect()
+}
+
+fn syllables_or_word(run: &str, words: &[usize]) -> Vec<usize> {
+    if run.starts_with(is_thai) {
+        syllables::syllables(run, words)
+    } else {
+        vec![0]
+    }
 }
 
 /// A letter or mark, but not a digit or ฿.
