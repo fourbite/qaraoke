@@ -1,6 +1,6 @@
 //! The page about the night: what it says, when it is there, and the picture of it.
 
-use gpui::DevicePixels;
+use gpui::{DevicePixels, TestBackgroundExecutorExt};
 use qaraoke_library::SongList;
 
 use super::{
@@ -433,6 +433,42 @@ fn a_picture_without_an_ending_gets_one_and_is_saved_when_the_page_is_closed() {
     party.put_picture(Some(file.clone()));
     party.wait_until(|_| file.with_extension("png").exists());
     assert!(!file.exists());
+}
+
+#[test]
+fn a_picture_is_saved_before_the_app_ends() {
+    for closes_window in [false, true] {
+        let mut party = Party::new(short_songs());
+        party.sing_through("Sun");
+        party.press(&key_for_it());
+        party.press("enter");
+        party.cx.run_until_parked();
+        let file = party.folder.0.join("night.png");
+        party.put_picture(Some(file.clone()));
+        // The place arrives, and the drawing is still to do.
+        assert!(party.cx.tick());
+        assert!(!file.exists());
+        // Otherwise the test gives up waiting after a random number of steps.
+        party.cx.executor().set_block_on_ticks(1000..=1000);
+
+        let Party {
+            mut cx,
+            window,
+            folder,
+            ..
+        } = party;
+        if closes_window {
+            cx.update(|window, _| window.remove_window());
+        }
+        TestAppContext::update(&cx, |cx| {
+            drop(window);
+            cx.shutdown();
+        });
+        // Nothing runs after this in the real app.
+        let saved = image::open(&file).expect("the picture is whole");
+        assert_eq!((saved.width(), saved.height()), (1920, 1080));
+        assert!(!folder.0.join("night.png.qaraoke").exists());
+    }
 }
 
 #[test]
