@@ -33,7 +33,7 @@ unicode-segmentation = "1.14"
 
 # What GPUI does not ask the system. GPUI uses the same versions.
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSAccessibility", "NSWorkspace"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSAccessibility", "NSApplication", "NSResponder", "NSWorkspace"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSProcessInfo", "NSString"] }
 windows = { version = "0.62", features = ["UI_ViewManagement", "Wdk_System_SystemServices", "Win32_System_Power", "Win32_System_SystemInformation"] }
 
