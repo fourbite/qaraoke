@@ -6,6 +6,7 @@ pub mod countdown;
 mod demo;
 pub mod host;
 pub mod idle;
+pub mod language;
 pub mod log;
 pub mod main_window;
 #[cfg(test)]

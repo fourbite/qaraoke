@@ -12,14 +12,19 @@ use crate::{
     beat::Flash,
     countdown::{self, Countdown},
     host::Host,
-    picker::rows::{Look, Selection, hint, narrow, row, wide},
+    language::Language,
+    picker::rows::{Look, Selection, hint, hints, narrow, row, wide},
     player::{Player, PlayerEvent, Trouble},
-    theme, words,
+    theme,
+    words::{self, Text},
 };
 
 /// The setting that says whether the countdown to the new year is on, and its value when it is not.
 pub const COUNTDOWN: &str = "countdown";
 pub const OFF: &str = "off";
+
+/// The setting with the language that somebody chose. Without one, the language is the one of the system.
+pub const LANGUAGE: &str = "language";
 
 /// How often the page looks which devices are connected.
 const LOOK: Duration = Duration::from_secs(2);
@@ -52,6 +57,7 @@ enum Choice {
     SoundFont,
     Countdown,
     TryCountdown,
+    Language,
 }
 
 /// What a row says.
@@ -133,6 +139,7 @@ impl SettingsPage {
             Choice::SoundFont,
             Choice::Countdown,
             Choice::TryCountdown,
+            Choice::Language,
         ];
         speakers.chain(others).collect()
     }
@@ -158,7 +165,7 @@ impl SettingsPage {
             Some(Choice::SoundFont) => self.ask_for_sound_font(cx),
             Some(Choice::Countdown) => self.toggle_countdown(cx),
             Some(Choice::TryCountdown) => self.countdown.update(cx, Countdown::toggle_try),
-            Some(Choice::Volume) | None => {}
+            Some(Choice::Volume | Choice::Language) | None => {}
         }
         cx.notify();
     }
@@ -167,6 +174,11 @@ impl SettingsPage {
     pub fn change(&mut self, steps: i8, cx: &mut Context<Self>) {
         let choice = self.selected_choice(cx);
         self.host.update(cx, |host, cx| match choice {
+            Some(Choice::Language) => {
+                let language = Language::current(cx).step(steps);
+                host.set_setting(LANGUAGE, language.code());
+                language.show(cx);
+            }
             Some(Choice::Volume) => host.change_volume(steps * VOLUME_STEP, cx),
             Some(Choice::LyricDelay) => {
                 host.change_lyric_delay(i16::from(steps) * DELAY_STEP, cx);
@@ -189,7 +201,7 @@ impl SettingsPage {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(words::CHOOSE_FILE.into()),
+            prompt: Some(words::CHOOSE_FILE.get(cx).into()),
         });
         let player = self.player.downgrade();
         cx.spawn(async move |_, cx| {
@@ -206,8 +218,8 @@ impl SettingsPage {
 
     fn describe(&self, choice: &Choice, cx: &App) -> Line {
         let player = self.player.read(cx);
-        let line = |heading, text, status| Line {
-            heading,
+        let line = |heading: Text, text, status| Line {
+            heading: heading.get(cx),
             text,
             status,
         };
@@ -219,33 +231,50 @@ impl SettingsPage {
             }
             Choice::LyricDelay => {
                 let status = if player.is_testing() {
-                    words::END_TEST
+                    words::END_TEST.get(cx)
                 } else {
-                    words::TEST
+                    words::TEST.get(cx)
                 };
-                let delay = words::lyric_delay(player.lyric_delay().ms());
+                let delay = words::lyric_delay(player.lyric_delay().ms()).get(cx);
                 line(words::LYRIC_DELAY, delay, status)
             }
             Choice::SoundFont => {
                 let name = player.sound_font().and_then(Path::file_name);
                 let name = name.map(|name| name.to_string_lossy().into_owned());
-                let name = name.unwrap_or_else(|| words::NO_FILE.to_owned());
-                line(words::SOUND_FONT, name, words::CHOOSE_FILE)
+                let name = name.unwrap_or_else(|| words::NO_FILE.get(cx).to_owned());
+                line(words::SOUND_FONT, name, words::CHOOSE_FILE.get(cx))
             }
             Choice::Countdown => {
                 let is_on = self.countdown.read(cx).is_on();
-                line(words::COUNTDOWN, words::on_or_off(is_on).to_owned(), "")
+                line(
+                    words::COUNTDOWN,
+                    words::on_or_off(is_on).get(cx).to_owned(),
+                    "",
+                )
             }
-            Choice::TryCountdown => line("", words::TRY.to_owned(), words::TRY_KEY),
+            Choice::TryCountdown => Line {
+                heading: "",
+                text: words::TRY.get(cx).to_owned(),
+                status: words::TRY_KEY,
+            },
+            Choice::Language => Line {
+                heading: words::LANGUAGE,
+                text: words::language(Language::current(cx)).to_owned(),
+                status: words::ARROW_KEYS,
+            },
         }
     }
 
     fn describe_speaker(&self, id: Option<&str>, cx: &App) -> Line {
         let is_chosen = self.host.read(cx).chosen_speaker() == id;
         Line {
-            heading: if id.is_none() { words::SPEAKER } else { "" },
+            heading: if id.is_none() {
+                words::SPEAKER.get(cx)
+            } else {
+                ""
+            },
             text: self.speaker_text(id, cx),
-            status: if is_chosen { words::IN_USE } else { "" },
+            status: if is_chosen { words::IN_USE.get(cx) } else { "" },
         }
     }
 
@@ -255,10 +284,11 @@ impl SettingsPage {
             let playing = self.player.read(cx).speaker();
             // Another one plays while the chosen one is there.
             let playing = playing.filter(|playing| chosen != Some(&playing.id));
-            return words::system_speaker(playing.map(|playing| playing.name.as_str()));
+            return words::system_speaker(playing.map(|playing| playing.name.as_str())).get(cx);
         };
         let device = self.devices.iter().find(|device| device.id == id);
-        device.map_or(words::SPEAKER_AWAY.to_owned(), |device| device.name.clone())
+        let away = || words::SPEAKER_AWAY.get(cx).to_owned();
+        device.map_or_else(away, |device| device.name.clone())
     }
 }
 
@@ -284,14 +314,14 @@ impl Render for SettingsPage {
             .font_family(theme::FONT)
             .text_size(text_size)
             .line_height(relative(theme::LINE_HEIGHT))
-            .child(render_head(light, text_size).pr(corner))
+            .child(render_head(light, text_size, cx).pr(corner))
             .child(div().flex_1().min_h_0().py(text_size / 2.).child(list))
             .child(self.render_foot(text_size, cx))
     }
 }
 
 /// The name of the page, or the light of the test.
-fn render_head(light: Option<bool>, text_size: Pixels) -> gpui::Div {
+fn render_head(light: Option<bool>, text_size: Pixels, cx: &App) -> gpui::Div {
     let title = if light.is_some() {
         words::TEST_HINT
     } else {
@@ -304,7 +334,7 @@ fn render_head(light: Option<bool>, text_size: Pixels) -> gpui::Div {
         .gap(text_size)
         .p(text_size)
         .bg(theme::surface())
-        .child(title);
+        .child(title.get(cx));
     // Small, so that it is no danger to anyone.
     head.children(light.map(|is_on| {
         let color = if is_on {
@@ -351,9 +381,10 @@ impl SettingsPage {
     /// The sentence for the user when something does not work.
     fn trouble(&self, cx: &App) -> Option<String> {
         let trouble = self.player.read(cx).trouble().map(words::trouble);
+        let trouble = trouble.map(|trouble| trouble.get(cx));
         let refused = self
             .has_failed
-            .then(|| words::SOUND_FONT_REFUSED.to_owned());
+            .then(|| words::SOUND_FONT_REFUSED.get(cx).to_owned());
         trouble.or(refused)
     }
 
@@ -366,12 +397,10 @@ impl SettingsPage {
             .py(text_size / 2.)
             .children(trouble.map(|trouble| div().text_color(theme::danger()).child(trouble)))
             .child(
-                div()
-                    .flex()
-                    .gap(text_size)
-                    .child(hint(words::ENTER_KEY, words::CHOOSE))
-                    .child(hint(words::ARROW_KEYS, words::CHANGE))
-                    .child(hint(words::ESCAPE_KEY, words::BACK)),
+                hints(text_size)
+                    .child(hint(words::ENTER_KEY, words::CHOOSE.get(cx)))
+                    .child(hint(words::ARROW_KEYS, words::CHANGE.get(cx)))
+                    .child(hint(words::ESCAPE_KEY, words::BACK.get(cx))),
             )
     }
 }
@@ -384,10 +413,21 @@ impl SettingsPage {
         let choices = self.choices(cx);
         let rows = choices.iter().map(|choice| self.describe(choice, cx));
         rows.map(|Line { text, status, .. }| {
-            let star = if status == words::IN_USE { "* " } else { "" };
+            let star = if status == words::IN_USE.get(cx) {
+                "* "
+            } else {
+                ""
+            };
             format!("{star}{text}")
         })
         .collect()
+    }
+
+    /// The heading of every row and what it says at its end.
+    pub fn ends_of_rows(&self, cx: &App) -> Vec<[&'static str; 2]> {
+        let rows = self.choices(cx).into_iter();
+        let rows = rows.map(|choice| self.describe(&choice, cx));
+        rows.map(|line| [line.heading, line.status]).collect()
     }
 
     pub fn selected_row(&self, cx: &App) -> Option<String> {

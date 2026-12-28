@@ -13,7 +13,9 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use gpui::{Context, Div, Entity, Pixels, Render, Size, Task, Window, div, prelude::*, relative};
+use gpui::{
+    App, Context, Div, Entity, Pixels, Render, Size, Task, Window, div, prelude::*, relative,
+};
 use jiff::{SignedDuration, Timestamp, ZonedDateTime, tz::TimeZone};
 
 use crate::{theme, words};
@@ -141,7 +143,7 @@ fn until_full_second(now: ZonedDateTime) -> Duration {
 }
 
 impl Render for Countdown {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let window = window.viewport_size();
         match self.shown {
             None => div(),
@@ -149,7 +151,7 @@ impl Render for Countdown {
             Some(Moment::Number(left)) => full_screen().child(number(left)),
             Some(Moment::Greeting { year }) => full_screen()
                 .child(self.fireworks.clone())
-                .child(greeting(year, window)),
+                .child(greeting(year, window, cx)),
         }
     }
 }
@@ -194,8 +196,8 @@ fn full_screen() -> Div {
         .font_family(theme::FONT)
 }
 
-fn greeting(year: i16, window: Size<Pixels>) -> Div {
-    let text_size = (window.height * 0.16).min(window.width * 0.12);
+fn greeting(year: i16, window: Size<Pixels>, cx: &App) -> Div {
+    let text_size = (window.height * 0.16).min(window.width * 0.115);
     div()
         .flex()
         .flex_col()
@@ -204,6 +206,6 @@ fn greeting(year: i16, window: Size<Pixels>) -> Div {
         .text_size(text_size)
         .line_height(relative(theme::LINE_HEIGHT))
         .text_color(theme::text())
-        .child(words::HAPPY_NEW_YEAR)
-        .child(year.to_string())
+        .child(words::HAPPY_NEW_YEAR.get(cx))
+        .child(words::year(year).get(cx))
 }

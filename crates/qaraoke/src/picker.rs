@@ -19,9 +19,10 @@ use crate::{
     host::{Host, HostEvent},
     player::{Player, SongOn, Trouble},
     search_box::{Edited, SearchBox},
-    theme, words,
+    theme,
+    words::{self, Text},
 };
-use rows::{Look, Selection, hint, hint_in, narrow, row, wide};
+use rows::{Look, Selection, hint, hint_in, hints, narrow, row, wide};
 
 /// The part of the window that the queue takes.
 const QUEUE_WIDTH: f32 = 0.32;
@@ -65,12 +66,12 @@ enum List {
 struct Skipped {
     /// From the folder that the user added.
     path: String,
-    reason: &'static str,
+    reason: Text,
 }
 
 /// One sentence for the user.
 struct Notice {
-    text: String,
+    text: Text<String>,
     is_trouble: bool,
 }
 
@@ -161,7 +162,7 @@ impl Picker {
         cx.notify();
     }
 
-    pub fn set_notice(&mut self, text: String, is_trouble: bool, cx: &mut Context<Self>) {
+    fn set_notice(&mut self, text: Text<String>, is_trouble: bool, cx: &mut Context<Self>) {
         self.notice = Some(Notice { text, is_trouble });
         cx.notify();
     }
@@ -336,7 +337,7 @@ impl Picker {
             files: false,
             directories: true,
             multiple: true,
-            prompt: Some(words::ADD_FOLDER.into()),
+            prompt: Some(words::ADD_FOLDER.get(cx).into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(folders))) = folders.await {
@@ -373,7 +374,7 @@ impl Picker {
     }
 
     /// What the Esc key does now, if anything.
-    fn escape(&self, cx: &App) -> Option<&'static str> {
+    fn escape(&self, cx: &App) -> Option<Text> {
         if self.list == List::Skipped {
             Some(words::TO_SONGS)
         } else if self.has_text(cx) {
@@ -465,7 +466,7 @@ impl Picker {
     fn render_skipped(&self, text_size: Pixels, cx: &Context<Self>) -> AnyElement {
         if self.skipped.is_empty() {
             return empty_list(text_size)
-                .child(words::NOTHING_SKIPPED)
+                .child(words::NOTHING_SKIPPED.get(cx))
                 .into_any_element();
         }
         let row = move |this: &Self, place, cx: &Context<Self>| {
@@ -478,7 +479,7 @@ impl Picker {
             row(place, look, text_size, cx, click, |_, _| {})
                 .child(wide(path.clone(), look.color(theme::text())))
                 .child(narrow(
-                    (*reason).to_owned(),
+                    reason.get(cx).to_owned(),
                     0.5,
                     look.color(theme::muted()),
                 ))
@@ -495,7 +496,7 @@ impl Picker {
             0 => div()
                 .px(text_size)
                 .text_color(theme::muted())
-                .child(words::EMPTY_QUEUE)
+                .child(words::EMPTY_QUEUE.get(cx))
                 .into_any_element(),
             _ => self.in_queue.render("queued", length, cx, row),
         };
@@ -514,7 +515,7 @@ impl Picker {
                     .px(text_size)
                     .py(text_size / 4.)
                     .text_color(theme::muted())
-                    .child(words::QUEUE),
+                    .child(words::QUEUE.get(cx)),
             )
             .child(div().flex_1().min_h_0().child(queue))
     }
@@ -548,9 +549,13 @@ impl Picker {
     fn render_no_songs(&self, text_size: Pixels, cx: &Context<Self>) -> impl IntoElement + use<> {
         let text = self.empty_text(cx);
         empty_list(text_size)
-            .children(text)
+            .children(text.map(|text| text.get(cx)))
             .when(self.offers_demo(cx), |list| {
-                let key = hint_in(words::ENTER_KEY, words::TRY_DEMO, theme::background());
+                let key = hint_in(
+                    words::ENTER_KEY,
+                    words::TRY_DEMO.get(cx),
+                    theme::background(),
+                );
                 let demo = clickable("sing demo", key, cx, Picker::sing_demo);
                 // It looks like a selected song, because Enter sings it.
                 list.child(
@@ -567,7 +572,7 @@ impl Picker {
 
     /// What to say when there is no song to show. Nothing while the library opens or a scan runs,
     /// because the first songs may be there in a moment.
-    fn empty_text(&self, cx: &App) -> Option<&'static str> {
+    fn empty_text(&self, cx: &App) -> Option<Text> {
         let host = self.host.read(cx);
         if self.has_text(cx) {
             Some(words::NOTHING_FOUND)
@@ -588,16 +593,16 @@ impl Picker {
                 return Some(Bar {
                     title,
                     part: 0.,
-                    text: words::OPENING.to_owned(),
+                    text: words::OPENING.get(cx).to_owned(),
                 });
             }
             return Some(Bar {
                 title: host.title(&host.next_song()?.path),
                 part: between_songs.part(),
                 text: if between_songs.is_waiting() {
-                    words::WAITING.to_owned()
+                    words::WAITING.get(cx).to_owned()
                 } else {
-                    words::starts_in(between_songs.seconds_left())
+                    words::starts_in(between_songs.seconds_left()).get(cx)
                 },
             });
         }
@@ -614,7 +619,7 @@ impl Picker {
         Some(Bar {
             title: title.clone(),
             part: part.min(1.),
-            text: words::place(position, *length, is_heard),
+            text: words::place(position, *length, is_heard).get(cx),
         })
     }
 
@@ -650,27 +655,25 @@ impl Picker {
             .py(text_size / 2.)
             .children(self.render_notice(cx))
             .child(
-                div()
-                    .flex()
-                    .gap(text_size)
+                hints(text_size)
                     .children(
                         self.hints(cx)
                             .into_iter()
-                            .map(|(key, does)| hint(key, does)),
+                            .map(|(key, does)| hint(key, does.get(cx))),
                     )
                     .when(self.is_quiet(cx) && !self.results.is_empty(), |foot| {
                         // Without songs, the empty list says how to add some.
                         foot.child(add_folder_hint(cx))
-                            .child(hint(words::SETTINGS_KEY, words::SETTINGS))
+                            .child(hint(words::SETTINGS_KEY, words::SETTINGS.get(cx)))
                     })
                     .when(self.offers_skipped(cx), |foot| {
-                        let key = hint(words::SKIPPED_KEY, words::SKIPPED);
+                        let key = hint(words::SKIPPED_KEY, words::SKIPPED.get(cx));
                         foot.child(clickable("show skipped", key, cx, Picker::toggle_skipped))
                     })
-                    .child(div().flex_1())
                     .children(self.busy_text(cx).map(|text| {
                         div()
-                            .min_w_0()
+                            .ml_auto()
+                            .max_w_full()
                             .truncate()
                             .text_color(theme::muted())
                             .child(text)
@@ -679,7 +682,7 @@ impl Picker {
     }
 
     /// The keys that do something now, the most useful one first.
-    fn hints(&self, cx: &App) -> Vec<(&'static str, &'static str)> {
+    fn hints(&self, cx: &App) -> Vec<(&'static str, Text)> {
         let next = self.host.read(cx).is_silent() && self.queued.is_some();
         let next = next.then_some((words::NEXT_KEY, words::SING_QUEUE));
         let escape = self.escape(cx).map(|does| (words::ESCAPE_KEY, does));
@@ -698,8 +701,8 @@ impl Picker {
         hints
     }
 
-    fn song_hints(&self, cx: &App) -> &'static [(&'static str, &'static str)] {
-        const KEYS: [(&str, &str); 3] = [
+    fn song_hints(&self, cx: &App) -> &'static [(&'static str, Text)] {
+        const KEYS: [(&str, Text); 3] = [
             (words::ENTER_KEY, words::ADD_TO_QUEUE),
             (words::SING_NOW_KEY, words::SING_NOW),
             (words::TAB_KEY, words::QUEUE),
@@ -730,7 +733,8 @@ impl Picker {
     fn busy_text(&self, cx: &App) -> Option<String> {
         let host = self.host.read(cx);
         let opening = host.opening_title().map(|title| words::opening(&title));
-        opening.or_else(|| host.scan_progress().map(words::scanning))
+        let text = opening.or_else(|| host.scan_progress().map(words::scanning));
+        text.map(|text| text.get(cx))
     }
 
     fn render_notice(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
@@ -747,20 +751,20 @@ impl Picker {
     fn said(&self, cx: &App) -> Option<(String, bool)> {
         let host = self.host.read(cx);
         if let Some(error) = host.library_trouble() {
-            return Some((words::library_trouble(error).to_owned(), true));
+            return Some((words::library_trouble(error).get(cx).to_owned(), true));
         }
         let trouble = self.player.read(cx).trouble();
         // Whoever sings now has to know this first.
         if trouble == Some(Trouble::OutputLost) {
-            return Some((words::trouble(Trouble::OutputLost), true));
+            return Some((words::trouble(Trouble::OutputLost).get(cx), true));
         }
         if let Some(notice) = &self.notice {
-            return Some((notice.text.clone(), notice.is_trouble));
+            return Some((notice.text.get(cx), notice.is_trouble));
         }
         // Without sound nobody can sing, so this stays until there is some. The library knows where
         // the sounds are, so there is nothing to say before it is open.
         let trouble = trouble.filter(|_| host.has_library())?;
-        Some((words::trouble(trouble), true))
+        Some((words::trouble(trouble).get(cx), true))
     }
 }
 
@@ -779,7 +783,7 @@ fn empty_list(text_size: Pixels) -> gpui::Div {
 }
 
 fn add_folder_hint(cx: &Context<Picker>) -> Row {
-    let key = hint(words::ADD_FOLDER_KEY, words::ADD_FOLDER);
+    let key = hint(words::ADD_FOLDER_KEY, words::ADD_FOLDER.get(cx));
     clickable("add folder", key, cx, Picker::ask_for_folder)
 }
 
@@ -808,14 +812,14 @@ impl Picker {
         self.selected_song().map(|song| song.title.clone())
     }
 
-    pub fn skipped_files(&self) -> Option<Vec<(String, &'static str)>> {
+    pub fn skipped_files(&self) -> Option<Vec<(String, Text)>> {
         let skipped = self.skipped.iter();
         let files = skipped.map(|file| (file.path.clone(), file.reason));
         (self.list == List::Skipped).then(|| files.collect())
     }
 
-    pub fn notice_text(&self) -> Option<String> {
-        self.notice.as_ref().map(|notice| notice.text.clone())
+    pub fn notice_text(&self, cx: &App) -> Option<String> {
+        self.notice.as_ref().map(|notice| notice.text.get(cx))
     }
 
     pub fn has_trouble(&self) -> bool {
@@ -827,7 +831,7 @@ impl Picker {
     }
 
     /// What it says at the bottom: the sentence, the keys, and what goes on in the background.
-    pub fn foot(&self, cx: &App) -> (Option<(String, bool)>, Vec<&'static str>, Option<String>) {
+    pub fn foot(&self, cx: &App) -> (Option<(String, bool)>, Vec<Text>, Option<String>) {
         let hints = self.hints(cx).into_iter().map(|(_, does)| does);
         (self.said(cx), hints.collect(), self.busy_text(cx))
     }
@@ -840,7 +844,7 @@ impl Picker {
         self.bar(cx).map(|bar| bar.part)
     }
 
-    pub fn empty_list_text(&self, cx: &App) -> Option<&'static str> {
+    pub fn empty_list_text(&self, cx: &App) -> Option<Text> {
         self.empty_text(cx)
     }
 }

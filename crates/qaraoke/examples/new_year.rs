@@ -9,7 +9,9 @@ use gpui::{
 use jiff::{ZonedDateTime, civil};
 use qaraoke::{
     countdown::{Countdown, system_clock},
-    main_window, theme, words,
+    main_window,
+    system::System,
+    theme, words,
 };
 
 fn main() {
@@ -23,6 +25,7 @@ fn main() {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             cx.set_reduce_motion(reduce_motion);
+            System::default().language.show(cx);
             let window = main_window::open(cx, move |window, cx| {
                 if full_screen {
                     window.toggle_fullscreen();

@@ -14,7 +14,7 @@ use gpui::{
 };
 use qaraoke_song::LyricLine;
 
-use crate::{countdown, picker::rows::hint, player::Place, theme};
+use crate::{countdown, picker::rows::hint, player::Place, theme, words::Text};
 use layout::{Layout, PlacedRow};
 use timing::moment;
 
@@ -31,30 +31,30 @@ const VALUE_TIME: Duration = Duration::from_secs(2);
 const VALUE_SIZE: f32 = 1.5;
 
 pub struct Stage {
-    title: String,
+    title: Text<String>,
     artist: Option<String>,
     lyrics: Vec<LyricLine>,
     place: Box<dyn Fn(&mut App) -> Place>,
     layout: Option<Layout>,
     /// The key for more, which shows together with the title.
-    hint: Option<(&'static str, &'static str)>,
-    value: Option<String>,
+    hint: Option<(&'static str, Text)>,
+    value: Option<Text<String>>,
     hiding_value: Option<Task<()>>,
     /// What keeps the song from going on.
-    trouble: Option<String>,
+    trouble: Option<Text<String>>,
 }
 
 impl Stage {
     /// `place` says where the song is, and is asked once for each frame. When the song stops moving,
     /// so do the frames, until something else draws the window.
     pub fn new(
-        title: String,
+        title: impl Into<Text<String>>,
         artist: Option<String>,
         lyrics: Vec<LyricLine>,
         place: impl Fn(&mut App) -> Place + 'static,
     ) -> Self {
         Self {
-            title,
+            title: title.into(),
             artist,
             lyrics,
             place: Box::new(place),
@@ -66,13 +66,13 @@ impl Stage {
         }
     }
 
-    pub fn with_hint(mut self, key: &'static str, does: &'static str) -> Self {
+    pub fn with_hint(mut self, key: &'static str, does: Text) -> Self {
         self.hint = Some((key, does));
         self
     }
 
     /// Shows a new value for a moment, in the place of the title.
-    pub fn show_value(&mut self, value: String, cx: &mut Context<Self>) {
+    pub fn show_value(&mut self, value: Text<String>, cx: &mut Context<Self>) {
         self.value = Some(value);
         self.hiding_value = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(VALUE_TIME).await;
@@ -85,7 +85,7 @@ impl Stage {
     }
 
     /// Says why the song waits, in the place of the title, until this is called with `None`.
-    pub fn set_trouble(&mut self, trouble: Option<String>, cx: &mut Context<Self>) {
+    pub fn set_trouble(&mut self, trouble: Option<Text<String>>, cx: &mut Context<Self>) {
         if self.trouble != trouble {
             self.trouble = trouble;
             cx.notify();
@@ -128,13 +128,13 @@ impl Render for Stage {
             (Some(trouble), _) => Some(
                 at_the_top(text_size, viewport)
                     .text_color(theme::danger())
-                    .child(trouble.clone()),
+                    .child(trouble.get(cx)),
             ),
             (None, Some(value)) => Some(
                 at_the_top(text_size * VALUE_SIZE, viewport)
-                    .child(div().truncate().child(value.clone())),
+                    .child(div().truncate().child(value.get(cx))),
             ),
-            (None, None) => (position < TITLE_TIME).then(|| self.render_title(viewport)),
+            (None, None) => (position < TITLE_TIME).then(|| self.render_title(viewport, cx)),
         };
         screen.children(top).child(
             canvas(
@@ -156,11 +156,11 @@ impl Render for Stage {
 }
 
 impl Stage {
-    fn render_title(&self, window: Size<Pixels>) -> Div {
+    fn render_title(&self, window: Size<Pixels>, cx: &App) -> Div {
         let artist = self.artist.clone();
-        let hint = self.hint.map(|(key, does)| hint(key, does));
+        let hint = self.hint.map(|(key, does)| hint(key, does.get(cx)));
         at_the_top(theme::text_size(window), window)
-            .child(div().truncate().child(self.title.clone()))
+            .child(div().truncate().child(self.title.get(cx)))
             .children(
                 artist.map(|artist| div().truncate().text_color(theme::muted()).child(artist)),
             )
@@ -178,13 +178,18 @@ impl Stage {
     }
 
     #[cfg(test)]
-    pub fn trouble(&self) -> Option<&str> {
-        self.trouble.as_deref()
+    pub fn title(&self, cx: &App) -> String {
+        self.title.get(cx)
     }
 
     #[cfg(test)]
-    pub fn value(&self) -> Option<&str> {
-        self.value.as_deref()
+    pub fn trouble(&self, cx: &App) -> Option<String> {
+        self.trouble.as_ref().map(|trouble| trouble.get(cx))
+    }
+
+    #[cfg(test)]
+    pub fn value(&self, cx: &App) -> Option<String> {
+        self.value.as_ref().map(|value| value.get(cx))
     }
 }
 

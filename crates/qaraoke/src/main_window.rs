@@ -24,16 +24,18 @@ use crate::{
     countdown::Countdown,
     host::{Host, HostEvent},
     idle::Idle,
+    language::Language,
     log::Event,
     picker::{Picker, SongChosen},
     player::{Place, Player, PlayerEvent, Trouble},
     search_box::{Edited, Move, SearchBox, take_typing},
-    settings_page::{COUNTDOWN, OFF, SettingsPage},
+    settings_page::{COUNTDOWN, LANGUAGE, OFF, SettingsPage},
     song_page::SongPage,
     speakers::Speakers,
     stage::Stage,
     system::System,
-    theme, words,
+    theme,
+    words::{self, Text},
 };
 
 /// The setting with the path of the SoundFont that worked last.
@@ -267,6 +269,8 @@ pub struct Start {
 impl MainWindow {
     pub fn new(start: Start, window: &mut Window, cx: &mut Context<Self>) -> Self {
         bind_keys(cx);
+        // Until the library is open and knows whether somebody chose another one.
+        start.system.language.show(cx);
         #[cfg(target_os = "macos")]
         menu::set(cx);
         let focus = cx.focus_handle();
@@ -429,6 +433,10 @@ impl MainWindow {
         self.log(event, cx);
         match event {
             HostEvent::LibraryOpened => {
+                let chosen = self.host.read(cx).setting(LANGUAGE);
+                if let Some(language) = chosen.and_then(Language::from_code) {
+                    language.show(cx);
+                }
                 if self.host.read(cx).setting(COUNTDOWN) == Some(OFF) {
                     self.countdown
                         .update(cx, |countdown, cx| countdown.set_on(false, cx));
@@ -697,7 +705,7 @@ impl MainWindow {
     fn change_song(
         &mut self,
         change: impl FnOnce(&mut SongSettings),
-        say: impl FnOnce(&SongSettings) -> String,
+        say: impl FnOnce(&SongSettings) -> Text<String>,
         cx: &mut Context<Self>,
     ) {
         let changed = self
@@ -708,7 +716,7 @@ impl MainWindow {
         }
     }
 
-    fn show_value(&self, value: String, cx: &mut Context<Self>) {
+    fn show_value(&self, value: Text<String>, cx: &mut Context<Self>) {
         if let Some(stage) = &self.stage {
             stage.update(cx, |stage, cx| stage.show_value(value, cx));
         }

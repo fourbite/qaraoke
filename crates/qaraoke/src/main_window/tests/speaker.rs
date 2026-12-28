@@ -20,7 +20,7 @@ impl Party {
     }
 
     /// Lets the speaker go for a while, in which the app tries to open another one.
-    fn lose_speaker(&mut self) {
+    pub(super) fn lose_speaker(&mut self) {
         self.unplug();
         self.play(ms(3000));
     }
@@ -30,11 +30,11 @@ impl Party {
     }
 
     /// What the stage says about the speaker.
-    fn stage_trouble(&mut self) -> Option<String> {
+    pub(super) fn stage_trouble(&mut self) -> Option<String> {
         let window = self.window.clone();
         self.cx.read(|cx| {
             let stage = window.read(cx).stage.as_ref()?;
-            stage.read(cx).trouble().map(str::to_owned)
+            stage.read(cx).trouble(cx)
         })
     }
 
@@ -44,7 +44,7 @@ impl Party {
     }
 
     /// Every row of the settings, with a star before the ones in use.
-    fn rows(&mut self) -> Vec<String> {
+    pub(super) fn rows(&mut self) -> Vec<String> {
         let page = self.settings().expect("the settings are open");
         self.cx.read(|cx| page.read(cx).rows(cx))
     }
@@ -121,7 +121,7 @@ fn a_song_goes_on_where_it_was_when_there_is_a_speaker_again() {
     assert!(party.is_on_stage());
     assert_eq!(party.song_on().as_deref(), Some("Band"));
     assert_eq!(party.position(), position);
-    let text = words::trouble(Trouble::OutputLost);
+    let text = words::trouble(Trouble::OutputLost).thai;
     assert_eq!(party.stage_trouble().as_ref(), Some(&text));
     // Nobody hears it, and it may be a long night.
     assert_eq!(party.display_holds(), 0);
@@ -139,7 +139,7 @@ fn a_song_goes_on_where_it_was_when_there_is_a_speaker_again() {
     let lost = Event::Trouble(Trouble::OutputLost);
     let opened = Event::SpeakerOpened;
     assert_eq!(party.logged(), [opened, lost, opened]);
-    assert_eq!(party.value(), Some(words::plays_on("Laptop")));
+    assert_eq!(party.value(), Some(words::plays_on("Laptop").thai));
     assert_eq!(party.display_holds(), 1);
     party.play(ms(500));
     assert_eq!(party.position(), position + ms(500));
@@ -177,7 +177,7 @@ fn a_speaker_that_is_lost_during_a_pause_is_noticed_at_once() {
     party.lose_speaker();
     assert_eq!(
         party.stage_trouble(),
-        Some(words::trouble(Trouble::OutputLost))
+        Some(words::trouble(Trouble::OutputLost).thai)
     );
     // What is pressed in the meantime counts: from the place that was chosen, and in another key.
     party.press("right up space");
@@ -209,7 +209,7 @@ fn a_song_can_be_chosen_or_ended_while_there_is_no_speaker() {
     assert_eq!(party.song_on(), None);
     // Nobody needs a speaker now, so the app does not look for one all night.
     party.play(ms(2000));
-    let text = words::trouble(Trouble::NoOutput);
+    let text = words::trouble(Trouble::NoOutput).thai;
     assert_eq!(party.foot().said.as_ref(), Some(&text));
     let before = party.speakers_opened();
     party.plug_in();
@@ -237,7 +237,7 @@ fn another_speaker_takes_over_the_song_and_is_used_the_next_time() {
     party.sing("Moon");
     party.play(ms(990));
     party.press(&command(","));
-    party.wait_until(|party| party.rows().len() == 8);
+    party.wait_until(|party| party.rows().len() == 9);
     let rows = party.rows();
     assert_eq!(rows[..3], ["* ตามระบบ (Laptop)", "Laptop", "TV"]);
     let before = party.speakers_opened();
@@ -253,7 +253,7 @@ fn another_speaker_takes_over_the_song_and_is_used_the_next_time() {
     let before = party.speakers_opened();
     party.room.lock().unwrap().is_lost = true;
     party.wait_for_speaker(before);
-    party.wait_until(|party| party.rows()[2] == format!("* {}", words::SPEAKER_AWAY));
+    party.wait_until(|party| party.rows()[2] == format!("* {}", words::SPEAKER_AWAY.thai));
     assert_eq!(party.rows()[..2], ["ตามระบบ (Laptop)", "Laptop"]);
     drop_party(party, |folder| {
         let mut party = party_in(folder, two_speakers());
@@ -382,7 +382,7 @@ fn a_test_without_a_song_ends_in_silence_and_survives_another_speaker() {
     party.lose_speaker();
     assert_eq!(
         party.settings_trouble(),
-        Some(words::trouble(Trouble::OutputLost))
+        Some(words::trouble(Trouble::OutputLost).thai)
     );
     let before = party.speakers_opened();
     party.plug_in();
@@ -422,7 +422,7 @@ fn a_bad_sound_font_leaves_the_one_that_works() {
     party.select_setting("sounds.sf2");
     party.press("enter");
     party.choose_file(bad);
-    let text = words::SOUND_FONT_REFUSED;
+    let text = words::SOUND_FONT_REFUSED.thai;
     party.wait_until(|party| party.settings_trouble().as_deref() == Some(text));
     assert_eq!(party.selected_setting().as_deref(), Some("sounds.sf2"));
     let before = party.position();
@@ -556,7 +556,7 @@ fn a_lost_speaker_is_told_before_a_bad_sound_font() {
     party.choose_file(bad);
     party.wait_until(|party| party.settings_trouble().is_some());
     party.lose_speaker();
-    let text = words::trouble(Trouble::OutputLost);
+    let text = words::trouble(Trouble::OutputLost).thai;
     assert_eq!(party.settings_trouble(), Some(text));
 }
 
@@ -616,7 +616,7 @@ fn the_selected_row_stays_and_is_bright_when_a_device_comes() {
     };
     assert_eq!(bright(&mut party, &mut screen), [false, true, false]);
     party.devices(&["Laptop", "TV"]);
-    party.wait_until(|party| party.rows().len() == 8);
+    party.wait_until(|party| party.rows().len() == 9);
     assert_eq!(party.selected_setting().as_deref(), Some("100%"));
     assert_eq!(bright(&mut party, &mut screen), [false, false, true]);
 }

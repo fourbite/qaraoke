@@ -172,11 +172,22 @@ from the frames of the display. The place of its clock comes from the time since
 
 ## System
 
-`system.rs` has what the app asks of the computer apart from sound: the time, whether the user wants less
-motion, and to keep the display on. Tests hand in their own. GPUI does not read the setting for motion, and
+`system.rs` has what the app asks of the computer apart from sound: its language, the time, whether the user wants
+less motion, and to keep the display on. Tests hand in their own. GPUI does not read the setting for motion, and
 what it has against sleep keeps the computer awake but not the display. The setting is read whenever the
 countdown changes. The display stays on while a song plays, a break counts or the countdown shows, and may sleep
 otherwise, also behind the idle screen.
+
+## Language
+
+`words.rs` has every text as a `Text` with one field for each language, so a text that misses one does not compile.
+A sentence with a number or a name in it is made in all of them at once. What is kept for later, such as the
+notice on the picker or the trouble on the stage, keeps the whole `Text`, and the view takes the one it needs when it
+draws. So a change shows at once, and nothing that plays knows about it.
+
+`Language::current` is a global of GPUI and not a `static`, because each test has an app of its own. It starts as the
+language of the system. When the library opens, a choice in its settings takes over. The menus of macOS do not draw
+themselves again, so they are made anew after a change.
 
 ## Library
 

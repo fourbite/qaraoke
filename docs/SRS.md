@@ -88,6 +88,7 @@ people who want to mix: other players already serve musicians well.
 | A-5 | The display does not sleep during a song, a break or the last five minutes of the countdown |
 | A-6 | Everything works from the keyboard alone, with a Thai or an English layout |
 | A-7 | Messages appear inside the app and never cover the lyrics |
+| A-8 | The interface is in Thai and English. It follows the system until the user picks one, and a change shows at once. Titles, artists and lyrics are never translated |
 
 ### First run
 

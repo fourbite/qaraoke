@@ -97,6 +97,8 @@ impl Drop for Folder {
 /// The speaker and the computer of the test. Sound is played, and time passes on the clock, only when
 /// the test says so.
 struct Room {
+    /// The one of the computer.
+    language: Language,
     /// The time on the wall. Without one there is no countdown.
     time: Option<ZonedDateTime>,
     /// How many times something keeps the display on.
@@ -117,6 +119,7 @@ struct Room {
 impl Default for Room {
     fn default() -> Self {
         Self {
+            language: Language::Thai,
             time: None,
             display_holds: 0,
             renderer: None,
@@ -147,6 +150,7 @@ impl Drop for DisplayHold {
 fn system(room: &Arc<Mutex<Room>>) -> System {
     let (clock, display, log) = (room.clone(), room.clone(), room.clone());
     System {
+        language: room.lock().unwrap().language,
         clock: Rc::new(move || clock.lock().unwrap().time.clone()),
         reduces_motion: || true,
         keep_display_on: Rc::new(move || {
@@ -216,7 +220,7 @@ impl Speakers for TestSpeakers {
 struct Foot {
     said: Option<String>,
     is_trouble: bool,
-    hints: Vec<&'static str>,
+    hints: Vec<Text>,
     busy: Option<String>,
 }
 
@@ -322,7 +326,7 @@ impl Party {
             .read(|cx| window.read(cx).host.read(cx).has_library())
     }
 
-    fn empty_list_text(&mut self) -> Option<&'static str> {
+    fn empty_list_text(&mut self) -> Option<Text> {
         let window = self.window.clone();
         self.cx
             .read(|cx| window.read(cx).picker.read(cx).empty_list_text(cx))
@@ -395,7 +399,9 @@ impl Party {
     }
 
     fn notice(&mut self) -> Option<String> {
-        self.picker(Picker::notice_text)
+        let window = self.window.clone();
+        self.cx
+            .read(|cx| window.read(cx).picker.read(cx).notice_text(cx))
     }
 
     fn searched(&mut self) -> String {
@@ -435,9 +441,8 @@ impl Party {
             Some(vec![songs])
         });
         self.wait_until(|party| {
-            party
-                .notice()
-                .is_some_and(|text| text.starts_with("เพิ่มแล้ว"))
+            let is_told = |text: String| text.starts_with("เพิ่มแล้ว") || text.starts_with("Added");
+            party.notice().is_some_and(is_told)
         });
     }
 
@@ -717,7 +722,9 @@ fn a_sound_font_that_works_is_used_the_next_time() {
         let bad = party.folder.songs().join("Moon.kar");
         drop_party(party, |folder| {
             let mut party = Party::start(folder, Some(bad), Arc::default());
-            party.wait_until(|party| party.notice() == Some(words::trouble(Trouble::BadSoundFont)));
+            party.wait_until(|party| {
+                party.notice() == Some(words::trouble(Trouble::BadSoundFont).thai)
+            });
             drop_party(party, |folder| {
                 let room = Arc::<Mutex<Room>>::default();
                 let mut party = Party::start(folder, None, room.clone());
@@ -767,7 +774,7 @@ fn a_damaged_app_says_that_it_has_to_be_installed_again() {
     let folder = two_songs();
     fs::write(folder.bundled_sound_font(), "damaged").unwrap();
     let mut party = Party::start(folder, None, Arc::default());
-    let text = words::trouble(Trouble::BadBundle);
+    let text = words::trouble(Trouble::BadBundle).thai;
     party.wait_until(|party| party.foot().said.as_ref() == Some(&text));
 
     // A file that somebody asks for by name is not replaced by another one in silence.
@@ -775,7 +782,7 @@ fn a_damaged_app_says_that_it_has_to_be_installed_again() {
     let bad = party.folder.songs().join("Moon.kar");
     drop_party(party, |folder| {
         let mut party = Party::start(folder, Some(bad), Arc::default());
-        let text = words::trouble(Trouble::BadSoundFont);
+        let text = words::trouble(Trouble::BadSoundFont).thai;
         party.wait_until(|party| party.foot().said.as_ref() == Some(&text));
     });
 }
@@ -786,7 +793,7 @@ fn without_a_sound_font_the_app_says_so() {
     let mut party = Party::start(folder, None, Arc::default());
     party.add_folder();
     party.press("enter");
-    let text = words::trouble(Trouble::NoSoundFont);
+    let text = words::trouble(Trouble::NoSoundFont).thai;
     party.wait_until(|party| party.notice().as_ref() == Some(&text));
     assert!(!party.is_on_stage());
 }
@@ -798,7 +805,7 @@ fn without_a_speaker_a_chosen_song_waits_for_the_next_try() {
     party.room.lock().unwrap().is_unplugged = true;
     party.cx.simulate_input("Moon");
     party.press("enter");
-    let text = words::trouble(Trouble::NoOutput);
+    let text = words::trouble(Trouble::NoOutput).thai;
     party.wait_until(|party| party.notice().as_ref() == Some(&text));
     assert_eq!(party.queue(), ["Moon"]);
     let [lost, not_opened] = [Trouble::OutputLost, Trouble::NoOutput].map(Event::Trouble);
@@ -948,7 +955,7 @@ fn a_second_window_says_that_the_first_has_the_library() {
     let error = OpenError::InUse;
     let data = Folder(first.folder.0.clone());
     let mut second = Party::open(data, None, Arc::default());
-    let text = words::library_trouble(&error);
+    let text = words::library_trouble(&error).thai;
     second.wait_until(|party| party.foot().said.as_deref() == Some(text));
     assert_eq!(second.logged(), [Event::LibraryInUse]);
     second.press("enter");
@@ -972,7 +979,7 @@ fn a_file_with_a_missing_part_is_counted() {
         added: 2,
         skipped: 1,
     };
-    let text = words::news(&News::ScanFinished(progress));
+    let text = words::news(&News::ScanFinished(progress)).thai;
     assert_eq!(party.notice(), Some(text));
 }
 
@@ -1273,7 +1280,7 @@ fn a_song_that_waits_without_its_file_shows_its_name_and_can_go() {
 fn a_song_chosen_without_sound_waits_once() {
     let mut party = Party::start(four_songs(), None, Arc::default());
     party.add_folder();
-    let text = words::trouble(Trouble::NoSoundFont);
+    let text = words::trouble(Trouble::NoSoundFont).thai;
     for _ in 0..3 {
         party.press(&command("enter"));
         party.wait_until(|party| party.notice().as_ref() == Some(&text));
@@ -1292,7 +1299,7 @@ fn a_song_that_opens_is_named_and_not_started_again() {
     for name in ["enter", "enter", &command("enter")] {
         party.cx.dispatch_keystroke(window, key(name));
     }
-    assert_eq!(party.foot().busy, Some(words::opening("Moon")));
+    assert_eq!(party.foot().busy, Some(words::opening("Moon").thai));
     party.wait_for("Moon");
     assert_eq!(party.foot().busy, None);
     assert_eq!(party.queue(), Vec::<String>::new());
@@ -1327,7 +1334,7 @@ fn removing_the_song_that_opens_leads_to_the_next_one() {
     party.press("tab");
     let window = party.cx.windows()[0];
     party.open_next();
-    assert_eq!(party.foot().busy, Some(words::opening("Moon")));
+    assert_eq!(party.foot().busy, Some(words::opening("Moon").thai));
     party
         .cx
         .dispatch_keystroke(window, key(&command("backspace")));
@@ -1467,7 +1474,7 @@ fn nothing_is_said_about_the_sound_before_the_library_is_open() {
     let has_library = party.has_library();
     assert_eq!(party.foot().said.is_some(), has_library);
     party.wait_until(Party::has_library);
-    let text = Some(words::trouble(Trouble::NoSoundFont));
+    let text = Some(words::trouble(Trouble::NoSoundFont).thai);
     assert_eq!(party.foot().said, text);
     // With nothing to skip, there is nothing new to say either.
     party.press(&command("right"));
@@ -1532,7 +1539,7 @@ fn a_damaged_library_is_told_as_trouble() {
     fs::write(data.join("library.db"), "not a database ".repeat(100)).unwrap();
     let mut party = Party::start(folder, None, Arc::default());
     party.wait_until(|party| party.notice().is_some());
-    let text = words::news(&News::DatabaseReplaced(PathBuf::new()));
+    let text = words::news(&News::DatabaseReplaced(PathBuf::new())).thai;
     assert_eq!(party.notice(), Some(text));
     assert!(party.foot().is_trouble);
     assert_eq!(party.logged(), [Event::LibraryReplaced]);
@@ -1864,7 +1871,7 @@ fn space_and_enter_make_no_sound_while_the_next_song_opens() {
         assert!(party.is_on_stage());
         let window = party.cx.windows()[0];
         party.open_next();
-        assert_eq!(party.foot().busy, Some(words::opening("Moon")));
+        assert_eq!(party.foot().busy, Some(words::opening("Moon").thai));
         party.cx.dispatch_keystroke(window, key(name));
         assert!(!hears(&party), "{name}");
         party.wait_for("Moon");
@@ -1950,7 +1957,7 @@ impl Party {
         let window = self.window.clone();
         self.cx.read(|cx| {
             let stage = window.read(cx).stage.as_ref()?;
-            stage.read(cx).value().map(str::to_owned)
+            stage.read(cx).value(cx)
         })
     }
 
@@ -2106,7 +2113,7 @@ fn a_song_without_a_guide_melody_says_how_to_pick_one() {
     let mut party = Party::new(band());
     party.sing("Moon");
     party.press("tab");
-    assert_eq!(party.value(), Some(words::no_guide()));
+    assert_eq!(party.value(), Some(words::no_guide().thai));
     party.press(&command("i"));
     let rows = party.choices().unwrap();
     assert_eq!(rows[3..], ["* อัตโนมัติ (ไม่พบ)", "ช่อง 1"]);

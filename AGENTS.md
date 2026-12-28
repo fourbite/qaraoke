@@ -11,7 +11,7 @@ change makes a document wrong, fix the document in the same pull request.
   loop or an unbounded allocation.
 - The lyric clock comes from the audio that was played, never from a wall clock or a frame count.
 - Domain crates (`qaraoke-song`, `qaraoke-engine`, `qaraoke-library`) never depend on GPUI.
-- All interface text lives in one place, Thai first, so that other languages can follow.
+- All interface text lives in one place, `words.rs`, in Thai and English. A new text comes with both.
 - Never commit a song, lyric or SoundFont without a license entry in `THIRD_PARTY.md`. Test files
   are made for the test, never taken from a real collection.
 - Never copy code from a GPL project. Reading one to learn a file format is fine; say so in the

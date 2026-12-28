@@ -130,7 +130,7 @@ fn take_input(
 impl Render for SearchBox {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let text_size = window.text_style().font_size.to_pixels(window.rem_size());
-        let shaped = self.shape(text_size, window);
+        let shaped = self.shape(text_size, window, cx);
         let (cursor, selection) = (self.line.cursor(), self.line.selection());
         let is_empty = self.line.text().is_empty();
         let search = cx.entity();
@@ -177,7 +177,7 @@ impl Render for SearchBox {
 }
 
 impl SearchBox {
-    fn shape(&self, text_size: Pixels, window: &Window) -> ShapedLine {
+    fn shape(&self, text_size: Pixels, window: &Window, cx: &App) -> ShapedLine {
         let run = |len, color: Hsla, is_composing: bool| TextRun {
             len,
             font: font(theme::FONT),
@@ -192,8 +192,9 @@ impl SearchBox {
         };
         let text = self.line.text();
         let (text, runs) = if text.is_empty() {
-            let run = run(words::SEARCH.len(), theme::muted().into(), false);
-            (words::SEARCH.to_owned(), vec![run])
+            let text = words::SEARCH.get(cx);
+            let run = run(text.len(), theme::muted().into(), false);
+            (text.to_owned(), vec![run])
         } else {
             let composing = self.line.composing().unwrap_or_default();
             let color = theme::text().into();

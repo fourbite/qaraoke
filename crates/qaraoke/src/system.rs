@@ -6,10 +6,13 @@ use jiff::ZonedDateTime;
 
 use crate::{
     countdown::system_clock,
+    language::Language,
     log::{self, Event},
 };
 
 pub struct System {
+    /// The one the system shows its own texts in.
+    pub language: Language,
     /// The time in the time zone of the computer, if that is known.
     pub clock: Rc<dyn Fn() -> Option<ZonedDateTime>>,
     /// Whether the user asked the system for less motion.
@@ -24,6 +27,7 @@ pub struct System {
 impl Default for System {
     fn default() -> Self {
         Self {
+            language: native::language(),
             clock: Rc::new(system_clock),
             reduces_motion: native::reduces_motion,
             keep_display_on: Rc::new(|| Box::new(native::DisplayOn::new())),
@@ -42,7 +46,20 @@ pub fn name() -> String {
 mod native {
     use objc2::{rc::Retained, runtime::ProtocolObject};
     use objc2_app_kit::NSWorkspace;
-    use objc2_foundation::{NSActivityOptions, NSObjectProtocol, NSProcessInfo, NSString};
+    use objc2_foundation::{
+        NSActivityOptions, NSLocale, NSObjectProtocol, NSProcessInfo, NSString,
+    };
+
+    use crate::language::Language;
+
+    /// The first in the list of the user. The locale would be the one of the bundle.
+    pub fn language() -> Language {
+        let tags = NSLocale::preferredLanguages().to_vec();
+        let first = tags.first();
+        first.map_or_else(Language::default, |tag| {
+            Language::from_tag(&tag.to_string())
+        })
+    }
 
     pub fn reduces_motion() -> bool {
         NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
@@ -80,13 +97,31 @@ mod native {
     use windows::{
         UI::ViewManagement::UISettings,
         Wdk::System::SystemServices::RtlGetVersion,
-        Win32::System::{
-            Power::{
-                ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
+        Win32::{
+            Globalization::GetUserDefaultUILanguage,
+            System::{
+                Power::{
+                    ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
+                },
+                SystemInformation::OSVERSIONINFOW,
+                SystemServices::LANG_THAI,
             },
-            SystemInformation::OSVERSIONINFOW,
         },
     };
+
+    use crate::language::Language;
+
+    /// The one of the display, and not of the region, which many people in Thailand have in English.
+    pub fn language() -> Language {
+        // SAFETY: it takes nothing and gives a number.
+        let id = unsafe { GetUserDefaultUILanguage() };
+        // The lowest ten bits are the language, and the others the country.
+        if u32::from(id) & 0x3FF == LANG_THAI {
+            Language::Thai
+        } else {
+            Language::English
+        }
+    }
 
     pub fn reduces_motion() -> bool {
         let animates = UISettings::new().and_then(|settings| settings.AnimationsEnabled());
@@ -129,6 +164,12 @@ mod native {
 /// Qaraoke has no release for other systems. It builds there, for its tests.
 #[cfg(not(any(target_os = "macos", windows)))]
 mod native {
+    use crate::language::Language;
+
+    pub fn language() -> Language {
+        Language::default()
+    }
+
     pub fn reduces_motion() -> bool {
         false
     }
@@ -162,6 +203,29 @@ mod tests {
             .filter_map(|number| number.parse::<u32>().ok())
             .next();
         assert!(first >= Some(10), "{name}");
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn the_language_is_the_one_of_the_system() {
+        let (program, args): (_, &[&str]) = if cfg!(windows) {
+            (
+                "powershell",
+                &["-NoProfile", "-Command", "(Get-UICulture).Name"],
+            )
+        } else {
+            ("defaults", &["read", "-g", "AppleLanguages"])
+        };
+        let said = std::process::Command::new(program).args(args).output();
+        let said = String::from_utf8_lossy(&said.unwrap().stdout).into_owned();
+        // macOS gives a list, with the first one in front.
+        let mut tags = said.split(|c: char| !c.is_ascii_alphanumeric() && c != '-');
+        let first = tags.find(|tag| !tag.is_empty()).unwrap_or_default();
+        assert_eq!(
+            System::default().language,
+            Language::from_tag(first),
+            "{said}"
+        );
     }
 
     /// Whether the system says that this process keeps the display on.

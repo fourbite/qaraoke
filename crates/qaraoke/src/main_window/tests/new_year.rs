@@ -16,7 +16,7 @@ fn at(time: &str) -> ZonedDateTime {
     format!("{time}[Asia/Bangkok]").parse().unwrap()
 }
 
-fn room_at(time: ZonedDateTime) -> Arc<Mutex<Room>> {
+pub(super) fn room_at(time: ZonedDateTime) -> Arc<Mutex<Room>> {
     Arc::new(Mutex::new(Room {
         time: Some(time),
         ..Room::default()

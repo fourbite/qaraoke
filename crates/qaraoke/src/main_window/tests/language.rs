@@ -1,15 +1,289 @@
 //! The interface in Thai and English.
 
+use gpui::{TextRun, font};
+
 use super::*;
+
+fn room(language: Language) -> Arc<Mutex<Room>> {
+    Arc::new(Mutex::new(Room {
+        language,
+        ..Room::default()
+    }))
+}
+
+impl Party {
+    fn language(&mut self) -> Language {
+        self.cx.read(Language::current)
+    }
+
+    /// As the settings do it, without leaving the screen.
+    fn change_language(&mut self, language: Language) {
+        self.cx.update(|_, cx| language.show(cx));
+        self.cx.run_until_parked();
+    }
+
+    fn stage_title(&mut self) -> Option<String> {
+        let window = self.window.clone();
+        self.cx.read(|cx| {
+            let stage = window.read(cx).stage.as_ref()?;
+            Some(stage.read(cx).title(cx))
+        })
+    }
+}
 
 #[test]
 fn a_change_of_the_language_shows_at_once_during_a_song() {
-    let mut party = Party::new(two_songs());
-    party.sing("Moon");
+    let folder = Folder::new();
+    folder.add_song("รัก", "นักร้อง", 60_000);
+    let mut party = Party::new(folder);
+    party.sing("รัก");
+    party.play(ms(1000));
     party.press("up");
     assert_eq!(party.value().as_deref(), Some("คีย์ +1"));
+    let before = party.position();
     party.select_setting("ไทย");
     party.press("right");
     assert_eq!(party.selected_setting().as_deref(), Some("English"));
+    assert_eq!(party.rows()[0], "* Same as the system (Laptop)");
+    party.press("escape");
+    assert!(party.is_on_stage());
     assert_eq!(party.value().as_deref(), Some("Key +1"));
+
+    // The song goes on, and what is its own stays.
+    party.play(ms(500));
+    assert_eq!(party.position(), before + ms(500));
+    assert_eq!(party.stage_title().as_deref(), Some("รัก"));
+    assert_eq!(party.first_words().as_deref(), Some("la รัก"));
+    party.press(&command("i"));
+    let choices = party.choices().unwrap();
+    assert_eq!(choices[0], "* Automatic");
+    party.change_language(Language::Thai);
+    assert_eq!(party.choices().unwrap()[0], "* อัตโนมัติ");
+}
+
+#[test]
+fn what_was_said_before_the_change_is_in_the_new_language_too() {
+    let mut party = Party::new(two_songs());
+    assert_eq!(party.notice().as_deref(), Some("เพิ่มแล้ว 2 เพลง"));
+    party.change_language(Language::English);
+    assert_eq!(party.notice().as_deref(), Some("Added 2 songs"));
+    assert_eq!(party.foot().said.as_deref(), Some("Added 2 songs"));
+
+    party.sing("Moon");
+    party.lose_speaker();
+    let text = words::trouble(Trouble::OutputLost);
+    assert_eq!(party.stage_trouble(), Some(text.english));
+    party.change_language(Language::Thai);
+    assert_eq!(party.stage_trouble(), Some(text.thai));
+}
+
+#[test]
+fn a_stage_that_waits_for_its_song_follows_the_language() {
+    let mut party = Party::new(four_songs());
+    party.sing("Moon");
+    let window = party.window.clone();
+    party.cx.update(|_, cx| {
+        window.update(cx, |window, cx| {
+            let star = window.host.read(cx).search("Star")[0].path.clone();
+            window.host.update(cx, |host, cx| host.sing(&star, cx));
+            window.leave_stage(cx);
+        });
+        // Its file is read only when the test lets the app work again.
+        let title = |cx: &App| window.read(cx).stage.as_ref().unwrap().read(cx).title(cx);
+        assert_eq!(title(cx), "กำลังเปิด Star");
+        Language::English.show(cx);
+        assert_eq!(title(cx), "Opening Star");
+    });
+}
+
+#[test]
+fn the_first_start_follows_the_system_and_a_choice_wins() {
+    use Language::{English, Thai};
+    for (system, key, chosen) in [(Thai, "right", English), (English, "left", Thai)] {
+        let mut party = Party::start(two_songs(), None, room(system));
+        assert_eq!(party.language(), system);
+        party.select_setting(words::language(system));
+        party.press(key);
+        assert_eq!(party.language(), chosen);
+        // There is no third one.
+        party.press(key);
+        assert_eq!(party.language(), chosen);
+        drop_party(party, |folder| {
+            for system in Language::ALL {
+                let copy = Folder::new();
+                fs::create_dir_all(copy.0.join("data")).unwrap();
+                let library = "data/library.db";
+                fs::copy(folder.0.join(library), copy.0.join(library)).unwrap();
+                let mut party = Party::start(copy, None, room(system));
+                assert_eq!(party.language(), chosen, "on a system in {system:?}");
+            }
+        });
+    }
+}
+
+#[test]
+fn a_language_that_this_version_does_not_have_counts_as_no_choice() {
+    let mut party = Party::start(two_songs(), None, room(Language::Thai));
+    let window = party.window.clone();
+    party.cx.update(|_, cx| {
+        let host = window.read(cx).host.clone();
+        host.update(cx, |host, _| host.set_setting(LANGUAGE, "lo"));
+    });
+    drop_party(party, |folder| {
+        let mut party = Party::start(folder, None, room(Language::Thai));
+        assert_eq!(party.language(), Language::Thai);
+    });
+}
+
+/// How wide a text is, for the size that the text around the lyrics has in the smallest window.
+fn width(party: &mut Party, text: &str, size_of_text: f32) -> f32 {
+    let text_size = theme::text_size(size(px(960.), px(600.))) * size_of_text;
+    let run = TextRun {
+        len: text.len(),
+        font: font(theme::FONT),
+        color: theme::text().into(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let text = text.to_owned().into();
+    let shaped = |window: &mut Window, _: &mut App| {
+        let system = window.text_system();
+        system.shape_line(text, text_size, &[run], None).width()
+    };
+    party.cx.update(shaped) / px(1.)
+}
+
+/// These texts take one line, and end in dots when there is no room.
+#[test]
+fn texts_of_one_line_have_room_in_the_smallest_window() {
+    let mut party = Party::new(two_songs());
+    let window = size(px(960.), px(600.));
+    let text_size = theme::text_size(window) / px(1.);
+    let corner = countdown::corner(window) / px(1.);
+    let row = 960. - 2. * text_size;
+    // The songs have the part of the window that the queue leaves.
+    let skipped = 960. * 0.68 - 2. * text_size;
+    let codes = [
+        "too-large",
+        "music-cut-off",
+        "not-midi",
+        "midi-kind",
+        "no-notes",
+        "no-lyrics",
+        "words-missing",
+        "times-missing",
+        "words-cut-off",
+        "times-cut-off",
+        "not-a-song",
+        "name",
+        "panic",
+        "unreadable",
+    ];
+    let mut tight = Vec::new();
+    for language in Language::ALL {
+        party.change_language(language);
+        party.select_setting(words::language(language));
+        let settings = party.settings().unwrap();
+        let ends = party.cx.read(|cx| settings.read(cx).ends_of_rows(cx));
+        let ends = ends.into_iter().flatten().chain([
+            *words::END_TEST.of(language),
+            *words::ENCODING.of(language),
+            *words::GUIDE.of(language),
+        ]);
+        let mut texts: Vec<(String, f32, f32)> =
+            ends.map(|text| (text.to_owned(), 1., row * 0.25)).collect();
+        // Between the two ends of a row, with a gap on each side.
+        let middle = row * 0.5 - 2. * text_size;
+        for text in [words::SPEAKER_AWAY, words::TRY, words::NO_FILE] {
+            texts.push(((*text.of(language)).to_owned(), 1., middle));
+        }
+        let codes = codes.map(|code| *words::reason(code).of(language));
+        texts.extend(codes.map(|text| (text.to_owned(), 1., skipped * 0.5)));
+        let values = [words::no_guide(), words::guide(false), words::speed(150)];
+        let values = values.map(|text| text.of(language).clone());
+        texts.extend(values.map(|text| (text, 1.5, 960. - 2. * corner)));
+        let search = (*words::SEARCH.of(language)).to_owned();
+        texts.push((search, 1.5, 960. - text_size - corner));
+        for (text, size_of_text, room) in texts {
+            let width = width(&mut party, &text, size_of_text);
+            if width > room {
+                tight.push(format!("{text}: {width} of {room}"));
+            }
+        }
+    }
+    assert_eq!(tight, Vec::<String>::new());
+}
+
+/// Every key of the row at the bottom, whichever of them are there now.
+fn hints_in_sight(party: &mut Party, screen: &mut OffScreenApp) -> usize {
+    // Drawing it says where everything is.
+    picture(party, screen);
+    let keys = [
+        words::ENTER_KEY,
+        words::SPACE_KEY,
+        words::ESCAPE_KEY,
+        words::TAB_KEY,
+        words::ADD_FOLDER_KEY,
+        words::SING_NOW_KEY,
+        words::NEXT_KEY,
+        words::MOVE_KEYS,
+        words::REMOVE_KEY,
+        words::SKIPPED_KEY,
+        words::SONG_SETTINGS_KEY,
+        words::SETTINGS_KEY,
+        words::ARROW_KEYS,
+    ];
+    let mut seen = 0;
+    for key in keys {
+        let name: &'static str = format!("hint {key}").leak();
+        if let Some(hint) = party.cx.debug_bounds(name) {
+            assert!(
+                hint.left() >= px(0.) && hint.right() <= px(960.),
+                "{name}: {hint:?}"
+            );
+            assert!(hint.bottom() <= px(600.), "{name}: {hint:?}");
+            seen += 1;
+        }
+    }
+    seen
+}
+
+#[test]
+fn no_key_at_the_bottom_is_cut_off_in_the_smallest_window() {
+    for language in Language::ALL {
+        let folder = four_songs();
+        fs::write(folder.songs().join("1001.mid"), "").unwrap();
+        let (mut party, mut screen) = drawn_party_in(folder, room(language));
+        party.use_sound_font();
+        party.add_folder();
+        // Enter, a folder, the settings and the skipped files.
+        assert_eq!(hints_in_sight(&mut party, &mut screen), 4);
+        party.end_song_before(&["Star", "Rain"]);
+        assert!(party.sees_break());
+        assert_eq!(hints_in_sight(&mut party, &mut screen), 2);
+        party.press("escape");
+        // The next song, two ways to choose, the queue, and back.
+        assert_eq!(hints_in_sight(&mut party, &mut screen), 5);
+        party.press("tab");
+        assert_eq!(hints_in_sight(&mut party, &mut screen), 6);
+        party.press(&command(","));
+        assert_eq!(hints_in_sight(&mut party, &mut screen), 3);
+    }
+}
+
+#[test]
+fn the_bar_with_the_next_song_follows_the_language() {
+    let mut party = Party::new(four_songs());
+    party.end_song_before(&["Star"]);
+    party.press("escape");
+    for (language, start) in [
+        (Language::Thai, "เริ่มใน "),
+        (Language::English, "Starts in "),
+    ] {
+        party.change_language(language);
+        let (title, text) = party.bar().unwrap();
+        assert_eq!(title, "Star");
+        assert!(text.starts_with(start), "{text}");
+    }
 }
