@@ -259,7 +259,7 @@ the version or the system copies both in one line. Enter on the log or the licen
 the file manager of the system. `ลบบันทึก` or `Delete the log` asks once, and a second Enter deletes the log and the
 problem files.
 
-![The last rows, after the version was copied](images/settings-about.png)
+![The last rows, with the question before the log is deleted](images/settings-about.png)
 
 Enter on `ล้างประวัติ` or `Clear the history` asks once, and a second Enter clears what was sung. A double click does the same as Enter. Another row or
 Esc means no. The favourites stay. On this page Enter and Space act once for each press, however long they are held
@@ -284,9 +284,9 @@ Cmd + R opens it on every screen and closes it again, and so do its row in the s
 Esc goes back to where it was opened. Like the settings, it takes the place of the stage in the first window, and the song goes on.
 
 The top has all that is sent: the address, the subject and the text, with the version, the system and the problem code
-when there is one. Next to it, a QR code opens the same email on a phone. Below are five rows: an email, the form on
-GitHub, copy, the known problems, and where to get help. The app sends nothing itself. The address is always there, for
-a computer without a mail program.
+when there is one. Next to it, a QR code opens the same email on a phone. It is dark on white in every theme, because
+not every phone reads another one. Below are five rows: an email, the form on GitHub, copy, the known problems, and
+where to get help. The app sends nothing itself. The address is always there, for a computer without a mail program.
 
 ![The page for a report](images/report.png)
 
@@ -364,7 +364,7 @@ macOS has these menus, in the language of the app:
 | `หน้าต่าง` `Window` | `ย่อ` `Minimize` Cmd + M, `ปิด` `Close` Cmd + W |
 | `วิธีใช้` `Help` | `ปัญหาที่รู้แล้ว` `Known Problems`, `แจ้งปัญหา…` `Report a Problem…` Cmd + R, `ขอความช่วยเหลือ` `Get Help` |
 
-![The three menus on macOS](images/menus.png)
+![The first three of these menus on macOS](images/menus.png)
 
 ## Words
 

@@ -318,13 +318,14 @@ impl Party {
     ) -> Self {
         // The library works on threads of its own.
         cx.executor().allow_parking();
+        let unfinished = room.lock().unwrap().unfinished.take();
         let start = Start {
             data_folder: folder.0.join("data"),
             sound_font,
             bundled_sound_font: Some(folder.bundled_sound_font()).filter(|file| file.exists()),
             licenses: Some(folder.licenses()),
             logs: Some(folder.logs()),
-            unfinished: room.lock().unwrap().unfinished.take(),
+            unfinished,
             speakers: Arc::new(TestSpeakers(room.clone())),
             system: system(&room),
         };

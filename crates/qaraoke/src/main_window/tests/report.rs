@@ -6,7 +6,7 @@ use crate::{
     report_page::ReportPage,
 };
 
-const LANGUAGE_CODE: Language = Language::Thai;
+const THAI: Language = Language::Thai;
 
 fn crash() -> Report {
     Report {
@@ -74,17 +74,17 @@ impl Party {
 #[test]
 fn each_way_out_has_the_same_report() {
     let mut party = party_after(None);
-    party.copy("");
+    party.copy("before");
     party.open_report();
     assert_eq!(party.opened_link(), None);
     party.press("enter");
-    assert_eq!(party.opened_link(), Some(crash().email(LANGUAGE_CODE)));
+    assert_eq!(party.opened_link(), Some(crash().email(THAI)));
     party.press("down enter");
     assert_eq!(party.opened_link(), Some(crash().form()));
-    assert_eq!(party.copied().as_deref(), Some(""));
+    assert_eq!(party.copied().as_deref(), Some("before"));
 
     party.press("down enter");
-    assert_eq!(party.copied(), Some(crash().text(LANGUAGE_CODE)));
+    assert_eq!(party.copied(), Some(crash().text(THAI)));
     let page = party.report_page().unwrap();
     assert!(party.cx.read(|cx| page.read(cx).has_copied()));
     party.press("down");

@@ -599,12 +599,13 @@ pub fn version(version: &str) -> Text<String> {
     }
 }
 
-/// All that is in a report. The question is for the person, who writes the answer below it.
+/// All that is in a report. The question is for the person, who writes the answer below it. Every letter makes the
+/// squares of the QR code smaller, a Thai one nine times as much.
 pub fn report(version: &str, system: &str, code: Option<&str>) -> Text<String> {
     let about = format!("{APP_NAME} {version}\n{system}");
     let code = |name| code.map_or_else(String::new, |code| format!("\n{name} {code}"));
     Text {
-        thai: format!("เกิดอะไรขึ้น\n\n\n{about}{}", code("รหัสปัญหา")),
+        thai: format!("เกิดอะไรขึ้น\n\n\n{about}{}", code("รหัส")),
         english: format!("What happened?\n\n\n{about}{}", code("Problem code")),
     }
 }

@@ -173,7 +173,8 @@ mod tests {
     fn the_form_has_these_fields() {
         let form = include_str!("../../../.github/ISSUE_TEMPLATE/problem.yml");
         for (name, _) in &parts(&report(Some("QK-7F3A")).form())[1..] {
-            assert!(form.contains(&format!("\n    id: {name}\n")), "{name}");
+            let id = format!("    id: {name}");
+            assert!(form.lines().any(|line| line == id), "{name}");
         }
     }
 
