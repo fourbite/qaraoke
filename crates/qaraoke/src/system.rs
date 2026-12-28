@@ -104,7 +104,6 @@ mod native {
                     ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
                 },
                 SystemInformation::OSVERSIONINFOW,
-                SystemServices::LANG_THAI,
             },
         },
     };
@@ -114,13 +113,7 @@ mod native {
     /// The one of the display, and not of the region, which many people in Thailand have in English.
     pub fn language() -> Language {
         // SAFETY: it takes nothing and gives a number.
-        let id = unsafe { GetUserDefaultUILanguage() };
-        // The lowest ten bits are the language, and the others the country.
-        if u32::from(id) & 0x3FF == LANG_THAI {
-            Language::Thai
-        } else {
-            Language::English
-        }
+        Language::from_windows(unsafe { GetUserDefaultUILanguage() })
     }
 
     pub fn reduces_motion() -> bool {

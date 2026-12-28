@@ -32,6 +32,17 @@ impl Language {
         Self::from_code(&language.to_ascii_lowercase()).unwrap_or_default()
     }
 
+    /// For the number that Windows has for a language and its country, such as 0x041E.
+    pub fn from_windows(id: u16) -> Self {
+        const THAI: u16 = 0x1E;
+        // The country is in the bits above these ten.
+        if id % 0x400 == THAI {
+            Self::Thai
+        } else {
+            Self::English
+        }
+    }
+
     /// For the settings.
     pub fn code(self) -> &'static str {
         match self {
@@ -68,6 +79,15 @@ mod tests {
         // English in Thailand, Tamil with another first letter only, and nothing at all.
         for tag in ["en-TH", "en", "ta-IN", "tha-x", "lo-LA", ""] {
             assert_eq!(Language::from_tag(tag), Language::English, "{tag}");
+        }
+    }
+
+    #[test]
+    fn only_a_windows_in_thai_gets_thai() {
+        assert_eq!(Language::from_windows(0x041E), Language::Thai);
+        // English in the United States and in Singapore, Lao, and nothing at all.
+        for id in [0x0409, 0x4809, 0x0454, 0] {
+            assert_eq!(Language::from_windows(id), Language::English, "{id:#x}");
         }
     }
 
