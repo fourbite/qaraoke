@@ -180,26 +180,49 @@ function Test-Idle {
   Save-Picture idle
 }
 
-# Two pictures of one screen are the same to the point. In Thai and in English, about one point in 20 is not.
-function Compare-Picture($One, $Other) {
-  @(Compare-Object $One $Other -SyncWindow 0).Count / 2 -gt $One.Count / 100
+# Two pictures of one screen have the same points. In another language, about one in 20 is different.
+function Test-SameScreen($One, $Other) {
+  @(Compare-Object $One $Other -SyncWindow 0).Count / 2 -le $One.Count / 100
 }
 
-function Test-Typing {
-  Start-DemoSong
+# Writes the language where the app keeps it, so that no key has to find its row. The app lets nobody else into its
+# library, so it is closed for that.
+function Use-Language($Code) {
+  if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(10000)) { throw 'the app does not close' }
+  $write = @'
+import sqlite3, sys
+library = sqlite3.connect(sys.argv[1])
+with library:
+    library.execute("INSERT OR REPLACE INTO settings (name, value) VALUES ('language', ?)", sys.argv[2:])
+library.close()
+'@
+  $write | python - "$data/library.db" $Code
+  if ($LASTEXITCODE) { throw 'the language is not written' }
+  Start-App
+}
+
+# Only the language is different between the two pictures, so they are the same when the app does not take it.
+function Switch-ToThai {
+  Use-Language en
   Send-Key OemComma -Ctrl
   Save-Picture settings-in-english
   $english = $last
+  Use-Language th
+  Save-Picture first-run-in-thai
   Send-Key OemComma -Ctrl
+  Save-Picture settings-in-thai
+  if (Test-SameScreen $english $last) { throw 'the app is not in Thai' }
+  'yes: the app is in Thai'
+  Send-Key OemComma -Ctrl
+}
+
+function Test-Typing {
+  Switch-ToThai
+  Start-DemoSong
   Save-Picture stage
-  # The language is the last row, and Thai is on the left.
-  Send-Key OemComma -Ctrl
-  Send-Key (@('DownArrow') * 12 + 'LeftArrow')
-  Send-Key OemComma -Ctrl
   Send-Key OemComma -Ctrl
   Save-Picture settings
   $settings = $last
-  if (-not (Compare-Picture $english $settings)) { throw 'the app is not in Thai' }
   Send-Key OemComma -Ctrl
   $text = 'น้ำใจ ที่รัก ก๋วยเตี๋ยว ผู้ปิ่น'
   [Desktop]::UseLayout($app.MainWindowHandle, '0000041E')
@@ -214,8 +237,9 @@ function Test-Typing {
   'yes: every Thai letter is in the search'
   Send-Key OemComma -Ctrl
   Save-Picture settings-with-thai-keys
-  $others = @(Compare-Object $settings $last -SyncWindow 0).Count / 2
-  if ($others -gt $settings.Count / 100) { throw 'Ctrl and the key of the comma do not open the settings in Thai' }
+  if (-not (Test-SameScreen $settings $last)) {
+    throw 'Ctrl and the key of the comma do not open the settings in Thai'
+  }
   'yes: the settings open with the Thai layout too'
   Send-Key OemComma -Ctrl
   # Away with the search, and back to the stage.
