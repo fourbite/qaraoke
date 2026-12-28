@@ -247,9 +247,16 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_slow_speaker_does_not_make_the_picker_late() {
-        let (numbers, _) = measured("echo picker; sleep 1; echo speaker; echo 5");
-        let picker = numbers.picker.unwrap();
-        assert!(picker < Duration::from_secs(1), "{picker:?}");
+        let mut app = Command::new("sh")
+            .args(["-c", "echo picker; sleep 0.5; echo speaker; echo 5"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let one = follow(&mut app, Instant::now()).unwrap();
+        app.wait().unwrap();
+        // Half of it, because a busy computer can be late with the first line.
+        let between = one.speaker.saturating_sub(one.picker);
+        assert!(between >= Duration::from_millis(250), "{between:?}");
     }
 
     #[cfg(unix)]
