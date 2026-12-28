@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use qaraoke_library::{Library, News, OpenError, ReadError, ScanProgress, SongDetails, SongReader};
+use qaraoke_library::{Library, News, Now, OpenError, ReadError, ScanProgress, SongDetails, SongReader};
 
 /// Long enough for a busy computer. Only a broken test waits for all of it.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -51,6 +51,10 @@ impl TestFolder {
         fs::write(path.with_extension("words"), "la la la").unwrap();
         path
     }
+
+    pub fn write_words(&self, name: &str, words: &str) {
+        fs::write(self.songs().join(name).with_extension("words"), words).unwrap();
+    }
 }
 
 impl Drop for TestFolder {
@@ -58,6 +62,12 @@ impl Drop for TestFolder {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
+
+/// The time of the tests, in the middle of the history of a party.
+pub const NOW: Now = Now {
+    seconds: 1000,
+    day: 0,
+};
 
 /// Reads the songs of [`TestFolder`] and remembers which.
 #[derive(Clone, Default)]
@@ -137,7 +147,7 @@ impl SongReader for TestReader {
             false => ReadError::Unreadable("unreadable".to_owned()),
         };
         let text = fs::read_to_string(path).map_err(unreadable)?;
-        fs::read(path.with_extension("words")).map_err(unreadable)?;
+        let words = fs::read(path.with_extension("words")).map_err(unreadable)?;
         assert_ne!(text, "panic", "a mistake in the reader");
         let mut lines = text.lines().map(str::to_owned);
         let title = lines.next().ok_or(ReadError::Broken("empty".to_owned()))?;
@@ -145,6 +155,7 @@ impl SongReader for TestReader {
             title: encoding.map_or(title.clone(), |encoding| format!("{title} ({encoding})")),
             artist: lines.next(),
             code: lines.next(),
+            lyrics: String::from_utf8_lossy(&words).into_owned(),
         })
     }
 }

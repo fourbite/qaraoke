@@ -279,3 +279,41 @@ fn a_data_folder_that_cannot_be_made_is_an_error() {
     let text = error.unwrap().to_string();
     assert!(text.starts_with("the folder of the library cannot be used: "));
 }
+
+/// Version 2 is the one without lyrics.
+#[test]
+fn a_library_from_before_the_lyrics_gets_them_with_one_scan() {
+    let folder = TestFolder::new();
+    for name in ["1", "2"] {
+        folder.write_song(name, &format!("Song {name}"));
+        folder.write_words(name, &format!("Hello\nfrom number {name}"));
+    }
+    let mut library = TestLibrary::with_songs(&folder, &TestReader::default());
+    choose_things(&mut library.library);
+    assert_eq!(library.titles("number 2"), ["Song 2"]);
+    drop(library);
+    let database = folder.data().join(DATABASE);
+    let connection = rusqlite::Connection::open(database).unwrap();
+    let sql = "ALTER TABLE scanned DROP COLUMN lyrics; PRAGMA user_version = 2;";
+    connection.execute_batch(sql).unwrap();
+    drop(connection);
+
+    let reader = TestReader::default();
+    let mut library = TestLibrary::open(&folder, &reader);
+    // The songs can be sung before the scan.
+    assert_eq!(library.titles(""), ["Song 1", "Song 2"]);
+    assert_eq!(library.titles("number"), Vec::<String>::new());
+    let progress = library.scan();
+    assert_eq!((progress.songs, progress.added), (2, 0));
+    assert_eq!(library.titles("number 2"), ["Song 2"]);
+    check_things(&library.library);
+    drop(library);
+
+    let mut library = TestLibrary::open(&folder, &reader);
+    assert_eq!(library.titles("number 2"), ["Song 2"]);
+    let mut reads = reader.take_reads();
+    reads.sort();
+    assert_eq!(reads, ["1", "2"]);
+    library.scan();
+    assert_eq!(reader.take_reads(), Vec::<String>::new());
+}

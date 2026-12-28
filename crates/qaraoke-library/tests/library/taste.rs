@@ -2,12 +2,12 @@
 
 use std::{fs, path::Path};
 
-use crate::common::{TestFolder, TestLibrary, TestReader};
-use qaraoke_library::{Library, SongList};
+use crate::common::{NOW, TestFolder, TestLibrary, TestReader};
+use qaraoke_library::{Library, Now, SongList};
 
 impl TestLibrary {
     fn listed(&self, list: SongList) -> Vec<String> {
-        let songs = self.library.search_in(list, "");
+        let songs = self.library.search_in(list, "", NOW);
         songs.iter().map(|song| song.title.clone()).collect()
     }
 }
@@ -160,4 +160,50 @@ fn a_library_from_before_the_favourites_keeps_everything() {
     have_a_party(&folder, &mut library.library);
     drop(library);
     check_party(&TestLibrary::open(&folder, &TestReader::default()));
+}
+
+const DAY: i64 = 24 * 60 * 60;
+
+#[test]
+fn a_song_that_was_not_sung_for_30_days_is_in_a_list_of_its_own() {
+    let folder = three_songs();
+    let mut library = TestLibrary::with_songs(&folder, &TestReader::default());
+    have_a_party(&folder, &mut library.library);
+    let listed = |library: &TestLibrary, list, seconds| {
+        let now = Now { seconds, day: 7 };
+        let songs = library.library.search_in(list, "", now);
+        songs.iter().map(|s| s.title.clone()).collect::<Vec<_>>()
+    };
+    let check = |library: &TestLibrary| {
+        let nothing = Vec::<String>::new();
+        assert_eq!(listed(library, SongList::Never, 400), ["B"]);
+        assert_eq!(listed(library, SongList::LongAgo, 400), nothing);
+        // A was sung at 100 and at 200, and only the last time counts.
+        assert_eq!(
+            listed(library, SongList::LongAgo, 200 + 30 * DAY - 1),
+            nothing
+        );
+        assert_eq!(listed(library, SongList::LongAgo, 200 + 30 * DAY), ["A"]);
+        let mut both = listed(library, SongList::LongAgo, 300 + 30 * DAY);
+        both.sort();
+        assert_eq!(both, ["A", "C"]);
+    };
+    check(&library);
+    drop(library);
+    let mut library = TestLibrary::open(&folder, &TestReader::default());
+    check(&library);
+    library.library.clear_history();
+    assert_eq!(listed(&library, SongList::Never, 400).len(), 3);
+}
+
+#[test]
+fn a_song_that_is_away_is_never_suggested() {
+    let folder = three_songs();
+    let mut library = TestLibrary::with_songs(&folder, &TestReader::default());
+    assert!(library.library.suggestion(0, NOW).is_some());
+    let away = folder.path().join("away");
+    fs::rename(folder.songs(), &away).unwrap();
+    library.scan();
+    assert_eq!(library.listed(SongList::Never).len(), 3);
+    assert_eq!(library.library.suggestion(0, NOW), None);
 }
