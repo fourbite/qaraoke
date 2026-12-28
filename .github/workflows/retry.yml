@@ -1,0 +1,36 @@
+name: Retry
+
+# GitHub gives up on a macOS job when no machine is free for 15 minutes. The run is red then, although nothing
+# is wrong with the change. This starts such a job again. It only reads how a run ended, and never runs the
+# code of a pull request.
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  no-machine:
+    name: Start a job again that got no machine
+    # A run that somebody cancelled, or that a newer push replaced, ends as cancelled and stays that way.
+    if: ${{ github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 8 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      # A job without a machine is cancelled and has no runner. When any job is red for another reason,
+      # somebody has to look at it first.
+      - run: |
+          only_machines=$(gh api "$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '
+            [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")]
+            | length > 0 and all(.conclusion == "cancelled" and .runner_id == 0)')
+          echo "Only jobs without a machine: $only_machines"
+          if [ "$only_machines" = true ]; then
+            gh api --method POST "$RUN/rerun-failed-jobs"
+          fi

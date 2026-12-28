@@ -31,6 +31,6 @@ change makes a document wrong, fix the document in the same pull request.
 - A change you can see comes with a screenshot. A change you can hear comes with a rendered-audio
   test, or a note of what was listened to.
 - CI runs on GitHub-hosted runners only. This is a public repository: never add a self-hosted runner.
-- When GitHub has no macOS runner and cancels that job, a maintainer may run the same clippy, test and
-  build commands on a Mac, on the pull request merged with main, and post the result there. The other
-  jobs still have to pass. Never skip the macOS check.
+- When GitHub has no macOS runner and cancels that job, it starts again by itself, up to seven times. A
+  maintainer who cannot wait may run the same clippy, test and build commands on a Mac, on the pull request
+  merged with main, and post the result there. The other jobs still have to pass. Never skip the macOS check.
