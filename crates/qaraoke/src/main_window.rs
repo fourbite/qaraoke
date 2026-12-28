@@ -110,7 +110,6 @@ actions!(
         Forward,
         Slower,
         Faster,
-        ToggleGuide,
         OpenSongPage,
         LeaveSongPage,
         SelectPreviousChoice,
@@ -167,12 +166,10 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("right", Forward, Some(STAGE)),
         KeyBinding::new("shift-left", Slower, Some(STAGE)),
         KeyBinding::new("shift-right", Faster, Some(STAGE)),
-        KeyBinding::new("tab", ToggleGuide, Some(STAGE)),
         KeyBinding::new(command!("i"), OpenSongPage, Some(STAGE)),
         KeyBinding::new("up", SelectPreviousChoice, Some(SONG)),
         KeyBinding::new("down", SelectNextChoice, Some(SONG)),
         KeyBinding::new("enter", UseChoice, Some(SONG)),
-        KeyBinding::new("tab", ToggleGuide, Some(SONG)),
         KeyBinding::new("escape", LeaveSongPage, Some(SONG)),
         KeyBinding::new(command!("i"), LeaveSongPage, Some(SONG)),
         KeyBinding::new("up", SelectPreviousChoice, Some(SETTINGS)),
@@ -857,7 +854,7 @@ impl MainWindow {
         let screen = on_seen::<UseChoice>(screen, cx, |this, cx| {
             on_open(&this.song_page, SongPage::choose, cx)
         });
-        let screen = on_seen::<ToggleGuide>(screen, cx, Self::toggle_guide);
+        let screen = on_press(screen, cx, is_tab, Self::toggle_guide);
         let screen = on_space(screen, cx, Self::toggle_pause);
         on_seen::<LeaveSongPage>(screen, cx, |this, cx| this.show(Screen::Stage, cx))
     }
@@ -928,7 +925,7 @@ impl MainWindow {
         let screen = on_seen::<Forward>(screen, cx, |this, cx| this.go(Player::go_forward, cx));
         let screen = on_seen::<Slower>(screen, cx, |this, cx| this.change_speed(-SPEED_STEP, cx));
         let screen = on_seen::<Faster>(screen, cx, |this, cx| this.change_speed(SPEED_STEP, cx));
-        let screen = on_seen::<ToggleGuide>(screen, cx, Self::toggle_guide);
+        let screen = on_press(screen, cx, is_tab, Self::toggle_guide);
         let screen = on_press(screen, cx, is_favourite_key, Self::toggle_favourite);
         on_seen::<OpenSongPage>(screen, cx, Self::open_song_page)
     }
@@ -1002,6 +999,10 @@ fn is_space(key: &Keystroke, _: &App) -> bool {
 
 fn is_enter(key: &Keystroke, _: &App) -> bool {
     key.key == "enter" && !key.modifiers.modified()
+}
+
+fn is_tab(key: &Keystroke, _: &App) -> bool {
+    key.key == "tab" && !key.modifiers.modified()
 }
 
 fn is_favourite_key(key: &Keystroke, cx: &App) -> bool {

@@ -245,7 +245,7 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Enter | Add to the queue, or sing now when nobody sings or waits. In the queue: sing now. Without any songs: sing the demo song | Start or go on |
 | Cmd + Enter | Sing now | |
 | Space | A space in the search | Pause, go on, once however long it is held down |
-| Tab | Between songs and queue | Guide melody on, off, also on the page of the song |
+| Tab | Between songs and queue | Guide melody on, off, once however long it is held down, also on the page of the song |
 | Cmd + I | | Page of the song, and back |
 | Cmd + Right | Next song, or the first of the queue when nobody sings | Next song |
 | Cmd + Up, Down | In the queue: move the song | |
