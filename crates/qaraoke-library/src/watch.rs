@@ -20,6 +20,10 @@ use crate::scan::list;
 /// A file that did not change for this long is not being copied any more.
 const SETTLED: Duration = Duration::from_secs(2);
 
+/// The size and time of a file that was there before are read this often. They take several times as long as
+/// the names, and songs come and go more often than they change.
+const CHANGES: Duration = Duration::from_secs(60);
+
 /// Hears what a look found, on another thread.
 type Tell = Arc<dyn Fn(Looked) + Send + Sync>;
 
@@ -128,6 +132,8 @@ struct Watch {
     /// `None` until it could be listed once.
     picture: Option<Picture>,
     rests_until: Option<Instant>,
+    /// When the sizes and times of all files are read again.
+    changes_at: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -153,6 +159,7 @@ impl Watch {
             folder,
             picture: None,
             rests_until: None,
+            changes_at: None,
         }
     }
 
@@ -179,7 +186,20 @@ impl Watch {
     /// Gives whether something is not as it was the last time.
     fn list(&mut self, look: &Look) -> bool {
         let start = Instant::now();
-        let (files, unlisted) = files_in(&self.folder, &look.folders);
+        let reads_all = look.ends_rest || self.changes_at.is_none_or(|at| look.now >= at);
+        if reads_all {
+            self.changes_at = Some(look.now + CHANGES);
+        }
+        let known = self.picture.as_ref().map(|picture| &picture.files);
+        let is_settled = |path: &PathBuf| {
+            let seen = known.and_then(|files| files.get(path));
+            seen.is_some_and(|seen| !seen.is_unsettled)
+        };
+        let read = |entry: &DirEntry| {
+            let must_read = reads_all || !is_settled(&entry.path());
+            must_read.then(|| stamp(entry))
+        };
+        let (files, unlisted) = files_in(&self.folder, &look.folders, read);
         let took = start.elapsed();
         self.rests_until = Some(look.now + rest(took));
         if let Some(picture) = &mut self.picture {
@@ -190,8 +210,8 @@ impl Watch {
         if unlisted.contains(&self.folder) {
             return false;
         }
-        let seen = |stamp| Seen {
-            stamp,
+        let seen = |stamp: Option<Stamp>| Seen {
+            stamp: stamp.flatten(),
             since: look.now,
             is_unsettled: false,
         };
@@ -206,10 +226,10 @@ impl Watch {
 }
 
 impl Picture {
-    /// Takes in what a look found that began at this time. Gives whether a scan would find something.
+    /// Takes in what a look found that began at this time. A file without a stamp is as it was. Gives whether a scan would find something.
     fn change(
         &mut self,
-        files: HashMap<PathBuf, Stamp>,
+        files: HashMap<PathBuf, Option<Stamp>>,
         unlisted: HashSet<PathBuf>,
         now: Instant,
         took: Duration,
@@ -217,9 +237,10 @@ impl Picture {
         let mut needs_scan = unlisted != self.unlisted;
         let mut before = std::mem::take(&mut self.files);
         for (path, stamp) in files {
-            let same = before.remove(&path).filter(|seen| seen.stamp == stamp);
+            let same = before.remove(&path);
+            let same = same.filter(|seen| stamp.is_none_or(|stamp| seen.stamp == stamp));
             let mut seen = same.unwrap_or(Seen {
-                stamp,
+                stamp: stamp.flatten(),
                 // It was seen between the start and the end of the look.
                 since: now + took,
                 is_unsettled: true,
@@ -250,16 +271,20 @@ fn rest(took: Duration) -> Duration {
 
 /// Every file in a folder and the folders in it, without the other folders of the library, and the
 /// folders that could not be listed.
-fn files_in(folder: &Path, others: &[PathBuf]) -> (HashMap<PathBuf, Stamp>, HashSet<PathBuf>) {
+fn files_in<T>(
+    folder: &Path,
+    others: &[PathBuf],
+    read: impl Fn(&DirEntry) -> T,
+) -> (HashMap<PathBuf, T>, HashSet<PathBuf>) {
     let mut files = HashMap::new();
     let mut unlisted = HashSet::new();
     let mut folders = vec![folder.to_owned()];
     while let Some(folder) = folders.pop() {
-        match list(&folder, stamp) {
+        match list(&folder, &read) {
             Ok(entries) => {
-                for (path, is_folder, stamp) in entries {
+                for (path, is_folder, more) in entries {
                     if !is_folder {
-                        files.insert(path, stamp);
+                        files.insert(path, more);
                     } else if !others.contains(&path) {
                         folders.push(path);
                     }
@@ -336,7 +361,7 @@ mod tests {
         let second = Duration::from_secs(1);
         let mut picture = Picture::default();
         let mut see = |size, at, took| {
-            let files = HashMap::from([(PathBuf::from("1"), Some((size, None)))]);
+            let files = HashMap::from([(PathBuf::from("1"), Some(Some((size, None))))]);
             picture.change(files, HashSet::new(), start + at, took)
         };
         // The first look was slow, so it may have seen the file only at its end.

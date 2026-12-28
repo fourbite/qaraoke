@@ -33,8 +33,17 @@ impl Party {
 
     /// The next look, and the scan it asks for if there is one.
     fn look(&mut self) {
+        self.look_at(false);
+    }
+
+    /// The next one is by somebody who comes back to the window.
+    fn look_everywhere(&mut self) {
+        self.look_at(true);
+    }
+
+    fn look_at(&mut self, everywhere: bool) {
         self.now += PAUSE;
-        self.library.library.look(self.now, false);
+        self.library.library.look(self.now, everywhere);
         self.library.library.wait_for_looks();
     }
 
@@ -60,6 +69,22 @@ fn a_new_song_is_found_within_ten_seconds_and_a_removed_one_is_gone() {
     fs::remove_file(new).unwrap();
     party.look();
     assert_eq!(party.titles(), ["One"]);
+}
+
+#[test]
+fn a_song_that_changes_is_read_again_after_a_minute() {
+    let folder = TestFolder::new();
+    let song = folder.write_song("1", "One");
+    let mut party = Party::new(&folder);
+    fs::write(song, "Another").unwrap();
+    // It is looked at once a minute, and then until it is settled.
+    let start = party.now;
+    while party.titles() != ["Another"] {
+        party.look();
+        assert!(party.now - start <= Duration::from_secs(66));
+    }
+    assert!(party.now - start >= Duration::from_secs(50));
+    assert_eq!(party.reader.take_reads(), ["1"]);
 }
 
 #[test]
@@ -98,7 +123,7 @@ fn a_file_that_is_still_being_copied_is_not_read() {
         fs::write(&known, format!("panic{text}")).unwrap();
         // Something else that is ready starts a scan, which has to leave the two alone.
         fs::write(folder.songs().join(format!("{text}.txt")), "").unwrap();
-        party.look();
+        party.look_everywhere();
         party.library.scan();
         assert_eq!(party.titles(), ["One"]);
         assert_eq!(party.library.skipped(), []);
@@ -107,7 +132,7 @@ fn a_file_that_is_still_being_copied_is_not_read() {
     // Not as long as the text before, because the clock of a drive can be slower than this test.
     fs::write(&known, "Another one").unwrap();
     folder.write_song("2", "Two");
-    party.look();
+    party.look_everywhere();
     assert!(party.reader.take_reads().is_empty());
     party.look();
     assert_eq!(party.titles(), ["Another one", "Two"]);
@@ -120,7 +145,7 @@ fn a_song_waits_for_its_second_file() {
     let song = folder.write_song("1", "One");
     let mut party = Party::new(&folder);
     fs::write(song.with_extension("words"), "la la").unwrap();
-    party.look();
+    party.look_everywhere();
     party.library.scan();
     assert!(party.reader.take_reads().is_empty());
     party.look();
@@ -134,7 +159,7 @@ fn a_file_that_the_first_scan_caught_half_copied_is_read_again() {
     let mut party = Party::new(&folder);
     assert_eq!(party.library.skipped().len(), 1);
     fs::write(song, "One").unwrap();
-    party.look();
+    party.look_everywhere();
     party.look();
     assert_eq!(party.titles(), ["One"]);
     assert_eq!(party.library.skipped(), []);

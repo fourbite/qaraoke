@@ -164,9 +164,9 @@ impl Library {
 
     /// Looks whether songs came, changed or went, and takes them in without a word. Call it every few
     /// seconds: a new song is there after the second look that finds its files as they were, when at
-    /// least 2 seconds lie between the two.
+    /// least 2 seconds lie between the two. One that changes is seen within a minute.
     ///
-    /// A folder on a slow drive is left out for a while after each look, but not when it is `everywhere`.
+    /// A look that goes `everywhere` sees changes at once, and does not leave out the folders on slow drives.
     /// That is for somebody who comes back to the app.
     pub fn look(&self, now: Instant, everywhere: bool) {
         let ends_rest = everywhere;

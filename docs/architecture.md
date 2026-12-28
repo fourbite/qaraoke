@@ -226,9 +226,10 @@ titles that start with the text, then the rest by title.
 
 The app calls `Library::look` every 3 seconds. The timer is in the app, because its tests have a fake clock there.
 
-- **A look lists names, sizes and change times** and opens no file. We do not ask the system to tell about
-  changes: each has its own way, not every drive can do it, and the package for it has a license that is not
-  in `deny.toml`.
+- **A look lists the names** and opens no file. It reads size and change time only of files that are new or
+  still change, and of all files once a minute, because that takes several times as long. We do not ask the
+  system to tell about changes: each has its own way, not every drive can do it, and the package for it has
+  a license that is not in `deny.toml`.
 - **It only asks for a scan**, the same as at the start, but one that says nothing. Something that is gone, or a
   folder that can or cannot be listed again, asks at once. A new or changed file asks when two looks at
   least 2 seconds apart found it the same.
@@ -238,7 +239,7 @@ The app calls `Library::look` every 3 seconds. The timer is in the app, because 
 - **Each folder has a thread that looks**, with one look at a time, because a network drive can hold it for
   minutes.
 - **A slow drive rests** for four times as long as the last look at it took, unless a file in it still changes.
-  When the window comes to the front, the look goes everywhere.
+  When the window comes to the front, the look goes there too and reads every size.
 
 ## Demo song
 
