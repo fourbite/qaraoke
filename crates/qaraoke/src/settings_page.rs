@@ -34,6 +34,9 @@ use crate::{
 pub const COUNTDOWN: &str = "countdown";
 pub const OFF: &str = "off";
 
+/// The setting that says whether the idle screen lets people guess a song, with the same values.
+pub const GUESS: &str = "guess";
+
 /// The setting that says whether the app updates itself, with the same values.
 pub const UPDATES: &str = "updates";
 
@@ -108,6 +111,7 @@ enum Choice {
     Background,
     Countdown,
     TryCountdown,
+    Guess,
     ClearHistory,
     Language,
     Updates,
@@ -250,6 +254,7 @@ impl SettingsPage {
             Choice::Background,
             Choice::Countdown,
             Choice::TryCountdown,
+            Choice::Guess,
             Choice::ClearHistory,
             Choice::Language,
             Choice::Updates,
@@ -308,7 +313,7 @@ impl SettingsPage {
             Some(Choice::LyricDelay) => self.player.update(cx, Player::toggle_test),
             Some(Choice::SoundFont) => self.ask_for_sound_font(cx),
             Some(Choice::Background) => self.ask_for_picture(cx),
-            Some(Choice::Countdown) => self.toggle_countdown(cx),
+            Some(Choice::Countdown | Choice::Guess) => self.toggle(choice.as_ref(), cx),
             Some(Choice::Updates) => self.toggle_updates(cx),
             Some(Choice::TryCountdown) => self.countdown.update(cx, Countdown::toggle_try),
             Some(Choice::ClearHistory) if was_asked => {
@@ -413,6 +418,16 @@ impl SettingsPage {
         .detach();
     }
 
+    /// Turns the countdown on or off, or the song to guess.
+    fn toggle(&mut self, choice: Option<&Choice>, cx: &mut Context<Self>) {
+        if choice == Some(&Choice::Guess) {
+            let is_on = !self.host.read(cx).lets_guess();
+            self.keep_switch(GUESS, is_on, cx);
+        } else {
+            self.toggle_countdown(cx);
+        }
+    }
+
     fn toggle_countdown(&mut self, cx: &mut Context<Self>) {
         let is_on = !self.countdown.read(cx).is_on();
         self.countdown
@@ -506,14 +521,7 @@ impl SettingsPage {
                 self.background_text(cx).get(cx).to_owned(),
                 words::CHOOSE_FILE.get(cx),
             ),
-            Choice::Countdown => {
-                let is_on = self.countdown.read(cx).is_on();
-                line(
-                    words::COUNTDOWN,
-                    words::on_or_off(is_on).get(cx).to_owned(),
-                    "",
-                )
-            }
+            Choice::Countdown | Choice::Guess => self.describe_switch(choice, cx),
             Choice::Updates => {
                 let is_on = self.about.updater.read(cx).is_on();
                 let text = if is_on {
@@ -539,6 +547,14 @@ impl SettingsPage {
                 Line::new(words::LANGUAGE, language, words::ARROW_KEYS)
             }
         }
+    }
+
+    fn describe_switch(&self, choice: &Choice, cx: &App) -> Line {
+        let (heading, is_on) = match choice {
+            Choice::Guess => (words::GUESS, self.host.read(cx).lets_guess()),
+            _ => (words::COUNTDOWN, self.countdown.read(cx).is_on()),
+        };
+        Line::new(heading.get(cx), words::on_or_off(is_on).get(cx), "")
     }
 
     fn background_text(&self, cx: &App) -> Text {

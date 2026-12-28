@@ -95,6 +95,9 @@ const SUMMARY: &str = "Summary";
 /// How long nobody touches the app before the idle screen comes.
 const IDLE_AFTER: Duration = Duration::from_secs(60);
 
+/// How long nobody touches the app before the song to guess goes, and everything stands still.
+const REST_AFTER: Duration = Duration::from_secs(15 * 60);
+
 /// Percent for one press of the keys for the speed.
 const SPEED_STEP: i8 = 5;
 
@@ -516,7 +519,9 @@ impl MainWindow {
         let is_singing = player.is_playing() && player.trouble().is_none();
         let between_songs = self.between_songs.as_ref();
         let counts_down = between_songs.is_some_and(|it| !it.read(cx).is_waiting());
-        let is_watched = self.countdown.read(cx).is_shown() || is_singing || counts_down;
+        let is_guessing = self.idle.as_ref().is_some_and(|it| it.read(cx).is_played());
+        let is_watched =
+            self.countdown.read(cx).is_shown() || is_singing || counts_down || is_guessing;
         if !is_watched {
             self.display = None;
         } else if self.display.is_none() {
@@ -768,6 +773,7 @@ impl MainWindow {
         if let Some(idle) = self.idle.take() {
             // The clock may stay on another display, where Enter is not for this song any more.
             self.offered = idle.update(cx, Idle::end_offers);
+            self.keep_display_on(cx);
             cx.notify();
         }
     }
@@ -789,10 +795,21 @@ impl MainWindow {
                 loop {
                     cx.background_executor().timer(IDLE_AFTER).await;
                     if !matches!(this.update(cx, Self::show_idle), Ok(false)) {
-                        return;
+                        break;
                     }
                 }
+                let rest = cx.background_executor().timer(REST_AFTER - IDLE_AFTER);
+                rest.await;
+                let _ = this.update(cx, Self::rest);
             }));
+        }
+    }
+
+    /// Without the song to guess, the clock moves all night.
+    fn rest(&mut self, cx: &mut Context<Self>) {
+        if self.host.read(cx).lets_guess() {
+            on_open(&self.idle, Idle::rest, cx);
+            self.keep_display_on(cx);
         }
     }
 
@@ -810,6 +827,7 @@ impl MainWindow {
             let host = self.host.clone();
             idle.update(cx, |idle, cx| idle.begin_offers(host, cx));
             self.idle = Some(idle);
+            self.keep_display_on(cx);
             cx.notify();
         }
         is_free

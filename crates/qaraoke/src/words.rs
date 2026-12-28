@@ -197,6 +197,7 @@ pub const BACKGROUND: Text = text("ภาพพื้นหลัง", "Backgrou
 pub const YOUR_PICTURE: Text = text("ภาพของคุณ", "Your own picture");
 pub const COUNTDOWN: Text = text("นับถอยหลังปีใหม่", "New year countdown");
 pub const TRY: Text = text("ลองดูการนับถอยหลัง", "Try the countdown");
+pub const GUESS: Text = text("ทายเพลงบนหน้านาฬิกา", "Guess the song");
 pub const HISTORY: Text = text("ประวัติการร้อง", "What was sung");
 pub const CLEAR_HISTORY: Text = text("ล้างประวัติ", "Clear the history");
 pub const CLEAR_HISTORY_QUESTION: Text = text(
@@ -271,7 +272,13 @@ pub const INVITATION: Text = text(
     "Type the name of a song to start singing",
 );
 
-/// Below that, for a song that can be sung at once.
+/// Below that, under a line of a song that people can guess.
+pub const WHICH_SONG: Text = text(
+    "เพลงอะไรเอ่ย กด Enter เพื่อร้อง",
+    "Which song is this? Enter to sing it",
+);
+
+/// In the same place, for a song that can be sung at once.
 pub fn offer(title: &str) -> Text<String> {
     Text {
         thai: format!("กด Enter เพื่อร้อง {title}"),
@@ -945,6 +952,7 @@ mod tests {
             DELETE_LOG_QUESTION.into(),
             YOU_SEND.into(),
             INVITATION.into(),
+            WHICH_SONG.into(),
             offer("Moon"),
             LOOK_BACK.into(),
             SUMMARY.into(),

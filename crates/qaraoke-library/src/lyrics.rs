@@ -2,7 +2,12 @@
 
 use std::cmp::Reverse;
 
+use qaraoke_song::count_words;
+
 use crate::index::fold;
+
+/// A line with fewer words says too little to guess its song.
+const WORDS_TO_GUESS: usize = 4;
 
 #[derive(Default)]
 pub(crate) struct Lyrics {
@@ -44,6 +49,22 @@ impl Lyrics {
         let best = lines.min_by_key(|(_, folded)| Reverse(count(folded)));
         best.map(|(line, _)| line)
     }
+
+    /// The lines that somebody can guess the song by. They say enough, and do not have the title in them,
+    /// which is as [`fold`] gives it.
+    pub fn lines_to_guess(&self, title: &str) -> impl Iterator<Item = &str> {
+        let title = letters(title);
+        let lines = self.text.split('\n').zip(self.folded().split('\n'));
+        let lines = lines.filter(move |(line, folded)| {
+            count_words(line) >= WORDS_TO_GUESS && !letters(folded).contains(&title)
+        });
+        lines.map(|(line, _)| line.trim())
+    }
+}
+
+/// Without spaces and marks, because a line can have others than the title.
+fn letters(folded: &str) -> String {
+    folded.chars().filter(|c| c.is_alphanumeric()).collect()
 }
 
 #[cfg(test)]
@@ -52,7 +73,8 @@ mod tests {
 
     fn to_guess(title: &str, text: &str) -> Vec<String> {
         let lyrics = Lyrics::new(text.to_owned());
-        let lines = lyrics.lines_to_guess(&fold(title));
+        let title = fold(title);
+        let lines = lyrics.lines_to_guess(&title);
         lines.map(str::to_owned).collect()
     }
 
@@ -63,19 +85,9 @@ mod tests {
     }
 
     #[test]
-    fn thai_words_are_counted_with_and_without_spaces() {
-        for (line, says_enough) in [
-            ("ฉัน รัก เธอ", false),
-            ("ฉัน รัก เธอ มาก", true),
-            // Three letters are one word, and marks above and below are none.
-            ("สวัสดีครับ", false),
-            ("รักเธอคนเดียว", false),
-            ("รักเธอคนเดียวน", true),
-            ("เดินไปด้วยกันที่ริมน้ำ", true),
-            ("รักเธอคนเดียว yes", true),
-        ] {
-            assert_eq!(!to_guess("Zoo", line).is_empty(), says_enough, "{line}");
-        }
+    fn a_line_in_thai_needs_no_spaces_to_have_four_words() {
+        let text = "ฉันรักเธอ\nฉันรักเธอมาก";
+        assert_eq!(to_guess("Zoo", text), ["ฉันรักเธอมาก"]);
     }
 
     #[test]

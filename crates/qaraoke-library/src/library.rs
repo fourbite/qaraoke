@@ -166,6 +166,12 @@ impl Library {
         self.index.suggestion(&self.taste, number, now)
     }
 
+    /// A song with one of its lines, for people to guess which song it is. It comes from the same songs as
+    /// [`Library::suggestion`], or from all when there are none, and never has the title in its line.
+    pub fn puzzle(&self, number: usize, now: Now) -> Option<(Arc<Song>, &str)> {
+        self.index.puzzle(&self.taste, number, now)
+    }
+
     pub fn song(&self, path: &Path) -> Option<&Arc<Song>> {
         self.index.song(path)
     }

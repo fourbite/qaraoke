@@ -55,6 +55,10 @@ impl Entry {
             .any(|text| text.contains(word))
     }
 
+    fn lines_to_guess(&self) -> impl Iterator<Item = &str> {
+        self.lyrics.lines_to_guess(&self.title)
+    }
+
     /// The words that only the lyrics can have.
     fn missing<'a>(&self, words: &[&'a str]) -> Vec<&'a str> {
         let words = words.iter().copied();
@@ -178,19 +182,37 @@ impl Index {
 
     /// In turns from the songs that were never sung and those that were not sung for long.
     pub fn suggestion(&self, taste: &Taste, number: usize, now: Now) -> Option<Arc<Song>> {
-        let [never, long_ago] = [SongList::Never, SongList::LongAgo].map(|list| {
-            let mut songs = self.listed(list, taste, now);
-            songs.retain(|entry| entry.song.is_available);
-            songs
-        });
-        let (songs, number) = match (never.is_empty(), long_ago.is_empty()) {
-            (false, false) if number.is_multiple_of(2) => (never, number / 2),
-            (false, false) => (long_ago, number / 2),
-            (true, _) => (long_ago, number),
-            (_, true) => (never, number),
-        };
+        let lists = [SongList::Never, SongList::LongAgo];
+        let lists = lists.map(|list| self.available(list, taste, now));
+        let (songs, number) = in_turns(lists, number);
         let place = number.checked_rem(songs.len())?;
         Some(songs[place].song.clone())
+    }
+
+    /// A song with one of its lines that somebody can guess it by, in the same turns. When every song was sung
+    /// lately, it is one of all of them. A song that comes again has its next line.
+    pub fn puzzle(&self, taste: &Taste, number: usize, now: Now) -> Option<(Arc<Song>, &str)> {
+        let to_guess = |list| {
+            let mut songs = self.available(list, taste, now);
+            songs.retain(|entry| entry.lines_to_guess().next().is_some());
+            songs
+        };
+        let mut lists = [SongList::Never, SongList::LongAgo].map(to_guess);
+        if lists.iter().all(Vec::is_empty) {
+            lists[0] = to_guess(SongList::All);
+        }
+        let (songs, number) = in_turns(lists, number);
+        let entry = songs[number.checked_rem(songs.len())?];
+        let lines: Vec<_> = entry.lines_to_guess().collect();
+        let line = lines[number / songs.len() % lines.len()];
+        Some((entry.song.clone(), line))
+    }
+
+    /// The songs of a list that can be sung now.
+    fn available(&self, list: SongList, taste: &Taste, now: Now) -> Vec<&Entry> {
+        let mut songs = self.listed(list, taste, now);
+        songs.retain(|entry| entry.song.is_available);
+        songs
     }
 
     fn listed(&self, list: SongList, taste: &Taste, now: Now) -> Vec<&Entry> {
@@ -209,6 +231,16 @@ impl Index {
             SongList::Never => mixed(now, by_title, |path| taste.was_never_sung(path)),
             SongList::LongAgo => mixed(now, by_title, |path| taste.was_sung_long_ago(path, now)),
         }
+    }
+}
+
+/// The list whose turn it is, and which of its turns this is. An empty list has none.
+fn in_turns<T>([first, second]: [Vec<T>; 2], number: usize) -> (Vec<T>, usize) {
+    match (first.is_empty(), second.is_empty()) {
+        (false, false) if number.is_multiple_of(2) => (first, number / 2),
+        (false, false) => (second, number / 2),
+        (true, _) => (second, number),
+        (_, true) => (first, number),
     }
 }
 

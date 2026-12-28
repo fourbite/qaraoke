@@ -21,6 +21,7 @@ use crate::{
     demo,
     player::{Player, PlayerEvent, SongOn, Trouble},
     reader::{self, Melody, Reader},
+    settings_page::{GUESS, OFF},
 };
 
 /// The shortest time between two looks at what a scan found. Thousands of songs come one by one, and
@@ -234,6 +235,11 @@ impl Host {
             .suggestion(self.minute() as usize, self.now())
     }
 
+    /// A song to guess, with one of its lines. It is another one in each minute of the clock too.
+    pub fn puzzle(&self) -> Option<(Arc<Song>, &str)> {
+        self.library()?.puzzle(self.minute() as usize, self.now())
+    }
+
     /// The minutes since 1970.
     pub fn minute(&self) -> i64 {
         self.now().seconds / 60
@@ -307,6 +313,11 @@ impl Host {
 
     pub fn setting(&self, name: &str) -> Option<&str> {
         self.library()?.setting(name)
+    }
+
+    /// Whether the idle screen has a song to guess, which is so until somebody turns it off.
+    pub fn lets_guess(&self) -> bool {
+        self.setting(GUESS) != Some(OFF)
     }
 
     pub fn set_setting(&mut self, name: &str, value: &str) {

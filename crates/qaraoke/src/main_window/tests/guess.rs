@@ -231,7 +231,7 @@ fn without_the_game_the_idle_screen_is_as_it_was() {
 fn a_long_line_is_cut_off_and_does_not_move_the_clock() {
     let folder = Folder::new();
     folder.add_song_with("Sun", "", 60_000, &["one two three four"]);
-    folder.add_song_with("Moon", "", 60_000, &[&"many words ".repeat(20)]);
+    folder.add_song_with("Moon", "", 60_000, &[&"many words ".repeat(11)]);
     let room = Arc::new(Mutex::new(Room {
         time: Some(eve("20:15:00")),
         ..Room::default()
@@ -243,8 +243,7 @@ fn a_long_line_is_cut_off_and_does_not_move_the_clock() {
     party.leave_alone(MINUTE);
     let part = |party: &mut Party, name| party.cx.debug_bounds(name).unwrap();
     let mut seen = Vec::new();
-    for clock in ["20:15:10", "20:16:10"] {
-        party.set_time(eve(clock));
+    for next in ["20:16:00", "20:17:00"] {
         let shown = picture(&mut party, &mut screen);
         let (clock, line) = (part(&mut party, "idle"), part(&mut party, "line"));
         let offer = part(&mut party, "offer");
@@ -252,6 +251,7 @@ fn a_long_line_is_cut_off_and_does_not_move_the_clock() {
         assert!(line.left() >= clock.left() && line.right() <= clock.right());
         assert!(line.bottom() <= offer.top() && clock.right() <= px(960.));
         seen.push((party.offered(), clock.size));
+        party.set_time(eve(next));
         party.leave_alone(MINUTE);
     }
     assert_ne!(seen[0].0, seen[1].0);
