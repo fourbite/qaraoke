@@ -8,9 +8,11 @@ mod displays;
 mod first_run;
 mod folders;
 mod language;
+mod lyrics;
 #[cfg(target_os = "macos")]
 mod menu;
 mod new_year;
+mod offers;
 mod pauses;
 mod singers;
 mod speaker;
@@ -82,23 +84,25 @@ impl Folder {
 
     /// A song of this many milliseconds, with its words after half a second.
     fn add_song(&self, title: &str, artist: &str, length: u32) {
-        write_song(&self.songs(), title, artist, length);
+        self.add_song_with(title, artist, length, &[&format!("la {title}")]);
+    }
+
+    /// The same with these lines, one each half second.
+    fn add_song_with(&self, title: &str, artist: &str, length: u32, lines: &[&str]) {
+        write_song(&self.songs(), title, artist, length, lines);
     }
 }
 
-fn write_song(folder: &Path, title: &str, artist: &str, length: u32) {
+fn write_song(folder: &Path, title: &str, artist: &str, length: u32, lines: &[&str]) {
     let text = |text: String| [&[0xFF, 1, text.len() as u8], text.as_bytes()].concat();
     let (title_event, artist_event) = (text(format!("@T{title}")), text(format!("@T{artist}")));
-    let words = text(format!("la {title}"));
-    let song = midi(&[
-        (0, &title_event),
-        (0, &artist_event),
-        (0, &[0x90, 60, 100]),
-        (500, &words),
-        (length, &[0x80, 60, 0]),
-        (length, &[0xFF, 0x2F, 0]),
-    ]);
-    fs::write(folder.join(title).with_extension("kar"), song).unwrap();
+    let lines: Vec<_> = lines.iter().map(|line| text(format!("/{line}"))).collect();
+    let start: [&[u8]; 3] = [&title_event, &artist_event, &[0x90, 60, 100]];
+    let mut events: Vec<_> = start.map(|event| (0, event)).into();
+    let times = (1..).map(|half| half * 500);
+    events.extend(times.zip(lines.iter().map(Vec::as_slice)));
+    events.extend([&[0x80, 60, 0][..], &[0xFF, 0x2F, 0]].map(|event| (length, event)));
+    fs::write(folder.join(title).with_extension("kar"), midi(&events)).unwrap();
 }
 
 impl Drop for Folder {

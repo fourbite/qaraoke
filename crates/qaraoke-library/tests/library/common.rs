@@ -11,7 +11,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use qaraoke_library::{Library, News, Now, OpenError, ReadError, ScanProgress, SongDetails, SongReader};
+use qaraoke_library::{
+    Library, News, Now, OpenError, ReadError, ScanProgress, SongDetails, SongReader,
+};
 
 /// Long enough for a busy computer. Only a broken test waits for all of it.
 const PATIENCE: Duration = Duration::from_secs(60);

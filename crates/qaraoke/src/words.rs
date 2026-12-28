@@ -64,12 +64,12 @@ pub const APP_NAME: &str = "Qaraoke";
 pub const HAPPY_NEW_YEAR: Text = text("สวัสดีปีใหม่", "Happy New Year");
 
 pub const SEARCH: Text = text(
-    "พิมพ์ชื่อเพลง นักร้อง หรือรหัสเพลง",
-    "Type a song, a singer or a song code",
+    "พิมพ์ชื่อเพลง นักร้อง เนื้อเพลง หรือรหัสเพลง",
+    "Type a song, a singer, some lyrics or a song code",
 );
 pub const NOTHING_FOUND: Text = text(
-    "ไม่พบเพลงนี้ ลองพิมพ์ชื่อนักร้องหรือบางส่วนของชื่อเพลง",
-    "No such song here. Try the singer or a part of the title",
+    "ไม่พบเพลงนี้ ลองพิมพ์ชื่อนักร้องหรือท่อนที่จำได้",
+    "No such song here. Try the singer or a line you remember",
 );
 pub const NO_SONGS: Text = text(
     "ยังไม่มีเพลง เพิ่มโฟลเดอร์เพลงของคุณ",
@@ -86,6 +86,16 @@ pub const ALL: Text = text("ทั้งหมด", "All");
 pub const FAVOURITES: Text = text("เพลงโปรด", "Favourites");
 pub const SUNG_LATELY: Text = text("เพิ่งร้อง", "Sung lately");
 pub const SUNG_MOST: Text = text("ร้องบ่อย", "Sung most");
+pub const NEVER_SUNG: Text = text("ยังไม่เคยร้อง", "Never sung");
+pub const SUNG_LONG_AGO: Text = text("ไม่ได้ร้องมานาน", "Sung long ago");
+pub const ALL_SUNG: Text = text(
+    "ร้องครบทุกเพลงแล้ว เพลงใหม่จะมาอยู่ที่นี่",
+    "You have sung every song. New ones will be here",
+);
+pub const NONE_LONG_AGO: Text = text(
+    "เพลงที่ไม่ได้ร้องเกิน 30 วันจะมาอยู่ที่นี่",
+    "Songs you have not sung for 30 days will be here",
+);
 pub const NOTHING_SUNG: Text = text(
     "ยังไม่มีเพลงที่ร้อง ร้องจบแล้วเพลงจะมาอยู่ที่นี่",
     "Nothing sung yet. The songs you sing will be here",
@@ -211,6 +221,14 @@ pub const INVITATION: Text = text(
     "Type the name of a song to start singing",
 );
 
+/// Below that, for a song that can be sung at once.
+pub fn offer(title: &str) -> Text<String> {
+    Text {
+        thai: format!("กด Enter เพื่อร้อง {title}"),
+        english: format!("Enter to sing {title}"),
+    }
+}
+
 /// The name of a key that is pressed together with the main modifier of the system.
 macro_rules! with_command {
     ($key:literal) => {
@@ -249,7 +267,7 @@ pub const REMOVE_KEY: &str = with_command!("Backspace");
 pub const SKIPPED_KEY: &str = with_command!("E");
 pub const FAVOURITE_KEY: &str = with_command!("D");
 pub const ALL_KEY: &str = with_command!("1");
-pub const LIST_KEYS: &str = with_command!("1-4");
+pub const LIST_KEYS: &str = with_command!("1-6");
 pub const SONG_SETTINGS_KEY: &str = with_command!("I");
 pub const SETTINGS_KEY: &str = with_command!(",");
 pub const TRY_KEY: &str = with_command!("T");

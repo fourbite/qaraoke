@@ -2,7 +2,8 @@
 
 use std::{
     cmp::Reverse,
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, hash_map::DefaultHasher},
+    hash::{Hash, Hasher},
     path::{Path, PathBuf},
 };
 
@@ -20,10 +21,43 @@ pub enum SongList {
     Lately,
     /// The song that was sung most goes first.
     Most,
+    /// Not in the history. In another order each day.
+    Never,
+    /// Sung, but not in the last 30 days. In another order each day.
+    LongAgo,
 }
 
 impl SongList {
-    pub const ALL: [Self; 4] = [Self::All, Self::Favourites, Self::Lately, Self::Most];
+    pub const ALL: [Self; 6] = [
+        Self::All,
+        Self::Favourites,
+        Self::Lately,
+        Self::Most,
+        Self::Never,
+        Self::LongAgo,
+    ];
+}
+
+/// In seconds.
+pub(crate) const LONG_AGO: i64 = 30 * 24 * 60 * 60;
+
+/// The moment at which somebody looks at a list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Now {
+    /// Since 1970.
+    pub seconds: i64,
+    /// Any number that is another one on each day of the user.
+    pub day: i64,
+}
+
+impl Now {
+    /// Where a song stands today in a list that has another order each day. It depends on nothing else, so
+    /// the others stay where they are when a song comes or goes.
+    pub(crate) fn place(self, path: &Path) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        (self.day, path).hash(&mut hasher);
+        hasher.finish()
+    }
 }
 
 #[derive(Default)]
@@ -41,6 +75,8 @@ pub(crate) struct Sung {
     pub times: u32,
     /// The id of its last entry. A higher one is later, also when the clock was put back.
     pub last: i64,
+    /// The time of that entry, in seconds since 1970.
+    pub at: i64,
 }
 
 /// One thing to save.
@@ -81,11 +117,12 @@ impl Taste {
     }
 
     /// Adds a song to the end of the history and gives the id of its entry.
-    pub fn add(&mut self, path: &Path) -> i64 {
+    pub fn add(&mut self, path: &Path, at: i64) -> i64 {
         self.last_id += 1;
         let sung = self.sung.entry(path.to_owned()).or_default();
         sung.times += 1;
         sung.last = self.last_id;
+        sung.at = at;
         self.last_id
     }
 
@@ -97,6 +134,15 @@ impl Taste {
     /// The songs that were sung, the one with the most times first, and of two the later one.
     pub fn most(&self) -> Vec<&Path> {
         self.by(|sung| Reverse((sung.times, sung.last)))
+    }
+
+    pub fn was_never_sung(&self, path: &Path) -> bool {
+        !self.sung.contains_key(path)
+    }
+
+    pub fn was_sung_long_ago(&self, path: &Path, now: Now) -> bool {
+        let sung = self.sung.get(path);
+        sung.is_some_and(|sung| sung.at <= now.seconds - LONG_AGO)
     }
 
     fn by<K: Ord>(&self, key: impl Fn(&Sung) -> K) -> Vec<&Path> {
@@ -113,11 +159,20 @@ mod tests {
     #[test]
     fn an_entry_never_takes_the_id_of_one_that_may_still_be_on_disk() {
         let song = Path::new("a");
-        let sung = Sung { times: 2, last: 7 };
+        let sung = Sung {
+            times: 2,
+            last: 7,
+            at: 100,
+        };
         let mut taste = Taste::new(HashSet::new(), HashMap::from([(song.to_owned(), sung)]));
-        assert_eq!(taste.add(song), 8);
+        assert_eq!(taste.add(song, 200), 8);
         taste.sung.clear();
-        assert_eq!(taste.add(song), 9);
-        assert_eq!(taste.sung[song], Sung { times: 1, last: 9 });
+        assert_eq!(taste.add(song, 300), 9);
+        let sung = Sung {
+            times: 1,
+            last: 9,
+            at: 300,
+        };
+        assert_eq!(taste.sung[song], sung);
     }
 }

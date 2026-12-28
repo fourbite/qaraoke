@@ -29,7 +29,7 @@ use qaraoke::{
     system::System,
 };
 use qaraoke_engine::{OutputDevice, OutputError, SoundFont};
-use qaraoke_library::{Library, News, SongList};
+use qaraoke_library::{Library, News, Now, SongList};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let count = std::env::args().nth(1).map_or(Ok(10_000), |n| n.parse())?;
@@ -118,10 +118,17 @@ fn add_history(mut library: Library) {
 }
 
 fn report_searches(library: &Library) {
+    // Everything that was sung was sung long ago.
+    let now = Now {
+        seconds: 1 << 40,
+        day: 1,
+    };
     for list in SongList::ALL {
-        let searches = ["", "เ", "เพลง 99", "no such song"].map(|text| {
+        // The last three have to go through the lyrics.
+        let texts = ["", "เ", "เพลง 99", "no such song", "ด้วยกัน", "sing น้ำ"];
+        let searches = texts.map(|text| {
             let start = Instant::now();
-            let found = library.search_in(list, text).len();
+            let found = library.search_in(list, text, now).len();
             let time = start.elapsed();
             println!("search for {text:?} in {list:?}: {found} songs in {time:.2?}");
             time

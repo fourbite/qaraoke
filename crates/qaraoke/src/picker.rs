@@ -25,7 +25,7 @@ use crate::{
 };
 pub use naming::NameFieldChanged;
 use naming::{Naming, QueueRow};
-use rows::{Look, Selection, hint, hint_in, hints, narrow, row, star, wide};
+use rows::{Look, Part, Selection, hint, hint_in, hints, line_row, narrow, row, star, wide};
 
 /// The part of the window that the queue takes.
 const QUEUE_WIDTH: f32 = 0.32;
@@ -199,7 +199,12 @@ impl Picker {
 
     fn find(&mut self, cx: &Context<Self>) {
         let text = self.search.read(cx).text();
-        self.results = self.host.read(cx).search_in(self.shown, text);
+        let host = self.host.read(cx);
+        self.results = host.search_in(self.shown, text);
+        // The songs that were found by their lyrics are behind all others, and show the line.
+        let is_without = |song: &Arc<Song>| host.lyric_line(&song.path, text).is_none();
+        let lines_from = self.results.partition_point(is_without);
+        self.selected.set_lines_from(lines_from);
     }
 
     /// Shows another list of songs, with what somebody searches for now. A text that is left from the last
@@ -518,6 +523,8 @@ impl Picker {
                 SongList::Favourites => ("list favourites", words::FAVOURITES),
                 SongList::Lately => ("list lately", words::SUNG_LATELY),
                 SongList::Most => ("list most", words::SUNG_MOST),
+                SongList::Never => ("list never", words::NEVER_SUNG),
+                SongList::LongAgo => ("list long ago", words::SUNG_LONG_AGO),
             };
             let color = if list == self.shown {
                 theme::text()
@@ -541,11 +548,14 @@ impl Picker {
         if self.results.is_empty() {
             return self.render_no_songs(text_size, cx).into_any_element();
         }
-        let row = move |this: &Self, place, cx: &Context<Self>| this.song_row(place, text_size, cx);
-        self.selected.render("song", self.results.len(), cx, row)
+        let row = move |this: &Self, place, part, cx: &Context<Self>| {
+            this.song_row(place, part, text_size, cx)
+        };
+        self.selected
+            .render_parts("song", self.results.len(), cx, row)
     }
 
-    fn song_row(&self, place: usize, text_size: Pixels, cx: &Context<Self>) -> Row {
+    fn song_row(&self, place: usize, part: Part, text_size: Pixels, cx: &Context<Self>) -> Row {
         let song = &self.results[place];
         let look = Look::new(
             place == self.selected.place(),
@@ -562,6 +572,13 @@ impl Picker {
             this.selected.select(place);
             cx.notify();
         };
+        if part == Part::Line {
+            let text = self.search.read(cx).text();
+            let line = self.host.read(cx).lyric_line(&song.path, text);
+            let line = line.unwrap_or_default().to_owned();
+            return line_row(place, look, text_size, cx, click, Self::sing_selected)
+                .child(wide(line, look.color(theme::muted())));
+        }
         let artist = song.artist.clone().unwrap_or_default();
         row(place, look, text_size, cx, click, Self::sing_selected)
             .child(wide(song.title.clone(), look.color(title)))
@@ -720,7 +737,11 @@ impl Picker {
         }
         match self.shown {
             _ if !host.has_library() => None,
-            SongList::All => host.scan_progress().is_none().then_some(words::NO_SONGS),
+            SongList::Never if host.has_songs() => Some(words::ALL_SUNG),
+            SongList::All | SongList::Never => {
+                host.scan_progress().is_none().then_some(words::NO_SONGS)
+            }
+            SongList::LongAgo => Some(words::NONE_LONG_AGO),
             // They wait for their songs, which are not in the library now.
             SongList::Favourites if host.has_favourites() => Some(words::SONGS_GONE),
             SongList::Lately | SongList::Most if host.has_history() => Some(words::SONGS_GONE),
@@ -992,6 +1013,14 @@ fn clickable(
 impl Picker {
     pub fn titles(&self) -> Vec<String> {
         self.results.iter().map(|song| song.title.clone()).collect()
+    }
+
+    /// The line below each song that has one.
+    pub fn lines(&self, cx: &App) -> Vec<Option<String>> {
+        let (host, text) = (self.host.read(cx), self.search.read(cx).text());
+        let songs = self.results.iter();
+        let lines = songs.map(|song| host.lyric_line(&song.path, text));
+        lines.map(|line| line.map(str::to_owned)).collect()
     }
 
     pub fn shown_list(&self) -> SongList {

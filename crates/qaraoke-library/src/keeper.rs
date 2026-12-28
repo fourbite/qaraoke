@@ -1,7 +1,7 @@
 //! The storage thread. It saves every change, starts the scans, and tells the interface what is new.
 
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -187,8 +187,8 @@ impl Keeper {
         if self.scans.running.as_ref().is_some_and(|r| is_in_it(&r.0)) {
             self.stop_scan();
         }
-        let scanned = self.scanned().into_iter().map(|scanned| scanned.path);
-        let gone: Vec<_> = scanned.filter(|path| self.owner(path).is_none()).collect();
+        let paths = self.known().into_keys();
+        let gone: Vec<_> = paths.filter(|path| self.owner(path).is_none()).collect();
         self.save(&[
             Change::Folder(folder.to_owned(), false),
             Change::Gone(gone.clone()),
@@ -232,23 +232,12 @@ impl Keeper {
     fn task(&mut self, target: Target) -> Task {
         let encodings = self.store.encodings();
         let encodings = self.or_report(encodings);
-        let scanned = self.scanned();
+        let mut known = self.known();
         let is_inside = |path: &PathBuf| match &target {
             Target::Folder(folder) | Target::Changes(folder) => self.owner(path) == Some(folder),
             Target::Song(song) => path == song,
         };
-        let known = scanned
-            .into_iter()
-            .filter(|scanned| is_inside(&scanned.path))
-            .map(|scanned| {
-                let known = Known {
-                    fingerprint: scanned.fingerprint,
-                    is_song: matches!(scanned.content, Content::Song(_)),
-                    is_available: scanned.is_available,
-                };
-                (scanned.path, known)
-            })
-            .collect();
+        known.retain(|path, _| is_inside(path));
         // A song that is read again by itself is one that somebody waits for.
         let folder = target.folder();
         let unsettled = folder.map(|folder| self.watches.unsettled(folder));
@@ -332,9 +321,9 @@ impl Keeper {
         }
     }
 
-    fn scanned(&mut self) -> Vec<Scanned> {
-        let scanned = self.store.scanned();
-        self.or_report(scanned)
+    fn known(&mut self) -> HashMap<PathBuf, Known> {
+        let known = self.store.known();
+        self.or_report(known)
     }
 
     fn save(&mut self, changes: &[Change]) {

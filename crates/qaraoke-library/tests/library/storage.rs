@@ -280,7 +280,13 @@ fn a_data_folder_that_cannot_be_made_is_an_error() {
     assert!(text.starts_with("the folder of the library cannot be used: "));
 }
 
-/// Version 2 is the one without lyrics.
+/// Makes the database one of version 2, which has no lyrics.
+fn forget_lyrics(folder: &TestFolder) {
+    let connection = rusqlite::Connection::open(folder.data().join(DATABASE)).unwrap();
+    let sql = "ALTER TABLE scanned DROP COLUMN lyrics; PRAGMA user_version = 2;";
+    connection.execute_batch(sql).unwrap();
+}
+
 #[test]
 fn a_library_from_before_the_lyrics_gets_them_with_one_scan() {
     let folder = TestFolder::new();
@@ -292,11 +298,7 @@ fn a_library_from_before_the_lyrics_gets_them_with_one_scan() {
     choose_things(&mut library.library);
     assert_eq!(library.titles("number 2"), ["Song 2"]);
     drop(library);
-    let database = folder.data().join(DATABASE);
-    let connection = rusqlite::Connection::open(database).unwrap();
-    let sql = "ALTER TABLE scanned DROP COLUMN lyrics; PRAGMA user_version = 2;";
-    connection.execute_batch(sql).unwrap();
-    drop(connection);
+    forget_lyrics(&folder);
 
     let reader = TestReader::default();
     let mut library = TestLibrary::open(&folder, &reader);
@@ -316,4 +318,24 @@ fn a_library_from_before_the_lyrics_gets_them_with_one_scan() {
     assert_eq!(reads, ["1", "2"]);
     library.scan();
     assert_eq!(reader.take_reads(), Vec::<String>::new());
+}
+
+#[test]
+fn a_song_that_is_away_during_the_update_gets_its_lyrics_when_it_is_back() {
+    let folder = TestFolder::new();
+    folder.write_song("1", "One");
+    folder.write_words("1", "little star");
+    drop(TestLibrary::with_songs(&folder, &TestReader::default()));
+    forget_lyrics(&folder);
+    let away = folder.path().join("away");
+    fs::rename(folder.songs(), &away).unwrap();
+
+    let mut library = TestLibrary::open(&folder, &TestReader::default());
+    library.scan();
+    assert_eq!(library.unavailable(), ["One"]);
+    assert_eq!(library.titles("star"), Vec::<String>::new());
+    fs::rename(&away, folder.songs()).unwrap();
+    library.scan();
+    assert_eq!(library.unavailable(), Vec::<String>::new());
+    assert_eq!(library.titles("star"), ["One"]);
 }

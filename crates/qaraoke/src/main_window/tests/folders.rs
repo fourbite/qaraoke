@@ -32,7 +32,7 @@ impl Party {
     fn add_another(&mut self, title: &str) -> PathBuf {
         let folder = self.folder.0.join(title);
         fs::create_dir_all(&folder).unwrap();
-        write_song(&folder, title, "", 60_000);
+        write_song(&folder, title, "", 60_000, &["la"]);
         self.select_setting(words::ADD_FOLDER.thai);
         self.press("enter");
         self.choose_folder(folder.clone());

@@ -431,7 +431,7 @@ fn the_minute_starts_at_the_end_of_the_last_song() {
 #[test]
 fn other_keys_only_leave_the_idle_screen() {
     let mut party = Party::new(two_songs());
-    for keys in ["enter", "space", "tab", "escape", "up", "backspace"] {
+    for keys in ["space", "tab", "escape", "up", "backspace"] {
         party.leave_alone(seconds(60));
         assert!(party.is_idle(), "{keys}");
         party.press(keys);

@@ -143,6 +143,7 @@ fn a_library_from_before_the_favourites_keeps_everything() {
     // This is all that the versions after the first one added.
     let database = rusqlite::Connection::open(folder.data().join("library.db")).unwrap();
     let sql = "
+        ALTER TABLE scanned DROP COLUMN lyrics;
         DROP TABLE singers;
         ALTER TABLE queue DROP COLUMN singer;
         ALTER TABLE queue DROP COLUMN is_placed;

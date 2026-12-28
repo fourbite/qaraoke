@@ -56,7 +56,14 @@ const CLOCKS: Duration = Duration::from_secs(5);
 const NEW: &str = "new";
 
 /// What somebody types, one key after the other.
-const SEARCHES: [&str; 4] = ["เพลง 99", "song 1234", "นักร้อง 7", "no such song"];
+const SEARCHES: [&str; 6] = [
+    "เพลง 99",
+    "song 1234",
+    "นักร้อง 7",
+    "no such song",
+    "ด้วยกันที่บ้าน",
+    "with me tonight",
+];
 
 struct Options {
     minutes: u64,

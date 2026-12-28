@@ -7,9 +7,10 @@ use std::{
 };
 
 use crate::{
+    lyrics::Lyrics,
     song::Song,
     store::{Content, Scanned},
-    taste::{SongList, Taste},
+    taste::{Now, SongList, Taste},
 };
 
 const NIKHAHIT: char = '\u{0E4D}';
@@ -27,20 +28,23 @@ pub(crate) struct Index {
 }
 
 /// A song with its texts as [`fold`] gives them.
+#[derive(Clone)]
 struct Entry {
     song: Arc<Song>,
     title: String,
     artist: String,
     code: String,
+    lyrics: Arc<Lyrics>,
 }
 
 impl Entry {
-    fn new(song: Song) -> Self {
+    fn new(song: Song, lyrics: String) -> Self {
         let fold = |text: &Option<String>| fold(text.as_deref().unwrap_or_default());
         Self {
             title: self::fold(&song.title),
             artist: fold(&song.artist),
             code: fold(&song.code),
+            lyrics: Arc::new(Lyrics::new(lyrics)),
             song: Arc::new(song),
         }
     }
@@ -50,6 +54,32 @@ impl Entry {
             .iter()
             .any(|text| text.contains(word))
     }
+
+    /// The words that only the lyrics can have.
+    fn missing<'a>(&self, words: &[&'a str]) -> Vec<&'a str> {
+        let words = words.iter().copied();
+        words.filter(|word| !self.has(word)).collect()
+    }
+
+    /// Which group of the results the song belongs to, or `None` when it is no result.
+    fn rank(&self, text: &str, words: &[&str]) -> Option<usize> {
+        let missing = self.missing(words);
+        if missing.is_empty() {
+            Some(if self.code == text {
+                0
+            } else if self.title.starts_with(text) {
+                1
+            } else {
+                2
+            })
+        } else if !missing.iter().all(|word| self.lyrics.has(word)) {
+            None
+        } else if self.lyrics.has_line_with(&missing) {
+            Some(3)
+        } else {
+            Some(4)
+        }
+    }
 }
 
 impl Index {
@@ -58,13 +88,14 @@ impl Index {
         let path = scanned.path.clone();
         match scanned.content {
             Content::Song(details) => {
-                let entry = Entry::new(Song {
+                let song = Song {
                     path: scanned.path,
                     title: details.title,
                     artist: details.artist,
                     code: details.code,
                     is_available: scanned.is_available,
-                });
+                };
+                let entry = Entry::new(song, details.lyrics);
                 self.songs.insert(path, Arc::new(entry));
             }
             Content::Skipped(reason) => {
@@ -88,7 +119,10 @@ impl Index {
             is_available,
             ..Song::clone(&entry.song)
         };
-        *entry = Arc::new(Entry::new(song));
+        *entry = Arc::new(Entry {
+            song: Arc::new(song),
+            ..Entry::clone(entry)
+        });
         true
     }
 
@@ -114,31 +148,52 @@ impl Index {
     }
 
     /// The songs of a list that have every word of the text. The one with this code goes first, then
-    /// titles that start with it, then the rest, each in the order of the list.
-    pub fn search(&self, list: SongList, taste: &Taste, text: &str) -> Vec<Arc<Song>> {
-        let listed = self.listed(list, taste);
+    /// titles that start with it, then the rest, and last the ones that need their lyrics: first those with
+    /// one line for all that is missing. Each group is in the order of the list.
+    pub fn search(&self, list: SongList, taste: &Taste, text: &str, now: Now) -> Vec<Arc<Song>> {
+        let listed = self.listed(list, taste, now);
         let text = fold(text);
         if text.is_empty() {
             return listed.into_iter().map(|entry| entry.song.clone()).collect();
         }
         let words: Vec<_> = text.split(' ').collect();
-        let mut ranks = [const { Vec::new() }; 3];
+        let mut ranks = [const { Vec::new() }; 5];
         for entry in listed {
-            if words.iter().all(|word| entry.has(word)) {
-                let rank = if entry.code == text {
-                    0
-                } else if entry.title.starts_with(&text) {
-                    1
-                } else {
-                    2
-                };
+            if let Some(rank) = entry.rank(&text, &words) {
                 ranks[rank].push(entry.song.clone());
             }
         }
         ranks.concat()
     }
 
-    fn listed(&self, list: SongList, taste: &Taste) -> Vec<&Entry> {
+    /// The line of a song that has the most of the words that its title, artist and code do not have.
+    /// `None` when they have all, or when the song is no result.
+    pub fn lyric_line(&self, path: &Path, text: &str) -> Option<&str> {
+        let entry = self.songs.get(path)?;
+        let text = fold(text);
+        let words: Vec<_> = text.split_terminator(' ').collect();
+        let missing = Some(entry.missing(&words)).filter(|words| !words.is_empty())?;
+        entry.lyrics.best_line(&missing)
+    }
+
+    /// In turns from the songs that were never sung and those that were not sung for long.
+    pub fn suggestion(&self, taste: &Taste, number: usize, now: Now) -> Option<Arc<Song>> {
+        let [never, long_ago] = [SongList::Never, SongList::LongAgo].map(|list| {
+            let mut songs = self.listed(list, taste, now);
+            songs.retain(|entry| entry.song.is_available);
+            songs
+        });
+        let (songs, number) = match (never.is_empty(), long_ago.is_empty()) {
+            (false, false) if number.is_multiple_of(2) => (never, number / 2),
+            (false, false) => (long_ago, number / 2),
+            (true, _) => (long_ago, number),
+            (_, true) => (never, number),
+        };
+        let place = number.checked_rem(songs.len())?;
+        Some(songs[place].song.clone())
+    }
+
+    fn listed(&self, list: SongList, taste: &Taste, now: Now) -> Vec<&Entry> {
         let by_title = self.order.iter().map(Arc::as_ref);
         let known = |paths: Vec<&Path>| {
             let entries = paths.into_iter().filter_map(|path| self.songs.get(path));
@@ -151,8 +206,21 @@ impl Index {
                 .collect(),
             SongList::Lately => known(taste.lately()),
             SongList::Most => known(taste.most()),
+            SongList::Never => mixed(now, by_title, |path| taste.was_never_sung(path)),
+            SongList::LongAgo => mixed(now, by_title, |path| taste.was_sung_long_ago(path, now)),
         }
     }
+}
+
+/// Some of the songs, in the order of the day.
+fn mixed<'a>(
+    now: Now,
+    songs: impl Iterator<Item = &'a Entry>,
+    is_in: impl Fn(&Path) -> bool,
+) -> Vec<&'a Entry> {
+    let mut songs: Vec<_> = songs.filter(|entry| is_in(&entry.song.path)).collect();
+    songs.sort_by_cached_key(|entry| now.place(&entry.song.path));
+    songs
 }
 
 /// The form of a text that search compares: no upper case, single spaces, nothing invisible, and one
@@ -205,7 +273,7 @@ fn push_sara_aa(folded: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::song::SongDetails;
+    use crate::{song::SongDetails, taste::LONG_AGO};
 
     const NOW: Now = Now { seconds: 0, day: 0 };
 
@@ -410,7 +478,10 @@ mod tests {
 
     fn twenty_songs() -> Index {
         let titles: Vec<_> = (10..30).map(|number| number.to_string()).collect();
-        let songs: Vec<_> = titles.iter().map(|title| (title.as_str(), "", "")).collect();
+        let songs: Vec<_> = titles
+            .iter()
+            .map(|title| (title.as_str(), "", ""))
+            .collect();
         index(&songs)
     }
 

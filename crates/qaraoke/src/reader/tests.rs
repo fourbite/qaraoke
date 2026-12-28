@@ -176,3 +176,28 @@ fn every_problem_has_words_of_its_own() {
         assert_eq!(texts.len(), count);
     }
 }
+
+#[test]
+fn the_search_gets_the_lines_of_a_song_up_to_a_limit() {
+    let folder = std::env::temp_dir().join(format!("qaraoke-lyrics-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("1.mid");
+    let read = |lines: &[&str]| {
+        let words = lines.join("\r\n");
+        let letters = lines.iter().map(|line| line.chars().count()).sum::<usize>();
+        // A time for each letter, and more than enough of them for the ends of the lines.
+        let times = (0..letters + 2 * lines.len()).map(|_| [24, 0]);
+        let cur = [times.flatten().collect(), vec![0xFF, 0xFF]].concat();
+        let lyr = format!("Title\r\nArtist\r\nC\r\n\r\n{words}");
+        fs::write(folder.join("1.lyr"), lyr).unwrap();
+        fs::write(folder.join("1.cur"), cur).unwrap();
+        fs::write(&path, MID).unwrap();
+        Reader::default().read(&path, None).unwrap().lyrics
+    };
+    assert_eq!(read(&["รักเธอ", "la la"]), "รักเธอ\nla la");
+    let line = "ที่บ้าน".repeat(10);
+    let long = read(&vec![line.as_str(); 200]);
+    fs::remove_dir_all(&folder).unwrap();
+    assert!((MAX_LYRICS - 2 * line.len()..=MAX_LYRICS).contains(&long.len()));
+    assert!(long.split('\n').all(|one| one == line));
+}

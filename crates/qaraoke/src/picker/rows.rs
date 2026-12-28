@@ -1,8 +1,8 @@
 //! What the lists of the app have in common: a selection that is always in sight, and their rows.
 
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, PathBuilder, Pixels, Rgba, ScrollStrategy, Stateful,
-    UniformListScrollHandle, canvas, div, point, prelude::*, relative, uniform_list,
+    AnyElement, ClickEvent, Context, Div, ElementId, PathBuilder, Pixels, Rgba, ScrollStrategy,
+    Stateful, UniformListScrollHandle, canvas, div, point, prelude::*, relative, uniform_list,
 };
 
 use crate::theme;
@@ -11,7 +11,19 @@ use crate::theme;
 #[derive(Default)]
 pub struct Selection {
     place: usize,
+    /// From this place on, each place has a second row with a line of its own. All rows are as high as each
+    /// other, because the list on the screen needs that.
+    lines_from: Option<usize>,
     scroll: UniformListScrollHandle,
+}
+
+/// One row of the list on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// The first row of a place, and the only one of most.
+    Row,
+    /// The line below it.
+    Line,
 }
 
 impl Selection {
@@ -26,7 +38,27 @@ impl Selection {
 
     /// Brings a row into sight without selecting it.
     pub fn show(&self, place: usize) {
-        self.scroll.scroll_to_item(place, ScrollStrategy::Nearest);
+        let row = self.row_of(place);
+        if self.has_line(place) {
+            // With one row of room above it, both are in sight.
+            let nearest = ScrollStrategy::Nearest;
+            self.scroll.scroll_to_item_with_offset(row + 1, nearest, 1);
+        } else {
+            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        }
+    }
+
+    pub fn set_lines_from(&mut self, place: usize) {
+        self.lines_from = Some(place);
+    }
+
+    fn has_line(&self, place: usize) -> bool {
+        self.lines_from.is_some_and(|from| place >= from)
+    }
+
+    /// The first row of a place.
+    fn row_of(&self, place: usize) -> usize {
+        place + self.lines_from.map_or(0, |from| place.saturating_sub(from))
     }
 
     /// Moves by some places, down when positive, and stops at both ends of a list this long.
@@ -51,15 +83,47 @@ impl Selection {
         cx: &Context<V>,
         row: impl Fn(&V, usize, &Context<V>) -> Stateful<Div> + 'static,
     ) -> AnyElement {
+        self.render_parts(name, length, cx, move |this, place, _, cx| {
+            row(this, place, cx)
+        })
+    }
+
+    /// The same for a list with places that have a line below them.
+    pub fn render_parts<V: 'static>(
+        &self,
+        name: &'static str,
+        length: usize,
+        cx: &Context<V>,
+        row: impl Fn(&V, usize, Part, &Context<V>) -> Stateful<Div> + 'static,
+    ) -> AnyElement {
+        let lines_from = self.lines_from;
         let rows = cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
             range
-                .map(|place| row(this, place, cx).debug_selector(|| format!("{name} {place}")))
+                .map(|number| {
+                    let (place, part) = part_at(number, lines_from);
+                    row(this, place, part, cx).debug_selector(|| match part {
+                        Part::Row => format!("{name} {place}"),
+                        Part::Line => format!("{name} {place} line"),
+                    })
+                })
                 .collect::<Vec<_>>()
         });
-        uniform_list(name, length, rows)
+        uniform_list(name, self.row_of(length), rows)
             .track_scroll(&self.scroll)
             .size_full()
             .into_any_element()
+    }
+}
+
+/// What is in a row of the screen.
+fn part_at(row: usize, lines_from: Option<usize>) -> (usize, Part) {
+    match lines_from {
+        Some(from) if row >= from => {
+            let after = row - from;
+            let part = [Part::Row, Part::Line][after % 2];
+            (from + after / 2, part)
+        }
+        _ => (row, Part::Row),
     }
 }
 
@@ -104,8 +168,33 @@ pub fn row<V: 'static>(
     click: impl Fn(&mut V, usize, &mut Context<V>) + 'static,
     double_click: impl Fn(&mut V, &mut Context<V>) + 'static,
 ) -> Stateful<Div> {
+    row_with_id(place, place, look, text_size, cx, click, double_click)
+}
+
+/// The row below that one. It is a part of the same place.
+pub fn line_row<V: 'static>(
+    place: usize,
+    look: Look,
+    text_size: Pixels,
+    cx: &Context<V>,
+    click: impl Fn(&mut V, usize, &mut Context<V>) + 'static,
+    double_click: impl Fn(&mut V, &mut Context<V>) + 'static,
+) -> Stateful<Div> {
+    let id = ("line", place);
+    row_with_id(id, place, look, text_size, cx, click, double_click)
+}
+
+fn row_with_id<V: 'static>(
+    id: impl Into<ElementId>,
+    place: usize,
+    look: Look,
+    text_size: Pixels,
+    cx: &Context<V>,
+    click: impl Fn(&mut V, usize, &mut Context<V>) + 'static,
+    double_click: impl Fn(&mut V, &mut Context<V>) + 'static,
+) -> Stateful<Div> {
     div()
-        .id(place)
+        .id(id)
         .w_full()
         .flex()
         .gap(text_size)
@@ -200,4 +289,29 @@ pub fn hint_in(key: &'static str, does: &'static str, color: Rgba) -> impl IntoE
         .gap_2()
         .child(key)
         .child(div().text_color(color).child(does))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_with_a_line_has_two_rows() {
+        let mut selection = Selection::default();
+        assert_eq!([0, 1, 5].map(|place| selection.row_of(place)), [0, 1, 5]);
+        selection.set_lines_from(2);
+        assert_eq!(
+            [0, 1, 2, 3, 4].map(|p| selection.row_of(p)),
+            [0, 1, 2, 4, 6]
+        );
+        assert_eq!([1, 2].map(|place| selection.has_line(place)), [false, true]);
+        for place in 0..5 {
+            let row = selection.row_of(place);
+            assert_eq!(part_at(row, Some(2)), (place, Part::Row));
+            if place >= 2 {
+                assert_eq!(part_at(row + 1, Some(2)), (place, Part::Line));
+            }
+        }
+        assert_eq!(part_at(7, None), (7, Part::Row));
+    }
 }

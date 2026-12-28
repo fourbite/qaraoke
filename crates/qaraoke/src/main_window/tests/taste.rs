@@ -1,4 +1,4 @@
-//! Favourites, the history, and the four lists of the picker.
+//! Favourites, the history, and the lists of the picker.
 
 use qaraoke_library::SongList;
 
@@ -211,7 +211,7 @@ fn a_song_that_counts_is_kept_with_the_time_when_the_app_closes() {
 }
 
 #[test]
-fn the_picker_has_four_lists_and_searches_in_the_open_one() {
+fn the_picker_has_lists_and_searches_in_the_open_one() {
     let mut party = Party::new(two_songs());
     party.press(&command("d"));
     party.sing("Sun");
@@ -239,12 +239,12 @@ fn the_picker_has_four_lists_and_searches_in_the_open_one() {
     assert!(party.picker(Picker::skipped_files).is_none());
 }
 
-/// What `MapVirtualKeyExW` gives for the keys 1 to 4 on the two Thai layouts.
+/// What `MapVirtualKeyExW` gives for the keys 1 to 6 on the two Thai layouts.
 #[cfg(windows)]
 #[test]
 fn the_lists_open_with_a_thai_layout_on_windows() {
     let mut party = Party::new(two_songs());
-    for keys in [["ๅ", "/", "-", "ภ"], ["=", "๒", "๓", "๔"]] {
+    for keys in [["ๅ", "/", "-", "ภ", "ถ", "ุ"], ["=", "๒", "๓", "๔", "๕", "ู"]] {
         for (key, list) in keys.into_iter().zip(SongList::ALL) {
             party.press(&command(key));
             assert_eq!(party.picker(Picker::shown_list), list, "{key}");
@@ -270,6 +270,7 @@ fn a_list_that_is_empty_says_how_to_fill_it() {
         ("2", words::NO_FAVOURITES),
         ("3", words::NOTHING_SUNG),
         ("4", words::NOTHING_SUNG),
+        ("6", words::NONE_LONG_AGO),
     ] {
         assert!(party.shows(key).is_empty());
         assert_eq!(party.empty_list_text(), Some(text));
@@ -409,11 +410,21 @@ fn a_favourite_has_a_star_and_the_open_list_a_bright_name() {
     let shown = picture(&mut party, &mut screen);
     let first = part(&mut party, "song 0");
     assert_eq!(shown.count(first, ACCENT), 0);
-    let names = ["list all", "list favourites", "list lately", "list most"];
+    let names = [
+        "list all",
+        "list favourites",
+        "list lately",
+        "list most",
+        "list never",
+        "list long ago",
+    ];
+    let last = part(&mut party, names[5]);
+    assert!(last.right() < px(960.) && last.top() == part(&mut party, names[0]).top());
     let bright = |party: &mut Party, shown: &Picture| {
         names.map(|name| shown.count(part(party, name), TEXT) > 0)
     };
-    assert_eq!(bright(&mut party, &shown), [true, false, false, false]);
+    let only = |name| names.map(|other| other == name);
+    assert_eq!(bright(&mut party, &shown), only("list all"));
 
     party.press("up");
     party.press(&command("d"));
@@ -429,6 +440,66 @@ fn a_favourite_has_a_star_and_the_open_list_a_bright_name() {
     let name = part(&mut party, "list favourites").center();
     party.cx.simulate_click(name, gpui::Modifiers::default());
     let shown = picture(&mut party, &mut screen);
-    assert_eq!(bright(&mut party, &shown), [false, true, false, false]);
+    assert_eq!(bright(&mut party, &shown), only("list favourites"));
     assert_eq!(party.titles(), ["Moon"]);
+}
+
+#[test]
+fn the_songs_to_choose_from_are_in_two_lists() {
+    let folder = Folder::new();
+    folder.add_song("Long", "", 4000);
+    folder.add_song("Other", "", 60_000);
+    let room = Arc::new(Mutex::new(Room {
+        time: Some("2026-12-01T20:00:00+07:00[Asia/Bangkok]".parse().unwrap()),
+        ..Room::default()
+    }));
+    let sound_font = folder.sound_font();
+    let mut party = Party::start(folder, Some(sound_font), room);
+    party.add_folder();
+    party.sing("Long");
+    party.play(ms(3000));
+    party.press("escape");
+    assert_eq!(party.shows("5"), ["Other"]);
+    assert!(party.shows("6").is_empty());
+    party.set_time("2026-12-31T19:00:00+07:00[Asia/Bangkok]".parse().unwrap());
+    assert!(party.shows("6").is_empty());
+    party.set_time("2026-12-31T21:00:00+07:00[Asia/Bangkok]".parse().unwrap());
+    assert_eq!(party.shows("6"), ["Long"]);
+    // Once all were sung, the first of the two says so.
+    party.sing("Other");
+    party.play(ms(31_000));
+    party.press("escape");
+    assert!(party.shows("5").is_empty());
+    assert_eq!(party.empty_list_text(), Some(words::ALL_SUNG));
+}
+
+#[test]
+fn without_any_songs_the_list_of_new_ones_says_how_to_add_some() {
+    let mut party = Party::new(Folder::new());
+    assert!(party.shows("5").is_empty());
+    assert_eq!(party.empty_list_text(), Some(words::NO_SONGS));
+}
+
+/// The day of the user begins at their midnight, which is 17:00 in London here.
+#[test]
+fn the_order_changes_at_midnight() {
+    let folder = Folder::new();
+    let titles: Vec<_> = (10..40).map(|number| format!("Song {number}")).collect();
+    titles
+        .iter()
+        .for_each(|title| folder.add_song(title, "", 4000));
+    let room = Arc::new(Mutex::new(Room {
+        time: Some("2026-12-28T00:01:00+07:00[Asia/Bangkok]".parse().unwrap()),
+        ..Room::default()
+    }));
+    let sound_font = folder.sound_font();
+    let mut party = Party::start(folder, Some(sound_font), room);
+    party.add_folder();
+    let morning = party.shows("5");
+    party.set_time("2026-12-28T23:59:00+07:00[Asia/Bangkok]".parse().unwrap());
+    assert_eq!(party.shows("5"), morning);
+    party.set_time("2026-12-29T00:00:00+07:00[Asia/Bangkok]".parse().unwrap());
+    let next = party.shows("5");
+    assert_ne!(next, morning);
+    assert_eq!(party.shows("1"), titles);
 }

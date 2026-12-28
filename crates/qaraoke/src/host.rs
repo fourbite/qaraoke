@@ -10,9 +10,10 @@ use std::{
 };
 
 use gpui::{AppContext, Context, Entity, EventEmitter, Subscription, Task};
-use jiff::Timestamp;
+use jiff::ZonedDateTime;
 use qaraoke_library::{
-    Folder, Library, News, OpenError, Queue, QueueEntry, ScanProgress, Song, SongList, SongSettings,
+    Folder, Library, News, Now, OpenError, Queue, QueueEntry, ScanProgress, Song, SongList,
+    SongSettings,
 };
 use qaraoke_song::{Problem, SongError};
 
@@ -35,8 +36,8 @@ pub struct Host {
     player: Entity<Player>,
     /// The folder for the song that comes with the app.
     demo_folder: PathBuf,
-    /// For the history.
-    clock: Rc<dyn Fn() -> Timestamp>,
+    /// For the history, and for the lists that have another order each day.
+    clock: Rc<dyn Fn() -> ZonedDateTime>,
     /// The entry of the song on the stage, which is the first of the queue.
     on: Option<u64>,
     opening: Option<Opening>,
@@ -91,7 +92,7 @@ impl Host {
     pub fn new(
         data_folder: PathBuf,
         player: Entity<Player>,
-        clock: Rc<dyn Fn() -> Timestamp>,
+        clock: Rc<dyn Fn() -> ZonedDateTime>,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = [
@@ -209,8 +210,35 @@ impl Host {
     }
 
     pub fn search_in(&self, list: SongList, text: &str) -> Vec<Arc<Song>> {
-        let songs = self.library().map(|library| library.search_in(list, text));
+        let now = self.now();
+        let songs = self
+            .library()
+            .map(|library| library.search_in(list, text, now));
         songs.unwrap_or_default()
+    }
+
+    /// The line to show for a song that a search for this text finds by its lyrics.
+    pub fn lyric_line(&self, path: &Path, text: &str) -> Option<&str> {
+        self.library()?.lyric_line(path, text)
+    }
+
+    /// A song that nobody sang, or not for long. It is another one in each minute of the clock.
+    pub fn suggestion(&self) -> Option<Arc<Song>> {
+        self.library()?
+            .suggestion(self.minute() as usize, self.now())
+    }
+
+    /// The minutes since 1970.
+    pub fn minute(&self) -> i64 {
+        self.now().seconds / 60
+    }
+
+    fn now(&self) -> Now {
+        let time = (self.clock)();
+        // Enough for another number on each day.
+        let day = i64::from(time.year()) * 366 + i64::from(time.day_of_year());
+        let seconds = time.timestamp().as_second();
+        Now { seconds, day }
     }
 
     pub fn song(&self, path: &Path) -> Option<&Arc<Song>> {
@@ -321,7 +349,7 @@ impl Host {
     }
 
     fn keep_sung(&mut self, cx: &mut Context<Self>) {
-        let at = (self.clock)().as_second();
+        let at = self.now().seconds;
         let Some(QueueEntry { path, singer, .. }) = self.entry_on().cloned() else {
             return;
         };
