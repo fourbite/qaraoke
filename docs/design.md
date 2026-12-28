@@ -168,6 +168,8 @@ the top goes on with the lyrics. It never flashes more than twice in a second.
 
 ![The settings while the lyric timing is tested](images/settings.png)
 
+![The same in English](images/settings-english.png)
+
 ### A lost speaker
 
 The song waits at its place and goes on by itself with the next speaker. Until then the stage says so at
