@@ -71,6 +71,14 @@ fn looking_says_nothing_and_scans_only_after_a_change() {
     party.look();
     party.look();
     assert_eq!(party.reader.scans(), scans);
+    // A file that is no song needs a scan, and still there is nothing to draw.
+    party.library.take_signals();
+    fs::write(folder.songs().join("notes.txt"), "").unwrap();
+    party.look();
+    party.look();
+    assert_eq!(party.reader.scans(), scans + 1);
+    assert!(!party.library.take_signals());
+    let scans = scans + 1;
     folder.write_song("2", "Two");
     party.look();
     party.look();

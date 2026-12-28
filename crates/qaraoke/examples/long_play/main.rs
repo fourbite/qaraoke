@@ -52,6 +52,9 @@ use speakers::Removable;
 /// The clocks of the system may differ by this much without having stopped.
 const CLOCKS: Duration = Duration::from_secs(5);
 
+/// The folder for songs that come and go, inside the one with the songs.
+const NEW: &str = "new";
+
 /// What somebody types, one key after the other.
 const SEARCHES: [&str; 4] = ["เพลง 99", "song 1234", "นักร้อง 7", "no such song"];
 
@@ -59,6 +62,7 @@ struct Options {
     minutes: u64,
     seed: u64,
     songs: usize,
+    new_songs: usize,
     volume: u8,
     sound_font: PathBuf,
     report: PathBuf,
@@ -70,6 +74,7 @@ impl Default for Options {
             minutes: 120,
             seed: 1,
             songs: 10_000,
+            new_songs: 1000,
             volume: 100,
             sound_font: "target/packaging/GeneralUser-GS.sf2".into(),
             report: "target/long-play.txt".into(),
@@ -99,6 +104,7 @@ impl Options {
             "--minutes" => self.minutes = number.max(2).into(),
             "--seed" => self.seed = number.into(),
             "--songs" => self.songs = number.max(1) as usize,
+            "--new-songs" => self.new_songs = number.max(1) as usize,
             "--volume" => self.volume = number.min(100) as u8,
             _ => return Err(format!("there is no {name}")),
         }
@@ -166,7 +172,7 @@ fn run(options: Options, folder: &Path, computer: &Computer) -> Result<bool, Box
     let search = prepare(
         &folder.join("songs"),
         &data_folder,
-        options.songs,
+        [options.songs, options.new_songs],
         &mut report,
     )?;
     let mut numbers = (computer.measure_app)(&data_folder, &options.sound_font, &mut report)?;
@@ -177,6 +183,8 @@ fn run(options: Options, folder: &Path, computer: &Computer) -> Result<bool, Box
     let setup = Setup {
         data_folder,
         sound_font: options.sound_font,
+        new_folder: folder.join("songs").join(NEW),
+        new_songs: options.new_songs,
         volume: options.volume,
         seed: options.seed,
         length,
@@ -200,11 +208,11 @@ fn look_for_sleep(by_day: Duration, by_sound: Duration, report: &mut Report) {
     }
 }
 
-/// Makes the library, and measures the longest search in it.
+/// Makes the library, and measures the longest search in it, also while new songs come in.
 fn prepare(
     songs: &Path,
     data_folder: &Path,
-    count: usize,
+    [count, new]: [usize; 2],
     report: &mut Report,
 ) -> Result<Duration, Box<dyn Error>> {
     songs::write_songs(songs, count)?;
@@ -224,6 +232,43 @@ fn prepare(
         return Err("some of the songs are not in the library".into());
     }
 
+    let mut longest = longest_search(&library);
+    report.line(&format!("the longest search took {longest:.1?}"));
+
+    // The library believes the time it is told, so nobody has to wait here.
+    let mut now = Instant::now();
+    let mut look = |library: &Library| {
+        now += Duration::from_secs(3);
+        library.look(now);
+    };
+    look(&library);
+    library.wait_for_looks();
+    songs::write_songs(&songs.join(NEW), new)?;
+    look(&library);
+    library.wait_for_looks();
+    look(&library);
+    let start = Instant::now();
+    let mut while_coming = Duration::ZERO;
+    while library.search("").len() < count + new {
+        // As the picker does, which looks at what is new at most ten times a second.
+        changed.recv_timeout(Duration::from_secs(60))?;
+        let taking_in = Instant::now();
+        library.update();
+        while_coming = while_coming.max(taking_in.elapsed() + longest_search(&library));
+    }
+    report.line(&format!(
+        "{new} new songs came in {:.1?}, and the longest search in that time took {while_coming:.1?}",
+        start.elapsed()
+    ));
+    longest = longest.max(while_coming);
+    fs::remove_dir_all(songs.join(NEW))?;
+    look(&library);
+    library.wait_for_looks();
+    library.flush();
+    Ok(longest)
+}
+
+fn longest_search(library: &Library) -> Duration {
     let mut longest = Duration::ZERO;
     for text in SEARCHES {
         for (at, letter) in text.char_indices() {
@@ -232,9 +277,7 @@ fn prepare(
             longest = longest.max(start.elapsed());
         }
     }
-    report.line(&format!("the longest search took {longest:.1?}"));
-    library.flush();
-    Ok(longest)
+    longest
 }
 
 fn play(setup: Setup, report: Rc<RefCell<Report>>) {

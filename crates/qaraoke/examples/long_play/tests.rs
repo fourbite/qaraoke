@@ -112,7 +112,7 @@ impl Run {
         let folder = Folder::new();
         let data_folder = folder.0.join("data");
         let mut report = Report::default();
-        prepare(&folder.0.join("songs"), &data_folder, 20, &mut report).unwrap();
+        prepare(&folder.0.join("songs"), &data_folder, [20, 5], &mut report).unwrap();
         let sound_font = folder.0.join("sounds.sf2");
         fs::write(&sound_font, sound_font_bytes()).unwrap();
 
@@ -121,6 +121,8 @@ impl Run {
         let setup = Setup {
             data_folder,
             sound_font,
+            new_folder: folder.0.join("songs").join(NEW),
+            new_songs: 5,
             volume: 100,
             seed,
             length,
@@ -221,6 +223,8 @@ fn the_whole_command_measures_plays_and_writes_the_report() {
     let args = [
         "--songs",
         "4",
+        "--new-songs",
+        "3",
         "--minutes",
         "2",
         "--volume",
@@ -258,6 +262,7 @@ fn the_whole_command_measures_plays_and_writes_the_report() {
         "2 minutes, seed 1, 4 songs",
         "4 songs added in",
         "the longest search took",
+        "3 new songs came in",
         "the app was started\nthe songs were played\n",
         "yes  Launch (N-1)",
         "yes  Search (N-2)",
@@ -360,6 +365,34 @@ fn every_action_does_what_it_says() {
 }
 
 #[test]
+fn songs_that_are_copied_in_are_found_and_go_again() {
+    let mut run = Run::new(LENGTH);
+    for count in [25, 20] {
+        run.act(Action::ChangeSongs);
+        let there = format!("{count} songs are there after");
+        let end = Instant::now() + Duration::from_secs(60);
+        while !run.report.borrow().text.contains(&there) {
+            assert!(Instant::now() < end, "{}", run.report.borrow().text);
+            run.play(Duration::from_millis(100));
+        }
+    }
+    assert_eq!(run.report.borrow().errors, 0);
+}
+
+#[test]
+fn songs_that_are_not_found_are_an_error() {
+    let mut run = Run::new(LENGTH);
+    run.play(Duration::from_secs(1));
+    run.party.update(&mut run.cx, |party, _| {
+        party.awaited = Some((21, Instant::now() - 2 * party::FINDING));
+    });
+    run.play(Duration::from_secs(1));
+    let report = run.report.borrow();
+    let error = "ERROR: 20 songs are there and not 21";
+    assert!(report.text.contains(error), "{}", report.text);
+}
+
+#[test]
 fn the_songs_are_like_real_ones() {
     let folder = Folder::new();
     songs::write_songs(&folder.0, 20).unwrap();
@@ -453,6 +486,8 @@ fn without_a_speaker_the_run_ends_with_an_error() {
     let setup = Setup {
         data_folder: folder.0.join("data"),
         sound_font: folder.0.join("missing.sf2"),
+        new_folder: folder.0.join(NEW),
+        new_songs: 0,
         volume: 0,
         seed: 1,
         length: LENGTH,

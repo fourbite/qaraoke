@@ -243,7 +243,7 @@ pub struct MainWindow {
     system: System,
     /// Keeps the display on while there is something to see without touching the computer.
     display: Option<Box<dyn Any>>,
-    _subscriptions: [Subscription; 8],
+    _subscriptions: [Subscription; 9],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -319,6 +319,12 @@ impl MainWindow {
             // Before the key does anything, and whether it does or not.
             cx.intercept_keystrokes(move |_, _, cx| _ = this.update(cx, Self::touched)),
             cx.observe(&countdown, |this, _, cx| this.follow_countdown(cx)),
+            // Somebody may come back from copying songs.
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    this.host.update(cx, |host, cx| host.look_everywhere(cx));
+                }
+            }),
             cx.observe(&player, |this, _, cx| {
                 this.keep_display_on(cx);
                 this.tell_trouble(cx);

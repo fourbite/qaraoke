@@ -134,7 +134,10 @@ fn scan_folder(folder: &Path, task: &Task, reader: &dyn SongReader, tell: &mut d
     unavailable
         .into_iter()
         .for_each(|path| tell(Finding::Unavailable(path)));
-    tell(Finding::Gone(gone));
+    // The interface draws the list again for whatever it is told.
+    if !gone.is_empty() {
+        tell(Finding::Gone(gone));
+    }
 }
 
 /// The files and folders in a folder, by name, each with whether it is a folder and what more is asked
