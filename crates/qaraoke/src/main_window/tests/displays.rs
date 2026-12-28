@@ -9,7 +9,7 @@ use super::{
 };
 use crate::displays::About;
 
-const TV: u64 = 2;
+pub(super) const TV: u64 = 2;
 const PROJECTOR: u64 = 3;
 
 pub(super) fn about(display: &dyn PlatformDisplay) -> About {
@@ -29,20 +29,20 @@ fn move_key() -> String {
 }
 
 impl Party {
-    fn connect(&mut self, display: u64) {
+    pub(super) fn connect(&mut self, display: u64) {
         let display = DisplayId::new(display);
         self.cx.platform().simulate_display_added(display, None);
         self.cx.run_until_parked();
     }
 
-    fn disconnect(&mut self, display: u64) {
+    pub(super) fn disconnect(&mut self, display: u64) {
         let display = DisplayId::new(display);
         self.cx.platform().simulate_display_removed(display);
         self.cx.run_until_parked();
     }
 
     /// With the lyrics on the television.
-    fn with_tv(folder: Folder) -> Self {
+    pub(super) fn with_tv(folder: Folder) -> Self {
         let mut party = Self::new(folder);
         party.move_to_tv();
         party
@@ -89,14 +89,14 @@ impl Party {
     }
 
     /// Presses a key in the window of the lyrics.
-    fn press_there(&mut self, keys: &str) {
+    pub(super) fn press_there(&mut self, keys: &str) {
         let second = self.second().unwrap();
         let mut there = VisualTestContext::from_window(second, &self.cx);
         there.simulate_keystrokes(keys);
     }
 
     /// Whether something with this name is drawn in the first window, and in the other one.
-    fn sees(&mut self, name: &'static str) -> [bool; 2] {
+    pub(super) fn sees(&mut self, name: &'static str) -> [bool; 2] {
         self.cx.run_until_parked_with_frame();
         let second = self.second().unwrap();
         let mut there = VisualTestContext::from_window(second, &self.cx);
@@ -106,7 +106,7 @@ impl Party {
         ]
     }
 
-    fn keys(&mut self) -> Keys {
+    pub(super) fn keys(&mut self) -> Keys {
         let window = self.window.clone();
         self.cx.read(|cx| window.read(cx).keys())
     }
@@ -245,11 +245,12 @@ fn the_lyrics_never_cover_the_picker() {
 fn state(party: &mut Party) -> impl PartialEq + std::fmt::Debug + use<> {
     let window = party.window.clone();
     let player = party.player();
-    let (is_playing, has_settings, is_full_screen) = party.cx.update(|window_of_test, cx| {
+    let (is_playing, pages, is_full_screen) = party.cx.update(|window_of_test, cx| {
         let song = player.read(cx).song();
         let is_playing = song.map(|song| song.is_playing);
-        let has_settings = window.read(cx).settings.is_some();
-        (is_playing, has_settings, window_of_test.is_fullscreen())
+        let window = window.read(cx);
+        let pages = (window.settings.is_some(), window.report.is_some());
+        (is_playing, pages, window_of_test.is_fullscreen())
     });
     // Each party has a folder of its own, whose path is in the settings.
     let own = party.folder.0.display().to_string();
@@ -257,7 +258,7 @@ fn state(party: &mut Party) -> impl PartialEq + std::fmt::Debug + use<> {
     (
         (party.keys(), party.song_on(), party.song_settings()),
         (party.position(), party.searched(), party.queue()),
-        (party.selected(), is_playing, has_settings, is_full_screen),
+        (party.selected(), is_playing, pages, is_full_screen),
         (party.is_held(), party.value(), setting),
         (
             party.listed(SongList::Favourites),
@@ -303,6 +304,7 @@ fn a_key_does_the_same_in_both_windows() {
                 "x",
                 "secondary-i",
                 "secondary-,",
+                "secondary-r",
                 "secondary-t",
                 "secondary-d",
                 "secondary-1",
@@ -322,6 +324,7 @@ fn a_key_does_the_same_in_both_windows() {
                 "x",
                 "secondary-enter",
                 "secondary-,",
+                "secondary-r",
                 "secondary-d",
                 "secondary-2 secondary-1",
                 "secondary-2",
@@ -330,7 +333,10 @@ fn a_key_does_the_same_in_both_windows() {
             ],
         ),
         (song, &["escape", "space", "tab", "down"]),
-        (settings, &["escape", "down", "x", "secondary-d"]),
+        (
+            settings,
+            &["escape", "down", "x", "secondary-d", "secondary-r"],
+        ),
         (history, &["enter", "enter enter", "space", "enter down up"]),
         (break_, &["escape", "space", "enter", "x", "secondary-d"]),
     ];

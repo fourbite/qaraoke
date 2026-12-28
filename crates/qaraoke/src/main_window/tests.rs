@@ -15,8 +15,10 @@ mod menu;
 mod new_year;
 mod offers;
 mod pauses;
+mod report;
 mod singers;
 mod speaker;
+mod summary;
 mod taste;
 mod updates;
 mod watch;
@@ -41,6 +43,7 @@ use crate::{
     countdown,
     off_screen::OffScreenApp,
     player::Trouble,
+    report::Report,
     speakers::{Device, Speaker},
 };
 use sounds::{RATE, midi, sound_font_bytes};
@@ -82,6 +85,10 @@ impl Folder {
     /// The folder with the licenses inside the app.
     fn licenses(&self) -> PathBuf {
         self.0.join("Licenses")
+    }
+
+    fn logs(&self) -> PathBuf {
+        self.0.join("logs")
     }
 
     /// A song of this many milliseconds, with its words after half a second.
@@ -134,6 +141,14 @@ struct Room {
     closed: usize,
     logged: Vec<Event>,
     updates: Option<Arc<dyn Updates>>,
+    /// How the last run ended, until the app starts.
+    unfinished: Option<Unfinished>,
+    /// What the files of the log give.
+    report: Report,
+    /// Whether the log can be deleted.
+    is_log_free: bool,
+    /// How many times it was.
+    log_deletions: usize,
 }
 
 impl Default for Room {
@@ -151,6 +166,10 @@ impl Default for Room {
             closed: 0,
             logged: Vec::new(),
             updates: None,
+            unfinished: None,
+            report: Report::default(),
+            is_log_free: true,
+            log_deletions: 0,
         }
     }
 }
@@ -170,6 +189,7 @@ impl Drop for DisplayHold {
 
 fn system(room: &Arc<Mutex<Room>>) -> System {
     let (clock, display, log) = (room.clone(), room.clone(), room.clone());
+    let (problems, deleted) = (room.clone(), room.clone());
     System {
         language: room.lock().unwrap().language,
         clock: Rc::new(move || clock.lock().unwrap().time.clone()),
@@ -180,6 +200,14 @@ fn system(room: &Arc<Mutex<Room>>) -> System {
         }),
         about_display: displays::about,
         log: Rc::new(move |event| log.lock().unwrap().logged.push(event)),
+        find_report: Arc::new(move || problems.lock().unwrap().report.clone()),
+        delete_log: Rc::new(move || {
+            let mut room = deleted.lock().unwrap();
+            room.log_deletions += 1;
+            let (done, is_done) = async_channel::bounded(1);
+            done.try_send(room.is_log_free).unwrap();
+            is_done
+        }),
     }
 }
 
@@ -296,11 +324,14 @@ impl Party {
         cx.executor().allow_parking();
         // The room is locked only for this line, because the system looks into it too.
         let updates = room.lock().unwrap().updates.clone();
+        let unfinished = room.lock().unwrap().unfinished.take();
         let start = Start {
             data_folder: folder.0.join("data"),
             sound_font,
             bundled_sound_font: Some(folder.bundled_sound_font()).filter(|file| file.exists()),
             licenses: Some(folder.licenses()),
+            logs: Some(folder.logs()),
+            unfinished,
             speakers: Arc::new(TestSpeakers(room.clone())),
             updates,
             system: system(&room),

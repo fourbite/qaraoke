@@ -144,6 +144,8 @@ pub fn run(data_folder: PathBuf, sound_font: PathBuf) {
         sound_font: Some(sound_font),
         bundled_sound_font: None,
         licenses: None,
+        logs: None,
+        unfinished: None,
         speakers: Arc::new(SystemSpeakers),
         updates: None,
         system: System {

@@ -27,10 +27,11 @@ use qaraoke_song::{Catcher, take_catcher};
 
 use crate::{
     player::Trouble,
+    report::Report,
     system::{self, VERSION},
     updates::UpdateTrouble,
 };
-use files::{Before, Files, Mark, time};
+use files::{Before, Files, Mark, problem_text, time};
 use place::{Place, problem_code};
 
 /// How often the log thread looks for a panic in the audio callback, which cannot wake it.
@@ -101,11 +102,15 @@ impl fmt::Display for Event {
 struct Log {
     files: Files,
     system: String,
+    /// A problem from before this is not about what somebody reports now.
+    since: Timestamp,
     jobs: Sender<Job>,
 }
 
 enum Job {
     Write(String),
+    /// Answers whether everything is gone.
+    Delete(async_channel::Sender<bool>),
     /// Answers when everything is written and the mark is gone.
     End(Sender<()>),
 }
@@ -121,47 +126,80 @@ thread_local! {
     static HAS_PANICKED: Cell<bool> = const { Cell::new(false) };
 }
 
+/// The last run did not end normally.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unfinished {
+    /// The code of the panic that ended it, when it was one.
+    pub code: Option<String>,
+}
+
 /// Starts the log in this folder, and from then on panics leave a problem file there. The app has one
-/// log, so only the first call does something.
-pub fn start(folder: &Path) {
+/// log, so only the first call does something. Gives how the last run ended when that was not normal.
+pub fn start(folder: &Path) -> Option<Unfinished> {
+    if LOG.get().is_some() {
+        return None;
+    }
     let files = Files::new(folder);
+    let now = Timestamp::now();
+    let before = Mark::put(folder, now).ok();
+    let since = match &before {
+        // The power went before the time was on the disk, and no panic did that.
+        Some(Before::DidNotClose(_, began)) => began.unwrap_or(now),
+        _ => now,
+    };
     let system = system::name();
     let (jobs, list) = mpsc::channel();
     let log = Log {
         files: files.clone(),
         system: system.clone(),
+        since,
         jobs,
     };
     if LOG.set(log).is_err() {
-        return;
+        return None;
     }
+    let code = files.last_problem(since).and_then(|report| report.code);
     hook_panics();
-    let mark = put_mark(folder);
     send(format!("Qaraoke {VERSION} starts on {system}"));
+    let (mark, unfinished) = match before {
+        Some(Before::Closed(mark)) => (Some(mark), None),
+        Some(Before::DidNotClose(mark, began)) => {
+            let began = began.map(|began| format!(" that started at {}", time(began)));
+            let began = began.unwrap_or_default();
+            send(format!("the last run{began} did not end normally"));
+            (Some(mark), Some(Unfinished { code }))
+        }
+        Some(Before::StillRuns) => {
+            send("another Qaraoke is open".to_owned());
+            (None, None)
+        }
+        None => (None, None),
+    };
     // Without the thread there is no log, but a panic still leaves its file.
     let _ = thread::Builder::new()
         .name("log".to_owned())
         .spawn(move || write_jobs(&files, &list, mark));
-}
-
-fn put_mark(folder: &Path) -> Option<Mark> {
-    match Mark::put(folder, Timestamp::now()).ok()? {
-        Before::Closed(mark) => Some(mark),
-        Before::DidNotClose(mark, began) => {
-            let began = began.map(|began| format!(" that started at {}", time(began)));
-            let began = began.unwrap_or_default();
-            send(format!("the last run{began} did not end normally"));
-            Some(mark)
-        }
-        Before::StillRuns => {
-            send("another Qaraoke is open".to_owned());
-            None
-        }
-    }
+    unfinished
 }
 
 pub fn write(event: Event) {
     send(event.to_string());
+}
+
+/// What there is to report now. The last problem is in it when it came in this run, or ended the last one. This
+/// reads files.
+pub fn report() -> Report {
+    let problem = LOG.get().and_then(|log| log.files.last_problem(log.since));
+    problem.unwrap_or_default()
+}
+
+/// Deletes the log and the problem files. The answer is whether they are gone, and there is none without a log.
+pub fn delete() -> async_channel::Receiver<bool> {
+    let (done, is_done) = async_channel::bounded(1);
+    if let Some(log) = LOG.get() {
+        let _ = log.jobs.send(Job::Delete(done));
+    }
+    is_done
 }
 
 /// The app closes normally. The next start finds nothing to tell.
@@ -193,6 +231,15 @@ fn write_jobs(files: &Files, list: &Receiver<Job>, mark: Option<Mark>) {
         }
         match job {
             Ok(Job::Write(text)) => write(&text),
+            Ok(Job::Delete(done)) => {
+                let is_gone = files.delete().is_ok();
+                // The log says which version ran on which system, also after this.
+                let system = system::name();
+                write(&format!(
+                    "the log was deleted. Qaraoke {VERSION} goes on on {system}"
+                ));
+                let _ = done.try_send(is_gone);
+            }
             Ok(Job::End(done)) => {
                 write("closed");
                 let _ = mark.map(Mark::remove);
@@ -248,10 +295,12 @@ fn keep_problem(place: &Location) {
     let line = describe("a panic", place);
     let place = Place::new(place);
     let code = problem_code(VERSION, &place);
-    let (system, time) = (&log.system, time(now));
-    let text = format!(
-        "Qaraoke {VERSION}\nSystem: {system}\nTime: {time}\nPlace: {place}\nCode: {code}\n"
-    );
+    let report = Report {
+        version: VERSION.to_owned(),
+        system: log.system.clone(),
+        code: Some(code.clone()),
+    };
+    let text = problem_text(&report, time(now), place);
     let _ = log.files.write_problem(now, &code, &text);
 
     // It may be the one that led to this.

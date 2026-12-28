@@ -10,7 +10,7 @@ use std::{
 use gpui::{App, Context, Entity, Render, Task, Window, div, prelude::*, relative};
 use jiff::ZonedDateTime;
 
-use qaraoke_library::Song;
+use qaraoke_library::{Night, Song};
 
 use crate::{background, host::Host, theme, words};
 
@@ -27,6 +27,9 @@ const STILL: u64 = 60;
 /// divisor, so that it takes hours until the clock goes the same way again.
 const ACROSS: f32 = 211.;
 const DOWN: f32 = 137.;
+
+/// After fewer songs there is nothing to look back at.
+const SONGS_TO_LOOK_BACK_AT: usize = 3;
 
 /// Moves slowly, so that nothing burns into a television.
 pub struct Idle {
@@ -81,6 +84,14 @@ impl Idle {
         cx.notify();
         let song = self.offer.take()?.song?;
         Some(song.path.clone())
+    }
+
+    /// Whether it says how to see the summary of the night. Somebody has to be able to read what the keys
+    /// do, as with the offer.
+    pub fn looks_back(&self, cx: &App) -> bool {
+        let night = |offer: &Offer| offer.host.read(cx).night().map(Night::songs);
+        let songs = self.offer.as_ref().and_then(night);
+        songs.is_some_and(|songs| songs >= SONGS_TO_LOOK_BACK_AT)
     }
 
     fn renew_offer(&mut self, cx: &App) {
@@ -165,6 +176,20 @@ impl Render for Idle {
                             .text_center()
                             .child(offer.get(cx))
                     })),
+            )
+            .child(
+                // It has its place also when it does not show, for the same reason.
+                div()
+                    .text_size(height * 0.035)
+                    .text_color(theme::muted(cx))
+                    .map(|line| {
+                        if self.looks_back(cx) {
+                            line.debug_selector(|| "look back".to_owned())
+                        } else {
+                            line.invisible()
+                        }
+                    })
+                    .child(words::LOOK_BACK.get(cx)),
             );
         background::behind(cx)
             .flex()

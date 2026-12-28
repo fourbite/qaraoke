@@ -2,7 +2,10 @@
 
 use std::sync::atomic::AtomicBool;
 
-use super::*;
+use super::{
+    summary::{key_for_it, short_songs},
+    *,
+};
 use crate::updates::UpdateTrouble;
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -130,6 +133,38 @@ fn it_is_installed_when_the_app_ends_and_never_during_a_song() {
 }
 
 #[test]
+fn an_update_leaves_the_summary_and_its_picture_alone() {
+    let updates = Arc::new(TestUpdates::default());
+    let folder = short_songs();
+    let font = folder.sound_font();
+    let mut party = Party::start(folder, Some(font), room(&updates));
+    party.add_folder();
+    party.wait_until(|_| updates.looks() == 1);
+    party.sing_through("Sun");
+    party.press(&key_for_it());
+    let texts = party.summary().unwrap();
+    assert!(!texts.is_empty());
+
+    // A newer version comes while somebody chooses the place for the picture.
+    party.press("enter");
+    party.cx.advance_clock(DAY);
+    party.wait_until(|_| updates.looks() == 2);
+    assert_eq!(party.logged().last(), Some(&Event::UpdateReady));
+    assert_eq!(updates.installed(), 0);
+    assert_eq!(party.summary(), Some(texts));
+    // Nothing on this page is about an update, so its key does nothing here.
+    party.press(&command("u"));
+    assert_eq!(party.opened_link(), None);
+
+    let file = party.folder.0.join("night.png");
+    party.put_picture(Some(file.clone()));
+    party.wait_until(|party| party.was_saved().is_some());
+    assert_eq!(party.was_saved(), Some(true));
+    assert!(file.exists());
+    assert_eq!(updates.installed(), 0);
+}
+
+#[test]
 fn turned_off_it_never_looks_also_after_the_next_start() {
     let updates = Arc::new(TestUpdates::default());
     let mut party = Party::start(two_songs(), None, room(&updates));
@@ -188,9 +223,16 @@ fn another_version_says_once_what_is_new_and_a_key_opens_the_rest() {
             party.wait_until(|party| party.notice().is_some());
             assert_eq!(party.foot().said.as_ref(), Some(&new));
             assert!(!party.foot().is_trouble);
+            // Held down, it would open one page after the other.
+            party.cx.simulate_event(KeyDownEvent {
+                keystroke: key(&command("u")),
+                is_held: true,
+                prefer_character_input: false,
+            });
+            assert_eq!(party.opened_link(), None);
             party.press(&command("u"));
             let page = format!("https://github.com/fourbite/qaraoke/releases/tag/v{VERSION}");
-            assert_eq!(party.cx.platform().opened_url(), Some(page));
+            assert_eq!(party.opened_link(), Some(page));
             party.cx.simulate_input("M");
             assert_ne!(party.foot().said.as_ref(), Some(&new));
 
@@ -232,5 +274,5 @@ fn the_line_and_its_key_are_drawn_and_can_be_clicked() {
     let key = party.cx.debug_bounds("news").unwrap();
     assert!(shown.count(key, TEXT) > 0 && shown.count(key, MUTED) > 0);
     party.cx.simulate_click(key.center(), Modifiers::default());
-    assert!(party.cx.platform().opened_url().is_some());
+    assert!(party.opened_link().is_some());
 }

@@ -36,9 +36,10 @@ fn main() -> Result<(), &'static str> {
         return start_again();
     }
     let updates = app.and_then(|app| Installed::new(app, options.updates.clone()));
-    let start = start(options, updates.map(|updates| Arc::new(updates) as _))?;
+    let mut start = start(options, updates.map(|updates| Arc::new(updates) as _))?;
     if let Some(folder) = log_folder() {
-        log::start(&folder);
+        start.unfinished = log::start(&folder);
+        start.logs = Some(folder);
     }
     run(start);
     Ok(())
@@ -64,6 +65,8 @@ fn start(options: Options, updates: Option<Arc<dyn Updates>>) -> Result<Start, &
         licenses: env::current_exe()
             .ok()
             .and_then(|program| in_app(&program, LICENSES)),
+        logs: None,
+        unfinished: None,
         data_folder: data_folder().ok_or("there is no home folder to keep the library in")?,
         speakers: Arc::new(SystemSpeakers),
         updates,

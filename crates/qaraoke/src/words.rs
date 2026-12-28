@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use gpui::App;
+use jiff::civil::Date;
 use qaraoke_library::{News, OpenError, ScanProgress};
 use qaraoke_song::Channel;
 
@@ -152,7 +153,7 @@ pub const NO_NEW_SONGS: Text = text("ไม่มีเพลงใหม่", "
 pub const COPY: Text = text("Enter คัดลอก", "Enter to copy");
 pub const COPIED: Text = text("คัดลอกแล้ว", "Copied");
 pub const LICENSES: Text = text("สัญญาอนุญาต", "Licenses");
-pub const OPEN_LICENSES: Text = text("Enter เปิด", "Enter to open");
+pub const OPEN: Text = text("Enter เปิด", "Enter to open");
 pub const SPEAKER: Text = text("ลำโพง", "Speaker");
 /// For a device that was chosen and is not connected.
 pub const SPEAKER_AWAY: Text = text(
@@ -211,7 +212,36 @@ pub const BACK: Text = text("กลับ", "Back");
 
 /// Also the heading of the last part of the settings.
 pub const ABOUT: Text = text("เกี่ยวกับ Qaraoke", "About Qaraoke");
+/// The page for a report, and its row in the settings.
+pub const REPORT: Text = text("แจ้งปัญหา", "Report a problem");
+pub const YOU_SEND: Text = text(
+    "ทั้งหมดที่จะส่ง แอปไม่ส่งเอง คุณเป็นคนส่ง",
+    "This is all of it. Qaraoke sends nothing, you do",
+);
+pub const SCAN: Text = text("หรือสแกนด้วยมือถือ", "Or scan with a phone");
+pub const SEND_EMAIL: Text = text("ส่งอีเมล", "Send an email");
+pub const OPENS_MAIL: Text = text("เปิดแอปอีเมล", "Opens your mail");
+pub const SEND_FORM: Text = text("แจ้งบน GitHub", "Report on GitHub");
+pub const NEEDS_ACCOUNT: Text = text("ต้องมีบัญชี ทุกคนอ่านได้", "Needs an account, public");
+pub const COPY_REPORT: Text = text("คัดลอก", "Copy it");
+pub const KNOWN_PROBLEMS: Text = text("ปัญหาที่รู้แล้ว", "Known Problems");
+pub const GET_HELP: Text = text("ขอความช่วยเหลือ", "Get Help");
+pub const OPENS_BROWSER: Text = text("เปิดเบราว์เซอร์", "Opens your browser");
+pub const NO_STATUS: Text = text("", "");
+/// What the app wrote down about itself, in the settings.
+pub const LOG: Text = text("บันทึกของแอป", "Log of the app");
+pub const OPEN_LOG: Text = text("เปิดบันทึก", "Open the log");
+pub const DELETE_LOG: Text = text("ลบบันทึก", "Delete the log");
+pub const DELETE_LOG_QUESTION: Text = text(
+    "ลบทั้งหมดไหม รหัสปัญหาจะหายไปด้วย",
+    "Delete all of it? Problem codes go too",
+);
+pub const DELETE: Text = text("Enter ลบเลย", "Enter to delete");
+pub const DELETED: Text = text("ลบแล้ว", "Deleted");
+pub const NOT_DELETED: Text = text("ลบไม่ได้", "Could not delete it");
 /// The menu bar of macOS.
+pub const HELP: Text = text("วิธีใช้", "Help");
+pub const OPEN_REPORT: Text = text("แจ้งปัญหา…", "Report a Problem…");
 pub const OPEN_SETTINGS: Text = text("ตั้งค่า…", "Settings…");
 pub const HIDE: Text = text("ซ่อน Qaraoke", "Hide Qaraoke");
 pub const HIDE_OTHERS: Text = text("ซ่อนแอปอื่น", "Hide Others");
@@ -249,6 +279,17 @@ pub fn offer(title: &str) -> Text<String> {
     }
 }
 
+/// The page about the last night of singing, which can be some days old.
+pub const SUMMARY: Text = text("ค่ำคืนแห่งเสียงเพลง", "A night of songs");
+pub const TOP_SINGER: Text = text("ร้องเยอะที่สุด", "Top singer");
+pub const TOP_SONG: Text = text("เพลงที่ร้องบ่อยที่สุด", "Top song");
+pub const SAVE_PICTURE: Text = text("บันทึกเป็นภาพ", "Save as a picture");
+pub const PICTURE_SAVED: Text = text("บันทึกภาพแล้ว", "The picture is saved");
+pub const PICTURE_NOT_SAVED: Text = text(
+    "บันทึกภาพไม่ได้ ลองเก็บไว้ที่อื่น หรือดูว่าดิสก์ยังมีที่ว่าง",
+    "Cannot save the picture. Try another place, or see if the disk still has room",
+);
+
 /// The name of a key that is pressed together with the main modifier of the system.
 macro_rules! with_command {
     ($key:literal) => {
@@ -272,6 +313,12 @@ pub const NO_FAVOURITES: Text = text(
     with_command!("No favourites yet. ", "D", " on a song you like"),
 );
 
+/// Under the clock, after a night with some songs.
+pub const LOOK_BACK: Text = text(
+    with_command!("กด ", "Shift+S", " เพื่อดูสรุปการร้อง"),
+    with_command!("", "Shift+S", " to look back at the night"),
+);
+
 pub const ENTER_KEY: &str = "Enter";
 pub const SPACE_KEY: &str = "Space";
 pub const ESCAPE_KEY: &str = "Esc";
@@ -292,6 +339,7 @@ pub const LIST_KEYS: &str = with_command!("1-6");
 pub const SONG_SETTINGS_KEY: &str = with_command!("I");
 pub const SETTINGS_KEY: &str = with_command!(",");
 pub const TRY_KEY: &str = with_command!("T");
+pub const REPORT_KEY: &str = with_command!("R");
 pub const ARROW_KEYS: &str = "Left/Right";
 pub const KEY_KEYS: &str = "Up/Down";
 
@@ -338,6 +386,61 @@ pub fn year(year: i16) -> Text<String> {
         thai: (year + BUDDHIST).to_string(),
         english: year.to_string(),
     }
+}
+
+/// A day, in the calendar of the language.
+pub fn date(date: Date) -> Text<String> {
+    let month = usize::from(date.month().unsigned_abs()) - 1;
+    let (day, month, year) = (date.day(), MONTHS[month], year(date.year()));
+    Text {
+        thai: format!("{day} {} {}", month.thai, year.thai),
+        english: format!("{day} {} {}", month.english, year.english),
+    }
+}
+
+const MONTHS: [Text; 12] = [
+    text("มกราคม", "January"),
+    text("กุมภาพันธ์", "February"),
+    text("มีนาคม", "March"),
+    text("เมษายน", "April"),
+    text("พฤษภาคม", "May"),
+    text("มิถุนายน", "June"),
+    text("กรกฎาคม", "July"),
+    text("สิงหาคม", "August"),
+    text("กันยายน", "September"),
+    text("ตุลาคม", "October"),
+    text("พฤศจิกายน", "November"),
+    text("ธันวาคม", "December"),
+];
+
+/// Behind the number of songs, where the number is larger than this.
+pub fn songs_unit(songs: usize) -> Text {
+    text("เพลง", if songs == 1 { "song" } else { "songs" })
+}
+
+pub fn songs(songs: usize) -> Text<String> {
+    Text {
+        thai: format!("{songs} เพลง"),
+        english: count(songs, "song", "songs"),
+    }
+}
+
+pub fn times(times: usize) -> Text<String> {
+    Text {
+        thai: format!("{times} ครั้ง"),
+        english: count(times, "time", "times"),
+    }
+}
+
+/// How long people sang, in hours and minutes: each number with what is behind it. The least is a minute.
+pub fn hours_and_minutes(seconds: u64) -> Vec<(u64, Text)> {
+    let minutes = ((seconds + 30) / 60).max(1);
+    let hours = (minutes / 60, text("ชั่วโมง", "h"));
+    let minutes = (minutes % 60, text("นาที", "min"));
+    [hours, minutes]
+        .into_iter()
+        .filter(|(number, _)| *number > 0)
+        .collect()
 }
 
 /// A number of things in English, where one of them has another word.
@@ -551,10 +654,7 @@ pub fn news(news: &News) -> Text<String> {
 
 /// How many songs a folder has, and whether it can be reached now.
 pub fn songs_in(songs: usize, is_available: bool) -> Text<String> {
-    let songs = Text {
-        thai: format!("{songs} เพลง"),
-        english: count(songs, "song", "songs"),
-    };
+    let songs = self::songs(songs);
     if is_available {
         return songs;
     }
@@ -599,6 +699,25 @@ pub fn updated(version: &str) -> Text<String> {
     Text {
         thai: format!("Qaraoke รุ่น {version} {}", new.thai),
         english: format!("New in Qaraoke {version}: {}", new.english),
+    }
+}
+
+/// All that is in a report. The question is for the person, who writes the answer below it. Every letter makes the
+/// squares of the QR code smaller, a Thai one nine times as much.
+pub fn report(version: &str, system: &str, code: Option<&str>) -> Text<String> {
+    let about = format!("{APP_NAME} {version}\n{system}");
+    let code = |name| code.map_or_else(String::new, |code| format!("\n{name} {code}"));
+    Text {
+        thai: format!("เกิดอะไรขึ้น\n\n\n{about}{}", code("รหัส")),
+        english: format!("What happened?\n\n\n{about}{}", code("Problem code")),
+    }
+}
+
+/// At the start, after a run that did not end normally.
+pub fn did_not_close() -> Text<String> {
+    Text {
+        thai: format!("ครั้งก่อน Qaraoke ไม่ได้ปิดตามปกติ กด {REPORT_KEY} เพื่อแจ้งปัญหา"),
+        english: format!("Last time, Qaraoke did not close as usual. {REPORT_KEY} to report it"),
     }
 }
 
@@ -822,8 +941,15 @@ mod tests {
             starts_in(8),
             next_singer("พี่เอ"),
             delete_name("พี่เอ"),
+            did_not_close(),
+            DELETE_LOG_QUESTION.into(),
+            YOU_SEND.into(),
             INVITATION.into(),
             offer("Moon"),
+            LOOK_BACK.into(),
+            SUMMARY.into(),
+            PICTURE_SAVED.into(),
+            PICTURE_NOT_SAVED.into(),
             HAPPY_NEW_YEAR.into(),
             year(2027),
         ];
@@ -872,6 +998,37 @@ mod tests {
             "1.00 seconds earlier",
         ];
         assert_eq!(texts, expected);
+    }
+
+    #[test]
+    fn a_day_has_its_month_and_the_year_of_the_language() {
+        let day = date(jiff::civil::date(2026, 12, 31));
+        assert_eq!(
+            [day.thai, day.english],
+            ["31 ธันวาคม 2569", "31 December 2026"]
+        );
+        let day = date(jiff::civil::date(2027, 1, 1));
+        assert_eq!([day.thai, day.english], ["1 มกราคม 2570", "1 January 2027"]);
+    }
+
+    #[test]
+    fn a_long_time_has_hours_and_a_short_one_is_a_minute() {
+        let said = |seconds| {
+            let parts = hours_and_minutes(seconds).into_iter();
+            let parts = parts.map(|(number, unit)| format!("{number} {}", unit.english));
+            parts.collect::<Vec<_>>().join(" ")
+        };
+        for (seconds, text) in [
+            (1, "1 min"),
+            (89, "1 min"),
+            (90, "2 min"),
+            (3569, "59 min"),
+            (3570, "1 h"),
+            (3600, "1 h"),
+            (8040, "2 h 14 min"),
+        ] {
+            assert_eq!(said(seconds), text, "{seconds}");
+        }
     }
 
     #[test]

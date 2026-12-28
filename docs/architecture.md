@@ -316,6 +316,18 @@ taken out of the library, finds its places again when it comes back.
   end. It does not wait until the song is left, so a skip, a lost speaker or a crash after that loses nothing. It
   looks four times a second which second of the song is heard, so jumps need no code of their own.
 
+### The last night
+
+`Night` has the entries of the history since the last six hours without a song. It is in memory, and at the start only
+the end of the history is read for it.
+
+- **How long a song was sung** is known when it leaves the stage, and it is in the history already by then. So the player
+  says how much was heard when the song counts and again when it is gone, and the second time only changes the entry. One
+  that was cleared in between does not come back. When the app ends in the middle of a song, `Host` does this itself.
+- **The page is a drawing.** `summary/card.rs` makes one SVG, and GPUI turns it into the page and into the file. The
+  elements of GPUI cannot be drawn into a file in a release, and two layouts would not stay the same. Titles and
+  names are escaped, and cut between letters.
+
 ### Singers
 
 `Queue` has who sings each song, the name for the next songs, and whether singers take turns. It is saved as a whole.
@@ -375,7 +387,8 @@ it. Whoever only adds their own folder never gets it. A file that is there and w
 ## Storage
 
 One SQLite database, `library.db` in the user's application data folder, holds the song index, settings,
-per-song settings, the queue, the names of singers, the favourites and the history, with the time and the singer of each entry. The index has the lyrics too. Songs are known by their path everywhere, so the index can always be
+per-song settings, the queue, the names of singers, the favourites and the history, with the time and the singer of each entry and
+how much of the song was heard. The index has the lyrics too. Songs are known by their path everywhere, so the index can always be
 rebuilt from the folders, and what the user chose for a song waits until it comes back.
 
 - Schema changes are numbered and run at start. When a reader understands more than before, a schema
@@ -446,6 +459,24 @@ They are plain text in the place the system has for logs: `~/Library/Logs/Qaraok
 - `qaraoke.running` is removed when the app closes, after the library is saved. Finding it at the start
   without its lock means that the last run did not end normally. This also covers what a panic hook never
   sees. With its lock, another Qaraoke is open.
+- Somebody can delete the log in the settings, with its older part and the problem files. The log thread does that,
+  so there is still one writer, and begins the new log with the version and the system. `qaraoke.running` stays.
+
+### A report
+
+`report.rs` makes everything that leaves the app, from three things: the version, the system and the problem code.
+The page shows the same text that is in the email, in the QR code and on the clipboard. The app opens a `mailto:` link or
+the form on GitHub with the system, and the mail program or the browser does the rest.
+
+- **Which problem:** the newest problem file of this run, or of the last run when that one did not end normally. An
+  older one is about something else. All three things come from that file, so a crash before an update is
+  reported with the version that had it. A value that does not look like ours is not used, because it goes into links.
+- **Told once:** the setting `told_problems` keeps the last 20 codes that the line at the start was about. An end
+  without a code, such as a power cut, is told once, because the next start finds no `qaraoke.running` from it.
+- **Links:** GitHub refuses a link of about 8,000 characters, and one that sets labels from people who may not. So the
+  link only fills in fields of `problem.yml`. A test compares their names with the file.
+- **QR code:** by `qrcodegen`, which needs nothing else. A Thai letter takes nine characters in a link, so the text around
+  the three things stays short, and the squares stay large enough for a phone. A test reads the drawn code.
 
 ## Tests
 
