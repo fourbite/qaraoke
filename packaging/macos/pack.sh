@@ -9,6 +9,7 @@
 # It is signed here and not before, because Velopack puts its updater into the app.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+packaging=$PWD/packaging
 app=$1 out=$2
 
 if [ -n "${DEVELOPER_ID:-}${NOTARY_PROFILE:-}" ]; then
@@ -37,4 +38,4 @@ cd "$out"
 mv "$id-$channel-Portable.zip" "$name.zip"
 # Only vpk and apps from before Velopack read these.
 rm -f "assets.$channel.json" "RELEASES-$channel"
-shasum -a 256 ./*.zip ./*.nupkg ./*.json | sed 's|\./||' | tee "$name.sha256"
+"$packaging/sha256.sh" ./*.zip ./*.nupkg ./*.json | sed 's| [ *]\./|  |' | tee "$name.sha256"

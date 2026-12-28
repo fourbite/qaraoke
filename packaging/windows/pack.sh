@@ -6,6 +6,7 @@
 # The setup is for one person and needs no administrator.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+packaging=$PWD/packaging
 app=$1 version=$2 out=$3
 echo "No certificate: there is none for Windows yet, so Windows warns before it opens the setup."
 
@@ -23,4 +24,4 @@ cd "$out"
 mv "$id-win-Setup.exe" "$name-setup.exe"
 # Only vpk and apps from before Velopack read these.
 rm -f assets.win.json RELEASES
-shasum -a 256 ./*.exe ./*.nupkg ./*.json | sed 's|\./||' | tee "$name.sha256"
+"$packaging/sha256.sh" ./*.exe ./*.nupkg ./*.json | sed 's| [ *]\./|  |' | tee "$name.sha256"

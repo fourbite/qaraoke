@@ -13,7 +13,7 @@ fail() {
 
 echo "a download is refused when its SHA-256 differs"
 echo "sounds" >"$work/source"
-right=$(shasum -a 256 "$work/source" | cut -d ' ' -f 1)
+right=$(./sha256.sh "$work/source" | cut -d ' ' -f 1)
 wrong=${right//[0-9]/0}
 if ./download.sh "file://$work/source" "$wrong" "$work/out/file" 2>/dev/null; then
   fail "a wrong file was taken"

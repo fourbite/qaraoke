@@ -9,7 +9,7 @@ sums=("$folder"/*.sha256)
   echo "there are not the files of two systems" >&2
   exit 1
 }
-(cd "$folder" && shasum -a 256 --check ./*.sha256)
+(cd "$folder" && "$packaging/sha256.sh" --check ./*.sha256)
 {
   cat "$packaging/macos/unsigned.md"
   printf '\n```\n'
