@@ -81,9 +81,9 @@ fn velocity_volume_and_expression_make_it_strong() {
     // The volume that a song starts with is 100 of 127.
     assert_eq!(percent(meter.strengths()), [0, 0, 79, 0, 0]);
     let strength = |messages: &[Message]| percent(heard(messages).strengths())[2];
-    assert_eq!(strength(&[on(60, 64)]), 50);
-    assert_eq!(strength(&[on(60, 127), set(EXPRESSION, 64)]), 50);
-    assert_eq!(strength(&[on(60, 127), set(VOLUME, 64)]), 50);
+    assert_eq!(strength(&[on(60, 64)]), 51);
+    assert_eq!(strength(&[on(60, 127), set(EXPRESSION, 64)]), 51);
+    assert_eq!(strength(&[on(60, 127), set(VOLUME, 64)]), 51);
     // Another controller, and all of them as they were. The volume stays then.
     assert_eq!(strength(&[on(60, 127), set(1, 0)]), 100);
     let back = [
@@ -92,7 +92,7 @@ fn velocity_volume_and_expression_make_it_strong() {
         set(EXPRESSION, 0),
         set(RESET_CONTROLLERS, 0),
     ];
-    assert_eq!(strength(&back), 50);
+    assert_eq!(strength(&back), 51);
 }
 
 #[test]
@@ -122,6 +122,16 @@ fn a_held_note_of_strings_stays_and_then_fades() {
     meter.advance(5000);
     assert_eq!(percent(meter.strengths())[3], 100);
     meter.send(channel(1), off(127));
+    meter.advance(300);
+    assert_eq!(percent(meter.strengths())[3], 37);
+}
+
+#[test]
+fn the_end_of_a_note_is_only_about_that_note() {
+    let mut meter = heard(&[Message::Program(48), on(60, 127), off(62)]);
+    meter.advance(300);
+    assert_eq!(percent(meter.strengths())[3], 100);
+    meter.send(channel(1), off(60));
     meter.advance(300);
     assert_eq!(percent(meter.strengths())[3], 37);
 }

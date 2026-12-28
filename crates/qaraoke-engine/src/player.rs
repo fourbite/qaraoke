@@ -161,12 +161,24 @@ impl<S: Synth> Player<S> {
                 self.seek(Duration::ZERO);
             }
             Command::Seek(to) => self.seek_by_hand(to),
+            how => self.tune(how),
+        }
+        None
+    }
+
+    /// What changes how the song sounds, and not where it is.
+    fn tune(&mut self, how: Command) {
+        match how {
             Command::Key(key) => self.key = key,
             Command::Speed(speed) => self.speed = speed,
             Command::Mute(channel, is_muted) => self.mute(channel, is_muted),
             Command::Melody(channel) => self.meter.set_melody(channel),
+            Command::Load(_)
+            | Command::Play
+            | Command::Pause
+            | Command::Stop
+            | Command::Seek(_) => {} // untested: `apply` hands none of these on
         }
-        None
     }
 
     fn load(&mut self, music: Arc<Music>) -> Option<Arc<Music>> {

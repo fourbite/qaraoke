@@ -46,6 +46,11 @@ impl Instruments {
             _ => Self::Strings,
         }
     }
+
+    /// Whether a note is as strong as at its start for as long as it is held.
+    fn are_held(self) -> bool {
+        matches!(self, Self::Strings | Self::Melody)
+    }
 }
 
 /// How strong each group is at one moment, from 0 to 1.
@@ -100,6 +105,17 @@ impl Heard {
         level: 0.0,
     };
 
+    fn control(&mut self, controller: u8, value: u8) {
+        match controller {
+            VOLUME => self.volume = value,
+            EXPRESSION => self.expression = value,
+            RESET_CONTROLLERS => self.expression = Self::START.expression,
+            NOTES_OFF => self.held = 0,
+            SOUND_OFF => (self.held, self.level) = (0, 0.0),
+            _ => {}
+        }
+    }
+
     fn strength(&self) -> f32 {
         self.level * part(self.volume) * part(self.expression)
     }
@@ -128,16 +144,49 @@ impl Meter {
     }
 
     pub(crate) fn send(&mut self, channel: Channel, message: Message) {
-        let _ = (channel, message);
+        let heard = &mut self.channels[channel.index()];
+        match message {
+            Message::NoteOn { note, velocity } => {
+                heard.held |= 1 << note;
+                heard.level = heard.level.max(part(velocity));
+            }
+            Message::NoteOff { note } => heard.held &= !(1 << note),
+            Message::Controller { controller, value } => heard.control(controller, value),
+            Message::Program(program) => heard.program = program,
+            Message::PitchBend { .. } => {}
+        }
+    }
+
+    fn group(&self, channel: Channel) -> Instruments {
+        if self.melody == Some(channel) {
+            Instruments::Melody
+        } else if channel == Channel::DRUMS {
+            Instruments::Drums
+        } else {
+            Instruments::of_program(self.channels[channel.index()].program)
+        }
     }
 
     /// Lets time go by.
     pub(crate) fn advance(&mut self, frames: usize) {
-        let _ = frames;
+        let kept = (-(frames as f32) / (self.sample_rate * FADE)).exp();
+        for channel in Channel::all() {
+            let is_held =
+                self.group(channel).are_held() && self.channels[channel.index()].held != 0;
+            if !is_held {
+                self.channels[channel.index()].level *= kept;
+            }
+        }
     }
 
+    /// The strongest channel of each group counts.
     pub(crate) fn strengths(&self) -> Strengths {
-        Strengths::default()
+        let mut strengths = [0.0f32; Instruments::COUNT];
+        for channel in Channel::all() {
+            let strength = &mut strengths[self.group(channel) as usize];
+            *strength = strength.max(self.channels[channel.index()].strength());
+        }
+        Strengths::new(strengths)
     }
 }
 
@@ -163,19 +212,51 @@ pub(crate) fn strength_channel() -> (StrengthWriter, StrengthReader) {
 impl StrengthWriter {
     /// Says how strong the instruments are between two places in the song.
     pub(crate) fn write(&mut self, from: Duration, to: Duration, strengths: Strengths) {
-        let _ = (from, to, strengths, &self.0);
+        for step in step(from)..=step(to) {
+            self.0[slot(step)].store(to_word(step, strengths), Ordering::Relaxed);
+        }
     }
 
     /// Forgets everything, because the song goes on at another place.
-    pub(crate) fn clear(&mut self) {}
+    pub(crate) fn clear(&mut self) {
+        for word in &*self.0 {
+            word.store(0, Ordering::Relaxed);
+        }
+    }
 }
 
 impl StrengthReader {
     /// Silence for a place that is not known, or not any more.
     pub(crate) fn read(&self, place: Duration) -> Strengths {
-        let _ = (place, &self.0);
-        Strengths::default()
+        let step = step(place);
+        let word = self.0[slot(step)].load(Ordering::Relaxed);
+        if word >> STRENGTH_BITS == step {
+            from_word(word)
+        } else {
+            Strengths::default()
+        }
     }
+}
+
+/// A step takes the rest of the word. The longest song has fewer than the 24 bits can count.
+const STRENGTH_BITS: u32 = 8 * Instruments::COUNT as u32;
+
+fn step(place: Duration) -> u64 {
+    (place.as_nanos() / STEP.as_nanos()) as u64
+}
+
+fn slot(step: u64) -> usize {
+    step as usize % STEPS
+}
+
+fn to_word(step: u64, Strengths(strengths): Strengths) -> u64 {
+    let add = |word, strength| (word << 8) + u64::from(strength);
+    strengths.into_iter().fold(step, add)
+}
+
+fn from_word(word: u64) -> Strengths {
+    let [_, _, _, strengths @ ..] = word.to_be_bytes();
+    Strengths(strengths)
 }
 
 #[cfg(test)]

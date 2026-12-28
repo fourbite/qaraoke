@@ -122,6 +122,7 @@ impl<S: Synth> Ends<S> {
         let start = self.player.position();
         if self.jumps != self.player.jumps() {
             self.jumps = self.player.jumps();
+            self.strengths.clear();
             // The new place shows at once, and waits for its sound.
             self.latest = Stretch {
                 from: heard_at,
@@ -139,7 +140,13 @@ impl<S: Synth> Ends<S> {
         for part in samples.chunks_mut(CHUNK * channels) {
             let frames = part.len().div_ceil(channels);
             let (left, right) = (&mut self.left[..frames], &mut self.right[..frames]);
-            moved += self.player.render(left, right) as u64;
+            let from = self.player.position();
+            let part_moved = self.player.render(left, right) as u64;
+            if part_moved > 0 {
+                let (to, strengths) = (self.player.position(), self.player.strengths());
+                self.strengths.write(from, to, strengths);
+            }
+            moved += part_moved;
             self.fader.apply(left, right);
             for ((frame, left), right) in part.chunks_mut(channels).zip(left).zip(right) {
                 write_frame(frame, *left, *right);
@@ -285,8 +292,11 @@ impl Controls {
     /// How strong the instruments are at this place in the song: the one of [`Controls::position`], or one up to a
     /// second from it, as the lyrics have it. A place that was not made yet is as the last one that was.
     pub fn strengths(&mut self, place: Duration) -> Strengths {
-        let _ = place;
-        self.strengths.read(Duration::ZERO)
+        if self.is_waiting_for_move() {
+            return Strengths::default();
+        }
+        let made = self.clock.report().latest.position;
+        self.strengths.read(place.min(made))
     }
 
     /// The state after the last buffer. Paused for a song that was just sent.

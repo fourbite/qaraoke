@@ -509,7 +509,7 @@ fn a_hit_is_strong_when_it_is_heard() {
         controls.send(Command::Speed(Speed::new(percent))).unwrap();
         controls.send(Command::Play).unwrap();
         let mut hits = [None; 2];
-        for _ in 0..400 {
+        for _ in 0..600 {
             device.play(480);
             let place = controls.position(device.now);
             let shown = [place, place.saturating_sub(ms(1000))];
@@ -570,6 +570,20 @@ fn a_jump_a_new_song_and_silence_leave_no_strength() {
     controls.send(Command::Play).unwrap();
     device.play(480);
     assert_eq!(drums(&mut controls, ms(0)), 0.0);
+}
+
+/// The notes are let go and fade then, but the lyrics stay at a moment at which they were strong.
+#[test]
+fn a_pause_keeps_the_strength_of_its_place() {
+    let (mut device, mut controls) = Device::new(ms(0));
+    controls.send(load(&HITS)).unwrap();
+    controls.send(Command::Play).unwrap();
+    (0..102).for_each(|_| device.play(480));
+    controls.send(Command::Pause).unwrap();
+    (0..200).for_each(|_| device.play(480));
+    let place = controls.position(device.now);
+    assert_eq!(place, ms(1020));
+    assert!(drums(&mut controls, place) > 0.5);
 }
 
 #[test]
