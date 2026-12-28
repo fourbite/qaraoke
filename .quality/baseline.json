@@ -48,9 +48,9 @@
     ]
   },
   "mutation": {
-    "score": 98.36,
-    "killed": 1143,
-    "survived": 19,
-    "unviable": 142
+    "score": 96.18,
+    "killed": 2796,
+    "survived": 111,
+    "unviable": 764
   }
 }
