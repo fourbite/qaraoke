@@ -227,19 +227,27 @@ function Test-Sound {
   Save-Picture before-the-speaker-goes
   # The driver has two. The names of the ones that play have 0.0.0 in them.
   $speakers = (Get-PnpDevice -Class AudioEndpoint -Status OK).InstanceId -like '*{0.0.0.*' -replace '^SWD\\MMDEVAPI\\'
-  $speakers | ForEach-Object { [Desktop]::TurnSpeaker($_, $false) }
-  Wait-Until 'word about the lost speaker' 10 { (Get-LogCount 'trouble: OutputLost') -eq 1 }
-  Start-Sleep 1
-  Save-Picture speaker-lost
-  $speakers | ForEach-Object { [Desktop]::TurnSpeaker($_, $true) }
-  Wait-Until 'sound again' 20 { (Get-LogCount 'a speaker is open') -eq 2 }
-  Start-Sleep 3
-  Save-Picture speaker-back
+  # Windows can refuse a speaker that comes back, most of all the second time.
+  foreach ($time in 1..3) {
+    $speakers | ForEach-Object { [Desktop]::TurnSpeaker($_, $false) }
+    Wait-Until 'word about the lost speaker' 10 { (Get-LogCount 'trouble: OutputLost') -eq $time }
+    Start-Sleep 1
+    Save-Picture "speaker-lost-$time"
+    $speakers | ForEach-Object { [Desktop]::TurnSpeaker($_, $true) }
+    Wait-Until 'sound again' 10 { (Get-LogCount 'a speaker is open') -eq $time + 1 }
+    Start-Sleep 2
+    Save-Picture "speaker-back-$time"
+  }
   # This computer cannot sleep. For the app, sleep is time in which it does not run.
   [Desktop]::Suspend($app.Handle, $true)
   Start-Sleep 8
   [Desktop]::Suspend($app.Handle, $false)
   Start-Sleep 3
+  # The app may have noticed that the sound stopped, and then it opens the speaker again.
+  Wait-Until 'sound after a pause of the app' 10 {
+    (Get-LogCount 'a speaker is open') -eq (Get-LogCount 'trouble: OutputLost') + 1
+  }
+  Start-Sleep 1
   Save-Picture after-a-pause-of-the-app
   Start-Sleep 2
   Save-Picture song-goes-on

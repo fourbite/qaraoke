@@ -106,6 +106,10 @@ seconds. It also counts as gone when the system moves the sound to another devic
 would play on there by itself, but nobody would know that the delay is another one. Windows ends the
 stream at that moment.
 
+Windows can refuse its default speaker from the moment one was away, although it is back. Then the app opens the
+device that the default one stands for. Windows does not tell that stream when the sound moves to another device, so
+the song stays on this one until it is gone or somebody chooses another.
+
 A SoundFont is read while the one before plays on, and takes its place only when it works. The volume is
 part of the player and moves in small steps, because a jump would click.
 

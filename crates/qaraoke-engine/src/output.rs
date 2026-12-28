@@ -10,7 +10,7 @@ use std::{
 };
 
 use cpal::{
-    Device, ErrorKind, Stream, StreamConfig, StreamInstant,
+    Device, ErrorKind, Host, Stream, StreamConfig, StreamInstant,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 use qaraoke_song::{Catcher, catch};
@@ -107,7 +107,8 @@ impl Output {
             return Ok(opened);
         }
         let device = host.default_output_device().ok_or(OutputError::NoDevice)?;
-        let (output, controls) = Self::open_device(&device, sound_font)?;
+        // untested: only a real speaker opens
+        let (output, controls) = Self::open_default(&host, &device, sound_font)?;
         // The system may have moved on while this one was opened, and nobody would say so.
         let default = host.default_output_device();
         if default
@@ -118,6 +119,20 @@ impl Output {
             output.signs.is_lost.store(true, Ordering::Relaxed);
         }
         Ok((output, controls))
+    }
+
+    /// After a speaker was away, Windows can refuse its default one from then on, with an error about
+    /// threads. The device that it stands for opens even then.
+    fn open_default(
+        host: &Host,
+        device: &Device,
+        sound_font: &SoundFont,
+    ) -> Result<(Self, Controls), OutputError> {
+        // untested: only a real speaker can be refused. `packaging/windows/try-setup.ps1` takes one away
+        Self::open_device(device, sound_font).or_else(|error| {
+            let itself = device.id().ok().and_then(|id| host.device_by_id(&id));
+            Self::open_device(&itself.ok_or(error)?, sound_font)
+        })
     }
 
     fn open_device(
