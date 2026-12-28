@@ -322,21 +322,14 @@ fn a_voice_with_vibrato() {
 
 #[test]
 fn a_voice_an_octave_higher_and_lower() {
+    // The tune starts at D3, and a whole octave lower would go under 80 Hz.
     let higher = try_voice(
         "an octave higher",
         |voice| voice,
         |second| tune(second) + 12.0,
     );
-    let highest = try_voice(
-        "two octaves higher",
-        |voice| voice,
-        |second| tune(second) + 21.0,
-    );
-    let lower = try_voice(
-        "an octave lower",
-        |voice| voice,
-        |second| tune(second) - 10.0,
-    );
+    let highest = try_voice("up to 988 Hz", |voice| voice, |second| tune(second) + 21.0);
+    let lower = try_voice("down to 82 Hz", |voice| voice, |second| tune(second) - 10.0);
     for found in [higher, highest, lower] {
         assert!(found.right >= 85.0 && found.wrong <= 6.0);
     }
