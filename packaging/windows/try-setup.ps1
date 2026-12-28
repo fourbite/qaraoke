@@ -163,6 +163,11 @@ function Test-Idle {
 
 function Test-Typing {
   Start-DemoSong
+  Save-Picture stage
+  # The language is the last row, and Thai is on the left.
+  Send-Key OemComma -Ctrl
+  Send-Key (@('DownArrow') * 12 + 'LeftArrow')
+  Send-Key OemComma -Ctrl
   Send-Key OemComma -Ctrl
   Save-Picture settings
   $settings = $last
