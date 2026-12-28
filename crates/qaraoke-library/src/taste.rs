@@ -28,6 +28,9 @@ impl SongList {
 pub(crate) struct Taste {
     pub favourites: HashSet<PathBuf>,
     pub sung: HashMap<PathBuf, Sung>,
+    /// The highest id that was ever used. It does not go back when the history is cleared: should the disk be
+    /// full then, the old entries are still there, and a new one must not take the place of one of them.
+    last_id: i64,
 }
 
 /// What the history says about one song.
@@ -52,6 +55,15 @@ pub(crate) enum TasteChange {
 }
 
 impl Taste {
+    pub fn new(favourites: HashSet<PathBuf>, sung: HashMap<PathBuf, Sung>) -> Self {
+        let last_id = sung.values().map(|sung| sung.last).max();
+        Self {
+            favourites,
+            sung,
+            last_id: last_id.unwrap_or_default(),
+        }
+    }
+
     /// Gives whether it is a favourite now.
     pub fn toggle_favourite(&mut self, path: &Path) -> bool {
         let is_new = !self.favourites.remove(path);
@@ -63,12 +75,11 @@ impl Taste {
 
     /// Adds a song to the end of the history and gives the id of its entry.
     pub fn add(&mut self, path: &Path) -> i64 {
-        let last = self.sung.values().map(|sung| sung.last).max();
-        let id = last.unwrap_or_default() + 1;
+        self.last_id += 1;
         let sung = self.sung.entry(path.to_owned()).or_default();
         sung.times += 1;
-        sung.last = id;
-        id
+        sung.last = self.last_id;
+        self.last_id
     }
 
     /// The songs that were sung, the last one first.
@@ -85,5 +96,21 @@ impl Taste {
         let mut sung: Vec<_> = self.sung.iter().collect();
         sung.sort_unstable_by_key(|(_, sung)| key(sung));
         sung.into_iter().map(|(path, _)| path.as_path()).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_entry_never_takes_the_id_of_one_that_may_still_be_on_disk() {
+        let song = Path::new("a");
+        let sung = Sung { times: 2, last: 7 };
+        let mut taste = Taste::new(HashSet::new(), HashMap::from([(song.to_owned(), sung)]));
+        assert_eq!(taste.add(song), 8);
+        taste.sung.clear();
+        assert_eq!(taste.add(song), 9);
+        assert_eq!(taste.sung[song], Sung { times: 1, last: 9 });
     }
 }

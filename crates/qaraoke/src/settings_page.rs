@@ -381,7 +381,8 @@ impl SettingsPage {
     ) -> gpui::Stateful<gpui::Div> {
         let look = Look::new(place == self.selected.place(), true);
         let click = |this: &mut Self, place, cx: &mut Context<Self>| {
-            this.asks_to_clear = false;
+            // A double click starts with this, and may be the answer.
+            this.asks_to_clear &= place == this.selected.place();
             this.selected.select(place);
             cx.notify();
         };

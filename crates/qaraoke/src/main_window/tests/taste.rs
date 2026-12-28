@@ -110,6 +110,18 @@ fn the_key_for_favourites_does_nothing_where_nobody_sees_the_song() {
     party.press(&command(","));
     party.press(&command("d"));
     party.press("escape");
+    // Under the countdown, and on the page of a song.
+    party.set_time("2026-12-28T20:00:00+07:00[Asia/Bangkok]".parse().unwrap());
+    party.press(&command("t"));
+    assert!(party.is_held());
+    party.press(&command("d"));
+    party.press(&command("t"));
+    party.sing("Moon");
+    party.press(&command("i"));
+    assert!(party.choices().is_some());
+    party.press(&command("d"));
+    party.press("escape");
+    party.press(&command("right"));
     party.wait_until(Party::is_idle);
     party.press(&command("d"));
     assert!(!party.is_idle());
@@ -268,7 +280,7 @@ fn a_list_that_is_empty_says_how_to_fill_it() {
 }
 
 #[test]
-fn a_song_that_is_sung_comes_into_the_open_list_and_the_selection_stays() {
+fn the_song_next_to_a_favourite_that_goes_is_selected() {
     let mut party = Party::new(two_songs());
     party.press(&command("d"));
     party.press("down");
@@ -280,6 +292,66 @@ fn a_song_that_is_sung_comes_into_the_open_list_and_the_selection_stays() {
     party.press(&command("d"));
     assert_eq!(party.titles(), ["Moon"]);
     assert_eq!(party.selected().as_deref(), Some("Moon"));
+}
+
+#[test]
+fn a_song_that_counts_comes_into_the_open_list_and_the_selection_stays() {
+    let folder = Folder::new();
+    folder.add_song("First", "", 4000);
+    folder.add_song("Second", "", 4000);
+    let mut party = Party::new(folder);
+    party.sing("First");
+    party.play(ms(3000));
+    party.sing("Second");
+    party.press("escape");
+    assert_eq!(party.shows("3"), ["First"]);
+    party.play(ms(3000));
+    assert_eq!(party.titles(), ["Second", "First"]);
+    assert_eq!(party.selected().as_deref(), Some("First"));
+}
+
+#[test]
+fn a_list_whose_songs_are_gone_does_not_say_that_it_is_new() {
+    let mut party = song_of(4);
+    party.press(&command("d"));
+    party.play(ms(3000));
+    let (window, songs) = (party.window.clone(), party.folder.songs());
+    party.cx.read(|cx| {
+        let host = window.read(cx).host.read(cx);
+        host.library().unwrap().remove_folder(&songs);
+    });
+    party.wait_until(|party| party.listed(SongList::All).is_empty());
+    party.press("escape");
+    for key in ["2", "3", "4"] {
+        assert!(party.shows(key).is_empty());
+        assert_eq!(party.empty_list_text(), Some(words::SONGS_GONE));
+    }
+}
+
+#[test]
+fn the_history_can_be_cleared_with_the_mouse() {
+    let mut party = song_of(4);
+    party.play(ms(3000));
+    party.select_setting(words::CLEAR_HISTORY.thai);
+    party.press("up");
+    let place = party
+        .rows()
+        .iter()
+        .position(|row| row == words::CLEAR_HISTORY.thai);
+    let row: &'static str = format!("setting {}", place.unwrap()).leak();
+    party.cx.run_until_parked_with_frame();
+    let row = party.cx.debug_bounds(row).unwrap().center();
+    let double_click = |party: &mut Party| {
+        party.cx.simulate_click(row, gpui::Modifiers::none());
+        second_click(party, row);
+        party.selected_setting()
+    };
+    let question = words::CLEAR_HISTORY_QUESTION.thai;
+    assert_eq!(double_click(&mut party).as_deref(), Some(question));
+    assert_eq!(party.sung(), ["Long"]);
+    let nothing = words::NO_HISTORY.thai;
+    assert_eq!(double_click(&mut party).as_deref(), Some(nothing));
+    assert!(party.sung().is_empty());
 }
 
 #[test]

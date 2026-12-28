@@ -175,7 +175,7 @@ on every screen and closes it again, and the song goes on. Folders and about are
 Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
 by 5%, the lyric timing by 0.05 seconds, and the language between `ไทย` and `English`.
 
-Enter on `ล้างประวัติ` or `Clear the history` asks once, and a second Enter clears what was sung. Another row or
+Enter on `ล้างประวัติ` or `Clear the history` asks once, and a second Enter clears what was sung. A double click does the same as Enter. Another row or
 Esc means no. The favourites stay. On this page Enter and Space act once for each press, however long they are held
 down, so that no key answers its own question.
 
@@ -263,6 +263,7 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Nothing found | `ไม่พบเพลงนี้ ลองพิมพ์ชื่อนักร้องหรือบางส่วนของชื่อเพลง` | `No such song here. Try the singer or a part of the title` |
 | No favourites | `ยังไม่มีเพลงโปรด กด Cmd+D ที่เพลงที่ชอบ` | `No favourites yet. Cmd+D on a song you like` |
 | Nothing sung | `ยังไม่มีเพลงที่ร้อง ร้องจบแล้วเพลงจะมาอยู่ที่นี่` | `Nothing sung yet. The songs you sing will be here` |
+| A list whose songs are gone | `เพลงในรายการนี้ไม่ได้อยู่ในคลังแล้ว เพิ่มโฟลเดอร์ของเพลงอีกครั้ง` | `The songs of this list are not here now. Add their folder again` |
 | A new favourite, on the stage | `เพิ่มในเพลงโปรดแล้ว` | `Added to the favourites` |
 | No favourite any more | `เอาออกจากเพลงโปรดแล้ว` | `No longer a favourite` |
 | Before the history is cleared | `ล้างทั้งหมดไหม เพลงโปรดยังอยู่` | `Clear all of it? Favourites stay` |

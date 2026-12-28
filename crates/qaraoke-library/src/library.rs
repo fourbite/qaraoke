@@ -237,6 +237,12 @@ impl Library {
         self.save_taste(TasteChange::Sung { id, path, at });
     }
 
+    /// Whether there is one, also when its song is not in the library now.
+    pub fn has_favourites(&self) -> bool {
+        !self.taste.favourites.is_empty()
+    }
+
+    /// The same for what was sung.
     pub fn has_history(&self) -> bool {
         !self.taste.sung.is_empty()
     }

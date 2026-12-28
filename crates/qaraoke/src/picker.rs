@@ -658,6 +658,9 @@ impl Picker {
         match self.shown {
             _ if !host.has_library() => None,
             SongList::All => host.scan_progress().is_none().then_some(words::NO_SONGS),
+            // They wait for their songs, which are not in the library now.
+            SongList::Favourites if host.has_favourites() => Some(words::SONGS_GONE),
+            SongList::Lately | SongList::Most if host.has_history() => Some(words::SONGS_GONE),
             SongList::Favourites => Some(words::NO_FAVOURITES),
             SongList::Lately | SongList::Most => Some(words::NOTHING_SUNG),
         }

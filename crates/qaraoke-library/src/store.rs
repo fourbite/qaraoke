@@ -179,13 +179,12 @@ impl Store {
 
     fn taste(&self) -> rusqlite::Result<Taste> {
         let history = "SELECT path, COUNT(*), MAX(id) FROM history GROUP BY path";
-        Ok(Taste {
-            favourites: self.rows("SELECT path FROM favourites", path)?,
-            sung: self.rows(history, |row| {
-                let (times, last) = (row.get(1)?, row.get(2)?);
-                Ok((path(row)?, Sung { times, last }))
-            })?,
-        })
+        let favourites = self.rows("SELECT path FROM favourites", path)?;
+        let sung = self.rows(history, |row| {
+            let (times, last) = (row.get(1)?, row.get(2)?);
+            Ok((path(row)?, Sung { times, last }))
+        })?;
+        Ok(Taste::new(favourites, sung))
     }
 
     pub fn scanned(&self) -> rusqlite::Result<Vec<Scanned>> {

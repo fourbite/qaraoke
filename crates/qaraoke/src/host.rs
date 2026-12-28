@@ -185,7 +185,7 @@ impl Host {
         cx.emit(HostEvent::SongsChanged);
     }
 
-    fn library(&self) -> Option<&Library> {
+    pub(crate) fn library(&self) -> Option<&Library> {
         self.library.as_ref()?.as_ref().ok()
     }
 
@@ -286,6 +286,10 @@ impl Host {
     pub fn toggle_favourite_on(&mut self, cx: &mut Context<Self>) -> Option<bool> {
         let path = self.path_on()?.clone();
         self.toggle_favourite(&path, cx)
+    }
+
+    pub fn has_favourites(&self) -> bool {
+        self.library().is_some_and(Library::has_favourites)
     }
 
     pub fn has_history(&self) -> bool {

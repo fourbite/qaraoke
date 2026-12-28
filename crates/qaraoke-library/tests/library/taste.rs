@@ -82,7 +82,7 @@ fn the_history_keeps_each_time_a_song_was_sung() {
 fn clearing_the_history_leaves_the_favourites() {
     let folder = three_songs();
     let mut library = TestLibrary::with_songs(&folder, &TestReader::default());
-    assert!(!library.library.has_history());
+    assert!(!library.library.has_history() && !library.library.has_favourites());
     have_a_party(&folder, &mut library.library);
     assert!(library.library.has_history());
     library.library.clear_history();
@@ -124,6 +124,7 @@ fn a_song_that_is_away_keeps_its_places() {
     for list in [SongList::Favourites, SongList::Lately, SongList::Most] {
         assert_eq!(library.listed(list), Vec::<String>::new());
     }
+    assert!(library.library.has_history() && library.library.has_favourites());
     drop(library);
     let mut library = TestLibrary::open(&folder, &TestReader::default());
     library.library.add_folder(&folder.songs());

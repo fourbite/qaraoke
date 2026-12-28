@@ -90,6 +90,11 @@ pub const NOTHING_SUNG: Text = text(
     "ยังไม่มีเพลงที่ร้อง ร้องจบแล้วเพลงจะมาอยู่ที่นี่",
     "Nothing sung yet. The songs you sing will be here",
 );
+/// For a list that has songs, but none of them is in the library now.
+pub const SONGS_GONE: Text = text(
+    "เพลงในรายการนี้ไม่ได้อยู่ในคลังแล้ว เพิ่มโฟลเดอร์ของเพลงอีกครั้ง",
+    "The songs of this list are not here now. Add their folder again",
+);
 pub const LISTS: Text = text("รายการเพลง", "Lists");
 pub const SONGS: Text = text("เพลง", "Songs");
 pub const QUEUE: Text = text("คิว", "Queue");
@@ -618,6 +623,7 @@ mod tests {
             NOTHING_FOUND.into(),
             NO_FAVOURITES.into(),
             NOTHING_SUNG.into(),
+            SONGS_GONE.into(),
             favourite(true),
             favourite(false),
             CLEAR_HISTORY_QUESTION.into(),
