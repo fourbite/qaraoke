@@ -23,7 +23,7 @@ impl Party {
     }
 
     /// Presses a key and does not let go of it for a while.
-    fn hold(&mut self, name: &str) {
+    pub(super) fn hold(&mut self, name: &str) {
         for is_held in [false, true, true, true] {
             self.cx.simulate_event(KeyDownEvent {
                 keystroke: key(name),

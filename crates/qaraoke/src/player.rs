@@ -53,8 +53,12 @@ pub enum PlayerEvent {
     SpeakerLost,
     /// A song has started. It is the one that [`Player::song`] gives.
     Started,
-    /// The song that is on counts as sung now. It comes once for a song, and before its end.
-    Sung,
+    /// The song that is on counts as sung now, after this much of it. It comes once for a song, and before
+    /// its end.
+    Sung(Duration),
+    /// The song that was on is gone, for whatever reason, after this much of it was heard. What comes next
+    /// is told after this.
+    Left(Duration),
     /// The song is over, or was ended by the user.
     Ended,
     /// What was asked for last did not work. A song from before may still be on.
@@ -107,9 +111,13 @@ impl SongOn {
         if place.is_moving {
             self.heard.insert(place.position.as_secs());
         }
-        let heard = Duration::from_secs(self.heard.len() as u64);
-        let counts = has_ended || heard * 2 > self.length;
+        let counts = has_ended || self.heard() * 2 > self.length;
         counts && !std::mem::replace(&mut self.is_sung, true)
+    }
+
+    /// How much of it was heard, in whole seconds. A part that was heard twice counts once.
+    pub fn heard(&self) -> Duration {
+        Duration::from_secs(self.heard.len() as u64).min(self.length)
     }
 
     /// Gives the tuning from before. The colour of the lyrics follows the guide melody, also while that
@@ -466,7 +474,7 @@ impl Player {
     fn fail(&mut self, trouble: Trouble, cx: &mut Context<Self>) {
         self.set_sound(Sound::Missing(trouble), cx);
         self.cancel();
-        self.song = None;
+        self.leave_song(cx);
         self.is_testing = false;
         cx.emit(PlayerEvent::Failed(trouble));
         cx.notify();
@@ -573,6 +581,7 @@ impl Player {
     }
 
     fn start(&mut self, (song, melody): (Song, Melody), cx: &mut Context<Self>) {
+        self.leave_song(cx);
         self.song = Some(SongOn::new(song, melody, &self.next_settings));
         if !self.is_testing {
             self.hand_over(cx);
@@ -728,8 +737,14 @@ impl Player {
         }
     }
 
+    fn leave_song(&mut self, cx: &mut Context<Self>) {
+        if let Some(song) = self.song.take() {
+            cx.emit(PlayerEvent::Left(song.heard()));
+        }
+    }
+
     fn end(&mut self, cx: &mut Context<Self>) {
-        self.song = None;
+        self.leave_song(cx);
         cx.emit(PlayerEvent::Ended);
         cx.notify();
     }
@@ -801,7 +816,7 @@ impl Player {
         if let Some(song) = &mut self.song
             && song.hear(place, has_ended)
         {
-            cx.emit(PlayerEvent::Sung);
+            cx.emit(PlayerEvent::Sung(song.heard()));
         }
         if has_ended {
             self.end(cx);

@@ -316,6 +316,18 @@ taken out of the library, finds its places again when it comes back.
   end. It does not wait until the song is left, so a skip, a lost speaker or a crash after that loses nothing. It
   looks four times a second which second of the song is heard, so jumps need no code of their own.
 
+### The last night
+
+`Night` has the entries of the history since the last six hours without a song. It is in memory, and at the start only
+the end of the history is read for it.
+
+- **How long a song was sung** is known when it leaves the stage, and it is in the history already by then. So the player
+  says how much was heard when the song counts and again when it is gone, and the second time only changes the entry. One
+  that was cleared in between does not come back. When the app ends in the middle of a song, `Host` does this itself.
+- **The page is a drawing.** `summary/card.rs` makes one SVG, and GPUI turns it into the page and into the file. The
+  elements of GPUI cannot be drawn into a file in a release, and two layouts would not stay the same. Titles and
+  names are escaped, and cut between letters.
+
 ### Singers
 
 `Queue` has who sings each song, the name for the next songs, and whether singers take turns. It is saved as a whole.
@@ -375,7 +387,8 @@ it. Whoever only adds their own folder never gets it. A file that is there and w
 ## Storage
 
 One SQLite database, `library.db` in the user's application data folder, holds the song index, settings,
-per-song settings, the queue, the names of singers, the favourites and the history, with the time and the singer of each entry. The index has the lyrics too. Songs are known by their path everywhere, so the index can always be
+per-song settings, the queue, the names of singers, the favourites and the history, with the time and the singer of each entry and
+how much of the song was heard. The index has the lyrics too. Songs are known by their path everywhere, so the index can always be
 rebuilt from the folders, and what the user chose for a song waits until it comes back.
 
 - Schema changes are numbered and run at start. When a reader understands more than before, a schema

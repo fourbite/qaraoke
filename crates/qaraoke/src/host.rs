@@ -9,17 +9,17 @@ use std::{
     time::Duration,
 };
 
-use gpui::{AppContext, Context, Entity, EventEmitter, Subscription, Task};
-use jiff::ZonedDateTime;
+use gpui::{App, AppContext, Context, Entity, EventEmitter, Subscription, Task};
+use jiff::{Timestamp, ZonedDateTime, civil::Date};
 use qaraoke_library::{
-    Folder, Library, News, Now, OpenError, Queue, QueueEntry, ScanProgress, Song, SongList,
+    Folder, Library, News, Night, Now, OpenError, Queue, QueueEntry, ScanProgress, Song, SongList,
     SongSettings,
 };
 use qaraoke_song::{Problem, SongError};
 
 use crate::{
     demo,
-    player::{Player, PlayerEvent, Trouble},
+    player::{Player, PlayerEvent, SongOn, Trouble},
     reader::{self, Melody, Reader},
 };
 
@@ -40,6 +40,8 @@ pub struct Host {
     clock: Rc<dyn Fn() -> ZonedDateTime>,
     /// The entry of the song on the stage, which is the first of the queue.
     on: Option<u64>,
+    /// The entry in the history of the song that is on, once it counts as sung.
+    sung: Option<i64>,
     opening: Option<Opening>,
     /// Entries that could not be reached since the last song started. They keep their places.
     tried: Vec<u64>,
@@ -47,7 +49,7 @@ pub struct Host {
     reading_words: Option<Task<()>>,
     _library_news: Task<()>,
     _looks: Task<()>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 /// A song on its way to the stage. The queue changes when it is there.
@@ -98,10 +100,13 @@ impl Host {
         let subscriptions = [
             cx.subscribe(&player, |this, _, event, cx| this.on_player(event, cx)),
             // Dropping the library saves what is not saved yet.
-            cx.on_app_quit(|this, _| {
+            cx.on_app_quit(|this, cx| {
+                this.keep_heard_so_far(cx);
                 this.library = None;
                 async {}
             }),
+            // With the last window, this goes before the app hears that it should quit.
+            cx.on_release(|this, cx| this.keep_heard_so_far(cx)),
         ];
         Self {
             library: None,
@@ -109,6 +114,7 @@ impl Host {
             demo_folder: data_folder.join("Songs"),
             clock,
             on: None,
+            sung: None,
             opening: None,
             tried: Vec::new(),
             reading_words: None,
@@ -348,14 +354,43 @@ impl Host {
         }
     }
 
-    fn keep_sung(&mut self, cx: &mut Context<Self>) {
+    /// The last night of singing, also when it is over. `None` when nothing was sung.
+    pub fn night(&self) -> Option<&Night> {
+        let night = self.library()?.night();
+        (night.songs() > 0).then_some(night)
+    }
+
+    /// The day of a moment in seconds since 1970, where the user is.
+    pub fn day_of(&self, seconds: i64) -> Date {
+        let zone = (self.clock)().time_zone().clone();
+        let time = Timestamp::from_second(seconds).unwrap_or_default();
+        time.to_zoned_datetime(zone).date()
+    }
+
+    fn keep_sung(&mut self, heard: Duration, cx: &mut Context<Self>) {
         let at = self.now().seconds;
         let Some(QueueEntry { path, singer, .. }) = self.entry_on().cloned() else {
             return;
         };
         if let Some(library) = self.library_mut() {
-            library.add_sung(&path, singer.as_deref(), at);
+            self.sung = Some(library.add_sung(&path, singer.as_deref(), at));
             cx.emit(HostEvent::SongsChanged);
+        }
+        self.keep_heard(heard);
+    }
+
+    /// For the song that is cut off by the end of the app.
+    fn keep_heard_so_far(&mut self, cx: &App) {
+        if let Some(heard) = self.player.read(cx).song().map(SongOn::heard) {
+            self.keep_heard(heard);
+        }
+    }
+
+    /// How much of the song that is on was heard so far. One that does not count yet has no entry for it.
+    fn keep_heard(&mut self, heard: Duration) {
+        let sung = self.sung;
+        if let Some((library, id)) = self.library_mut().zip(sung) {
+            library.set_heard(id, heard.as_secs().try_into().unwrap_or(u32::MAX));
         }
     }
 }
@@ -708,16 +743,12 @@ impl Host {
             | PlayerEvent::SpeakerLost => {}
             PlayerEvent::SpeakerOpened => self.restore_lyric_delay(cx),
             PlayerEvent::Started => self.started(cx),
-            PlayerEvent::Sung => self.keep_sung(cx),
-            PlayerEvent::Ended => {
-                if let Some(id) = self.on.take() {
-                    self.edit_queue(|queue| queue.remove(id), cx);
-                }
-                if self.opening.is_none() {
-                    self.tried.clear();
-                }
-                self.tell_when_silent(cx);
+            PlayerEvent::Sung(heard) => self.keep_sung(*heard, cx),
+            PlayerEvent::Left(heard) => {
+                self.keep_heard(*heard);
+                self.sung = None;
             }
+            PlayerEvent::Ended => self.ended(cx),
             PlayerEvent::Failed(Trouble::Song(problem)) => self.did_not_open(*problem, cx),
             PlayerEvent::Failed(trouble) => {
                 self.on = None;
@@ -726,6 +757,16 @@ impl Host {
             }
         }
         cx.notify();
+    }
+
+    fn ended(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.on.take() {
+            self.edit_queue(|queue| queue.remove(id), cx);
+        }
+        if self.opening.is_none() {
+            self.tried.clear();
+        }
+        self.tell_when_silent(cx);
     }
 
     fn started(&mut self, cx: &mut Context<Self>) {

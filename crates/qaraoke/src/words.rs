@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use gpui::App;
+use jiff::civil::Date;
 use qaraoke_library::{News, OpenError, ScanProgress};
 use qaraoke_song::Channel;
 
@@ -261,6 +262,17 @@ pub fn offer(title: &str) -> Text<String> {
     }
 }
 
+/// The page about the last night of singing, which can be some days old.
+pub const SUMMARY: Text = text("ค่ำคืนแห่งเสียงเพลง", "A night of songs");
+pub const TOP_SINGER: Text = text("ร้องเยอะที่สุด", "Top singer");
+pub const TOP_SONG: Text = text("เพลงที่ร้องบ่อยที่สุด", "Top song");
+pub const SAVE_PICTURE: Text = text("บันทึกเป็นภาพ", "Save as a picture");
+pub const PICTURE_SAVED: Text = text("บันทึกภาพแล้ว", "The picture is saved");
+pub const PICTURE_NOT_SAVED: Text = text(
+    "บันทึกภาพไม่ได้ ลองเก็บไว้ที่อื่น หรือดูว่าดิสก์ยังมีที่ว่าง",
+    "Cannot save the picture. Try another place, or see if the disk still has room",
+);
+
 /// The name of a key that is pressed together with the main modifier of the system.
 macro_rules! with_command {
     ($key:literal) => {
@@ -282,6 +294,12 @@ macro_rules! with_command {
 pub const NO_FAVOURITES: Text = text(
     with_command!("ยังไม่มีเพลงโปรด กด ", "D", " ที่เพลงที่ชอบ"),
     with_command!("No favourites yet. ", "D", " on a song you like"),
+);
+
+/// Under the clock, after a night with some songs.
+pub const LOOK_BACK: Text = text(
+    with_command!("กด ", "Shift+S", " เพื่อดูสรุปการร้อง"),
+    with_command!("", "Shift+S", " to look back at the night"),
 );
 
 pub const ENTER_KEY: &str = "Enter";
@@ -350,6 +368,61 @@ pub fn year(year: i16) -> Text<String> {
         thai: (year + BUDDHIST).to_string(),
         english: year.to_string(),
     }
+}
+
+/// A day, in the calendar of the language.
+pub fn date(date: Date) -> Text<String> {
+    let month = usize::from(date.month().unsigned_abs()) - 1;
+    let (day, month, year) = (date.day(), MONTHS[month], year(date.year()));
+    Text {
+        thai: format!("{day} {} {}", month.thai, year.thai),
+        english: format!("{day} {} {}", month.english, year.english),
+    }
+}
+
+const MONTHS: [Text; 12] = [
+    text("มกราคม", "January"),
+    text("กุมภาพันธ์", "February"),
+    text("มีนาคม", "March"),
+    text("เมษายน", "April"),
+    text("พฤษภาคม", "May"),
+    text("มิถุนายน", "June"),
+    text("กรกฎาคม", "July"),
+    text("สิงหาคม", "August"),
+    text("กันยายน", "September"),
+    text("ตุลาคม", "October"),
+    text("พฤศจิกายน", "November"),
+    text("ธันวาคม", "December"),
+];
+
+/// Behind the number of songs, where the number is larger than this.
+pub fn songs_unit(songs: usize) -> Text {
+    text("เพลง", if songs == 1 { "song" } else { "songs" })
+}
+
+pub fn songs(songs: usize) -> Text<String> {
+    Text {
+        thai: format!("{songs} เพลง"),
+        english: count(songs, "song", "songs"),
+    }
+}
+
+pub fn times(times: usize) -> Text<String> {
+    Text {
+        thai: format!("{times} ครั้ง"),
+        english: count(times, "time", "times"),
+    }
+}
+
+/// How long people sang, in hours and minutes: each number with what is behind it. The least is a minute.
+pub fn hours_and_minutes(seconds: u64) -> Vec<(u64, Text)> {
+    let minutes = ((seconds + 30) / 60).max(1);
+    let hours = (minutes / 60, text("ชั่วโมง", "h"));
+    let minutes = (minutes % 60, text("นาที", "min"));
+    [hours, minutes]
+        .into_iter()
+        .filter(|(number, _)| *number > 0)
+        .collect()
 }
 
 /// A number of things in English, where one of them has another word.
@@ -563,10 +636,7 @@ pub fn news(news: &News) -> Text<String> {
 
 /// How many songs a folder has, and whether it can be reached now.
 pub fn songs_in(songs: usize, is_available: bool) -> Text<String> {
-    let songs = Text {
-        thai: format!("{songs} เพลง"),
-        english: count(songs, "song", "songs"),
-    };
+    let songs = self::songs(songs);
     if is_available {
         return songs;
     }
@@ -841,6 +911,10 @@ mod tests {
             YOU_SEND.into(),
             INVITATION.into(),
             offer("Moon"),
+            LOOK_BACK.into(),
+            SUMMARY.into(),
+            PICTURE_SAVED.into(),
+            PICTURE_NOT_SAVED.into(),
             HAPPY_NEW_YEAR.into(),
             year(2027),
         ];
@@ -889,6 +963,37 @@ mod tests {
             "1.00 seconds earlier",
         ];
         assert_eq!(texts, expected);
+    }
+
+    #[test]
+    fn a_day_has_its_month_and_the_year_of_the_language() {
+        let day = date(jiff::civil::date(2026, 12, 31));
+        assert_eq!(
+            [day.thai, day.english],
+            ["31 ธันวาคม 2569", "31 December 2026"]
+        );
+        let day = date(jiff::civil::date(2027, 1, 1));
+        assert_eq!([day.thai, day.english], ["1 มกราคม 2570", "1 January 2027"]);
+    }
+
+    #[test]
+    fn a_long_time_has_hours_and_a_short_one_is_a_minute() {
+        let said = |seconds| {
+            let parts = hours_and_minutes(seconds).into_iter();
+            let parts = parts.map(|(number, unit)| format!("{number} {}", unit.english));
+            parts.collect::<Vec<_>>().join(" ")
+        };
+        for (seconds, text) in [
+            (1, "1 min"),
+            (89, "1 min"),
+            (90, "2 min"),
+            (3569, "59 min"),
+            (3570, "1 h"),
+            (3600, "1 h"),
+            (8040, "2 h 14 min"),
+        ] {
+            assert_eq!(said(seconds), text, "{seconds}");
+        }
     }
 
     #[test]
