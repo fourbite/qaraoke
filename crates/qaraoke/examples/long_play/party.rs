@@ -90,7 +90,8 @@ impl Party {
     pub fn new(setup: Setup, report: Rc<RefCell<Report>>, cx: &mut Context<Self>) -> Self {
         let player = cx.new(|_| Player::new(setup.speakers.clone()));
         let host = cx.new(|cx| {
-            let clock = Rc::new(jiff::Timestamp::now);
+            let clock = || jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC);
+            let clock = Rc::new(clock);
             Host::new(setup.data_folder.clone(), player.clone(), clock, cx)
         });
         let subscriptions = [

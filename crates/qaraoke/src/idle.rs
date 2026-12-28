@@ -1,14 +1,18 @@
 //! The screen for when nobody sings and nobody waits: a clock, and an invitation to start.
 
 use std::{
+    path::PathBuf,
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
-use gpui::{Context, Render, Task, Window, div, prelude::*, relative};
+use gpui::{App, Context, Entity, Render, Task, Window, div, prelude::*, relative};
 use jiff::ZonedDateTime;
 
-use crate::{theme, words};
+use qaraoke_library::Song;
+
+use crate::{host::Host, theme, words};
 
 /// Between two pictures, a little more than a thirtieth of a second.
 const FRAME: Duration = Duration::from_millis(34);
@@ -28,15 +32,26 @@ const DOWN: f32 = 137.;
 pub struct Idle {
     /// Gives `None` when the system does not say its time zone.
     clock: Rc<dyn Fn() -> Option<ZonedDateTime>>,
+    /// While Enter sings the song in it.
+    offer: Option<Offer>,
     since: Instant,
     _frames: Task<()>,
+}
+
+struct Offer {
+    host: Entity<Host>,
+    /// The one of the clock in which the song was chosen.
+    minute: i64,
+    /// There is none when every song was sung lately.
+    song: Option<Arc<Song>>,
 }
 
 impl Idle {
     pub fn new(clock: Rc<dyn Fn() -> Option<ZonedDateTime>>, cx: &mut Context<Self>) -> Self {
         let frames = cx.spawn(async move |this, cx| {
             // Not with the frames of the display, which can be 120 a second for a whole night.
-            while let Ok(pause) = this.update(cx, |_, cx| {
+            while let Ok(pause) = this.update(cx, |this, cx| {
+                this.renew_offer(cx);
                 cx.notify();
                 if cx.reduce_motion() {
                     STILL_FRAME
@@ -49,9 +64,49 @@ impl Idle {
         });
         Self {
             clock,
+            offer: None,
             since: cx.background_executor().now(),
             _frames: frames,
         }
+    }
+
+    /// Offers a song of this host, another one each minute.
+    pub fn begin_offers(&mut self, host: Entity<Host>, cx: &mut Context<Self>) {
+        self.offer = Some(Offer::new(host, cx));
+        cx.notify();
+    }
+
+    /// Gives the song that was offered.
+    pub fn end_offers(&mut self, cx: &mut Context<Self>) -> Option<PathBuf> {
+        cx.notify();
+        let song = self.offer.take()?.song?;
+        Some(song.path.clone())
+    }
+
+    fn renew_offer(&mut self, cx: &App) {
+        if let Some(offer) = self.offer.as_mut().filter(|offer| offer.is_over(cx)) {
+            *offer = Offer::new(offer.host.clone(), cx);
+        }
+    }
+
+    /// The song that Enter sings now.
+    pub fn offered(&self) -> Option<&Arc<Song>> {
+        self.offer.as_ref()?.song.as_ref()
+    }
+}
+
+impl Offer {
+    fn new(host: Entity<Host>, cx: &App) -> Self {
+        let (minute, song) = (host.read(cx).minute(), host.read(cx).suggestion());
+        Self { host, minute, song }
+    }
+
+    /// In the next minute, or when the song cannot be sung any more. Until then it stays, whatever comes into
+    /// the library, so that Enter sings the one that was read.
+    fn is_over(&self, cx: &App) -> bool {
+        let host = self.host.read(cx);
+        let is_away = |song: &Arc<Song>| host.song(&song.path).is_none_or(|it| !it.is_available);
+        self.minute != host.minute() || self.song.as_ref().is_some_and(is_away)
     }
 }
 
@@ -73,6 +128,7 @@ impl Render for Idle {
         let since = cx.background_executor().now() - self.since;
         let (x, y) = place(since, cx.reduce_motion());
         let time = (self.clock)().map(|now| words::clock(now.hour(), now.minute()));
+        let offer = self.offered().map(|song| words::offer(&song.title));
         let space = |part: f32| div().flex_basis(relative(0.)).flex_grow(part);
         let content = div()
             .debug_selector(|| "idle".to_owned())
@@ -92,6 +148,23 @@ impl Render for Idle {
                     .text_size(height * 0.05)
                     .text_color(theme::muted())
                     .child(words::INVITATION.get(cx)),
+            )
+            .child(
+                // It always has this place and never makes the text wider, because the clock would jump then.
+                div()
+                    .relative()
+                    .w_full()
+                    .h(height * 0.05 * theme::LINE_HEIGHT)
+                    .text_size(height * 0.035)
+                    .children(offer.map(|offer| {
+                        div()
+                            .debug_selector(|| "offer".to_owned())
+                            .absolute()
+                            .inset_0()
+                            .truncate()
+                            .text_center()
+                            .child(offer.get(cx))
+                    })),
             );
         div()
             .size_full()

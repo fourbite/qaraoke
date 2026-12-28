@@ -20,7 +20,7 @@ use crate::{
     singers::Singers,
     song::{News, ScanProgress, Song, SongReader, SongSettings},
     store::{Change, OpenError, Saved, Store},
-    taste::{SongList, Taste, TasteChange},
+    taste::{Now, SongList, Taste, TasteChange},
     watch::Watches,
 };
 
@@ -138,15 +138,29 @@ impl Library {
         news
     }
 
-    /// The songs that have every word of the text in their title, artist or code, the best first.
-    /// Without a word, all songs.
+    /// The songs that have every word of the text, the best first. The ones that need their lyrics for that
+    /// are behind all others. Without a word, all songs.
     pub fn search(&self, text: &str) -> Vec<Arc<Song>> {
-        self.search_in(SongList::All, text)
+        // The order of this list is the same at any time.
+        let now = Now { seconds: 0, day: 0 };
+        self.search_in(SongList::All, text, now)
     }
 
     /// The same in one of the lists. Without a word, all of its songs in its order.
-    pub fn search_in(&self, list: SongList, text: &str) -> Vec<Arc<Song>> {
-        self.index.search(list, &self.taste, text)
+    pub fn search_in(&self, list: SongList, text: &str, now: Now) -> Vec<Arc<Song>> {
+        self.index.search(list, &self.taste, text, now)
+    }
+
+    /// The line of a song to show when a search for this text finds it by its lyrics. `None` for a song that
+    /// it does not find, or finds without them.
+    pub fn lyric_line(&self, path: &Path, text: &str) -> Option<&str> {
+        self.index.lyric_line(path, text)
+    }
+
+    /// A song that nobody sang, or not for long, and that can be sung now. Each number gives another one,
+    /// until all had their turn.
+    pub fn suggestion(&self, number: usize, now: Now) -> Option<Arc<Song>> {
+        self.index.suggestion(&self.taste, number, now)
     }
 
     pub fn song(&self, path: &Path) -> Option<&Arc<Song>> {
@@ -261,7 +275,7 @@ impl Library {
 
     /// Adds a song that was sung to the history, with who sang it and the time in seconds since 1970.
     pub fn add_sung(&mut self, path: &Path, singer: Option<&str>, at: i64) {
-        let id = self.taste.add(path);
+        let id = self.taste.add(path, at);
         self.save_taste(TasteChange::Sung {
             id,
             path: path.to_owned(),

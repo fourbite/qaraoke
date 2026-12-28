@@ -47,11 +47,11 @@ people who want to mix: other players already serve musicians well.
 | L-1 | Read `.kar` and NCN songs as described in `formats.md` |
 | L-2 | The user adds one or more folders. Scanning runs in the background and shows progress; songs found so far can be sung at once. A folder can be taken out again, and what was set for its songs is there when it comes back |
 | L-3 | A file that cannot be read is skipped and listed with a reason a person can understand. It never stops the scan |
-| L-4 | Search by title, artist and song code, in Thai and English, ignoring case. Results follow each key press |
+| L-4 | Search by title, artist, song code and words of the lyrics, in Thai and English, ignoring case. Songs that are found by their lyrics come last and show the line. Results follow each key press |
 | L-5 | New, changed and removed files are picked up without being asked: a song that is put into a folder can be found within 10 seconds, and one that is taken away is gone. One that is written again in its place is seen within about a minute. A file that is still being copied is read when it has stopped changing for 2 seconds. Only what changed is read |
 | L-6 | Text encoding is detected (UTF-8, otherwise Windows-874). The user can override it for one song, and the choice is kept |
 | L-7 | Qaraoke never changes, moves or deletes a song file |
-| L-8 | The user marks favourites. The picker lists all songs, the favourites, what was sung lately and what was sung most, and searches inside the open list |
+| L-8 | The user marks favourites. The picker lists all songs, the favourites, what was sung lately, what was sung most, what was never sung and what was not sung for 30 days, and searches inside the open list. The last two have another order each day |
 | L-9 | A song counts as sung when it came to its end or more than half of it was heard. The history keeps the song, the time and who sang it, and the user can clear it. The favourites and the names stay then |
 
 ### Singing
@@ -74,8 +74,8 @@ people who want to mix: other players already serve musicians well.
 | Q-1 | Add, remove and reorder songs while another song plays |
 | Q-2 | The queue survives closing the app and a crash. The song that was playing is first in the queue, stopped |
 | Q-3 | Between songs, a break shows the next song and counts down 10 seconds. It can start now or wait longer |
-| Q-4 | After one minute with an empty queue and nobody touching the app, the idle screen shows a clock and invites people to sing |
-| Q-5 | Any key leaves the idle screen. A typed letter also goes into the search box |
+| Q-4 | After one minute with an empty queue and nobody touching the app, the idle screen shows a clock and invites people to sing. It offers a song that nobody sang, or not for 30 days, another one each minute |
+| Q-5 | Any key leaves the idle screen. A typed letter also goes into the search box, and Enter sings the song that is offered |
 | Q-6 | On 31 December, a small countdown shows from 23:55 on every screen. For the last 10 seconds it fills the screen, also during a song: the song pauses, and goes on by itself 15 seconds after midnight |
 | Q-7 | The countdown can be turned off, and can be tried at any time from settings |
 | Q-8 | A song in the queue can have the name of who sings it. The names of the last months are offered, and the last one stays for the next songs. The break and the start of the song say it |
@@ -116,7 +116,7 @@ people who want to mix: other players already serve musicians well.
 ## 4. Quality targets
 
 These are targets until the first measurements. Measure a release build with a generated library of
-10,000 songs and write the numbers in the pull request.
+10,000 songs with their lyrics and write the numbers in the pull request.
 
 | Id | Target |
 |---|---|

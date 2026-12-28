@@ -11,6 +11,10 @@ use qaraoke_song::{
     Channel, Encoding, MidiError, Part, Problem, Song, SongError, SongFiles, SongFinder,
 };
 
+/// How much of the lyrics the search keeps for one song, in bytes. A long song in Thai has less than this. The
+/// lyrics of all songs are in memory, so a file with much more must not fill it.
+const MAX_LYRICS: usize = 16 * 1024;
+
 /// Reads `.kar` and NCN songs.
 #[derive(Default)]
 pub struct Reader {
@@ -36,11 +40,27 @@ impl SongReader for Reader {
         let song = files.and_then(|files| files.read(encoding.and_then(encoding_named)));
         let song = song.map_err(|error| read_error(&error))?;
         Ok(SongDetails {
+            lyrics: lyrics(&song),
             title: song.title,
             artist: song.artist,
             code: song.code,
         })
     }
+}
+
+/// The words of a song, each of its lines on one line.
+fn lyrics(song: &Song) -> String {
+    let mut text = String::new();
+    for line in song.lyrics.iter().map(|line| line.text()) {
+        if text.len() + line.len() >= MAX_LYRICS {
+            break;
+        }
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(line);
+    }
+    text
 }
 
 /// Reads all of one song, to sing it.

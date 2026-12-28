@@ -19,7 +19,7 @@ use gpui::{
     div, prelude::*, px, size,
 };
 
-use jiff::Timestamp;
+use jiff::{Timestamp, tz::TimeZone};
 use qaraoke_engine::{Key, Speed};
 use qaraoke_library::{SongList, SongSettings};
 
@@ -92,7 +92,6 @@ actions!(
         SelectPageUp,
         SelectPageDown,
         SwitchList,
-        Choose,
         SingNow,
         MoveUp,
         MoveDown,
@@ -102,6 +101,8 @@ actions!(
         ListFavourites,
         ListLately,
         ListMost,
+        ListNever,
+        ListLongAgo,
         ToggleFullScreen,
         AddFolder,
         LeavePicker,
@@ -149,7 +150,6 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("pageup", SelectPageUp, on),
         KeyBinding::new("pagedown", SelectPageDown, on),
         KeyBinding::new("tab", SwitchList, on),
-        KeyBinding::new("enter", Choose, typing),
         KeyBinding::new("escape", LeavePicker, typing),
         KeyBinding::new("left", CursorLeft, typing),
         KeyBinding::new("right", CursorRight, typing),
@@ -185,7 +185,6 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", LeaveStage, Some(BREAK)),
         // These would write something into the search.
         KeyBinding::new("tab", WriteNothing, Some(BREAK)),
-        KeyBinding::new("enter", WriteNothing, Some(IDLE)),
         KeyBinding::new("space", WriteNothing, Some(IDLE)),
         KeyBinding::new("tab", WriteNothing, Some(IDLE)),
         KeyBinding::new("tab", WriteNothing, Some(NAME)),
@@ -200,6 +199,8 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new(command!("2"), ListFavourites, on),
         KeyBinding::new(command!("3"), ListLately, on),
         KeyBinding::new(command!("4"), ListMost, on),
+        KeyBinding::new(command!("5"), ListNever, on),
+        KeyBinding::new(command!("6"), ListLongAgo, on),
         KeyBinding::new(command!("o"), AddFolder, on),
         KeyBinding::new(command!("a"), SelectAll, typing),
         KeyBinding::new(command!("c"), Copy, typing),
@@ -208,15 +209,17 @@ fn bind_keys(cx: &mut App) {
     ]);
     // Windows names a key for a number by what it writes: here on the two Thai layouts, Kedmanee and Pattachote.
     #[cfg(windows)]
-    for [all, favourites, lately, most] in [
-        ["ctrl-ๅ", "ctrl-/", "ctrl--", "ctrl-ภ"],
-        ["ctrl-=", "ctrl-๒", "ctrl-๓", "ctrl-๔"],
+    for [all, favourites, lately, most, never, long_ago] in [
+        ["ctrl-ๅ", "ctrl-/", "ctrl--", "ctrl-ภ", "ctrl-ถ", "ctrl-ุ"],
+        ["ctrl-=", "ctrl-๒", "ctrl-๓", "ctrl-๔", "ctrl-๕", "ctrl-ู"],
     ] {
         cx.bind_keys([
             KeyBinding::new(all, ListAll, on),
             KeyBinding::new(favourites, ListFavourites, on),
             KeyBinding::new(lately, ListLately, on),
             KeyBinding::new(most, ListMost, on),
+            KeyBinding::new(never, ListNever, on),
+            KeyBinding::new(long_ago, ListLongAgo, on),
         ]);
     }
 }
@@ -274,6 +277,8 @@ pub struct MainWindow {
     invitation: Option<Entity<Idle>>,
     /// On top of the picker while nobody touches the app. Made again each time it comes.
     idle: Option<Entity<Idle>>,
+    /// The song that the idle screen offered when it went, for the key that made it go.
+    offered: Option<PathBuf>,
     /// Waits for the idle screen, while no song is on and none waits.
     idling: Option<Task<()>>,
     mouse: Option<Point<Pixels>>,
@@ -323,7 +328,10 @@ impl MainWindow {
         let system = start.system;
         let clock = system.clock.clone();
         // Without a time zone there is still a time.
-        let now = move || clock().map_or_else(Timestamp::now, |time| time.timestamp());
+        let now = move || {
+            let utc = || Timestamp::now().to_zoned_datetime(TimeZone::UTC);
+            clock().unwrap_or_else(utc)
+        };
         let host = cx.new(|cx| Host::new(start.data_folder, player.clone(), Rc::new(now), cx));
         let picker = cx.new(|cx| Picker::new(host.clone(), search.clone(), player.clone(), cx));
 
@@ -412,6 +420,7 @@ impl MainWindow {
             stage_window: None,
             invitation: None,
             idle: None,
+            offered: None,
             idling: None,
             mouse: None,
             settings: None,
@@ -649,8 +658,18 @@ impl MainWindow {
 
     fn leave_idle(&mut self, cx: &mut Context<Self>) {
         self.idling = None;
-        if self.idle.take().is_some() {
+        self.offered = None;
+        if let Some(idle) = self.idle.take() {
+            // The clock may stay on another display, where Enter is not for this song any more.
+            self.offered = idle.update(cx, Idle::end_offers);
             cx.notify();
+        }
+    }
+
+    fn sing_offered(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = self.offered.take() {
+            self.host.update(cx, |host, cx| host.sing(&path, cx));
+            self.awaits_stage = true;
         }
     }
 
@@ -680,7 +699,10 @@ impl MainWindow {
             && self.host.read(cx).has_songs();
         if is_free {
             let on_display = self.invitation.clone();
-            self.idle = Some(on_display.unwrap_or_else(|| self.new_idle(cx)));
+            let idle = on_display.unwrap_or_else(|| self.new_idle(cx));
+            let host = self.host.clone();
+            idle.update(cx, |idle, cx| idle.begin_offers(host, cx));
+            self.idle = Some(idle);
             cx.notify();
         }
         is_free
@@ -749,7 +771,7 @@ impl MainWindow {
         let screen = on::<SelectPageDown>(screen, cx, moves(PAGE));
         let screen = on::<LeavePicker>(screen, cx, Self::leave_picker);
         let screen = on::<SwitchList>(screen, cx, acts(Picker::switch_list));
-        let screen = on::<Choose>(screen, cx, acts(Picker::choose));
+        let screen = on_first_press(screen, cx, is_enter, acts(Picker::choose));
         let screen = on::<SingNow>(screen, cx, acts(Picker::sing_selected));
         let screen = on::<MoveUp>(screen, cx, acts(|picker, cx| picker.move_in_queue(-1, cx)));
         let screen = on::<MoveDown>(screen, cx, acts(|picker, cx| picker.move_in_queue(1, cx)));
@@ -767,6 +789,8 @@ impl MainWindow {
         let screen = on::<ListFavourites>(screen, cx, shows(SongList::Favourites));
         let screen = on::<ListLately>(screen, cx, shows(SongList::Lately));
         let screen = on::<ListMost>(screen, cx, shows(SongList::Most));
+        let screen = on::<ListNever>(screen, cx, shows(SongList::Never));
+        let screen = on::<ListLongAgo>(screen, cx, shows(SongList::LongAgo));
         let screen = on_press(screen, cx, is_favourite_key, acts(Picker::toggle_favourite));
         on::<AddFolder>(screen, cx, acts(Picker::ask_for_folder))
     }
@@ -781,7 +805,7 @@ impl MainWindow {
         };
         let screen = on::<SelectPrevious>(screen, cx, moves(-1));
         let screen = on::<SelectNext>(screen, cx, moves(1));
-        let screen = on::<Choose>(screen, cx, |this, cx| {
+        let screen = on_first_press(screen, cx, is_enter, |this, cx| {
             this.picker.update(cx, Picker::use_name);
         });
         let screen = on::<LeavePicker>(screen, cx, |this, cx| {
@@ -1031,9 +1055,23 @@ fn on_space(
     on_press(screen, cx, is_space, act)
 }
 
-/// The same for a key that acts once, however long it is held down. An action does not know that, so this is
-/// none. A key that does nothing here must not reach the search either.
+/// The same for a key that acts once, however long it is held down.
 fn on_press(
+    screen: gpui::Div,
+    cx: &Context<MainWindow>,
+    is_key: impl Fn(&Keystroke, &App) -> bool + 'static,
+    act: impl Fn(&mut MainWindow, &mut Context<MainWindow>) + 'static,
+) -> gpui::Div {
+    on_first_press(screen, cx, is_key, move |this, cx| {
+        if !this.countdown.read(cx).holds_song() {
+            act(this, cx);
+        }
+    })
+}
+
+/// Runs `act` once for each press of a key, also under the countdown. An action does not know that its key is
+/// held down, so this is none. A key that does nothing here must not reach the search either.
+fn on_first_press(
     screen: gpui::Div,
     cx: &Context<MainWindow>,
     is_key: impl Fn(&Keystroke, &App) -> bool + 'static,
@@ -1044,7 +1082,7 @@ fn on_press(
             return;
         }
         cx.stop_propagation();
-        if !event.is_held && !this.countdown.read(cx).holds_song() {
+        if !event.is_held {
             act(this, cx);
         }
     }))
@@ -1145,7 +1183,10 @@ impl MainWindow {
             Keys::Settings => self.settings_keys(screen.key_context(SETTINGS), cx),
             Keys::Break => self.break_keys(screen.key_context(BREAK), cx),
             // Every key has made it go already.
-            Keys::Idle => screen.key_context(IDLE),
+            Keys::Idle => {
+                let screen = screen.key_context(IDLE);
+                on_press(screen, cx, is_enter, Self::sing_offered)
+            }
         };
         on::<WriteNothing>(screen, cx, |_, _| {})
     }

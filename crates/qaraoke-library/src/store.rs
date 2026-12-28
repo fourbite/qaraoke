@@ -12,6 +12,7 @@ use rusqlite::{Connection, ErrorCode, Row, ToSql, config::DbConfig, params, type
 
 use crate::{
     queue::{Queue, QueueEntry},
+    scan::Known,
     singers::Singers,
     song::{SongDetails, SongSettings},
     taste::{Sung, Taste, TasteChange},
@@ -59,6 +60,11 @@ const STEPS: &[&str] = &[
     ALTER TABLE queue ADD COLUMN is_placed INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE history ADD COLUMN singer TEXT;
     CREATE TABLE singers (name TEXT PRIMARY KEY, used_at INTEGER NOT NULL) STRICT;
+",
+    // The next scan reads every song again, now with its lyrics.
+    "
+    ALTER TABLE scanned ADD COLUMN lyrics TEXT;
+    UPDATE scanned SET fingerprint = '';
 ",
 ];
 
@@ -207,17 +213,32 @@ impl Store {
     }
 
     fn taste(&self) -> rusqlite::Result<Taste> {
-        let history = "SELECT path, COUNT(*), MAX(id) FROM history GROUP BY path";
+        // With `MAX`, SQLite takes the other columns from the row that has it.
+        let history = "SELECT path, COUNT(*), MAX(id), sung_at FROM history GROUP BY path";
         let favourites = self.rows("SELECT path FROM favourites", path)?;
         let sung = self.rows(history, |row| {
-            let (times, last) = (row.get(1)?, row.get(2)?);
-            Ok((path(row)?, Sung { times, last }))
+            let (times, last, at) = (row.get(1)?, row.get(2)?, row.get(3)?);
+            Ok((path(row)?, Sung { times, last, at }))
         })?;
         Ok(Taste::new(favourites, sung))
     }
 
-    pub fn scanned(&self) -> rusqlite::Result<Vec<Scanned>> {
+    fn scanned(&self) -> rusqlite::Result<Vec<Scanned>> {
         self.rows("SELECT * FROM scanned", scanned)
+    }
+
+    /// What the next scan has to know. The lyrics of a large library would take long to read for this.
+    pub fn known(&self) -> rusqlite::Result<HashMap<PathBuf, Known>> {
+        let sql =
+            "SELECT path, fingerprint, is_available, title IS NOT NULL AS is_song FROM scanned";
+        self.rows(sql, |row| {
+            let known = Known {
+                fingerprint: row.get("fingerprint")?,
+                is_song: row.get("is_song")?,
+                is_available: row.get("is_available")?,
+            };
+            Ok((path(row)?, known))
+        })
     }
 
     /// The encodings that the user chose.
@@ -324,7 +345,7 @@ fn save_scanned(db: &Connection, scanned: &Scanned) -> rusqlite::Result<()> {
     };
     run(
         db,
-        "INSERT OR REPLACE INTO scanned VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT OR REPLACE INTO scanned VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         params![
             text(&scanned.path),
             scanned.fingerprint,
@@ -333,6 +354,7 @@ fn save_scanned(db: &Connection, scanned: &Scanned) -> rusqlite::Result<()> {
             details.and_then(|details| details.artist.as_ref()),
             details.and_then(|details| details.code.as_ref()),
             reason,
+            details.map(|details| &details.lyrics),
         ],
     )
 }
@@ -440,6 +462,8 @@ fn details(row: &Row) -> rusqlite::Result<SongDetails> {
         title: row.get("title")?,
         artist: row.get("artist")?,
         code: row.get("code")?,
+        // A song from an older version has none until it is read again.
+        lyrics: row.get::<_, Option<_>>("lyrics")?.unwrap_or_default(),
     })
 }
 

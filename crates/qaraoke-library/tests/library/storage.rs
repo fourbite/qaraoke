@@ -223,7 +223,7 @@ fn a_database_with_an_error_that_is_no_damage_stays() {
     let error = TestLibrary::try_open(&folder.data(), &TestReader::default()).err();
     assert!(matches!(error, Some(OpenError::Database(_))), "{error:?}");
     assert!(!folder.data().join("library-damaged-1.db").exists());
-    set_version(3);
+    set_version(4);
     check_things(&TestLibrary::open(&folder, &TestReader::default()).library);
 }
 
@@ -278,4 +278,67 @@ fn a_data_folder_that_cannot_be_made_is_an_error() {
     assert!(matches!(error, Some(OpenError::Io(_))), "{error:?}");
     let text = error.unwrap().to_string();
     assert!(text.starts_with("the folder of the library cannot be used: "));
+}
+
+/// Makes the database one of version 3, which has no lyrics.
+fn forget_lyrics(folder: &TestFolder) {
+    let connection = rusqlite::Connection::open(folder.data().join(DATABASE)).unwrap();
+    let sql = "ALTER TABLE scanned DROP COLUMN lyrics; PRAGMA user_version = 3;";
+    connection.execute_batch(sql).unwrap();
+}
+
+#[test]
+fn a_library_from_before_the_lyrics_gets_them_with_one_scan() {
+    let folder = TestFolder::new();
+    for name in ["1", "2"] {
+        folder.write_song(name, &format!("Song {name}"));
+        folder.write_words(name, &format!("Hello\nfrom number {name}"));
+    }
+    let mut library = TestLibrary::with_songs(&folder, &TestReader::default());
+    choose_things(&mut library.library);
+    assert_eq!(library.titles("number 2"), ["Song 2"]);
+    drop(library);
+    forget_lyrics(&folder);
+
+    let reader = TestReader::default();
+    let mut library = TestLibrary::open(&folder, &reader);
+    // The songs can be sung before the scan.
+    assert_eq!(library.titles(""), ["Song 1", "Song 2"]);
+    assert_eq!(library.titles("number"), Vec::<String>::new());
+    let progress = library.scan();
+    assert_eq!((progress.songs, progress.added), (2, 0));
+    assert_eq!(library.titles("number 2"), ["Song 2"]);
+    let song = folder.songs().join("2.song");
+    let line = library.library.lyric_line(&song, "number 2");
+    assert_eq!(line, Some("from number 2"));
+    check_things(&library.library);
+    drop(library);
+
+    let mut library = TestLibrary::open(&folder, &reader);
+    assert_eq!(library.titles("number 2"), ["Song 2"]);
+    let mut reads = reader.take_reads();
+    reads.sort();
+    assert_eq!(reads, ["1", "2"]);
+    library.scan();
+    assert_eq!(reader.take_reads(), Vec::<String>::new());
+}
+
+#[test]
+fn a_song_that_is_away_during_the_update_gets_its_lyrics_when_it_is_back() {
+    let folder = TestFolder::new();
+    folder.write_song("1", "One");
+    folder.write_words("1", "little star");
+    drop(TestLibrary::with_songs(&folder, &TestReader::default()));
+    forget_lyrics(&folder);
+    let away = folder.path().join("away");
+    fs::rename(folder.songs(), &away).unwrap();
+
+    let mut library = TestLibrary::open(&folder, &TestReader::default());
+    library.scan();
+    assert_eq!(library.unavailable(), ["One"]);
+    assert_eq!(library.titles("star"), Vec::<String>::new());
+    fs::rename(&away, folder.songs()).unwrap();
+    library.scan();
+    assert_eq!(library.unavailable(), Vec::<String>::new());
+    assert_eq!(library.titles("star"), ["One"]);
 }

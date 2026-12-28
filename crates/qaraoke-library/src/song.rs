@@ -32,6 +32,9 @@ pub struct SongDetails {
     pub title: String,
     pub artist: Option<String>,
     pub code: Option<String>,
+    /// What is sung, with a line of text for each line of the song. All of it stays in memory, so the reader
+    /// sets a limit.
+    pub lyrics: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

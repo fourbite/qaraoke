@@ -7,9 +7,10 @@ use std::{
 };
 
 use crate::{
+    lyrics::Lyrics,
     song::Song,
     store::{Content, Scanned},
-    taste::{SongList, Taste},
+    taste::{Now, SongList, Taste},
 };
 
 const NIKHAHIT: char = '\u{0E4D}';
@@ -27,20 +28,23 @@ pub(crate) struct Index {
 }
 
 /// A song with its texts as [`fold`] gives them.
+#[derive(Clone)]
 struct Entry {
     song: Arc<Song>,
     title: String,
     artist: String,
     code: String,
+    lyrics: Arc<Lyrics>,
 }
 
 impl Entry {
-    fn new(song: Song) -> Self {
+    fn new(song: Song, lyrics: String) -> Self {
         let fold = |text: &Option<String>| fold(text.as_deref().unwrap_or_default());
         Self {
             title: self::fold(&song.title),
             artist: fold(&song.artist),
             code: fold(&song.code),
+            lyrics: Arc::new(Lyrics::new(lyrics)),
             song: Arc::new(song),
         }
     }
@@ -50,6 +54,32 @@ impl Entry {
             .iter()
             .any(|text| text.contains(word))
     }
+
+    /// The words that only the lyrics can have.
+    fn missing<'a>(&self, words: &[&'a str]) -> Vec<&'a str> {
+        let words = words.iter().copied();
+        words.filter(|word| !self.has(word)).collect()
+    }
+
+    /// Which group of the results the song belongs to, or `None` when it is no result.
+    fn rank(&self, text: &str, words: &[&str]) -> Option<usize> {
+        let missing = self.missing(words);
+        if missing.is_empty() {
+            Some(if self.code == text {
+                0
+            } else if self.title.starts_with(text) {
+                1
+            } else {
+                2
+            })
+        } else if !missing.iter().all(|word| self.lyrics.has(word)) {
+            None
+        } else if self.lyrics.has_line_with(&missing) {
+            Some(3)
+        } else {
+            Some(4)
+        }
+    }
 }
 
 impl Index {
@@ -58,13 +88,14 @@ impl Index {
         let path = scanned.path.clone();
         match scanned.content {
             Content::Song(details) => {
-                let entry = Entry::new(Song {
+                let song = Song {
                     path: scanned.path,
                     title: details.title,
                     artist: details.artist,
                     code: details.code,
                     is_available: scanned.is_available,
-                });
+                };
+                let entry = Entry::new(song, details.lyrics);
                 self.songs.insert(path, Arc::new(entry));
             }
             Content::Skipped(reason) => {
@@ -88,7 +119,10 @@ impl Index {
             is_available,
             ..Song::clone(&entry.song)
         };
-        *entry = Arc::new(Entry::new(song));
+        *entry = Arc::new(Entry {
+            song: Arc::new(song),
+            ..Entry::clone(entry)
+        });
         true
     }
 
@@ -114,31 +148,52 @@ impl Index {
     }
 
     /// The songs of a list that have every word of the text. The one with this code goes first, then
-    /// titles that start with it, then the rest, each in the order of the list.
-    pub fn search(&self, list: SongList, taste: &Taste, text: &str) -> Vec<Arc<Song>> {
-        let listed = self.listed(list, taste);
+    /// titles that start with it, then the rest, and last the ones that need their lyrics: first those with
+    /// one line for all that is missing. Each group is in the order of the list.
+    pub fn search(&self, list: SongList, taste: &Taste, text: &str, now: Now) -> Vec<Arc<Song>> {
+        let listed = self.listed(list, taste, now);
         let text = fold(text);
         if text.is_empty() {
             return listed.into_iter().map(|entry| entry.song.clone()).collect();
         }
         let words: Vec<_> = text.split(' ').collect();
-        let mut ranks = [const { Vec::new() }; 3];
+        let mut ranks = [const { Vec::new() }; 5];
         for entry in listed {
-            if words.iter().all(|word| entry.has(word)) {
-                let rank = if entry.code == text {
-                    0
-                } else if entry.title.starts_with(&text) {
-                    1
-                } else {
-                    2
-                };
+            if let Some(rank) = entry.rank(&text, &words) {
                 ranks[rank].push(entry.song.clone());
             }
         }
         ranks.concat()
     }
 
-    fn listed(&self, list: SongList, taste: &Taste) -> Vec<&Entry> {
+    /// The line of a song that has the most of the words that its title, artist and code do not have.
+    /// `None` when they have all, or when the song is no result.
+    pub fn lyric_line(&self, path: &Path, text: &str) -> Option<&str> {
+        let entry = self.songs.get(path)?;
+        let text = fold(text);
+        let words: Vec<_> = text.split_terminator(' ').collect();
+        let missing = Some(entry.missing(&words)).filter(|words| !words.is_empty())?;
+        entry.lyrics.best_line(&missing)
+    }
+
+    /// In turns from the songs that were never sung and those that were not sung for long.
+    pub fn suggestion(&self, taste: &Taste, number: usize, now: Now) -> Option<Arc<Song>> {
+        let [never, long_ago] = [SongList::Never, SongList::LongAgo].map(|list| {
+            let mut songs = self.listed(list, taste, now);
+            songs.retain(|entry| entry.song.is_available);
+            songs
+        });
+        let (songs, number) = match (never.is_empty(), long_ago.is_empty()) {
+            (false, false) if number.is_multiple_of(2) => (never, number / 2),
+            (false, false) => (long_ago, number / 2),
+            (true, _) => (long_ago, number),
+            (_, true) => (never, number),
+        };
+        let place = number.checked_rem(songs.len())?;
+        Some(songs[place].song.clone())
+    }
+
+    fn listed(&self, list: SongList, taste: &Taste, now: Now) -> Vec<&Entry> {
         let by_title = self.order.iter().map(Arc::as_ref);
         let known = |paths: Vec<&Path>| {
             let entries = paths.into_iter().filter_map(|path| self.songs.get(path));
@@ -151,8 +206,21 @@ impl Index {
                 .collect(),
             SongList::Lately => known(taste.lately()),
             SongList::Most => known(taste.most()),
+            SongList::Never => mixed(now, by_title, |path| taste.was_never_sung(path)),
+            SongList::LongAgo => mixed(now, by_title, |path| taste.was_sung_long_ago(path, now)),
         }
     }
+}
+
+/// Some of the songs, in the order of the day.
+fn mixed<'a>(
+    now: Now,
+    songs: impl Iterator<Item = &'a Entry>,
+    is_in: impl Fn(&Path) -> bool,
+) -> Vec<&'a Entry> {
+    let mut songs: Vec<_> = songs.filter(|entry| is_in(&entry.song.path)).collect();
+    songs.sort_by_cached_key(|entry| now.place(&entry.song.path));
+    songs
 }
 
 /// The form of a text that search compares: no upper case, single spaces, nothing invisible, and one
@@ -205,7 +273,9 @@ fn push_sara_aa(folded: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::song::SongDetails;
+    use crate::{song::SongDetails, taste::LONG_AGO};
+
+    const NOW: Now = Now { seconds: 0, day: 0 };
 
     fn scanned(path: &str, title: &str, artist: &str, code: &str) -> Scanned {
         let some = |text: &str| (!text.is_empty()).then(|| text.to_owned());
@@ -217,6 +287,7 @@ mod tests {
                 title: title.to_owned(),
                 artist: some(artist),
                 code: some(code),
+                lyrics: String::new(),
             }),
         }
     }
@@ -231,7 +302,7 @@ mod tests {
     }
 
     fn titles(index: &Index, text: &str) -> Vec<String> {
-        let songs = index.search(SongList::All, &Taste::default(), text);
+        let songs = index.search(SongList::All, &Taste::default(), text, NOW);
         songs.iter().map(|song| song.title.clone()).collect()
     }
 
@@ -283,7 +354,7 @@ mod tests {
             index.put(scanned(path, "Same", "", ""));
         }
         index.sort();
-        let songs = index.search(SongList::All, &Taste::default(), "");
+        let songs = index.search(SongList::All, &Taste::default(), "", NOW);
         let paths: Vec<_> = songs.iter().map(|s| s.path.clone()).collect();
         assert_eq!(paths, ["a", "b", "c"].map(PathBuf::from));
     }
@@ -307,10 +378,10 @@ mod tests {
             taste.toggle_favourite(Path::new(path));
         }
         for path in ["0", "2", "1", "2", "not in the library", "0", "1"] {
-            taste.add(Path::new(path));
+            taste.add(Path::new(path), 0);
         }
         let listed = |list, text| {
-            let songs = index.search(list, &taste, text);
+            let songs = index.search(list, &taste, text, NOW);
             songs.iter().map(|s| s.title.clone()).collect::<Vec<_>>()
         };
         use SongList::{All, Favourites, Lately, Most};
@@ -323,6 +394,161 @@ mod tests {
         // A title that starts with the text still goes before a singer.
         assert_eq!(listed(Lately, "sun"), ["Sun One", "Sun Two", "Moon"]);
         assert!(listed(Favourites, "moon").is_empty());
+    }
+
+    /// Songs with a title, a singer and lyrics.
+    fn with_lyrics(songs: &[(&str, &str, &str)]) -> Index {
+        let mut index = Index::default();
+        for (number, (title, artist, lyrics)) in songs.iter().enumerate() {
+            let mut song = scanned(&number.to_string(), title, artist, "");
+            if let Content::Song(details) = &mut song.content {
+                details.lyrics = (*lyrics).to_owned();
+            }
+            index.put(song);
+        }
+        index.sort();
+        index
+    }
+
+    #[test]
+    fn finds_words_anywhere_in_the_lyrics() {
+        let index = with_lyrics(&[
+            ("One", "", "Twinkle twinkle\nLittle  STAR"),
+            ("สอง", "มาลี", "คืนนี้ฟ้าสวย\nเดินไปด้วยกันที่ริมนํ้า"),
+        ]);
+        for (text, expected) in [
+            ("little star", "One"),
+            ("STAR twinkle", "One"),
+            ("inkle", "One"),
+            ("ริมน้ำ", "สอง"),
+            ("ด้วยกัน", "สอง"),
+            ("ฟ้าสวย ริมน้ำ", "สอง"),
+            // Some of the words can be in the title or be the singer.
+            ("one star", "One"),
+            ("มาลี ฟ้า", "สอง"),
+        ] {
+            assert_eq!(titles(&index, text), [expected], "{text}");
+        }
+        assert!(titles(&index, "star ฟ้า").is_empty());
+        // The end of one line and the start of the next make no word.
+        assert!(titles(&index, "twinklelittle").is_empty());
+    }
+
+    #[test]
+    fn a_song_found_by_its_lyrics_goes_behind_the_others() {
+        let index = with_lyrics(&[
+            ("A", "", "the moon\nis up"),
+            ("B", "", "moon is down"),
+            ("Full Moon is", "", ""),
+            ("C", "Moon Is", ""),
+            ("Moon Is Up", "", "moon is up"),
+        ]);
+        // One line with all of the words goes before words here and there.
+        let expected = ["Moon Is Up", "C", "Full Moon is", "B", "A"];
+        assert_eq!(titles(&index, "moon is"), expected);
+    }
+
+    #[test]
+    fn the_line_with_most_of_the_words_is_shown() {
+        let index = with_lyrics(&[(
+            "Night",
+            "Malee",
+            "Moon\nThe MOON  is up\nมองดวงจันทร์ในนํ้า\nmoon is",
+        )]);
+        let line = |text| index.lyric_line(Path::new("0"), text);
+        assert_eq!(line("moon"), Some("Moon"));
+        assert_eq!(line("moon is"), Some("The MOON  is up"));
+        assert_eq!(line("up moon จันทร์"), Some("The MOON  is up"));
+        assert_eq!(line("ในน้ำ"), Some("มองดวงจันทร์ในนํ้า"));
+        // Only what the title and the singer do not have.
+        assert_eq!(line("night malee is"), Some("The MOON  is up"));
+        for text in ["night", "malee", "", " ", "sun", "moon sun"] {
+            assert_eq!(line(text), None, "{text}");
+        }
+        assert_eq!(index.lyric_line(Path::new("1"), "moon"), None);
+    }
+
+    #[test]
+    fn the_lyrics_stay_when_a_song_is_away() {
+        let mut index = with_lyrics(&[("One", "", "little star")]);
+        assert!(index.set_available(Path::new("0"), false));
+        index.sort();
+        assert_eq!(titles(&index, "star"), ["One"]);
+    }
+
+    fn twenty_songs() -> Index {
+        let titles: Vec<_> = (10..30).map(|number| number.to_string()).collect();
+        let songs: Vec<_> = titles
+            .iter()
+            .map(|title| (title.as_str(), "", ""))
+            .collect();
+        index(&songs)
+    }
+
+    #[test]
+    fn a_list_to_choose_from_has_another_order_each_day() {
+        let mut index = twenty_songs();
+        let taste = Taste::default();
+        let on = |index: &Index, day| {
+            let songs = index.search(SongList::Never, &taste, "", Now { seconds: 0, day });
+            songs.iter().map(|s| s.title.clone()).collect::<Vec<_>>()
+        };
+        let today = on(&index, 1);
+        assert_ne!(today, on(&index, 2));
+        assert_eq!(today, on(&index, 1));
+        let mut sorted = today.clone();
+        sorted.sort();
+        assert_eq!(sorted, titles(&index, ""));
+        assert_ne!(sorted, today);
+        // One that goes leaves the others in their order.
+        index.remove(Path::new("3"));
+        index.sort();
+        let left: Vec<_> = today.into_iter().filter(|title| title != "13").collect();
+        assert_eq!(on(&index, 1), left);
+    }
+
+    #[test]
+    fn suggestions_come_in_turns_from_the_two_lists() {
+        let index = twenty_songs();
+        let suggest = |taste: &Taste, number, now| {
+            let song = index.suggestion(taste, number, now);
+            song.map(|song| song.path.to_str().unwrap().parse::<usize>().unwrap())
+        };
+        let mut taste = Taste::default();
+        for number in 0..3 {
+            taste.add(Path::new(&number.to_string()), 0);
+        }
+        // Nothing was sung long ago yet, so all of them are new.
+        let all: Vec<_> = (0..17).map(|n| suggest(&taste, n, NOW).unwrap()).collect();
+        let mut sorted = all.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, (3..20).collect::<Vec<_>>());
+        assert_eq!(suggest(&taste, 17, NOW), Some(all[0]));
+
+        let later = Now {
+            seconds: LONG_AGO,
+            ..NOW
+        };
+        let [never, old] = [SongList::Never, SongList::LongAgo].map(|list| {
+            let songs = index.search(list, &taste, "", later);
+            let number = |song: &Arc<Song>| song.path.to_str().unwrap().parse().unwrap();
+            songs.iter().map(number).collect::<Vec<usize>>()
+        });
+        assert!(never.len() == 17 && old.len() == 3);
+        // Each list in its own order, and the short one again when it is over.
+        let all: Vec<_> = (0..8).map(|n| suggest(&taste, n, later).unwrap()).collect();
+        let expected = [
+            never[0], old[0], never[1], old[1], never[2], old[2], never[3], old[0],
+        ];
+        assert_eq!(all, expected);
+
+        // Every song was sung.
+        for number in 3..20 {
+            taste.add(Path::new(&number.to_string()), LONG_AGO);
+        }
+        assert_eq!(suggest(&taste, 0, NOW), None);
+        assert!(suggest(&taste, 0, later).unwrap() < 3);
+        assert_ne!(suggest(&taste, 0, later), suggest(&taste, 1, later));
     }
 
     #[test]
@@ -391,28 +617,46 @@ mod tests {
         for n in 0..10_000 {
             let title = format!("{}{} {} {n}", word(n), word(n / 8), word(n / 64));
             let artist = format!("นักร้อง {} {}", word(n / 7), n % 500);
-            index.put(scanned(
-                &format!("/songs/{n}.kar"),
-                &title,
-                &artist,
-                &n.to_string(),
-            ));
+            let path = format!("/songs/{n}.kar");
+            let mut song = scanned(&path, &title, &artist, &n.to_string());
+            if let Content::Song(details) = &mut song.content {
+                // 40 lines of 25 to 30 letters, as in a real song.
+                let line = |line: usize| {
+                    let words = (0..6).map(|at| word((n + line * 5) >> at));
+                    words.collect::<Vec<_>>().join(["", " "][line % 2])
+                };
+                details.lyrics = (0..40).map(line).collect::<Vec<_>>().join("\n");
+            }
+            index.put(song);
         }
-        // The most work there can be: each of them was sung, and is a favourite.
+        // The most work there can be: each of them was sung long ago or never, and is a favourite.
+        let now = Now {
+            seconds: LONG_AGO,
+            day: 1,
+        };
         let mut taste = Taste::default();
-        for n in 0..10_000 {
-            let path = PathBuf::from(format!("/songs/{}.kar", n * 7 % 10_000));
+        for n in 0..5000 {
+            let path = PathBuf::from(format!("/songs/{}.kar", n * 7 % 5000));
             taste.toggle_favourite(&path);
-            taste.add(&path);
+            taste.add(&path, 0);
         }
         let start = Instant::now();
         index.sort();
         println!("sort: {:?}", start.elapsed());
-        for text in ["", "ร", "m", "รัก", "น้ำตา moon", "ไม่มีเพลงนี้", "9999"]
-        {
+        for text in [
+            "",
+            "ร",
+            "m",
+            "รัก",
+            "น้ำตา moon",
+            "ไม่มีเพลงนี้",
+            "9999",
+            "river ฝน คิดถึง ดวงจันทร์ รัก",
+            "คิดถึงน้ำตาฝนรัก",
+        ] {
             for list in SongList::ALL {
                 let start = Instant::now();
-                let count = index.search(list, &taste, text).len();
+                let count = index.search(list, &taste, text, now).len();
                 let time = start.elapsed();
                 println!("{text:?} in {list:?}: {count} songs in {time:?}");
                 assert!(time < Duration::from_millis(50));
