@@ -10,7 +10,6 @@ accepted = [
     "Unlicense",
     "Zlib",
 ]
-targets = ["aarch64-apple-darwin"]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
 # Our own packages. Their license is in a file of its own.

@@ -54,7 +54,7 @@ jobs:
             systems='["windows-2022"]'
           fi
           echo "systems=$systems" | tee -a "$GITHUB_OUTPUT"
-      - run: shellcheck packaging/*.sh packaging/macos/*.sh
+      - run: shellcheck packaging/*.sh packaging/*/*.sh
       - run: packaging/test.sh
       - run: rustup toolchain install
       - run: cargo fmt --all --check

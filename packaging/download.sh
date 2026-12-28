@@ -2,9 +2,10 @@
 # Downloads a file and refuses it when it is not the expected one. Usage: download.sh URL SHA256 FILE
 set -euo pipefail
 url=$1 sha256=$2 file=$3
+packaging=$(dirname "$0")
 
 is_right() {
-  [ "$(shasum -a 256 "$1" | cut -d ' ' -f 1)" = "$sha256" ]
+  [ "$("$packaging/sha256.sh" "$1" | cut -d ' ' -f 1)" = "$sha256" ]
 }
 
 if [ -f "$file" ] && is_right "$file"; then

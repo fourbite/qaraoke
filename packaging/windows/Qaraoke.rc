@@ -1,0 +1,2 @@
+// GPUI takes the icon of its windows from number 1, and Windows shows the first one for the program.
+1 ICON "Qaraoke.ico"

@@ -310,20 +310,34 @@ yes or no. A report without its last line is from a run that crashed.
 
 ## Packaging
 
-The app is a normal macOS bundle first; Windows is built in CI from the start. The SoundFont is not
-in Git: a script downloads it from a fixed commit, checks its SHA-256, and puts it in the bundle.
+The app is a bundle on macOS and a folder on Windows, and Velopack makes packages from both. The SoundFont is not
+in Git: a script downloads it from a fixed commit, checks its SHA-256, and puts it in the app.
 
-`packaging/macos/build.sh` makes the bundle and a zip of it. `Contents/Resources` has the icon, the SoundFont
-and the licenses. The font is inside the program.
+| | macOS | Windows |
+|---|---|---|
+| Makes the app | `packaging/macos/build.sh` | `packaging/windows/build.sh` |
+| Makes the packages, called by it | `packaging/macos/pack.sh` | `packaging/windows/pack.sh` |
+| What people download | A zip with `Qaraoke.app` | A setup for one person, without an administrator |
+| Where it goes | Where people put it | `%LOCALAPPDATA%\dev.fourbite.qaraoke` |
+| SoundFont and licenses | `Contents/Resources` | Next to the program |
 
+The font is inside the program, and on Windows the icon and the C runtime are too.
+
+- **Updates:** Velopack puts its updater into the app. It replaces the whole app, and never touches the library,
+  which is somewhere else. `packaging/try-update.sh` shows that with the real app on both systems. The app does not look for
+  updates by itself yet.
+- **When the setup calls:** on Windows, Velopack starts the app with `--veloapp-install` and three others like it,
+  and warns people when that fails. The app ends at once and opens nothing.
 - **Which SoundFont plays:** the file after `--sound-font`, then the one that worked last, then the one in the
-  bundle. When the one from last time does not open, the one in the bundle takes its place, and the choice is
-  kept for the next start. A bad file after `--sound-font` is told and not replaced. The path in the bundle is
+  app. When the one from last time does not open, the one in the app takes its place, and the choice is
+  kept for the next start. A bad file after `--sound-font` is told and not replaced. The path in the app is
   never remembered, because people move apps.
 - **Signing:** the hardened runtime is always on, with no entitlement. Without a certificate the app
-  gets an ad hoc signature, because macOS calls a downloaded app without any signature damaged.
+  gets an ad hoc signature, because macOS calls a downloaded app without any signature damaged. `pack.sh` signs,
+  because the updater of Velopack goes in first. There is no certificate for Windows yet.
 - **Licenses:** `cargo-about` collects the text for each Rust package in the app. It stops the build when a
   license is not in `packaging/licenses/about.toml`, which has the same list as `deny.toml`.
+  The ones of Velopack are in `packaging/licenses/Velopack.txt`, made with the same tool from its source.
 - Our code and the packages leave no folder names of the computer that built them in the program. The shaders
   of GPUI do: they keep the place of `target`, and GPUI has no setting for that. So a release is built in a
   folder that names nobody.

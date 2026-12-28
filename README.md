@@ -53,8 +53,9 @@ cargo test --workspace
 The instrument sounds are not in Git. `packaging/sound-font.sh` downloads the ones that come with the app, and
 any other SoundFont (`.sf2`) works too. The app remembers one that works, so give it only once.
 
-`packaging/macos/build.sh` makes `target/packaging/Qaraoke.app` with everything inside, for Apple silicon.
-[Release](docs/release.md) says how to sign it.
+`packaging/macos/build.sh` makes the app with everything inside, for Apple silicon, and
+`packaging/windows/build.sh` makes the setup for Windows, in Git Bash. The files are in
+`target/packaging/release`. [Release](docs/release.md) says how to sign them.
 
 ## Documents
 

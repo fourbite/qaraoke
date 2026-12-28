@@ -108,3 +108,23 @@ reach. That is part of 0.2. Until then a maintainer signs on their own Mac.
 
 The app is known to macOS as `dev.fourbite.qaraoke`. This name never changes, because macOS keeps what a person
 allowed the app under it.
+
+## 11. Packages by Velopack 1.2.161
+
+2026-12-28. Decision 5 chose Velopack. It makes the packages of both systems, which can replace themselves. The
+version is the newest one that is not a preview. `packaging/vpk.sh` downloads it, and the .NET 10 it runs on, by
+their SHA-256, so that a package is made the same way everywhere and nothing has to be installed. A newer version
+comes in by a pull request, which tries an update on both systems.
+
+- **Velopack signs the app.** It puts its updater into the bundle, and that breaks a signature from before. This
+  changes how decision 10 is done, not where: signing stays on a maintainer's Mac. The app still has no exception
+  from the hardened runtime. Velopack would ask for the three that .NET needs.
+- **The package is `dev.fourbite.qaraoke`.** On Windows, everything in the folder with that name is deleted with
+  the app. Songs and settings are in the folder `Qaraoke` next to it, so the package must never have that name.
+- **An app without a certificate has its own channel** on macOS. The updater does not look at signatures, so only
+  this keeps a signed app from becoming an unsigned one.
+- **The C runtime is inside the program for Windows.** Windows does not come with it, and Velopack would download it
+  during the setup, which needs a network.
+- **A zip for macOS, no `.pkg`.** That would need a second certificate, and does not do more.
+- **No small updates yet.** Velopack can make packages with only what changed. They need the release before, and can
+  be added at any time.
