@@ -207,7 +207,7 @@ impl Run {
 
 fn launched() -> Numbers {
     Numbers {
-        launch: Some(Duration::ZERO),
+        picker: Some(Duration::ZERO),
         search: None,
         memory: Some(0),
     }

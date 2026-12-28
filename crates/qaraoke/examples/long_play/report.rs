@@ -243,7 +243,7 @@ mod tests {
             ..Report::default()
         };
         let numbers = Numbers {
-            launch: Some(LAUNCH),
+            picker: Some(LAUNCH),
             search: Some(SEARCH),
             memory: Some(MEMORY),
         };
@@ -278,7 +278,7 @@ mod tests {
         assert_eq!(not_met(|r, _| r.dropouts.late = 1), ["Dropouts (N-4)"]);
         assert_eq!(not_met(|r, _| r.error(more, "x")), ["Errors"]);
         assert_eq!(
-            not_met(|_, n| n.launch = Some(LAUNCH + more)),
+            not_met(|_, n| n.picker = Some(LAUNCH + more)),
             ["Launch (N-1)"]
         );
         assert_eq!(

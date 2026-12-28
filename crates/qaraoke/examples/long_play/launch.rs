@@ -185,13 +185,36 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn the_time_ends_when_the_app_says_that_it_is_ready() {
-        let (numbers, text) = measured("sleep 0.1; echo ready; echo 2097152");
-        let launch = numbers.launch.unwrap();
-        assert!(launch >= Duration::from_millis(100), "{launch:?}");
+    fn the_picker_and_the_speaker_have_a_time_each() {
+        let (numbers, text) =
+            measured("sleep 0.1; echo picker; sleep 0.2; echo speaker; echo 2097152");
+        let picker = numbers.picker.unwrap();
+        assert!(picker >= Duration::from_millis(100), "{picker:?}");
         assert_eq!(numbers.memory, Some(2 << 20));
         assert_eq!(text.lines().count(), TIMES, "{text}");
-        assert!(text.ends_with("then 2.0 MB in use\n"), "{text}");
+        for line in text.lines() {
+            let line = line.strip_prefix("launch: the picker after ").unwrap();
+            let (picker, line) = line.split_once(", the speaker after ").unwrap();
+            let (speaker, memory) = line.split_once(", then ").unwrap();
+            assert_ne!(picker, speaker);
+            assert_eq!(memory, "2.0 MB in use");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_slow_speaker_does_not_make_the_picker_late() {
+        let (numbers, _) = measured("echo picker; sleep 1; echo speaker; echo 5");
+        let picker = numbers.picker.unwrap();
+        assert!(picker < Duration::from_secs(1), "{picker:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_speaker_may_be_open_before_the_picker_is_drawn() {
+        let (numbers, _) = measured("echo speaker; sleep 0.1; echo picker; echo 5");
+        let picker = numbers.picker.unwrap();
+        assert!(picker >= Duration::from_millis(100), "{picker:?}");
     }
 
     #[cfg(unix)]
@@ -199,13 +222,15 @@ mod tests {
     fn an_app_that_shows_nothing_is_not_measured() {
         for script in [
             "exit 1",
-            "echo broken; echo 5",
-            "echo ready",
-            "echo ready; echo unknown",
+            "echo broken; echo speaker; echo 5",
+            "echo picker; echo 5",
+            "echo speaker; echo 5",
+            "echo picker; echo speaker",
+            "echo picker; echo speaker; echo unknown",
         ] {
             let (numbers, text) = measured(script);
-            assert_eq!((numbers.launch, numbers.memory), (None, None), "{script}");
-            assert!(text.contains("nothing was drawn"), "{text}");
+            assert_eq!((numbers.picker, numbers.memory), (None, None), "{script}");
+            assert!(text.contains("not measured"), "{text}");
         }
     }
 }
