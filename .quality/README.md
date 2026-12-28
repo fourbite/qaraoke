@@ -6,7 +6,7 @@ request. So far it looks at the crates without an interface: `qaraoke-song`, `qa
 
 | Check | Fails when | Tool |
 |---|---|---|
-| Coverage | no test runs a changed line, or a test went away and leaves more lines without one than before | `cargo-llvm-cov` |
+| Coverage | no test runs a changed line, or a test or a reason went away and leaves more lines without either than before | `cargo-llvm-cov` |
 | Complexity | a changed function has a CRAP score of 10 or more. One that had that before may not get worse | [crapper](https://github.com/unclebob/crapper) |
 | Duplicates | a pair of functions is alike by 0.8 or more, and it was not there before | [dryer](https://github.com/unclebob/dryer) |
 | Mutation | a small mistake is put into a changed line and every test still passes | [cargo-mutants](https://mutants.rs) |
@@ -45,6 +45,8 @@ result.
 `baseline.json` has the numbers of all three crates. The gate reads it from the commit that the pull request
 starts from, for the lines without a test and for the scores of old functions. They may only get better. A pull request that
 improves them records them again.
+
+Lines with an `untested:` reason are not in the coverage numbers. When the reason goes away, they count again.
 
 ## On your own computer
 
