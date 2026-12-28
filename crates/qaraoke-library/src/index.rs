@@ -184,8 +184,8 @@ impl Index {
             songs
         });
         let (songs, number) = match (never.is_empty(), long_ago.is_empty()) {
-            (false, false) if number.is_multiple_of(2) => (never, number / 2),
-            (false, false) => (long_ago, number / 2),
+            (false, false) if number.is_multiple_of(2) => (never, number * 2),
+            (false, false) => (long_ago, number * 2),
             (true, _) => (long_ago, number),
             (_, true) => (never, number),
         };
@@ -529,13 +529,18 @@ mod tests {
             seconds: LONG_AGO,
             ..NOW
         };
-        let all: Vec<_> = (0..6).map(|n| suggest(&taste, n, later).unwrap()).collect();
-        let is_old: Vec<_> = all.iter().map(|song| *song < 3).collect();
-        assert_eq!(is_old, [false, true, false, true, false, true]);
-        let mut old = [all[1], all[3], all[5]];
-        old.sort_unstable();
-        assert_eq!(old, [0, 1, 2]);
-        assert!(all[0] != all[2] && all[2] != all[4]);
+        let [never, old] = [SongList::Never, SongList::LongAgo].map(|list| {
+            let songs = index.search(list, &taste, "", later);
+            let number = |song: &Arc<Song>| song.path.to_str().unwrap().parse().unwrap();
+            songs.iter().map(number).collect::<Vec<usize>>()
+        });
+        assert!(never.len() == 17 && old.len() == 3);
+        // Each list in its own order, and the short one again when it is over.
+        let all: Vec<_> = (0..8).map(|n| suggest(&taste, n, later).unwrap()).collect();
+        let expected = [
+            never[0], old[0], never[1], old[1], never[2], old[2], never[3], old[0],
+        ];
+        assert_eq!(all, expected);
 
         // Every song was sung.
         for number in 3..20 {
