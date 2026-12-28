@@ -1,0 +1,255 @@
+//! What a phone can ask for. There is nothing else.
+
+use serde_json::Value;
+
+use crate::http::{Refusal, Request};
+
+/// The longest text to search for and the longest name, in characters. A Thai mark is one of its own.
+const TEXT: usize = 100;
+const NAME: usize = 40;
+/// Each word of a search goes through all songs again.
+const WORDS: usize = 8;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Wish {
+    Search(String),
+    Queue,
+    /// The number is one that a search gave.
+    Add {
+        song: usize,
+        singer: String,
+    },
+    TakeBack(u64),
+}
+
+/// The secret of a phone, which its page makes up. Whoever has it can take back the songs of the phone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Key(u128);
+
+impl Key {
+    pub fn read(request: &Request) -> Result<Self, Refusal> {
+        let key = request.only("qaraoke-phone").unwrap_or_default();
+        let is_whole = key.len() == 32 && key.bytes().all(|byte| byte.is_ascii_hexdigit());
+        let key = u128::from_str_radix(key, 16).ok().filter(|_| is_whole);
+        key.map(Self).ok_or(Refusal::Broken)
+    }
+}
+
+impl Wish {
+    /// `rest` is the address without the code in front.
+    pub fn read(request: &Request, rest: &str) -> Result<Self, Refusal> {
+        let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+        match (&*request.method, path) {
+            ("GET", "api/songs") => read_search(query),
+            ("GET", "api/queue") => Ok(Self::Queue),
+            ("POST", "api/queue") => read_song(&request.body),
+            ("DELETE", _) => {
+                let id = path
+                    .strip_prefix("api/queue/")
+                    .and_then(|id| id.parse().ok());
+                id.map(Self::TakeBack).ok_or(Refusal::NotFound)
+            }
+            _ => Err(Refusal::NotFound),
+        }
+    }
+
+    /// How much work it is, next to looking at the queue. A search goes through all songs, and a change is
+    /// written to the disk.
+    pub fn cost(&self) -> u32 {
+        match self {
+            Self::Queue => 1,
+            Self::Search(_) => 4,
+            Self::Add { .. } | Self::TakeBack(_) => 10,
+        }
+    }
+}
+
+fn read_search(query: &str) -> Result<Wish, Refusal> {
+    let mut texts = query.split('&').filter_map(|it| it.strip_prefix("search="));
+    let text = decode(texts.next().unwrap_or_default()).filter(|text| fits(text, TEXT));
+    let text = text.ok_or(Refusal::Broken)?;
+    let words: Vec<_> = text.split_whitespace().take(WORDS).collect();
+    Ok(Wish::Search(words.join(" ")))
+}
+
+fn read_song(body: &[u8]) -> Result<Wish, Refusal> {
+    let body: Value = serde_json::from_slice(body).map_err(|_| Refusal::Broken)?;
+    let song = body["song"].as_u64().and_then(|song| song.try_into().ok());
+    let singer = body["singer"].as_str().and_then(read_name);
+    let (song, singer) = song.zip(singer).ok_or(Refusal::Broken)?;
+    Ok(Wish::Add { song, singer })
+}
+
+/// A name for the screen. Signs that nobody can see are left out: some of them turn around the text behind
+/// the name.
+fn read_name(text: &str) -> Option<String> {
+    let is_hidden = |c: char| {
+        !c.is_whitespace() && c.is_control()
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    let seen: String = text.chars().filter(|c| !is_hidden(*c)).collect();
+    let name = seen.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!name.is_empty() && fits(&name, NAME)).then_some(name)
+}
+
+fn fits(text: &str, most: usize) -> bool {
+    text.chars().nth(most).is_none()
+}
+
+/// Undoes what a browser does to a text in an address.
+fn decode(text: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&first, after)) = rest.split_first() {
+        rest = after;
+        bytes.push(match first {
+            b'+' => b' ',
+            b'%' => {
+                let (digits, after) = rest.split_first_chunk::<2>()?;
+                rest = after;
+                hex(digits[0])? * 16 + hex(digits[1])?
+            }
+            other => other,
+        });
+    }
+    String::from_utf8(bytes).ok()
+}
+
+fn hex(digit: u8) -> Option<u8> {
+    let digit = char::from(digit).to_digit(16)?;
+    digit.try_into().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(method: &str, rest: &str, body: &str) -> Result<Wish, Refusal> {
+        Wish::read(&Request::made(method, "", &[], body.as_bytes()), rest)
+    }
+
+    fn search(text: &str) -> Result<Wish, Refusal> {
+        Ok(Wish::Search(text.to_owned()))
+    }
+
+    #[test]
+    fn there_are_four_wishes() {
+        assert_eq!(read("GET", "api/songs?search=a", ""), search("a"));
+        assert_eq!(read("GET", "api/songs", ""), search(""));
+        assert_eq!(read("GET", "api/queue", ""), Ok(Wish::Queue));
+        assert_eq!(read("GET", "api/queue?now=1", ""), Ok(Wish::Queue));
+        let add = Wish::Add {
+            song: 7,
+            singer: "พี่เอ".to_owned(),
+        };
+        let body = r#"{"song": 7, "singer": "พี่เอ"}"#;
+        assert_eq!(read("POST", "api/queue", body), Ok(add));
+        assert_eq!(read("DELETE", "api/queue/12", ""), Ok(Wish::TakeBack(12)));
+        for (method, rest) in [
+            ("GET", ""),
+            ("GET", "api"),
+            ("GET", "api/songs/"),
+            ("GET", "api/settings"),
+            ("GET", "../library.db"),
+            ("GET", "api/queue/12"),
+            ("HEAD", "api/queue"),
+            ("OPTIONS", "api/queue"),
+            ("PUT", "api/queue"),
+            ("POST", "api/songs"),
+            ("DELETE", "api/queue"),
+            ("DELETE", "api/queue/"),
+            ("DELETE", "api/queue/-1"),
+            ("DELETE", "api/queue/1/2"),
+            ("DELETE", "api/queue/18446744073709551616"),
+        ] {
+            assert_eq!(read(method, rest, body), Err(Refusal::NotFound), "{rest}");
+        }
+    }
+
+    #[test]
+    fn a_search_is_decoded() {
+        let read = |text: &str| read("GET", &format!("api/songs?search={text}"), "");
+        assert_eq!(read("la+la%20LA"), search("la la LA"));
+        assert_eq!(read("%E0%B8%A3%E0%B8%b1%E0%B8%81&search=b"), search("รัก"));
+        assert_eq!(read("%2B%26"), search("+&"));
+        for broken in ["%", "%2", "%zz", "%+1", "%E0%B8", "%ff"] {
+            assert_eq!(read(broken), Err(Refusal::Broken), "{broken}");
+        }
+    }
+
+    #[test]
+    fn a_search_has_a_limit() {
+        let read = |text: &str| read("GET", &format!("api/songs?search={text}"), "");
+        let long = "%E0%B8%A3".repeat(100);
+        assert_eq!(read(&long), search(&"ร".repeat(100)));
+        assert_eq!(read(&(long + "a")), Err(Refusal::Broken));
+        assert_eq!(read("1+2+3++4+5+6+7+8+9"), search("1 2 3 4 5 6 7 8"));
+    }
+
+    #[test]
+    fn a_name_is_what_people_see() {
+        let name = |name: &str| read_name(name);
+        assert_eq!(name("  P'Aek \t\n Jr "), Some("P'Aek Jr".to_owned()));
+        assert_eq!(
+            name("A\u{202e}b\u{0}\u{200b}c\u{feff}"),
+            Some("Abc".to_owned())
+        );
+        assert_eq!(name("ก๋วยเตี๋ยว"), Some("ก๋วยเตี๋ยว".to_owned()));
+        assert_eq!(name(""), None);
+        assert_eq!(name(" \u{200b}\u{2066} "), None);
+        assert_eq!(name(&"น้".repeat(20)), Some("น้".repeat(20)));
+        assert_eq!(name(&"a".repeat(41)), None);
+    }
+
+    #[test]
+    fn a_broken_song_is_refused() {
+        for body in [
+            "",
+            "{",
+            "[]",
+            "null",
+            r#"{"song": 1}"#,
+            r#"{"singer": "A"}"#,
+            r#"{"song": "1", "singer": "A"}"#,
+            r#"{"song": -1, "singer": "A"}"#,
+            r#"{"song": 1.5, "singer": "A"}"#,
+            r#"{"song": 1, "singer": ""}"#,
+            r#"{"song": 1, "singer": 2}"#,
+            &"[".repeat(1024),
+        ] {
+            assert_eq!(
+                read("POST", "api/queue", body),
+                Err(Refusal::Broken),
+                "{body}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_key_is_whole() {
+        let key = |headers: &[_]| Key::read(&Request::made("GET", "", headers, b""));
+        let right = "0123456789abcdef0123456789ABCDEF";
+        let expected = 0x0123_4567_89ab_cdef_0123_4567_89ab_cdef;
+        assert_eq!(key(&[("qaraoke-phone", right)]), Ok(Key(expected)));
+        let broken = Err(Refusal::Broken);
+        assert_eq!(key(&[]), broken);
+        assert_eq!(key(&[("qaraoke-phone", right); 2]), broken);
+        for wrong in [
+            &right[1..],
+            &format!("{right}0"),
+            &format!("+{}", &right[1..]),
+            "",
+        ] {
+            assert_eq!(key(&[("qaraoke-phone", wrong)]), broken, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn more_work_costs_more() {
+        let costs = ["GET api/queue", "GET api/songs", "DELETE api/queue/1"].map(|line| {
+            let (method, rest) = line.split_once(' ').unwrap();
+            read(method, rest, "").unwrap().cost()
+        });
+        assert_eq!(costs, [1, 4, 10]);
+    }
+}

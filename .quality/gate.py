@@ -30,7 +30,7 @@ LCOV = ROOT / "target/coverage/rust/lcov.info"
 
 # The crates whose tests run together. Those of the app run a lot of the other crates too, and that must not
 # hide what the other crates do not test themselves.
-TEST_RUNS = [["qaraoke-song", "qaraoke-engine", "qaraoke-library"], ["qaraoke"]]
+TEST_RUNS = [["qaraoke-song", "qaraoke-engine", "qaraoke-library", "qaraoke-remote"], ["qaraoke"]]
 PACKAGES = [package for packages in TEST_RUNS for package in packages]
 CRAP_LIMIT = 10
 SIMILARITY = 0.8

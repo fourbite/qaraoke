@@ -355,6 +355,16 @@ impl Library {
         }
     }
 
+    /// Puts a song at the end of the queue for somebody who asks from elsewhere, at a time in seconds since 1970,
+    /// and gives the id of its entry. The songs that are added here next keep the singer that they would have had.
+    pub fn add_for(&mut self, path: &Path, name: &str, at: i64) -> u64 {
+        let name = self.singers.spell(name);
+        if let Some(name) = &name {
+            self.use_name(name, at);
+        }
+        self.edit_queue(|queue| queue.add_for(path, name))
+    }
+
     fn use_name(&mut self, name: &str, at: i64) {
         self.singers.use_name(name, at);
         self.save_taste(TasteChange::Singer(name.to_owned(), at));
