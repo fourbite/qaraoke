@@ -250,6 +250,14 @@ fn a_long_line_is_cut_off_and_does_not_move_the_clock() {
         assert!(shown.count(line, TEXT) > 100);
         assert!(line.left() >= clock.left() && line.right() <= clock.right());
         assert!(line.bottom() <= offer.top() && clock.right() <= px(960.));
+        // Thai needs one and a half times the size of its letters.
+        let heights = [line, offer].map(|part| f32::from(part.size.height));
+        let expected = [600. * 0.045 * 1.5, 600. * 0.05 * 1.5];
+        let is_close = |(a, b): (f32, f32)| (a - b).abs() < 1.;
+        assert!(
+            heights.into_iter().zip(expected).all(is_close),
+            "{heights:?}"
+        );
         seen.push((party.offered(), clock.size));
         party.set_time(eve(next));
         party.leave_alone(MINUTE);
