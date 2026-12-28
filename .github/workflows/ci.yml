@@ -3,7 +3,8 @@ name: CI
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore: &documents ["**/*.md", "docs/**", "LICENSE", ".github/ISSUE_TEMPLATE/**", ".github/DISCUSSION_TEMPLATE/**"]
+    # The web page has a workflow of its own.
+    paths-ignore: &documents ["**/*.md", "docs/**", "LICENSE", ".github/ISSUE_TEMPLATE/**", ".github/DISCUSSION_TEMPLATE/**", "site/**", ".github/workflows/site.yml"]
   push:
     branches: [main]
     paths-ignore: *documents
