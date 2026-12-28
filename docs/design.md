@@ -263,6 +263,8 @@ keeps a copy, so the original may go away. A picture that is damaged or too big 
 where: `เปิด ถามแค่ GitHub ว่ามีรุ่นไหนบ้าง` or `On. Asks only GitHub for the list of versions`, and off
 `ปิด ไม่ใช้เน็ตเลย` or `Off. Nothing goes over the network`. Nothing else is said about an update until it is there.
 
+![The row for updates](images/settings-updates.png)
+
 The last rows are about the app: its version, the system, and the licenses. Enter on the version or the system copies both
 in one line, for a report. Enter on the licenses opens the folder that has them, in the file manager of the system.
 
