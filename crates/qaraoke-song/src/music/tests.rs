@@ -290,3 +290,28 @@ fn errors_say_what_is_wrong() {
         assert_eq!(error.to_string(), text);
     }
 }
+
+#[test]
+fn notes_have_a_start_and_an_end() {
+    let events: &[(u32, &[u8])] = &[
+        (0, &[0x80, 60, 0]),
+        (10, &[0x90, 60, 100]),
+        (10, &[0x91, 61, 100]),
+        (10, &[0x90, 64, 100]),
+        (10, &[0x80, 60, 0]),
+        // Ended already, and one that starts again before its end.
+        (10, &[0x80, 60, 0]),
+        (10, &[0x90, 64, 100]),
+        (10, &[0x80, 64, 0]),
+    ];
+    // One tick is a millisecond.
+    let music = Music::from_midi(&file(0, 500, &[events])).unwrap();
+    let notes = |number| {
+        let notes = music.notes(Channel::from_number(number).unwrap());
+        let ms = |note: &Note| (note.start.as_millis(), note.end.as_millis());
+        notes.iter().map(ms).collect::<Vec<_>>()
+    };
+    assert_eq!(notes(1), [(10, 40), (30, 30), (60, 70)]);
+    assert_eq!(notes(2), [(20, 20)]);
+    assert_eq!(notes(3), []);
+}

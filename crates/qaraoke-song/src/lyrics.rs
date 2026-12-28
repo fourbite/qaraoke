@@ -10,8 +10,10 @@ const LONGEST_LINE: usize = 120;
 /// One line of lyrics. It always has at least one character that shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LyricLine {
-    text: String,
-    characters: Vec<Character>,
+    pub(crate) text: String,
+    pub(crate) characters: Vec<Character>,
+    /// Whether the file has a time for each syllable only, and not for each character.
+    pub(crate) is_in_syllables: bool,
 }
 
 /// A whole character: a consonant together with its vowel and tone marks.
@@ -19,8 +21,12 @@ pub struct LyricLine {
 pub struct Character {
     /// Its bytes in the text of the line.
     pub bytes: Range<usize>,
-    /// When it is sung, from the start of the song. Never before the character to its left.
+    /// When it is sung as the file has it, from the start of the song. Never before the character to its
+    /// left.
     pub start: Duration,
+    /// When the colour reaches it. This is later than `start` inside a syllable that is held, see
+    /// [`follow_melody`](crate::follow_melody).
+    pub reached: Duration,
 }
 
 impl LyricLine {
@@ -63,10 +69,15 @@ impl LyricLine {
                 Character {
                     bytes: at..end,
                     start,
+                    reached: start,
                 }
             })
             .collect();
-        Some(Self { text, characters })
+        Some(Self {
+            text,
+            characters,
+            is_in_syllables: false,
+        })
     }
 
     /// Like [`LyricLine::new`], and splits a line that is too long for the stage: at a space, or
@@ -114,9 +125,9 @@ impl LyricLine {
         self.characters[self.characters.len() - 1].start
     }
 
-    /// How many bytes of the text are sung at `position`. Always at the edge of a character.
+    /// How many bytes of the text have the colour at `position`. Always at the edge of a character.
     pub fn sung_bytes(&self, position: Duration) -> usize {
-        let sung = self.characters.partition_point(|c| c.start <= position);
+        let sung = self.characters.partition_point(|c| c.reached <= position);
         self.characters[..sung].last().map_or(0, |c| c.bytes.end)
     }
 }

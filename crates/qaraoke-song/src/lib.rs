@@ -2,6 +2,7 @@
 
 mod caught;
 mod files;
+mod held;
 mod kar;
 mod lyrics;
 mod music;
@@ -15,7 +16,8 @@ mod text;
 
 pub use caught::{Catcher, catch, take_catcher};
 pub use files::{SongFiles, SongFinder};
+pub use held::follow_melody;
 pub use lyrics::{Character, LyricLine};
-pub use music::{Channel, Event, Message, MidiError, Music};
+pub use music::{Channel, Event, Message, MidiError, Music, Note};
 pub use song::{Part, Problem, Song, SongError};
 pub use text::Encoding;

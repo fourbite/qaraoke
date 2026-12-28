@@ -64,6 +64,19 @@ pub struct Event {
     pub message: Message,
 }
 
+/// A note from its start to its end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Note {
+    pub start: Duration,
+    /// The same as `start` when the file does not end the note.
+    pub end: Duration,
+}
+
+impl Note {
+    /// How far from its syllable a note may start.
+    pub const NEAR: Duration = Duration::from_millis(80);
+}
+
 /// The events of a song in time order. There is always at least one, and the last one is a note.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Music {
@@ -79,6 +92,30 @@ impl Music {
 
     pub fn events(&self) -> &[Event] {
         &self.events
+    }
+
+    /// The notes of a channel, by their start.
+    pub fn notes(&self, channel: Channel) -> Vec<Note> {
+        let mut notes: Vec<Note> = Vec::new();
+        let mut open = [None; 128];
+        for event in self.events.iter().filter(|e| e.channel == channel) {
+            match event.message {
+                Message::NoteOn { note, .. } => {
+                    open[usize::from(note)] = Some(notes.len());
+                    notes.push(Note {
+                        start: event.time,
+                        end: event.time,
+                    });
+                }
+                Message::NoteOff { note } => {
+                    if let Some(index) = open[usize::from(note)].take() {
+                        notes[index].end = event.time;
+                    }
+                }
+                _ => {}
+            }
+        }
+        notes
     }
 
     /// When the last note ends.
