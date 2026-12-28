@@ -62,12 +62,20 @@ pub(crate) fn connect(host: &str) -> TcpStream {
 
 /// Everything the server says to these bytes. Empty when it only closes the connection.
 fn send(host: &str, bytes: &[u8]) -> String {
+    String::from_utf8(send_for_bytes(host, bytes)).unwrap()
+}
+
+fn send_for_bytes(host: &str, bytes: &[u8]) -> Vec<u8> {
     let mut stream = connect(host);
     let _ = stream.write_all(bytes);
-    read(&mut stream)
+    read_bytes(&mut stream)
 }
 
 pub(crate) fn read(stream: &mut TcpStream) -> String {
+    String::from_utf8(read_bytes(stream)).unwrap()
+}
+
+pub(crate) fn read_bytes(stream: &mut TcpStream) -> Vec<u8> {
     let mut answer = Vec::new();
     // A connection that is cut off is fine here, but not one that stays.
     let end = stream.read_to_end(&mut answer);
@@ -76,7 +84,7 @@ pub(crate) fn read(stream: &mut TcpStream) -> String {
         matches!(error.kind(), TimedOut | WouldBlock)
     };
     assert!(!end.is_err_and(is_stuck), "the connection stays open");
-    String::from_utf8(answer).unwrap()
+    answer
 }
 
 fn request(host: &str, line: &str, key: u8, body: &str) -> String {
@@ -176,6 +184,32 @@ fn everybody_else_gets_the_same_answer() {
         assert_eq!(send(&host, bad.as_bytes()), nothing, "{bad}");
     }
     assert!(lock(&party).titles().is_empty());
+}
+
+/// A tap on a link in a chat, where the browser knows nothing of the page yet.
+#[test]
+fn the_page_opens_from_a_chat_and_uses_up_nothing() {
+    let (remote, asks) = open_unanswered();
+    let (host, code) = parts(&remote);
+    let tap = |target: &str| {
+        let line = format!("GET {target} HTTP/1.1\r\nHost: {host}\r\nSec-Fetch-Site: cross-site");
+        send_for_bytes(&host, format!("{line}\r\n\r\n").as_bytes())
+    };
+    // More often than a phone may ask for the queue.
+    for _ in 0..50 {
+        let answer = tap(&format!("/{code}/"));
+        let end = answer.windows(4).position(|it| it == b"\r\n\r\n").unwrap();
+        let head = str::from_utf8(&answer[..end]).unwrap();
+        assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+        assert_eq!(&answer[end + 4..], include_bytes!("page.html.gz"));
+    }
+    assert_eq!(remote.phones(), 0);
+    let nothing = send(&host, b"nonsense\r\n\r\n");
+    for target in ["/", "/abcdefgh/", &*format!("/{code}/api/queue")] {
+        assert_eq!(tap(target), nothing.as_bytes(), "{target}");
+    }
+    // The app was never asked.
+    assert!(asks.try_recv().is_err());
 }
 
 #[test]

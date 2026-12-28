@@ -4,6 +4,15 @@ use std::net::SocketAddrV4;
 
 use crate::{code::Code, http::Request};
 
+/// What somebody with the code came for.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Visit<'a> {
+    /// The page itself. It is the same for everybody.
+    Page,
+    /// Something of the party, with the address after the code.
+    Party(&'a str),
+}
+
 pub(crate) struct Door {
     /// Where the server listens, as a browser writes it into `Host`.
     host: String,
@@ -50,19 +59,23 @@ mod tests {
     const ORIGIN: (&str, &str) = ("origin", "http://192.168.1.5:4000");
 
     /// What the door lets through for a request with these headers.
+    /// `page` stands for the page.
     fn ask(method: &str, target: &str, headers: &[(&str, &str)]) -> Option<String> {
         let code = Code::new().unwrap();
         let door = Door::new("192.168.1.5:4000".parse().unwrap(), code);
         let target = target.replace("CODE", &code.to_string());
         let request = Request::made(method, &target, headers, b"");
-        door.let_in(&request).map(str::to_owned)
+        door.let_in(&request).map(|visit| match visit {
+            Visit::Page => "page".to_owned(),
+            Visit::Party(rest) => rest.to_owned(),
+        })
     }
 
     #[test]
     fn the_code_goes_first() {
         let rest = Some("api/queue?a=/b".to_owned());
         assert_eq!(ask("GET", "/CODE/api/queue?a=/b", &[HOST]), rest);
-        assert_eq!(ask("GET", "/CODE/", &[HOST]), Some(String::new()));
+        assert_eq!(ask("GET", "/CODE/", &[HOST]), Some("page".to_owned()));
         for target in [
             "/",
             "//",
@@ -80,7 +93,7 @@ mod tests {
 
     #[test]
     fn pages_of_other_websites_stay_outside() {
-        let is_in = |method, headers: &[_]| ask(method, "/CODE/", headers).is_some();
+        let is_in = |method, headers: &[_]| ask(method, "/CODE/api/queue", headers).is_some();
         assert!(is_in("GET", &[HOST, ORIGIN]));
         assert!(is_in("GET", &[HOST, ("sec-fetch-site", "none")]));
         assert!(is_in("POST", &[HOST, ORIGIN]));
@@ -112,6 +125,39 @@ mod tests {
         }
         for site in ["cross-site", "same-site", ""] {
             assert!(!is_in("GET", &[HOST, ("sec-fetch-site", site)]), "{site}");
+        }
+    }
+
+    #[test]
+    fn the_page_opens_from_a_chat_and_nothing_else_does() {
+        // As a browser sends it when somebody taps a link in a chat, and one that asks for more.
+        let chat = [HOST, ("sec-fetch-site", "cross-site")];
+        let other = [HOST, ("origin", "http://party.example")];
+        let page = Some("page".to_owned());
+        for headers in [&chat, &other] {
+            assert_eq!(ask("GET", "/CODE/", headers), page);
+            // Some chats add something of their own.
+            assert_eq!(ask("GET", "/CODE/?from=chat", headers), page);
+            for target in [
+                "/CODE/api/queue",
+                "/CODE/api/songs?search=a",
+                "/CODE//",
+                "/CODE/index.html",
+                "/CODE/#",
+                "/CODE",
+                "/abcdefgh/",
+                "/abcdefgh/?/CODE/",
+                "/",
+            ] {
+                assert_eq!(ask("GET", target, headers), None, "{target}");
+            }
+            for method in ["POST", "DELETE", "HEAD", "OPTIONS", "get"] {
+                assert_eq!(ask(method, "/CODE/", headers), None, "{method}");
+            }
+        }
+        // A name that leads to our address gets no page either.
+        for headers in [&[][..], &[HOST, HOST], &[("host", "party.example:4000")]] {
+            assert_eq!(ask("GET", "/CODE/", headers), None);
         }
     }
 }

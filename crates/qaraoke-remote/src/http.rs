@@ -278,5 +278,26 @@ mod tests {
         assert!(lines.contains(&"Cache-Control: no-store"));
         assert!(lines.contains(&"X-Content-Type-Options: nosniff"));
         assert!(lines.contains(&"Connection: close"));
+        assert!(lines.contains(&"Content-Type: application/json"));
+        assert!(!head.contains("gzip"));
+    }
+
+    #[test]
+    fn the_page_says_what_it_is_and_stays_out_of_frames() {
+        let mut bytes = Vec::new();
+        Response::page().write(&mut bytes).unwrap();
+        let end = bytes.windows(4).position(|it| it == b"\r\n\r\n").unwrap();
+        let lines: Vec<_> = str::from_utf8(&bytes[..end]).unwrap().lines().collect();
+        assert_eq!(lines[0], "HTTP/1.1 200 OK");
+        for line in [
+            "Content-Type: text/html; charset=utf-8",
+            "Content-Encoding: gzip",
+            "Content-Security-Policy: frame-ancestors 'none'",
+            "X-Frame-Options: DENY",
+            "Cache-Control: no-store",
+            &format!("Content-Length: {}", bytes.len() - end - 4),
+        ] {
+            assert!(lines.contains(&line), "{line}");
+        }
     }
 }
