@@ -552,6 +552,59 @@ mod tests {
     }
 
     #[test]
+    fn songs_to_guess_come_in_turns_and_each_time_with_another_line() {
+        let index = with_lyrics(&[
+            ("Zero", "", "a b c d\ne f g h"),
+            ("One", "", "too short\na line about one day"),
+            ("Two", "", "i j k l"),
+            ("Three", "", "m n o p"),
+            ("Four", "", ""),
+        ]);
+        let mut taste = Taste::default();
+        taste.add(Path::new("3"), 0);
+        let guess = |taste: &Taste, number, now| {
+            let (song, line) = index.puzzle(taste, number, now)?;
+            Some((song.title.clone(), line.to_owned()))
+        };
+        // The one that was sung, and those without a good line, are never there.
+        let all: Vec<_> = (0..6).map(|n| guess(&taste, n, NOW).unwrap()).collect();
+        let lines_of = |title: &str| {
+            let lines = all.iter().filter(|(one, _)| one == title);
+            lines.map(|(_, line)| line.as_str()).collect::<Vec<_>>()
+        };
+        assert_eq!(lines_of("Zero"), ["a b c d", "e f g h", "a b c d"]);
+        assert_eq!(lines_of("Two"), ["i j k l"; 3]);
+
+        let later = Now {
+            seconds: LONG_AGO,
+            ..NOW
+        };
+        assert_eq!(guess(&taste, 1, later).unwrap().0, "Three");
+
+        // Nothing is left to suggest, and people can still guess.
+        for path in ["0", "1", "2", "4"] {
+            taste.add(Path::new(path), LONG_AGO);
+        }
+        taste.add(Path::new("3"), LONG_AGO);
+        assert!(index.suggestion(&taste, 0, later).is_none());
+        let titles = (0..3).map(|n| guess(&taste, n, later).unwrap().0);
+        let mut titles: Vec<_> = titles.collect();
+        titles.sort();
+        assert_eq!(titles, ["Three", "Two", "Zero"]);
+    }
+
+    #[test]
+    fn without_a_good_line_or_its_file_no_song_is_to_guess() {
+        let mut index = with_lyrics(&[("One", "", "too short"), ("Two", "", "a b c d")]);
+        let taste = Taste::default();
+        assert!(index.puzzle(&taste, 0, NOW).is_some());
+        index.set_available(Path::new("1"), false);
+        index.sort();
+        assert!(index.puzzle(&taste, 0, NOW).is_none());
+        assert!(index.suggestion(&taste, 0, NOW).is_some());
+    }
+
+    #[test]
     fn thai_can_be_typed_in_two_ways() {
         assert_eq!(fold("เเม่"), "แม่");
         assert_eq!(fold("คํา"), "คำ");
