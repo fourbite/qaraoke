@@ -19,7 +19,7 @@ It needs no administrator. Windows warns about it, and the page of the release s
 this guide says Cmd, F11 for full screen, and Alt + F4 to end the app. When you remove the app, your songs and settings
 stay.
 
-![The first start](../images/first-run.png)
+![The first start](../images/released/first-run.png)
 
 When the party is over, press Cmd + Q. The queue is there again the next time.
 
@@ -41,7 +41,7 @@ choose the folder with your songs. Folders inside it are read too, and a song ca
 
 Type a title, an artist or a song code. There is nothing to click first.
 
-![Looking for a song while somebody sings](../images/picker.png)
+![Looking for a song while somebody sings](../images/released/picker.png)
 
 | Key | What it does |
 |---|---|
@@ -53,7 +53,9 @@ Type a title, an artist or a song code. There is nothing to click first.
 | Cmd + Backspace | Take a song out of the queue |
 | Esc | Clear the search. Press it again to go back to the lyrics |
 
-From 0.2 on, there are four lists under the search, as in the picture:
+From 0.2 on, there are four lists under the search:
+
+![The four lists, with two favourites](../images/lists.png)
 
 | Key | What it does |
 |---|---|
@@ -71,7 +73,7 @@ favourites stay.
 
 Three dots above the words go out one by one to count you in. Then the words change colour in time with the music.
 
-![The lyrics, just after the key was changed](../images/key.png)
+![The lyrics, just after the key was changed](../images/released/key.png)
 
 | Key | What it does |
 |---|---|
@@ -94,7 +96,7 @@ The app remembers the key, the speed and the guide melody of each song.
 - **Between songs:** there is a break of 10 seconds. Enter starts the next song at once, and Space waits.
 - **New year:** on 31 December the time that is left shows in the corner from 23:55, and the last 10 seconds fill the screen. A song that is on waits, and goes on by itself. Cmd + T shows it at any time.
 
-![The countdown and the greeting](../images/new-year.png)
+![The countdown and the greeting](../images/released/new-year.png)
 
 ## When something is wrong
 
