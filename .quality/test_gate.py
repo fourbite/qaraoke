@@ -733,6 +733,16 @@ class WholeRun(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("1 lines have no test and no reason, and 0 had neither before", printed)
 
+    def test_the_other_numbers_are_recorded_again_without_mutants(self):
+        before = self.record([self.control(), self.mutant("CaughtMutant", KILLED_LOG)])
+        self.play["lcov"] = self.lcov(0)
+        (self.bin / "play.json").write_text(json.dumps(self.play))
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch("sys.argv", ["gate.py", "--record"]):
+            self.assertEqual(gate.main(), 0)
+        after = json.loads((self.root / gate.BASELINE).read_text())
+        self.assertEqual(after["coverage"]["uncovered"], 5)
+        self.assertEqual(after["mutation"], before["mutation"])
+
     def excuse_at_the_base(self):
         """The base has a line that no test runs, with its reason, and its numbers are recorded."""
         code = (self.root / KAR).read_text().replace("b * 2;", "b * 2; // untested: only a real speaker")

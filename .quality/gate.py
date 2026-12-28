@@ -2,7 +2,7 @@
 
     python .quality/gate.py [--base origin/main] [--mutation [--shard 0/3]]
     python .quality/gate.py [--base origin/main] --plan
-    python .quality/gate.py --record mutants.out [mutants.out ...]
+    python .quality/gate.py --record [mutants.out ...]
 
 README.md beside this file says what each check wants and why.
 """
@@ -700,9 +700,7 @@ def coverage(hits: dict[str, dict[int, int]], packages: list[str]) -> tuple[floa
     return round(100 * (1 - missed / len(counts)), 2), missed
 
 
-def record(folders: list[Path]) -> int:
-    """Writes baseline.json, from a new coverage run and the outcomes of `cargo mutants` over all crates."""
-    tests = measure_coverage()
+def score_mutants(folders: list[Path], tests: dict[str, int]) -> dict[str, float]:
     others = hidden(ROOT, other_system_lines)
     counts: Counter = Counter()
     for folder in folders:
@@ -713,12 +711,19 @@ def record(folders: list[Path]) -> int:
         counts.update(mutant.verdict for mutant in result.mutants if mutant.line not in others[mutant.path])
     if counts["unknown"]:
         sys.exit(f"{counts['unknown']} mutants have no clear verdict")
+    score = round(100 * counts["killed"] / (counts["killed"] + counts["survived"]), 2)
+    return {"score": score, **{name: counts[name] for name in ("killed", "survived", "unviable")}}
 
+
+def record(folders: list[Path]) -> int:
+    """Writes baseline.json, from a new coverage run and the outcomes of `cargo mutants` over all crates. Without
+    outcomes the old numbers of mutation stay."""
+    tests = measure_coverage()
+    mutation = score_mutants(folders, tests) if folders else json.loads((ROOT / BASELINE).read_text(encoding="utf-8"))["mutation"]
     hits = read_lcov(LCOV.read_text(encoding="utf-8"), str(ROOT))
     percent, missed = coverage(hits, PACKAGES)
     over = [one for one in score_functions(sources(ROOT)) if one.crap >= CRAP_LIMIT]
     pairs = find_pairs(ROOT)
-    judged = counts["killed"] + counts["survived"]
     baseline = {
         "commit": run("git", "rev-parse", "HEAD").strip(),
         "crates": PACKAGES,
@@ -733,10 +738,7 @@ def record(folders: list[Path]) -> int:
             "similarity": SIMILARITY,
             "pairs": [{"score": one.score, "left": one.left[:2], "right": one.right[:2]} for one in pairs],
         },
-        "mutation": {
-            "score": round(100 * counts["killed"] / judged, 2),
-            **{name: counts[name] for name in ("killed", "survived", "unviable")},
-        },
+        "mutation": mutation,
     }
     (ROOT / BASELINE).write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
     return 0
@@ -748,9 +750,9 @@ def main() -> int:
     parser.add_argument("--mutation", action="store_true", help="also mutate the changed lines")
     parser.add_argument("--shard", default="0/1", metavar="K/N", help="only this share of the mutants")
     parser.add_argument("--plan", action="store_true", help="say how many shares the mutants need")
-    parser.add_argument("--record", nargs="+", type=Path, metavar="FOLDER")
+    parser.add_argument("--record", nargs="*", type=Path, metavar="FOLDER")
     options = parser.parse_args()
-    if options.record:
+    if options.record is not None:
         return record(options.record)
     if options.plan:
         return plan(options.base)

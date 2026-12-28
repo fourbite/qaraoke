@@ -76,6 +76,9 @@ python3 .quality/gate.py --mutation            # what CI does, against origin/ma
 cargo mutants -p qaraoke-song -p qaraoke-engine -p qaraoke-library -p qaraoke --cargo-arg=--locked --jobs 2 \
   --cargo-arg=--config=profile.dev.opt-level=1 --cargo-arg=--config=profile.dev.package.qaraoke.opt-level=0
 python3 .quality/gate.py --record mutants.out
+
+# The same without the mutants: a few minutes, and the old numbers of mutation stay.
+python3 .quality/gate.py --record
 ```
 
 The numbers in `baseline.json` are from Ubuntu, as in CI. Another system can count lines in another way.
