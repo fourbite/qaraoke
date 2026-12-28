@@ -24,3 +24,4 @@ pnpm preview                      # the finished pages, http://localhost:4186
   server, and when the two guides do not have the same headings and pictures.
 
 `.github/workflows/site.yml` publishes it with GitHub Pages.
+
