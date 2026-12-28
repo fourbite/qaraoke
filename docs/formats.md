@@ -81,6 +81,26 @@ These rules come from reading two public converters,
 not from an official specification, so check them against real files and correct this page.
 `cargo run -p qaraoke-song --example read -- song.mid` prints what is read from a song, for that check.
 
+## Words that somebody types
+
+`SplitLyrics` cuts a text into the pieces that get a time each. A space, or a sign such as `!`, goes with the
+word before it. Two things differ by language:
+
+- **Thai** falls into syllables, cut from the text as it is written: `ข|นม`, `แส|ดง`, `ส|วรรค์`. A consonant that
+  ends one syllable and starts the next stays with the first: `สุข|ภาพ`, `ผล|ไม้`. `ๆ` is a piece of its own.
+- **Everything else** falls into words.
+
+`-` and `/` between two letters split there and are not shown, as in `ka-ra-o-ke`. They stay as text next to a
+space, at the edge of a line, and between two digits, as in `24/7`. Of two in a row, one is shown: `uh--huh` gives
+`uh-|huh`.
+
+No piece after the first one starts with `/`, `\` or `@`, because a `.kar` file uses them. They go with the piece
+before. A `.kar` file does not say where a piece ends, so two pieces with the same time are one when it is read
+again.
+
+Before the words have times, `to_saved` keeps the pieces as a text: `U+001F` is between two pieces, and a line feed
+between two lines. Reading it splits nothing again.
+
 ## Limits
 
 | What | At most |

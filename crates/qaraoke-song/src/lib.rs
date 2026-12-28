@@ -10,6 +10,7 @@ mod ncn;
 #[cfg(test)]
 mod random_tests;
 mod song;
+mod split;
 #[cfg(test)]
 mod test_files;
 mod text;
@@ -20,4 +21,5 @@ pub use held::follow_melody;
 pub use lyrics::{Character, LyricLine};
 pub use music::{Channel, Event, Message, MidiError, Music, Note};
 pub use song::{Part, Problem, Song, SongError};
+pub use split::{SplitLine, SplitLyrics};
 pub use text::Encoding;

@@ -21,6 +21,8 @@ cpal = "0.18.2"
 embed-resource = "3.0"
 encoding_rs = "0.8.35"
 fastrand = "2.5"
+# Finds words in Thai with a dictionary. GPUI uses it too, with the same features but without the dictionary.
+icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
 # The local time. GPUI uses it too.
 jiff = "1.1"
 # Without the default features it brings no thread pool along.

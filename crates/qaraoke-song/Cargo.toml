@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 encoding_rs.workspace = true
+icu_segmenter.workspace = true
 midly.workspace = true
 unicode-segmentation.workspace = true
 
