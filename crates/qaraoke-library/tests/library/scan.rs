@@ -525,6 +525,24 @@ fn a_folder_inside_another_is_scanned_once() {
 }
 
 #[test]
+fn a_song_leaves_with_its_folder_unless_another_one_has_it() {
+    let folder = TestFolder::new();
+    let outer = folder.write_song("1", "Outer");
+    let inner_song = folder.write_song("inner/2", "Inner");
+    let mut library = TestLibrary::with_songs(&folder, &TestReader::default());
+    let inner = folder.songs().join("inner");
+    library.library.add_folder(&inner);
+    library.wait_for_scan();
+    let leaves = |folder: &Path, song: &Path| library.library.leaves_with(folder, song);
+    assert!(leaves(&folder.songs(), &outer));
+    assert!(!leaves(&folder.songs(), &inner_song));
+    assert!(!leaves(&inner, &inner_song));
+    assert!(!leaves(&inner, &outer));
+    // Nobody took it from a folder of the library.
+    assert!(!leaves(&inner, Path::new("/elsewhere/3.song")));
+}
+
+#[test]
 fn adding_a_folder_twice_keeps_one() {
     let folder = TestFolder::new();
     folder.write_song("1", "One");

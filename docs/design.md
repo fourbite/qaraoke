@@ -189,12 +189,25 @@ flashes are dangerous to some people.
 ### Settings
 
 One page: folders, sound (device, volume, lyric timing, SoundFont), the display of the lyrics, countdown, what was sung,
-language, and about. Cmd + , opens it
-on every screen and closes it again, and the song goes on. Folders and about are not there yet.
+language, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
 
 Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
 by 5%, the lyric timing by 0.05 seconds, the display of the lyrics between `จอเดียวกัน` or
 `The same display` and the names of the others, and the language between `ไทย` and `English`.
+
+Each folder has a row with its path and the number of its songs. A path that is too long loses its start, because
+its end says which folder it is. A folder inside another one has its own songs in its own row. One that cannot be
+reached is in `muted` and says so, and keeps its songs. Enter on a folder asks once, and a second Enter takes it out. Its songs
+leave the search and the queue, and the one on the stage is sung to its end. The files stay where they are. Under the
+folders, `เพิ่มโฟลเดอร์` or `Add a folder` asks for one, and `ดูใหม่` or `Look again` looks for new, changed and
+removed files in all of them. That row says how many songs it has seen so far, and then what it found.
+
+![The question before a folder is taken out, and a folder that is away](images/settings-folders.png)
+
+The last rows are about the app: its version, the system, and the licenses. Enter on the version or the system copies both
+in one line, for a report. Enter on the licenses opens the folder that has them, in the file manager of the system.
+
+![The last rows, after the version was copied](images/settings-about.png)
 
 Enter on `ล้างประวัติ` or `Clear the history` asks once, and a second Enter clears what was sung. A double click does the same as Enter. Another row or
 Esc means no. The favourites stay. On this page Enter and Space act once for each press, however long they are held
@@ -297,6 +310,9 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | A new favourite, on the stage | `เพิ่มในเพลงโปรดแล้ว` | `Added to the favourites` |
 | No favourite any more | `เอาออกจากเพลงโปรดแล้ว` | `No longer a favourite` |
 | Before the history is cleared | `ล้างทั้งหมดไหม เพลงโปรดยังอยู่` | `Clear all of it? Favourites stay` |
+| Before a folder is taken out | `เอา Karaoke ออกไหม ไฟล์เพลงยังอยู่` | `Remove Karaoke? The files stay` |
+| A folder that cannot be reached | `เข้าไม่ถึง 320 เพลง` | `Away, 320 songs` |
+| Looked again, nothing new | `ไม่มีเพลงใหม่` | `No new songs` |
 | Scan finished | `เพิ่มแล้ว 320 เพลง ข้าม 4 ไฟล์` | `Added 320 songs, skipped 4 files` |
 | Song opens | `กำลังเปิด Moon` | `Opening Moon` |
 | Output lost | `ลำโพงหลุดการเชื่อมต่อ เพลงจะเล่นต่อเองเมื่อมีลำโพง` | `Lost the speaker. The song goes on when there is one` |

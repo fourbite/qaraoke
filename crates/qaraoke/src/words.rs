@@ -118,6 +118,14 @@ pub const NOT_READ: Text = text(
 );
 
 pub const SETTINGS: Text = text("ตั้งค่า", "Settings");
+pub const FOLDERS: Text = text("โฟลเดอร์เพลง", "Folders");
+pub const REMOVE_FOLDER: Text = text("Enter เอาออก", "Enter to remove");
+pub const LOOK_AGAIN: Text = text("ดูใหม่", "Look again");
+pub const NO_NEW_SONGS: Text = text("ไม่มีเพลงใหม่", "No new songs");
+pub const COPY: Text = text("Enter คัดลอก", "Enter to copy");
+pub const COPIED: Text = text("คัดลอกแล้ว", "Copied");
+pub const LICENSES: Text = text("สัญญาอนุญาต", "Licenses");
+pub const OPEN_LICENSES: Text = text("Enter เปิด", "Enter to open");
 pub const SPEAKER: Text = text("ลำโพง", "Speaker");
 /// For a device that was chosen and is not connected.
 pub const SPEAKER_AWAY: Text = text(
@@ -163,8 +171,9 @@ pub const LANGUAGE: &str = "ภาษา / Language";
 pub const CHANGE: Text = text("ปรับ", "Change");
 pub const BACK: Text = text("กลับ", "Back");
 
-/// The menu bar of macOS.
+/// Also the heading of the last part of the settings.
 pub const ABOUT: Text = text("เกี่ยวกับ Qaraoke", "About Qaraoke");
+/// The menu bar of macOS.
 pub const OPEN_SETTINGS: Text = text("ตั้งค่า…", "Settings…");
 pub const HIDE: Text = text("ซ่อน Qaraoke", "Hide Qaraoke");
 pub const HIDE_OTHERS: Text = text("ซ่อนแอปอื่น", "Hide Others");
@@ -447,6 +456,44 @@ pub fn news(news: &News) -> Text<String> {
     }
 }
 
+/// How many songs a folder has, and whether it can be reached now.
+pub fn songs_in(songs: usize, is_available: bool) -> Text<String> {
+    let songs = Text {
+        thai: format!("{songs} เพลง"),
+        english: count(songs, "song", "songs"),
+    };
+    if is_available {
+        return songs;
+    }
+    Text {
+        thai: format!("เข้าไม่ถึง {}", songs.thai),
+        english: format!("Away, {}", songs.english),
+    }
+}
+
+/// Before a folder is taken out of the library.
+pub fn remove_folder_question(name: &str) -> Text<String> {
+    Text {
+        thai: format!("เอา {name} ออกไหม ไฟล์เพลงยังอยู่"),
+        english: format!("Remove {name}? The files stay"),
+    }
+}
+
+/// What a scan found that somebody asked for in the settings.
+pub fn found(progress: ScanProgress) -> Text<String> {
+    match progress.added {
+        0 => NO_NEW_SONGS.into(),
+        _ => scan_finished(progress),
+    }
+}
+
+pub fn version(version: &str) -> Text<String> {
+    Text {
+        thai: format!("รุ่น {version}"),
+        english: format!("Version {version}"),
+    }
+}
+
 fn scan_finished(progress: ScanProgress) -> Text<String> {
     let ScanProgress { added, skipped, .. } = progress;
     let songs = Text {
@@ -641,6 +688,9 @@ mod tests {
             favourite(true),
             favourite(false),
             CLEAR_HISTORY_QUESTION.into(),
+            remove_folder_question("Karaoke"),
+            songs_in(320, false),
+            NO_NEW_SONGS.into(),
             news(&News::ScanFinished(progress)),
             opening("Moon"),
             trouble(Trouble::OutputLost),

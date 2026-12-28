@@ -103,6 +103,11 @@ impl Index {
         self.songs.get(path).map(|entry| &entry.song)
     }
 
+    /// Where every song is, in no order.
+    pub fn paths(&self) -> impl Iterator<Item = &Path> {
+        self.songs.keys().map(PathBuf::as_path)
+    }
+
     pub fn skipped(&self) -> impl Iterator<Item = (&Path, &str)> {
         let skipped = self.skipped.iter();
         skipped.map(|(path, reason)| (path.as_path(), reason.as_str()))

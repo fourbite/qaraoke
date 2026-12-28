@@ -49,11 +49,14 @@ struct Look {
     folders: Vec<PathBuf>,
 }
 
+#[derive(Debug, PartialEq)]
 pub(crate) struct Looked {
-    folder: PathBuf,
-    needs_scan: bool,
+    pub folder: PathBuf,
+    pub needs_scan: bool,
+    /// Whether the folder can be listed, when that is not as it was.
+    pub is_available: Option<bool>,
     /// Files that may still be written to.
-    unsettled: HashSet<PathBuf>,
+    pub unsettled: HashSet<PathBuf>,
 }
 
 impl Watches {
@@ -83,12 +86,12 @@ impl Watches {
         }
     }
 
-    /// Gives the folder when it has to be scanned.
-    pub fn take(&mut self, looked: Looked) -> Option<PathBuf> {
+    /// Keeps which files may still be written to, and gives the rest back unless the folder was removed.
+    pub fn take(&mut self, mut looked: Looked) -> Option<Looked> {
         let watched = self.folders.get_mut(&looked.folder)?;
         watched.is_looking = false;
-        watched.unsettled = looked.unsettled;
-        looked.needs_scan.then_some(looked.folder)
+        watched.unsettled = std::mem::take(&mut looked.unsettled);
+        Some(looked)
     }
 
     /// Its thread ends after the look that it may be at.
@@ -129,6 +132,7 @@ impl Watched {
 /// What is known about one folder from the looks at it.
 struct Watch {
     folder: PathBuf,
+    is_available: bool,
     /// `None` until it could be listed once.
     picture: Option<Picture>,
     rests_until: Option<Instant>,
@@ -157,6 +161,7 @@ impl Watch {
     fn new(folder: PathBuf) -> Self {
         Self {
             folder,
+            is_available: true,
             picture: None,
             rests_until: None,
             changes_at: None,
@@ -164,6 +169,7 @@ impl Watch {
     }
 
     fn look(&mut self, look: &Look) -> Looked {
+        let was_available = self.is_available;
         let rests = self.rests_until.is_some_and(|until| look.now < until);
         let needs_scan = (look.ends_rest || !rests) && self.list(look);
         let unsettled = self.unsettled();
@@ -173,6 +179,7 @@ impl Watch {
         Looked {
             folder: self.folder.clone(),
             needs_scan,
+            is_available: (self.is_available != was_available).then_some(self.is_available),
             unsettled,
         }
     }
@@ -202,12 +209,13 @@ impl Watch {
         let (files, unlisted) = files_in(&self.folder, &look.folders, read);
         let took = start.elapsed();
         self.rests_until = Some(look.now + rest(took));
+        self.is_available = !unlisted.contains(&self.folder);
         if let Some(picture) = &mut self.picture {
             return picture.change(files, unlisted, look.now, took);
         }
         // The songs of a folder that is away are known from the last time the app ran, so its files are
         // not new when it comes back.
-        if unlisted.contains(&self.folder) {
+        if !self.is_available {
             return false;
         }
         let seen = |stamp: Option<Stamp>| Seen {
@@ -397,9 +405,11 @@ mod tests {
         let looked = Looked {
             folder,
             needs_scan: false,
-            unsettled: HashSet::new(),
+            is_available: None,
+            unsettled: HashSet::from([PathBuf::from("/songs/1")]),
         };
-        assert_eq!(watches.take(looked), None);
+        assert!(watches.take(looked).is_some());
+        assert_eq!(watches.unsettled(&folders[0]).len(), 1);
         assert!(!watches.is_looking());
         watches.look(&folders, now, false);
         assert!(looks.try_recv().unwrap().ends_rest);
@@ -410,6 +420,7 @@ mod tests {
         let looked = Looked {
             folder: folders[0].clone(),
             needs_scan: true,
+            is_available: None,
             unsettled: HashSet::new(),
         };
         assert_eq!(watches.take(looked), None);

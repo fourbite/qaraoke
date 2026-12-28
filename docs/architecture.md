@@ -265,6 +265,9 @@ a size, a change time, the list of files or the chosen encoding is not the same 
   `panic`, and the scan goes on.
 - Links to folders are not followed, so a scan always ends. `._` files from macOS are ignored.
 - When folders of the library lie inside each other, the nearest one around a song looks after it.
+- **Taking a folder out** forgets it and its songs, and nothing else: what is kept by path waits until they come
+  back. The storage thread does that in one change of the database. `Host` takes the songs out of the queue at once, but not
+  the one that is on. A song that is also inside another folder stays.
 
 Search runs on the copy in memory. It compares texts in one form: no upper case, single spaces, nothing
 invisible, and one way to write ำ and แ, which can be typed in two. The exact song code goes first, then
@@ -296,6 +299,7 @@ The app calls `Library::look` every 3 seconds. The timer is in the app, because 
 - **A scan leaves a file alone that still changes.** A new song is not there yet, and a known one stays as it
   was. Only the first scan of a folder does not wait, so that its songs can be sung at once. The first look at a
   folder asks for a scan too, and a file that was caught half copied is read again when it settles.
+- **A look also says when a folder went away or came back**, and the settings show it.
 - **Each folder has a thread that looks**, with one look at a time, because a network drive can hold it for
   minutes.
 - **A slow drive rests** for four times as long as the last look at it took, unless a file in it still changes.

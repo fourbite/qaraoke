@@ -23,8 +23,12 @@ body:
     id: version
     attributes:
       label: รุ่นของ Qaraoke / Qaraoke version
-      description: ดูจากชื่อไฟล์ที่ดาวน์โหลด เช่น Qaraoke-0.1.0 / In the name of the file you downloaded, such as Qaraoke-0.1.0.
-      placeholder: "0.1.0"
+      description: >-
+        ตั้งแต่รุ่น 0.2 กด Cmd + , (Windows กด Ctrl + ,) แล้วลงไปที่ "เกี่ยวกับ Qaraoke" กด Enter เพื่อคัดลอกรุ่นและระบบ แล้ววางตรงนี้
+        ในรุ่น 0.1 ดูจากชื่อไฟล์ที่ดาวน์โหลด เช่น Qaraoke-0.1.0 /
+        From 0.2 on, press Cmd + , (Ctrl + , on Windows) and go down to "About Qaraoke". Enter copies the version and
+        the system, to paste here. In 0.1, it is in the name of the file you downloaded, such as Qaraoke-0.1.0.
+      placeholder: "0.2.0"
     validations:
       required: true
   - type: input

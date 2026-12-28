@@ -51,6 +51,9 @@ fn key(display: &dyn PlatformDisplay) -> String {
     )
 }
 
+/// The version of the app.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// The system with its version, and the kind of processor.
 pub fn name() -> String {
     let (system, processor) = (std::env::consts::OS, std::env::consts::ARCH);

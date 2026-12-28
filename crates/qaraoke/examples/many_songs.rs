@@ -68,13 +68,37 @@ fn measure(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
     times.report();
 
     report_searches(&library);
+    take_out(&mut library, &changed, &plain);
     drop(library);
     let library = open_again(folder)?;
 
     println!("with {count} favourites and {count} entries in the history:");
     add_history(library);
-    report_searches(&open_again(folder)?);
+    let (signal, changed) = mpsc::channel();
+    let mut library = Library::open(&folder.join("data"), Reader::default(), move || {
+        let _ = signal.send(());
+    })?;
+    report_searches(&library);
+    take_out(&mut library, &changed, &songs);
     Ok(())
+}
+
+/// Takes a folder out while the interface does what it does for each change: it takes in what is new, searches
+/// again, and counts the songs of each folder for the settings.
+fn take_out(library: &mut Library, changed: &Receiver<()>, folder: &Path) {
+    let start = Instant::now();
+    library.remove_folder(folder);
+    let mut times = vec![start.elapsed()];
+    while library.folders().iter().any(|one| one == folder) {
+        let _ = changed.recv_timeout(Duration::from_millis(20));
+        let start = Instant::now();
+        library.update();
+        library.search("");
+        library.folder_states();
+        times.push(start.elapsed());
+    }
+    println!("a folder is taken out in {:.2?}", start.elapsed());
+    report("the interface takes in what is new in", times);
 }
 
 /// What the start of the app waits for. It is shorter without the scan, which the app starts by itself.
@@ -131,6 +155,7 @@ fn show(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
         data_folder: data,
         sound_font: None,
         bundled_sound_font: None,
+        licenses: None,
         speakers: Arc::new(NoSpeakers),
         system: System::default(),
     };

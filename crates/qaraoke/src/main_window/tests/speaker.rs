@@ -72,6 +72,17 @@ impl Party {
         assert_eq!(self.selected_setting().as_deref(), Some(text));
     }
 
+    /// The same without the folders, which are above the speakers.
+    pub(super) fn rows_from_speaker(&mut self) -> Vec<String> {
+        let mut rows = self.rows();
+        let is_speaker = |row: &String| {
+            let row = row.trim_start_matches("* ");
+            row.starts_with("ตามระบบ") || row.starts_with("Same as the system")
+        };
+        let first = rows.iter().position(is_speaker);
+        rows.split_off(first.expect("the speakers are there"))
+    }
+
     fn devices(&mut self, names: &[&'static str]) {
         self.room.lock().unwrap().devices = names.to_vec();
     }
@@ -237,14 +248,17 @@ fn another_speaker_takes_over_the_song_and_is_used_the_next_time() {
     party.sing("Moon");
     party.play(ms(990));
     party.press(&command(","));
-    party.wait_until(|party| party.rows().len() == 11);
-    let rows = party.rows();
+    party.wait_until(|party| party.rows_from_speaker().len() == 14);
+    let rows = party.rows_from_speaker();
     assert_eq!(rows[..3], ["* ตามระบบ (Laptop)", "Laptop", "TV"]);
     let before = party.speakers_opened();
     party.select_setting("TV");
     party.press("enter");
     party.wait_for_speaker(before);
-    assert_eq!(party.rows()[..3], ["ตามระบบ", "Laptop", "* TV"]);
+    assert_eq!(
+        party.rows_from_speaker()[..3],
+        ["ตามระบบ", "Laptop", "* TV"]
+    );
     party.play(ms(500));
     assert_eq!(party.position(), ms(1500));
 
@@ -253,15 +267,20 @@ fn another_speaker_takes_over_the_song_and_is_used_the_next_time() {
     let before = party.speakers_opened();
     party.room.lock().unwrap().is_lost = true;
     party.wait_for_speaker(before);
-    party.wait_until(|party| party.rows()[2] == format!("* {}", words::SPEAKER_AWAY.thai));
-    assert_eq!(party.rows()[..2], ["ตามระบบ (Laptop)", "Laptop"]);
+    party.wait_until(|party| {
+        party.rows_from_speaker()[2] == format!("* {}", words::SPEAKER_AWAY.thai)
+    });
+    assert_eq!(
+        party.rows_from_speaker()[..2],
+        ["ตามระบบ (Laptop)", "Laptop"]
+    );
     drop_party(party, |folder| {
         let mut party = party_in(folder, two_speakers());
         party.press(&command(","));
-        party.wait_until(|party| party.rows()[..3] == ["ตามระบบ", "Laptop", "* TV"]);
+        party.wait_until(|party| party.rows_from_speaker()[..3] == ["ตามระบบ", "Laptop", "* TV"]);
         party.select_setting("ตามระบบ");
         party.press("enter");
-        party.wait_until(|party| party.rows()[0] == "* ตามระบบ (Laptop)");
+        party.wait_until(|party| party.rows_from_speaker()[0] == "* ตามระบบ (Laptop)");
     });
 }
 
@@ -520,7 +539,7 @@ fn a_speaker_that_goes_while_nobody_sings_is_not_the_one_in_the_settings() {
     party.devices(&["TV"]);
     party.room.lock().unwrap().is_lost = true;
     party.wait_for_speaker(before);
-    assert_eq!(party.rows()[0], "* ตามระบบ (TV)");
+    assert_eq!(party.rows_from_speaker()[0], "* ตามระบบ (TV)");
 }
 
 #[test]
@@ -580,7 +599,7 @@ fn choosing_the_speaker_that_plays_changes_nothing_and_one_that_is_back_gets_the
     party.select_setting("* TV");
     party.press("enter");
     party.wait_for_speaker(opened + 2);
-    assert_eq!(party.rows()[0], "ตามระบบ");
+    assert_eq!(party.rows_from_speaker()[0], "ตามระบบ");
 }
 
 #[test]
@@ -608,7 +627,7 @@ fn the_selected_row_stays_and_is_bright_when_a_device_comes() {
     party.select_setting("100%");
     let bright = |party: &mut Party, screen: &mut OffScreenApp| {
         let picture = picture(party, screen);
-        let rows = ["setting 0", "setting 2", "setting 3"];
+        let rows = ["setting 0", "setting 3", "setting 4"];
         rows.map(|row| {
             let row = party.cx.debug_bounds(row).unwrap();
             picture.count(row, ACCENT) > 1000
@@ -616,7 +635,7 @@ fn the_selected_row_stays_and_is_bright_when_a_device_comes() {
     };
     assert_eq!(bright(&mut party, &mut screen), [false, true, false]);
     party.devices(&["Laptop", "TV"]);
-    party.wait_until(|party| party.rows().len() == 11);
+    party.wait_until(|party| party.rows_from_speaker().len() == 14);
     assert_eq!(party.selected_setting().as_deref(), Some("100%"));
     assert_eq!(bright(&mut party, &mut screen), [false, false, true]);
 }

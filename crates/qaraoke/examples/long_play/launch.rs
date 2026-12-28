@@ -112,6 +112,7 @@ pub fn run(data_folder: PathBuf, sound_font: PathBuf) {
         data_folder,
         sound_font: Some(sound_font),
         bundled_sound_font: None,
+        licenses: None,
         speakers: Arc::new(SystemSpeakers),
         system: System {
             log: Rc::new(move |event| hears.set(hears.get() || event == Event::SpeakerOpened)),

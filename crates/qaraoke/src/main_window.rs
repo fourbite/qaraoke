@@ -277,6 +277,7 @@ pub struct MainWindow {
     awaits_stage: bool,
     countdown: Entity<Countdown>,
     system: System,
+    licenses: Option<PathBuf>,
     /// Keeps the display on while there is something to see without touching the computer.
     display: Option<Box<dyn Any>>,
     _subscriptions: [Subscription; 13],
@@ -296,6 +297,8 @@ pub struct Start {
     pub sound_font: Option<PathBuf>,
     /// The one inside the app, when it runs from a bundle.
     pub bundled_sound_font: Option<PathBuf>,
+    /// The folder with the licenses of what is in the app, when it runs from a bundle.
+    pub licenses: Option<PathBuf>,
     pub speakers: Arc<dyn Speakers>,
     pub system: System,
 }
@@ -407,6 +410,7 @@ impl MainWindow {
             awaits_stage: false,
             countdown,
             system,
+            licenses: start.licenses,
             display: None,
             _subscriptions: subscriptions,
         };
@@ -868,10 +872,12 @@ impl MainWindow {
             return self.close_settings(cx);
         }
         let (host, player) = (self.host.clone(), self.player.clone());
-        let countdown = self.countdown.clone();
-        let displays = self.displays.clone();
-        let page = cx.new(|cx| SettingsPage::new(host, player, countdown, displays, cx));
-        self.settings = Some(page);
+        let (countdown, displays) = (self.countdown.clone(), self.displays.clone());
+        let licenses = self.licenses.clone();
+        let new = |cx: &mut Context<_>| {
+            SettingsPage::new(host, player, countdown, displays, licenses, cx)
+        };
+        self.settings = Some(cx.new(new));
         cx.notify();
     }
 

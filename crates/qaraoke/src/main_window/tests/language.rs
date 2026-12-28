@@ -44,7 +44,10 @@ fn a_change_of_the_language_shows_at_once_during_a_song() {
     party.select_setting("ไทย");
     party.press("right");
     assert_eq!(party.selected_setting().as_deref(), Some("English"));
-    assert_eq!(party.rows()[0], "* Same as the system (Laptop)");
+    assert_eq!(
+        party.rows_from_speaker()[0],
+        "* Same as the system (Laptop)"
+    );
     party.press("escape");
     assert!(party.is_on_stage());
     assert_eq!(party.value().as_deref(), Some("Key +1"));
@@ -193,14 +196,18 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
         party.select_setting(words::language(language));
         let settings = party.settings().unwrap();
         let ends = party.cx.read(|cx| settings.read(cx).ends_of_rows(cx));
-        let ends = ends.into_iter().flatten().chain([
-            *words::END_TEST.of(language),
-            *words::CLEAR.of(language),
-            *words::ENCODING.of(language),
-            *words::GUIDE.of(language),
-        ]);
-        let mut texts: Vec<(String, f32, f32)> =
-            ends.map(|text| (text.to_owned(), 1., row * 0.25)).collect();
+        let others = [
+            words::END_TEST,
+            words::CLEAR,
+            words::ENCODING,
+            words::GUIDE,
+            words::REMOVE_FOLDER,
+            words::COPIED,
+        ];
+        let others = others.map(|text| (*text.of(language)).to_owned());
+        let away = words::songs_in(10_000, false).of(language).clone();
+        let ends = ends.into_iter().flatten().chain(others).chain([away]);
+        let mut texts: Vec<(String, f32, f32)> = ends.map(|text| (text, 1., row * 0.25)).collect();
         // Between the two ends of a row, with a gap on each side.
         let middle = row * 0.5 - 2. * text_size;
         for text in [
@@ -211,8 +218,22 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
             words::CLEAR_HISTORY_QUESTION,
             words::NO_HISTORY,
             words::ONLY_DISPLAY,
+            words::LICENSES,
+            words::NO_NEW_SONGS,
         ] {
             texts.push(((*text.of(language)).to_owned(), 1., middle));
+        }
+        let progress = qaraoke_library::ScanProgress {
+            songs: 10_000,
+            added: 10_000,
+            skipped: 1000,
+        };
+        for text in [
+            words::scanning(progress),
+            words::found(progress),
+            words::remove_folder_question("Karaoke"),
+        ] {
+            texts.push((text.of(language).clone(), 1., middle));
         }
         let codes = codes.map(|code| *words::reason(code).of(language));
         texts.extend(codes.map(|text| (text.to_owned(), 1., skipped * 0.5)));
