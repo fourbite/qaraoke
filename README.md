@@ -71,6 +71,7 @@ For people who sing:
 | [Guide](docs/guide/en.md), [คู่มือ](docs/guide/th.md) | From the download to a party, on one page |
 | [Known problems](docs/known-problems.md) | What we know already, in Thai and English, and what you can do about it |
 | [Get help](SUPPORT.md) | Every way to ask or to report, in Thai and English |
+| [qaraoke.fourbite.dev](https://qaraoke.fourbite.dev) | The page to download it from, made from [`site`](site/README.md) |
 | [Accessibility](ACCESSIBILITY.md) | What we aim for, and what is missing |
 
 For people who build it:

@@ -1,0 +1,91 @@
+name: Web page
+
+# Checks the web page on a pull request, and publishes it with GitHub Pages after a merge and for a new release.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    # The page is made of the first three, and its links lead into the others.
+    paths: &page
+      - site/**
+      - docs/guide/**
+      - docs/images/**
+      - docs/known-problems.md
+      - docs/roadmap.md
+      - SUPPORT.md
+      - .github/workflows/site.yml
+  push:
+    branches: [main]
+    paths: *page
+  # Runs the workflow as it is in the tag. A tag from before this file needs a start by hand, see docs/release.md.
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Everything that publishes waits in one line, so that an older page never replaces a newer one. A draft gets a group
+# of its own, as in ci.yml.
+concurrency:
+  group: >-
+    site-${{ github.event_name != 'pull_request' && 'publish'
+    || github.event.pull_request.draft && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Check and build
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      # A release runs on its tag, and the page is always the one of main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name != 'pull_request' && 'main' || '' }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: site/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      # The tests need a release with every file, and do not depend on the one that is out.
+      - name: Build with a made-up release
+        run: pnpm build
+        env:
+          RELEASE_FILE: tests/release.json
+      - run: pnpm test:browser
+      - name: Build with the latest release
+        if: github.event_name != 'pull_request'
+        run: pnpm build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: github.event_name != 'pull_request'
+        with:
+          path: site/dist/client
+
+  publish:
+    name: Publish
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Only this job can publish, and it runs nothing of the repository.
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
