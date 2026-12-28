@@ -252,9 +252,9 @@ fn the_log_opens_and_is_deleted_after_one_question() {
 fn read_code(picture: &Picture) -> String {
     let size = picture.image.size();
     let (width, height) = (size.width.0 as usize, size.height.0 as usize);
-    let pixels: Vec<_> = picture.image.pixels().collect();
+    let pixels = picture.image.pixels();
     let light = |x: usize, y: usize| {
-        let pixel = &pixels[y * width + x];
+        let pixel = pixels[y * width + x];
         ((u16::from(pixel[0]) + u16::from(pixel[1]) + u16::from(pixel[2])) / 3) as u8
     };
     let mut image = rqrr::PreparedImage::prepare_from_greyscale(width, height, light);
