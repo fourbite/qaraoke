@@ -11,7 +11,7 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, EventEmitter, PathPromptOptions, Pixels, Render,
     Subscription, Task, Window, div, prelude::*, px, relative,
 };
-use qaraoke_library::{News, Song};
+use qaraoke_library::{News, Song, SongList};
 
 use crate::{
     between_songs::Break,
@@ -22,7 +22,7 @@ use crate::{
     theme,
     words::{self, Text},
 };
-use rows::{Look, Selection, hint, hint_in, hints, narrow, row, wide};
+use rows::{Look, Selection, hint, hint_in, hints, narrow, row, star, wide};
 
 /// The part of the window that the queue takes.
 const QUEUE_WIDTH: f32 = 0.32;
@@ -33,6 +33,8 @@ pub struct Picker {
     player: Entity<Player>,
     /// The list that the keys act on.
     list: List,
+    /// The songs that are shown, and that a search looks through.
+    shown: SongList,
     results: Vec<Arc<Song>>,
     selected: Selection,
     /// The entry that is selected in the queue, which stays when others come and go.
@@ -106,6 +108,7 @@ impl Picker {
             search,
             player,
             list: List::Songs,
+            shown: SongList::default(),
             results: Vec::new(),
             selected: Selection::default(),
             queued: None,
@@ -178,7 +181,33 @@ impl Picker {
 
     fn find(&mut self, cx: &Context<Self>) {
         let text = self.search.read(cx).text();
-        self.results = self.host.read(cx).search(text);
+        self.results = self.host.read(cx).search_in(self.shown, text);
+    }
+
+    /// Shows another list of songs. The text of the search stays.
+    pub fn open_list(&mut self, list: SongList, cx: &mut Context<Self>) {
+        self.shown = list;
+        self.list = List::Songs;
+        self.find(cx);
+        self.selected.select(0);
+        cx.notify();
+    }
+
+    /// Makes the selected song a favourite, or takes that away again.
+    pub fn toggle_favourite(&mut self, cx: &mut Context<Self>) {
+        let song = match self.list {
+            List::Songs => self.selected_song().map(|song| song.path.clone()),
+            List::Queue => {
+                let waiting = self.host.read(cx).waiting();
+                let entry = waiting.get(self.in_queue.place());
+                entry.map(|entry| entry.path.clone())
+            }
+            List::Skipped => None,
+        };
+        if let Some(path) = song {
+            self.host
+                .update(cx, |host, cx| _ = host.toggle_favourite(&path, cx));
+        }
     }
 
     /// Finds again after the library changed. The selection stays on its song, so that Enter never
@@ -422,6 +451,7 @@ impl Render for Picker {
                     .text_size(text_size * 1.5)
                     .child(self.search.clone()),
             )
+            .children(self.render_lists(text_size, cx))
             .child(
                 div()
                     .flex_1()
@@ -436,6 +466,40 @@ impl Render for Picker {
 }
 
 impl Picker {
+    /// The names of the lists. Without any songs there is nothing to choose from.
+    fn render_lists(
+        &self,
+        text_size: Pixels,
+        cx: &Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        if self.empty_text(cx) == Some(words::NO_SONGS) && self.results.is_empty() {
+            return None;
+        }
+        let names = SongList::ALL.map(|list| {
+            let (id, name) = match list {
+                SongList::All => ("list all", words::ALL),
+                SongList::Favourites => ("list favourites", words::FAVOURITES),
+                SongList::Lately => ("list lately", words::SUNG_LATELY),
+                SongList::Most => ("list most", words::SUNG_MOST),
+            };
+            let color = if list == self.shown {
+                theme::text()
+            } else {
+                theme::muted()
+            };
+            let name = div().text_color(color).child(name.get(cx));
+            clickable(id, name, cx, move |this, cx| this.open_list(list, cx))
+        });
+        let row = div().flex_none().flex().gap(text_size * 1.5);
+        Some(row.px(text_size).pt(text_size / 2.).children(names))
+    }
+
+    /// The star of a row, or the room for it.
+    fn star(&self, path: &Path, look: Look, text_size: Pixels, cx: &App) -> gpui::Div {
+        let is_favourite = self.host.read(cx).is_favourite(path);
+        star(text_size, is_favourite.then(|| look.color(theme::accent())))
+    }
+
     fn render_songs(&self, text_size: Pixels, cx: &Context<Self>) -> AnyElement {
         if self.results.is_empty() {
             return self.render_no_songs(text_size, cx).into_any_element();
@@ -461,6 +525,7 @@ impl Picker {
         row(place, look, text_size, cx, click, Self::sing_selected)
             .child(wide(song.title.clone(), look.color(title)))
             .child(narrow(artist, 0.35, look.color(theme::muted())))
+            .child(self.star(&song.path, look, text_size, cx))
     }
 
     fn render_skipped(&self, text_size: Pixels, cx: &Context<Self>) -> AnyElement {
@@ -544,6 +609,7 @@ impl Picker {
                     .child((place + 1).to_string()),
             )
             .child(wide(host.title(path), look.color(title)))
+            .child(self.star(path, look, text_size, cx))
     }
 
     fn render_no_songs(&self, text_size: Pixels, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -568,6 +634,14 @@ impl Picker {
             .when(text == Some(words::NO_SONGS), |list| {
                 list.child(add_folder_hint(cx))
             })
+            // The song may be in the library and not in this list.
+            .when(self.has_text(cx) && self.shown != SongList::All, |list| {
+                let key = hint(words::ALL_KEY, words::ALL.get(cx));
+                let all = |this: &mut Picker, cx: &mut Context<Picker>| {
+                    this.open_list(SongList::All, cx);
+                };
+                list.child(clickable("search all", key, cx, all))
+            })
     }
 
     /// What to say when there is no song to show. Nothing while the library opens or a scan runs,
@@ -575,11 +649,13 @@ impl Picker {
     fn empty_text(&self, cx: &App) -> Option<Text> {
         let host = self.host.read(cx);
         if self.has_text(cx) {
-            Some(words::NOTHING_FOUND)
-        } else if !host.has_library() || host.scan_progress().is_some() {
-            None
-        } else {
-            Some(words::NO_SONGS)
+            return Some(words::NOTHING_FOUND);
+        }
+        match self.shown {
+            _ if !host.has_library() => None,
+            SongList::All => host.scan_progress().is_none().then_some(words::NO_SONGS),
+            SongList::Favourites => Some(words::NO_FAVOURITES),
+            SongList::Lately | SongList::Most => Some(words::NOTHING_SUNG),
         }
     }
 
@@ -663,7 +739,9 @@ impl Picker {
                     )
                     .when(self.is_quiet(cx) && !self.results.is_empty(), |foot| {
                         // Without songs, the empty list says how to add some.
-                        foot.child(add_folder_hint(cx))
+                        foot.child(hint(words::FAVOURITE_KEY, words::FAVOURITES.get(cx)))
+                            .child(hint(words::LIST_KEYS, words::LISTS.get(cx)))
+                            .child(add_folder_hint(cx))
                             .child(hint(words::SETTINGS_KEY, words::SETTINGS.get(cx)))
                     })
                     .when(self.offers_skipped(cx), |foot| {
@@ -806,6 +884,10 @@ fn clickable(
 impl Picker {
     pub fn titles(&self) -> Vec<String> {
         self.results.iter().map(|song| song.title.clone()).collect()
+    }
+
+    pub fn shown_list(&self) -> SongList {
+        self.shown
     }
 
     pub fn selected_title(&self) -> Option<String> {

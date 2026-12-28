@@ -11,6 +11,7 @@ mod menu;
 mod new_year;
 mod pauses;
 mod speaker;
+mod taste;
 mod watch;
 
 use std::{

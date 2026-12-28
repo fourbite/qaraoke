@@ -4237,6 +4237,7 @@ dependencies = [
  "qaraoke-engine",
  "qaraoke-library",
  "qaraoke-song",
+ "rusqlite",
  "skrifa 0.50.0",
  "unicode-segmentation",
  "windows",

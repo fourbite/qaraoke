@@ -6,18 +6,21 @@ mod menu;
 use std::{
     any::Any,
     path::{Path, PathBuf},
+    rc::Rc,
     sync::Arc,
     time::Duration,
 };
 
 use gpui::{
-    App, Bounds, Context, Entity, FocusHandle, KeyBinding, KeyDownEvent, MouseMoveEvent, Pixels,
-    Point, Render, Result, Subscription, Task, TitlebarOptions, Window, WindowAppearance,
-    WindowBounds, WindowHandle, WindowOptions, actions, div, prelude::*, px, size,
+    App, Bounds, Context, Entity, FocusHandle, KeyBinding, KeyDownEvent, Keystroke, Modifiers,
+    MouseMoveEvent, Pixels, Point, Render, Result, Subscription, Task, TitlebarOptions, Window,
+    WindowAppearance, WindowBounds, WindowHandle, WindowOptions, actions, div, prelude::*, px,
+    size,
 };
 
+use jiff::Timestamp;
 use qaraoke_engine::{Key, Speed};
-use qaraoke_library::SongSettings;
+use qaraoke_library::{SongList, SongSettings};
 
 use crate::{
     between_songs::Break,
@@ -89,6 +92,10 @@ actions!(
         MoveUp,
         MoveDown,
         ToggleSkipped,
+        ShowAll,
+        ShowFavourites,
+        ShowLately,
+        ShowMost,
         ToggleFullScreen,
         AddFolder,
         LeavePicker,
@@ -167,8 +174,6 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new(command!("i"), LeaveSongPage, Some(SONG)),
         KeyBinding::new("up", SelectPreviousChoice, Some(SETTINGS)),
         KeyBinding::new("down", SelectNextChoice, Some(SETTINGS)),
-        KeyBinding::new("enter", UseChoice, Some(SETTINGS)),
-        KeyBinding::new("space", UseChoice, Some(SETTINGS)),
         KeyBinding::new("left", Less, Some(SETTINGS)),
         KeyBinding::new("right", More, Some(SETTINGS)),
         KeyBinding::new("escape", LeaveSettings, Some(SETTINGS)),
@@ -185,6 +190,10 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new(command!("up"), MoveUp, on),
         KeyBinding::new(command!("down"), MoveDown, on),
         KeyBinding::new(command!("e"), ToggleSkipped, on),
+        KeyBinding::new(command!("1"), ShowAll, on),
+        KeyBinding::new(command!("2"), ShowFavourites, on),
+        KeyBinding::new(command!("3"), ShowLately, on),
+        KeyBinding::new(command!("4"), ShowMost, on),
         KeyBinding::new(command!("o"), AddFolder, on),
         KeyBinding::new(command!("a"), SelectAll, on),
         KeyBinding::new(command!("c"), Copy, on),
@@ -277,10 +286,13 @@ impl MainWindow {
         window.focus(&focus, cx);
         let search = cx.new(|_| SearchBox::new(focus.clone()));
         let player = cx.new(|_| Player::new(start.speakers));
-        let host = cx.new(|cx| Host::new(start.data_folder, player.clone(), cx));
+        let system = start.system;
+        let clock = system.clock.clone();
+        // Without a time zone there is still a time.
+        let now = move || clock().map_or_else(Timestamp::now, |time| time.timestamp());
+        let host = cx.new(|cx| Host::new(start.data_folder, player.clone(), Rc::new(now), cx));
         let picker = cx.new(|cx| Picker::new(host.clone(), search.clone(), player.clone(), cx));
 
-        let system = start.system;
         let clock = system.clock.clone();
         let countdown = cx.new(|cx| Countdown::new(move || clock(), cx));
 
@@ -675,6 +687,12 @@ impl MainWindow {
         let screen = on::<MoveUp>(screen, cx, acts(|picker, cx| picker.move_in_queue(-1, cx)));
         let screen = on::<MoveDown>(screen, cx, acts(|picker, cx| picker.move_in_queue(1, cx)));
         let screen = on::<ToggleSkipped>(screen, cx, acts(Picker::toggle_skipped));
+        let shows = |list| acts(move |picker, cx| picker.open_list(list, cx));
+        let screen = on::<ShowAll>(screen, cx, shows(SongList::All));
+        let screen = on::<ShowFavourites>(screen, cx, shows(SongList::Favourites));
+        let screen = on::<ShowLately>(screen, cx, shows(SongList::Lately));
+        let screen = on::<ShowMost>(screen, cx, shows(SongList::Most));
+        let screen = on_press(screen, cx, is_favourite_key, acts(Picker::toggle_favourite));
         on::<AddFolder>(screen, cx, acts(Picker::ask_for_folder))
     }
 
@@ -751,6 +769,13 @@ impl MainWindow {
         self.change_song(change, |song| words::guide(song.has_guide_melody), cx);
     }
 
+    fn toggle_favourite(&mut self, cx: &mut Context<Self>) {
+        let is_favourite = self.host.update(cx, Host::toggle_favourite_on);
+        if let Some(is_favourite) = is_favourite {
+            self.show_value(words::favourite(is_favourite), cx);
+        }
+    }
+
     fn go(&mut self, go: fn(&mut Player, &mut Context<Player>), cx: &mut Context<Self>) {
         let place = self.player.update(cx, |player, cx| {
             go(player, cx);
@@ -819,7 +844,9 @@ impl MainWindow {
         let changes = |steps| acts(move |page, cx| page.change(steps, cx));
         let screen = on_seen::<SelectPreviousChoice>(screen, cx, moves(-1));
         let screen = on_seen::<SelectNextChoice>(screen, cx, moves(1));
-        let screen = on_seen::<UseChoice>(screen, cx, acts(SettingsPage::choose));
+        // One press must not answer its own question.
+        let is_key = |key: &Keystroke, cx: &App| is_enter(key, cx) || is_space(key, cx);
+        let screen = on_press(screen, cx, is_key, acts(SettingsPage::choose));
         let screen = on_seen::<Less>(screen, cx, changes(-1));
         let screen = on_seen::<More>(screen, cx, changes(1));
         on_seen::<LeaveSettings>(screen, cx, Self::close_settings)
@@ -851,6 +878,7 @@ impl MainWindow {
         let screen = on_seen::<Slower>(screen, cx, |this, cx| this.change_speed(-SPEED_STEP, cx));
         let screen = on_seen::<Faster>(screen, cx, |this, cx| this.change_speed(SPEED_STEP, cx));
         let screen = on_seen::<ToggleGuide>(screen, cx, Self::toggle_guide);
+        let screen = on_press(screen, cx, is_favourite_key, Self::toggle_favourite);
         on_seen::<OpenSongPage>(screen, cx, Self::open_song_page)
     }
 }
@@ -889,16 +917,25 @@ fn on_seen<A: gpui::Action>(
     })
 }
 
-/// The same for Space, which turns something on and off. An action does not know that its key is held down,
-/// so this is none. Space that does nothing here must not reach the search either.
+/// The same for Space, which turns something on and off.
 fn on_space(
     screen: gpui::Div,
     cx: &Context<MainWindow>,
     act: impl Fn(&mut MainWindow, &mut Context<MainWindow>) + 'static,
 ) -> gpui::Div {
+    on_press(screen, cx, is_space, act)
+}
+
+/// The same for a key that acts once, however long it is held down. An action does not know that, so this is
+/// none. A key that does nothing here must not reach the search either.
+fn on_press(
+    screen: gpui::Div,
+    cx: &Context<MainWindow>,
+    is_key: impl Fn(&Keystroke, &App) -> bool + 'static,
+    act: impl Fn(&mut MainWindow, &mut Context<MainWindow>) + 'static,
+) -> gpui::Div {
     screen.on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-        let keystroke = &event.keystroke;
-        if keystroke.key != "space" || keystroke.modifiers.modified() {
+        if !is_key(&event.keystroke, cx) {
             return;
         }
         cx.stop_propagation();
@@ -906,6 +943,18 @@ fn on_space(
             act(this, cx);
         }
     }))
+}
+
+fn is_space(key: &Keystroke, _: &App) -> bool {
+    key.key == "space" && !key.modifiers.modified()
+}
+
+fn is_enter(key: &Keystroke, _: &App) -> bool {
+    key.key == "enter" && !key.modifiers.modified()
+}
+
+fn is_favourite_key(key: &Keystroke, cx: &App) -> bool {
+    key.key == "d" && key.modifiers == Modifiers::secondary_key(cx)
 }
 
 /// Opens the app's window with `root` in it.

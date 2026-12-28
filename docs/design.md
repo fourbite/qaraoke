@@ -237,6 +237,11 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Empty library | `ยังไม่มีเพลง เพิ่มโฟลเดอร์เพลงของคุณ` | `No songs yet. Add the folder with your songs` |
 | Demo song | `ลองร้อง Auld Lang Syne` | `Try singing Auld Lang Syne` |
 | Nothing found | `ไม่พบเพลงนี้ ลองพิมพ์ชื่อนักร้องหรือบางส่วนของชื่อเพลง` | `No such song here. Try the singer or a part of the title` |
+| No favourites | `ยังไม่มีเพลงโปรด กด Cmd+D ที่เพลงที่ชอบ` | `No favourites yet. Cmd+D on a song you like` |
+| Nothing sung | `ยังไม่มีเพลงที่ร้อง ร้องจบแล้วเพลงจะมาอยู่ที่นี่` | `Nothing sung yet. The songs you sing will be here` |
+| A new favourite, on the stage | `เพิ่มในเพลงโปรดแล้ว` | `Added to the favourites` |
+| No favourite any more | `เอาออกจากเพลงโปรดแล้ว` | `No longer a favourite` |
+| Before the history is cleared | `ล้างทั้งหมดไหม เพลงโปรดยังอยู่` | `Clear all of it? Favourites stay` |
 | Scan finished | `เพิ่มแล้ว 320 เพลง ข้าม 4 ไฟล์` | `Added 320 songs, skipped 4 files` |
 | Song opens | `กำลังเปิด Moon` | `Opening Moon` |
 | Output lost | `ลำโพงหลุดการเชื่อมต่อ เพลงจะเล่นต่อเองเมื่อมีลำโพง` | `Lost the speaker. The song goes on when there is one` |

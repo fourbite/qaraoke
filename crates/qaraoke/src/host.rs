@@ -4,13 +4,15 @@ mod sound;
 
 use std::{
     path::{Path, PathBuf},
+    rc::Rc,
     sync::Arc,
     time::Duration,
 };
 
 use gpui::{AppContext, Context, Entity, EventEmitter, Subscription, Task};
+use jiff::Timestamp;
 use qaraoke_library::{
-    Library, News, OpenError, Queue, QueueEntry, ScanProgress, Song, SongSettings,
+    Library, News, OpenError, Queue, QueueEntry, ScanProgress, Song, SongList, SongSettings,
 };
 use qaraoke_song::{Problem, SongError};
 
@@ -33,6 +35,8 @@ pub struct Host {
     player: Entity<Player>,
     /// The folder for the song that comes with the app.
     demo_folder: PathBuf,
+    /// For the history.
+    clock: Rc<dyn Fn() -> Timestamp>,
     /// The entry of the song on the stage, which is the first of the queue.
     on: Option<u64>,
     opening: Option<Opening>,
@@ -58,7 +62,7 @@ pub enum HostEvent {
     LibraryOpened,
     /// [`Host::library_trouble`] says why.
     LibraryNotOpened,
-    /// Songs came, went or changed.
+    /// Songs came, went or changed, or one of the lists did.
     SongsChanged,
     News(News),
     /// The song that the player has now is on.
@@ -82,7 +86,12 @@ impl EventEmitter<HostEvent> for Host {}
 
 impl Host {
     /// Opens the library in `data_folder`, in the background.
-    pub fn new(data_folder: PathBuf, player: Entity<Player>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        data_folder: PathBuf,
+        player: Entity<Player>,
+        clock: Rc<dyn Fn() -> Timestamp>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let subscriptions = [
             cx.subscribe(&player, |this, _, event, cx| this.on_player(event, cx)),
             // Dropping the library saves what is not saved yet.
@@ -95,6 +104,7 @@ impl Host {
             library: None,
             player,
             demo_folder: data_folder.join("Songs"),
+            clock,
             on: None,
             opening: None,
             tried: Vec::new(),
@@ -193,7 +203,11 @@ impl Host {
     }
 
     pub fn search(&self, text: &str) -> Vec<Arc<Song>> {
-        let songs = self.library().map(|library| library.search(text));
+        self.search_in(SongList::All, text)
+    }
+
+    pub fn search_in(&self, list: SongList, text: &str) -> Vec<Arc<Song>> {
+        let songs = self.library().map(|library| library.search_in(list, text));
         songs.unwrap_or_default()
     }
 
@@ -248,6 +262,52 @@ impl Host {
     pub fn set_setting(&mut self, name: &str, value: &str) {
         if let Some(library) = self.library_mut() {
             library.set_setting(name, value);
+        }
+    }
+}
+
+/// What people liked and sang.
+impl Host {
+    pub fn is_favourite(&self, path: &Path) -> bool {
+        self.library()
+            .is_some_and(|library| library.is_favourite(path))
+    }
+
+    /// Makes a song a favourite, or takes that away again. Gives whether it is one now, or `None` without a
+    /// library.
+    pub fn toggle_favourite(&mut self, path: &Path, cx: &mut Context<Self>) -> Option<bool> {
+        let is_favourite = self.library_mut()?.toggle_favourite(path);
+        cx.emit(HostEvent::SongsChanged);
+        cx.notify();
+        Some(is_favourite)
+    }
+
+    /// The same for the song that is on. `None` when there is none.
+    pub fn toggle_favourite_on(&mut self, cx: &mut Context<Self>) -> Option<bool> {
+        let path = self.path_on()?.clone();
+        self.toggle_favourite(&path, cx)
+    }
+
+    pub fn has_history(&self) -> bool {
+        self.library().is_some_and(Library::has_history)
+    }
+
+    pub fn clear_history(&mut self, cx: &mut Context<Self>) {
+        if let Some(library) = self.library_mut() {
+            library.clear_history();
+            cx.emit(HostEvent::SongsChanged);
+            cx.notify();
+        }
+    }
+
+    fn keep_sung(&mut self, cx: &mut Context<Self>) {
+        let at = (self.clock)().as_second();
+        let Some(path) = self.path_on().cloned() else {
+            return;
+        };
+        if let Some(library) = self.library_mut() {
+            library.add_sung(&path, at);
+            cx.emit(HostEvent::SongsChanged);
         }
     }
 }
@@ -519,6 +579,7 @@ impl Host {
             | PlayerEvent::SpeakerLost => {}
             PlayerEvent::SpeakerOpened => self.restore_lyric_delay(cx),
             PlayerEvent::Started => self.started(cx),
+            PlayerEvent::Sung => self.keep_sung(cx),
             PlayerEvent::Ended => {
                 if let Some(id) = self.on.take() {
                     self.edit_queue(|queue| queue.remove(id), cx);
