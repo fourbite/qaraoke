@@ -5,7 +5,11 @@ use objc2::MainThreadMarker;
 use objc2_app_kit::NSApplication;
 
 use super::{MainWindow, ToggleFullScreen};
-use crate::{language::Language, words};
+use crate::{
+    language::Language,
+    report::{HELP, KNOWN_PROBLEMS},
+    words,
+};
 
 actions!(
     qaraoke,
@@ -16,7 +20,9 @@ actions!(
         ShowAll,
         Quit,
         Minimize,
-        CloseWindow
+        CloseWindow,
+        KnownProblems,
+        GetHelp
     ]
 );
 
@@ -35,10 +41,24 @@ impl PartialEq for ToggleSettings {
     }
 }
 
+/// The same for the report.
+#[derive(Clone, Debug, Action)]
+#[action(namespace = qaraoke, no_json)]
+struct ToggleReport {
+    is_from_key: bool,
+}
+
+impl PartialEq for ToggleReport {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 /// The key of the full screen is bound already.
 pub(super) fn set(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-,", ToggleSettings { is_from_key: true }, None),
+        KeyBinding::new("cmd-r", ToggleReport { is_from_key: true }, None),
         KeyBinding::new("cmd-h", Hide, None),
         KeyBinding::new("alt-cmd-h", HideOthers, None),
         KeyBinding::new("cmd-q", Quit, None),
@@ -50,6 +70,8 @@ pub(super) fn set(cx: &mut App) {
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+    cx.on_action(|_: &KnownProblems, cx| cx.open_url(KNOWN_PROBLEMS));
+    cx.on_action(|_: &GetHelp, cx| cx.open_url(HELP));
     cx.on_action(|_: &Quit, cx| cx.quit());
     show(cx);
     // The menus keep their names until they are made again.
@@ -80,6 +102,14 @@ fn show(cx: &mut App) {
             MenuItem::action(words::MINIMIZE.get(cx), Minimize),
             MenuItem::action(words::CLOSE.get(cx), CloseWindow),
         ]),
+        Menu::new(words::HELP.get(cx)).items([
+            MenuItem::action(words::KNOWN_PROBLEMS.get(cx), KnownProblems),
+            MenuItem::action(
+                words::OPEN_REPORT.get(cx),
+                ToggleReport { is_from_key: false },
+            ),
+            MenuItem::action(words::GET_HELP.get(cx), GetHelp),
+        ]),
     ]);
 }
 
@@ -106,6 +136,13 @@ impl MainWindow {
                 }
                 this.touched(cx);
                 this.toggle_settings(cx);
+            }))
+            .on_action(cx.listener(|this, action: &ToggleReport, _, cx| {
+                if action.is_from_key {
+                    return cx.propagate();
+                }
+                this.touched(cx);
+                this.toggle_report(cx);
             }))
     }
 }

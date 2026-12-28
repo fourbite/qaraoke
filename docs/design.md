@@ -199,10 +199,36 @@ Under that line it offers a song from the last two lists of the picker, in turns
 A long title is cut off, and the clock never moves because of it. On a second display the offer is there only while Enter
 is for it, and not while somebody uses the picker.
 
+After a night with three songs or more, a line below that names the key for its [summary](#summary-of-the-night). It
+keeps its place while it does not show, for the same reason.
+
 Any other key or the mouse leaves the idle screen, and does nothing else. Only a letter also goes into the search. With "reduce
 motion" on, the clock changes its place once a minute.
 
 ![The idle screen, with the small time of the new year in its corner](images/idle.png)
+
+### Summary of the night
+
+Cmd + Shift + S opens it from every screen but the stage, and Esc or the same key closes it. It takes the place of the
+stage, and is made to be read from the sofa: the day on which the night began, two big numbers for the songs and for how
+long people sang, and at most three lines of names. These are who sang the most songs, in `accent`, and the song that
+was sung most, with its artist.
+
+![The summary of a night](images/summary.png)
+
+![The same in English](images/summary-english.png)
+
+- **A night** begins with the first song after six hours without one, so it goes over midnight. It stays until the next
+  one begins, also the morning after.
+- **What is not known is not there.** Without names there is no line about singers. The song that was sung most is
+  there when a song was sung twice or more, because otherwise all of them came once.
+- **Of two singers** with as many songs, the one who sang longer is there. The time is the part of the songs that was heard:
+  what is heard twice counts once, and a pause does not count.
+- **Enter saves it as a picture**, a PNG of 1920 x 1080, in the place that somebody chooses. It is the same drawing as
+  on the page, without the keys below it.
+- It goes when a song starts whose lyrics it would cover, and a letter goes into the search. The clock of the idle screen
+  does not come over it.
+- With two displays it is on both while nobody sings and no break counts.
 
 ### New year
 
@@ -254,10 +280,12 @@ keeps a copy, so the original may go away. A picture that is damaged or too big 
 
 ![A white picture and a busy one behind the lyrics](images/background.png)
 
-The last rows are about the app: its version, the system, and the licenses. Enter on the version or the system copies both
-in one line, for a report. Enter on the licenses opens the folder that has them, in the file manager of the system.
+The last rows are about the app: its version, the system, the report of a problem, its log, and the licenses. Enter on
+the version or the system copies both in one line. Enter on the log or the licenses opens the folder that has them, in
+the file manager of the system. `ลบบันทึก` or `Delete the log` asks once, and a second Enter deletes the log and the
+problem files.
 
-![The last rows, after the version was copied](images/settings-about.png)
+![The last rows, with the question before the log is deleted](images/settings-about.png)
 
 Enter on `ล้างประวัติ` or `Clear the history` asks once, and a second Enter clears what was sung. A double click does the same as Enter. Another row or
 Esc means no. The favourites stay. On this page Enter and Space act once for each press, however long they are held
@@ -275,6 +303,23 @@ the top goes on with the lyrics. It never flashes more than twice in a second.
 ![The settings while the lyric timing is tested](images/settings.png)
 
 ![The same in English](images/settings-english.png)
+
+### Report a problem
+
+Cmd + R opens it on every screen and closes it again, and so do its row in the settings and, on macOS, the menu.
+Esc goes back to where it was opened. Like the settings, it takes the place of the stage in the first window, and the song goes on.
+
+The top has all that is sent: the address, the subject and the text, with the version, the system and the problem code
+when there is one. Next to it, a QR code opens the same email on a phone. It is dark on white in every theme, because
+not every phone reads another one. Below are five rows: an email, the form on GitHub, copy, the known problems, and
+where to get help. The app sends nothing itself. The address is always there, for a computer without a mail program.
+
+![The page for a report](images/report.png)
+
+After a run that did not end normally, one line at the bottom of the picker says so, with the key. It is in `text`, not in
+`danger`, and goes when somebody types or a song starts. The same crash is told once.
+
+![The line after a run that did not end normally](images/report-line.png)
 
 ### A lost speaker
 
@@ -324,8 +369,10 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Cmd + T | Try the new year countdown, and end that | The same |
 | Esc | Clear the search, then go to the stage | Back to the picker; the song goes on |
 | Cmd + Ctrl + F, on Windows F11 | Full screen | Full screen |
+| Cmd + Shift + S | Summary of the night, and back, once however long it is held down. There, Enter saves it as a picture | |
 | Cmd + Shift + F | Lyrics on the next display, and back into the first window | The same |
 | Cmd + , | Settings, once however long it is held down | The same |
+| Cmd + R | Report a problem, and back, once however long it is held down | The same |
 | Cmd + Q, only on macOS | End the app, without a question | The same |
 | Cmd + W, only on macOS | Close the window, which ends the app | The same |
 | Cmd + M, only on macOS | Put the window in the Dock | The same |
@@ -342,8 +389,9 @@ macOS has these menus, in the language of the app:
 | Qaraoke | `เกี่ยวกับ Qaraoke` `About Qaraoke`, `ตั้งค่า…` `Settings…` Cmd + `,`, `ซ่อน Qaraoke` `Hide Qaraoke` Cmd + H, `ซ่อนแอปอื่น` `Hide Others` Option + Cmd + H, `แสดงทั้งหมด` `Show All`, `ออกจาก Qaraoke` `Quit Qaraoke` Cmd + Q |
 | `มุมมอง` `View` | `เต็มจอ` `Full Screen` Cmd + Ctrl + F |
 | `หน้าต่าง` `Window` | `ย่อ` `Minimize` Cmd + M, `ปิด` `Close` Cmd + W |
+| `วิธีใช้` `Help` | `ปัญหาที่รู้แล้ว` `Known Problems`, `แจ้งปัญหา…` `Report a Problem…` Cmd + R, `ขอความช่วยเหลือ` `Get Help` |
 
-![The three menus on macOS](images/menus.png)
+![The first three of these menus on macOS](images/menus.png)
 
 ## Words
 
@@ -388,7 +436,14 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Next song, on the picker | `เริ่มใน 8 วินาที` | `Starts in 8 seconds` |
 | Who sings next | `ถัดไป พี่เอ` | `Next up พี่เอ` |
 | Before a name is deleted | `ลบชื่อ พี่เอ ทุกที่ไหม` | `Delete พี่เอ everywhere?` |
+| After a run that did not end normally | `ครั้งก่อน Qaraoke ไม่ได้ปิดตามปกติ กด Cmd+R เพื่อแจ้งปัญหา` | `Last time, Qaraoke did not close as usual. Cmd+R to report it` |
+| Before the log is deleted | `ลบทั้งหมดไหม รหัสปัญหาจะหายไปด้วย` | `Delete all of it? Problem codes go too` |
+| Above a report | `ทั้งหมดที่จะส่ง แอปไม่ส่งเอง คุณเป็นคนส่ง` | `This is all of it. Qaraoke sends nothing, you do` |
 | Idle screen | `พิมพ์ชื่อเพลงเพื่อเริ่มร้อง` | `Type the name of a song to start singing` |
 | A song on the idle screen | `กด Enter เพื่อร้อง Moon` | `Enter to sing Moon` |
+| The key for the summary, on the idle screen | `กด Cmd+Shift+S เพื่อดูสรุปการร้อง` | `Cmd+Shift+S to look back at the night` |
+| Above the summary | `ค่ำคืนแห่งเสียงเพลง` | `A night of songs` |
+| The summary is saved as a picture | `บันทึกภาพแล้ว` | `The picture is saved` |
+| It cannot be saved | `บันทึกภาพไม่ได้ ลองเก็บไว้ที่อื่น หรือดูว่าดิสก์ยังมีที่ว่าง` | `Cannot save the picture. Try another place, or see if the disk still has room` |
 | Midnight | `สวัสดีปีใหม่` | `Happy New Year` |
 | The year at midnight | `2570` | `2027` |

@@ -11,6 +11,7 @@ use std::{
 use rusqlite::{Connection, ErrorCode, Row, ToSql, config::DbConfig, params, types::FromSql};
 
 use crate::{
+    night::{Night, SungSong},
     queue::{Queue, QueueEntry},
     scan::Known,
     singers::Singers,
@@ -66,6 +67,10 @@ const STEPS: &[&str] = &[
     ALTER TABLE scanned ADD COLUMN lyrics TEXT;
     UPDATE scanned SET fingerprint = '';
 ",
+    // How much of the song was heard. Nobody knows that of the entries from before.
+    "
+    ALTER TABLE history ADD COLUMN seconds INTEGER NOT NULL DEFAULT 0;
+",
 ];
 
 /// Settings that belong to the queue: who sings the next songs, and whether singers take turns.
@@ -111,6 +116,7 @@ pub(crate) struct Saved {
     pub settings: HashMap<String, String>,
     pub queue: Queue,
     pub taste: Taste,
+    pub night: Night,
     pub singers: Singers,
 }
 
@@ -195,6 +201,7 @@ impl Store {
             scanned: self.scanned()?,
             song_settings: self.rows("SELECT * FROM song_settings", song_settings)?,
             taste: self.taste()?,
+            night: self.night()?,
         })
     }
 
@@ -221,6 +228,19 @@ impl Store {
             Ok((path(row)?, Sung { times, last, at }))
         })?;
         Ok(Taste::new(favourites, sung))
+    }
+
+    /// Reads the history from its end, and no further than the night begins.
+    fn night(&self) -> rusqlite::Result<Night> {
+        let sql = "SELECT * FROM history ORDER BY id DESC";
+        let mut statement = self.connection.prepare(sql)?;
+        let mut night = Night::default();
+        for song in statement.query_map([], sung_song)? {
+            if !night.put_before(song?) {
+                break;
+            }
+        }
+        Ok(night)
     }
 
     fn scanned(&self) -> rusqlite::Result<Vec<Scanned>> {
@@ -411,15 +431,22 @@ fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
             let remove = "DELETE FROM favourites WHERE path = ?";
             add_or_remove(db, path, *is_favourite, [add, remove])
         }
-        TasteChange::Sung {
-            id,
-            path,
-            singer,
-            at,
-        } => {
-            let sql =
-                "INSERT OR REPLACE INTO history (id, path, singer, sung_at) VALUES (?, ?, ?, ?)";
-            run(db, sql, params![id, text(path), singer, at])
+        TasteChange::Sung(song) => {
+            let sql = "INSERT OR REPLACE INTO history (id, path, singer, sung_at, seconds)
+                VALUES (?, ?, ?, ?, ?)";
+            let SungSong {
+                id,
+                path,
+                singer,
+                at,
+                seconds,
+            } = song;
+            run(db, sql, params![id, text(path), singer, at, seconds])
+        }
+        // An entry that was cleared in the meantime does not come back.
+        TasteChange::Heard(id, seconds) => {
+            let sql = "UPDATE history SET seconds = ? WHERE id = ?";
+            run(db, sql, params![seconds, id])
         }
         TasteChange::ClearHistory => run(db, "DELETE FROM history", params![]),
         TasteChange::Singer(name, at) => {
@@ -442,6 +469,16 @@ fn text(path: &Path) -> std::borrow::Cow<'_, str> {
 
 fn path(row: &Row) -> rusqlite::Result<PathBuf> {
     row.get::<_, String>("path").map(PathBuf::from)
+}
+
+fn sung_song(row: &Row) -> rusqlite::Result<SungSong> {
+    Ok(SungSong {
+        id: row.get("id")?,
+        path: path(row)?,
+        singer: row.get("singer")?,
+        at: row.get("sung_at")?,
+        seconds: row.get("seconds")?,
+    })
 }
 
 fn scanned(row: &Row) -> rusqlite::Result<Scanned> {

@@ -121,7 +121,10 @@ The app remembers the key, the speed and the guide melody of each song.
 - **Wireless speakers:** when the words come before the sound, press Cmd + , and choose `จังหวะเนื้อเพลง` (lyric timing), then Enter. Press Left or Right until the light blinks with the drum. The app keeps this for each speaker.
 - **Nobody knows what to sing?** After a minute without a song, the screen shows a clock. From 0.2 on, it also offers a song that you never sang or not for a long time, another one each minute. Enter sings it.
 - **Between songs:** there is a break of 10 seconds. Enter starts the next song at once, and Space waits.
+- **Look back at the night:** from 0.2 on, press Cmd + Shift + S when nobody sings. It shows how many songs you sang and for how long, who sang the most, and the song that was sung most. Press Enter to save it as a picture for your friends, and Esc to go back. A new night begins after six hours without a song, so it is still there the next morning. All of it stays on your computer, and goes away when you clear the history.
 - **New year:** on 31 December the time that is left shows in the corner from 23:55, and the last 10 seconds fill the screen. A song that is on waits, and goes on by itself. Cmd + T shows it at any time.
+
+![The summary of a night](../images/summary.png)
 
 ![The countdown and the greeting](../images/released/new-year.png)
 
@@ -156,5 +159,12 @@ display of its own, not the same picture as the laptop. Then press Cmd + Shift +
 The [known problems](../known-problems.md#known-problems-in-01) have a way around what comes up often, such as
 garbled lyrics, or a melody that plays on with the guide melody off. Not there? See [where to ask](../../SUPPORT.md).
 
-From 0.2 on, `About Qaraoke` near the end of the settings has the version and the system. Enter copies both, to paste into
-a report.
+From 0.2 on, press Cmd + R to report a problem. You see all that is sent: the version, the system and a problem code when
+there is one. Send it by email or on GitHub, copy it, or scan the QR code with a phone and send it from there. Write what
+happened above it. Qaraoke sends nothing by itself.
+
+![The page for a report](../images/report.png)
+
+When Qaraoke closed by itself, the next start says so once, with the same key. The app also keeps a log on your computer,
+without songs or names. Near the end of the settings you can open it or delete it. `About Qaraoke` there has the version and the system,
+and Enter copies both.

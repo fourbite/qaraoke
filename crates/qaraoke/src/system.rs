@@ -1,6 +1,6 @@
 //! What the app asks of the computer it runs on, apart from sound. The tests have a computer of their own.
 
-use std::{any::Any, rc::Rc};
+use std::{any::Any, rc::Rc, sync::Arc};
 
 use gpui::PlatformDisplay;
 use jiff::ZonedDateTime;
@@ -10,7 +10,11 @@ use crate::{
     displays::About,
     language::Language,
     log::{self, Event},
+    report_page::FindReport,
 };
+
+/// The answer comes later. Without one there was no log.
+pub type DeleteLog = Rc<dyn Fn() -> async_channel::Receiver<bool>>;
 
 pub struct System {
     /// The one the system shows its own texts in.
@@ -25,6 +29,10 @@ pub struct System {
     pub about_display: fn(&dyn PlatformDisplay) -> About,
     /// Writes to the log.
     pub log: Rc<dyn Fn(Event)>,
+    /// What there is to report now.
+    pub find_report: FindReport,
+    /// Deletes the log, and says whether it is gone.
+    pub delete_log: DeleteLog,
 }
 
 /// The computer the app runs on.
@@ -37,6 +45,8 @@ impl Default for System {
             keep_display_on: Rc::new(|| Box::new(native::DisplayOn::new())),
             about_display: native::about_display,
             log: Rc::new(log::write),
+            find_report: Arc::new(log::report),
+            delete_log: Rc::new(log::delete),
         }
     }
 }

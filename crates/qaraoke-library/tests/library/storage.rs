@@ -223,7 +223,7 @@ fn a_database_with_an_error_that_is_no_damage_stays() {
     let error = TestLibrary::try_open(&folder.data(), &TestReader::default()).err();
     assert!(matches!(error, Some(OpenError::Database(_))), "{error:?}");
     assert!(!folder.data().join("library-damaged-1.db").exists());
-    set_version(4);
+    set_version(5);
     check_things(&TestLibrary::open(&folder, &TestReader::default()).library);
 }
 
@@ -280,10 +280,13 @@ fn a_data_folder_that_cannot_be_made_is_an_error() {
     assert!(text.starts_with("the folder of the library cannot be used: "));
 }
 
-/// Makes the database one of version 3, which has no lyrics.
+/// Makes the database one of version 3, which has no lyrics and no times in the history.
 fn forget_lyrics(folder: &TestFolder) {
     let connection = rusqlite::Connection::open(folder.data().join(DATABASE)).unwrap();
-    let sql = "ALTER TABLE scanned DROP COLUMN lyrics; PRAGMA user_version = 3;";
+    let sql = "
+        ALTER TABLE scanned DROP COLUMN lyrics;
+        ALTER TABLE history DROP COLUMN seconds;
+        PRAGMA user_version = 3;";
     connection.execute_batch(sql).unwrap();
 }
 

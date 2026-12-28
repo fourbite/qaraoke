@@ -50,6 +50,8 @@ pub struct Picker {
     skipped: Vec<Skipped>,
     in_skipped: Selection,
     notice: Option<Notice>,
+    /// The last run did not end normally, and nobody typed or sang since.
+    offers_report: bool,
     /// The break that goes on behind the picker.
     between_songs: Option<Entity<Break>>,
     /// A folder was added and its scan has not ended.
@@ -125,6 +127,7 @@ impl Picker {
             skipped: Vec::new(),
             in_skipped: Selection::default(),
             notice: None,
+            offers_report: false,
             between_songs: None,
             is_adding: false,
             adding_demo: None,
@@ -141,9 +144,9 @@ impl Picker {
             HostEvent::Failed { trouble, title } => {
                 self.set_notice(words::failed(*trouble, title.as_deref()), true, cx);
             }
+            HostEvent::Started => self.offer_report(false, cx),
             HostEvent::LibraryOpened
             | HostEvent::LibraryNotOpened
-            | HostEvent::Started
             | HostEvent::Ended
             | HostEvent::WordsChanged
             | HostEvent::SingerForgotten
@@ -187,10 +190,17 @@ impl Picker {
         cx.notify();
     }
 
+    /// Says that the last run did not end normally, and which key reports that.
+    pub fn offer_report(&mut self, offers: bool, cx: &mut Context<Self>) {
+        self.offers_report = offers;
+        cx.notify();
+    }
+
     /// Whoever types wants to see the songs.
     fn search_again(&mut self, cx: &mut Context<Self>) {
         self.end_naming(cx);
         self.notice = None;
+        self.offers_report = false;
         self.list = List::Songs;
         self.find(cx);
         self.selected.select(0);
@@ -823,6 +833,10 @@ impl Picker {
             .debug_selector(|| "foot".to_owned())
             .px(text_size)
             .py(text_size / 2.)
+            .when(self.offers_report, |foot| {
+                let line = div().debug_selector(|| "last run".to_owned());
+                foot.child(line.child(words::did_not_close().get(cx)))
+            })
             .children(self.render_notice(cx))
             .child(
                 hints(text_size)
@@ -1024,6 +1038,10 @@ impl Picker {
         let songs = self.results.iter();
         let lines = songs.map(|song| host.lyric_line(&song.path, text));
         lines.map(|line| line.map(str::to_owned)).collect()
+    }
+
+    pub fn offers_report(&self) -> bool {
+        self.offers_report
     }
 
     pub fn shown_list(&self) -> SongList {

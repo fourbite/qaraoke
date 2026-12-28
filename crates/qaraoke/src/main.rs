@@ -26,9 +26,10 @@ fn main() -> Result<(), &'static str> {
         }
         return Ok(());
     }
-    let start = start(env::args_os())?;
+    let mut start = start(env::args_os())?;
     if let Some(folder) = log_folder() {
-        log::start(&folder);
+        start.unfinished = log::start(&folder);
+        start.logs = Some(folder);
     }
     run(start);
     Ok(())
@@ -43,6 +44,8 @@ fn start(args: impl Iterator<Item = OsString>) -> Result<Start, &'static str> {
         licenses: env::current_exe()
             .ok()
             .and_then(|program| in_app(&program, LICENSES)),
+        logs: None,
+        unfinished: None,
         data_folder: data_folder().ok_or("there is no home folder to keep the library in")?,
         speakers: Arc::new(SystemSpeakers),
         system: System::default(),

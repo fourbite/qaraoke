@@ -52,7 +52,7 @@ people who want to mix: other players already serve musicians well.
 | L-6 | Text encoding is detected (UTF-8, otherwise Windows-874). The user can override it for one song, and the choice is kept |
 | L-7 | Qaraoke never changes, moves or deletes a song file |
 | L-8 | The user marks favourites. The picker lists all songs, the favourites, what was sung lately, what was sung most, what was never sung and what was not sung for 30 days, and searches inside the open list. The last two have another order each day |
-| L-9 | A song counts as sung when it came to its end or more than half of it was heard. The history keeps the song, the time and who sang it, and the user can clear it. The favourites and the names stay then |
+| L-9 | A song counts as sung when it came to its end or more than half of it was heard. The history keeps the song, the time, how much of it was heard and who sang it, and the user can clear it. The favourites and the names stay then |
 
 ### Singing
 
@@ -80,6 +80,7 @@ people who want to mix: other players already serve musicians well.
 | Q-7 | The countdown can be turned off, and can be tried at any time from settings |
 | Q-8 | A song in the queue can have the name of who sings it. The names of the last months are offered, and the last one stays for the next songs. The break and the start of the song say it |
 | Q-9 | Singers can take turns: the queue alternates between them. The songs of one singer keep their order, and a song that was moved by hand stays where it was put |
+| Q-10 | A summary of the last night: how many songs, how long people sang, who sang the most and the song that was sung most. A night begins with the first song after six hours without one. It can be saved as a picture, which has only what the page shows |
 
 ### Sound and system
 
@@ -97,6 +98,7 @@ people who want to mix: other players already serve musicians well.
 | A-10 | The settings show the version of the app and the system, copy both with one key, and open the licenses of what is in the app |
 | A-11 | Choose one of four themes. Every text has a contrast of at least 4.5 to 1 in each. A change shows at once |
 | A-12 | Put a picture of one's own behind the stage, the break and the idle screen: JPEG, PNG or WebP, up to 25 million pixels. The app keeps a copy, and dims it until every text has its contrast on every pixel. One that does not open leaves the background as it was, with a message |
+| A-13 | The log can be opened and deleted from the settings, together with the problem files |
 
 ### First run
 
@@ -114,6 +116,9 @@ people who want to mix: other players already serve musicians well.
 | D-3 | The next start notices that the last run did not end normally, also when the system, the graphics driver or a power cut ended it, and writes that in the log |
 | D-4 | The log and the problem files never hold a song title, an artist, lyrics, a singer's name, or the name of a file or folder. A song is written as its number in the library |
 | D-5 | When the log cannot be written, singing goes on |
+| D-6 | A person can report a problem. They see the whole report first, and send it themselves: by email, with the form on GitHub, or as text that they copy. It has the version, the system and the problem code, and nothing else. The app sends nothing |
+| D-7 | A QR code opens the same email on a phone, for a computer without a network |
+| D-8 | After a run that did not end normally, one line at the start says so and names the key for the report. It never shows during a song, and never twice for the same crash |
 
 ## 4. Quality targets
 
@@ -133,9 +138,13 @@ These are targets until the first measurements. Measure a release build with a g
 ## 5. Privacy
 
 Nothing leaves the computer by itself. There are no usage statistics and no crash uploads. The queue,
-the settings, the log, the favourites, the history of songs, the names of singers and the copy of a
-background picture stay on the computer, and
-the user can delete them. A name can be deleted by itself, and then it is gone from the queue and the history too.
+the settings, the log, the problem files, the favourites, the history of songs, the names of singers and the
+copy of a background picture stay on the computer, and
+the user can delete them. A name can be deleted by itself, and then it is gone from the queue, the history and the summary of
+the night too.
+
+The summary of a night is made from the history and goes away with it. A picture of it is written only when somebody asks
+for that, to the place that they choose. From then on it is their file: the app does not know it and does not delete it.
 
 A person can choose to report a problem. They see the whole report first and send it themselves, from
 their own mail program or browser.

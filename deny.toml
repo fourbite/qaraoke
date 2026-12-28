@@ -8,6 +8,8 @@ allow = [
     "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
+    # A part of the QR code reader, which only the tests have.
+    "ISC",
     "MIT",
     # Asks for changes to its own files to be shared, not for ours.
     "MPL-2.0",

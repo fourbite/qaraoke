@@ -207,6 +207,24 @@ fn the_key_takes_no_picture_away_behind_the_countdown() {
     assert!(!party.has_picture());
 }
 
+/// The settings stay on that row below the report.
+#[test]
+fn the_key_takes_no_picture_away_behind_the_report() {
+    let folder = two_songs();
+    let picture = folder.picture("one.png", [40; 3]);
+    let mut party = Party::new(folder);
+    party.choose_picture(picture);
+    party.press(&command("r"));
+    assert!(party.report_page().is_some());
+    party.press(&command("backspace"));
+    party.wait_for_picture();
+    assert!(party.has_picture());
+    party.press("escape");
+    party.press(&command("backspace"));
+    party.wait_for_picture();
+    assert!(!party.has_picture());
+}
+
 /// Blue, green and red in a corner without text.
 fn corner(party: &mut Party, screen: &mut OffScreenApp) -> [u8; 3] {
     let shown = picture(party, screen);

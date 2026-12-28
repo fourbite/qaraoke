@@ -123,8 +123,8 @@ fn menus(party: &mut Party) -> Menus {
     })
 }
 
-/// The names of the three menus and of their items, from the first to the last.
-fn expected([app, view, window]: [&str; 3], names: [&str; 9]) -> Menus {
+/// The names of the four menus and of their items, from the first to the last.
+fn expected([app, view, window, help]: [&str; 4], names: [&str; 12]) -> Menus {
     let keys = [
         "",
         "cmd-,",
@@ -135,6 +135,9 @@ fn expected([app, view, window]: [&str; 3], names: [&str; 9]) -> Menus {
         "ctrl-cmd-f",
         "cmd-m",
         "cmd-w",
+        "",
+        "cmd-r",
+        "",
     ];
     let items = names.iter().zip(keys);
     let items: Vec<_> = items
@@ -143,7 +146,8 @@ fn expected([app, view, window]: [&str; 3], names: [&str; 9]) -> Menus {
     vec![
         (app.to_owned(), items[..6].to_vec()),
         (view.to_owned(), items[6..7].to_vec()),
-        (window.to_owned(), items[7..].to_vec()),
+        (window.to_owned(), items[7..9].to_vec()),
+        (help.to_owned(), items[9..].to_vec()),
     ]
 }
 
@@ -151,7 +155,7 @@ fn expected([app, view, window]: [&str; 3], names: [&str; 9]) -> Menus {
 fn the_menus_have_their_items_and_keys_in_both_languages() {
     let mut party = Party::new(two_songs());
     let thai = expected(
-        ["Qaraoke", "มุมมอง", "หน้าต่าง"],
+        ["Qaraoke", "มุมมอง", "หน้าต่าง", "วิธีใช้"],
         [
             "เกี่ยวกับ Qaraoke",
             "ตั้งค่า…",
@@ -162,13 +166,16 @@ fn the_menus_have_their_items_and_keys_in_both_languages() {
             "เต็มจอ",
             "ย่อ",
             "ปิด",
+            "ปัญหาที่รู้แล้ว",
+            "แจ้งปัญหา…",
+            "ขอความช่วยเหลือ",
         ],
     );
     assert_eq!(menus(&mut party), thai);
     party.select_setting("ไทย");
     party.press("right");
     let english = expected(
-        ["Qaraoke", "View", "Window"],
+        ["Qaraoke", "View", "Window", "Help"],
         [
             "About Qaraoke",
             "Settings…",
@@ -179,6 +186,9 @@ fn the_menus_have_their_items_and_keys_in_both_languages() {
             "Full Screen",
             "Minimize",
             "Close",
+            "Known Problems",
+            "Report a Problem…",
+            "Get Help",
         ],
     );
     assert_eq!(menus(&mut party), english);
@@ -204,6 +214,22 @@ fn the_menu_does_what_the_keys_do() {
     assert!(party.cx.update(|window, _| window.is_fullscreen()));
     party.choose_in_menu("ออกจาก Qaraoke");
     assert!(!party.is_open());
+}
+
+#[test]
+fn the_help_menu_leads_to_the_report_and_the_two_pages() {
+    let mut party = Party::new(two_songs());
+    party.choose_in_menu("แจ้งปัญหา…");
+    assert!(party.report_page().is_some());
+    assert_eq!(party.opened_link(), None);
+    for (name, page) in [
+        ("ปัญหาที่รู้แล้ว", "docs/known-problems.md"),
+        ("ขอความช่วยเหลือ", "SUPPORT.md"),
+    ] {
+        party.choose_in_menu(name);
+        let link = format!("https://github.com/fourbite/qaraoke/blob/main/{page}");
+        assert_eq!(party.opened_link(), Some(link));
+    }
 }
 
 #[test]

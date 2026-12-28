@@ -9,7 +9,7 @@ use std::{
 };
 
 use qaraoke::{
-    log::{self, Event},
+    log::{self, Event, Unfinished},
     reader::read_song,
 };
 use qaraoke_song::{Catcher, catch};
@@ -79,8 +79,8 @@ fn folder_of_the_test() -> PathBuf {
     std::env::var_os(FOLDER).unwrap().into()
 }
 
-fn start(folder: &Path) {
-    log::start(&folder.join("logs"));
+fn start(folder: &Path) -> Option<Unfinished> {
+    log::start(&folder.join("logs"))
 }
 
 #[test]
@@ -127,6 +127,24 @@ fn waits_to_be_killed() {
 fn starts_and_closes() {
     start(&folder_of_the_test());
     log::write(Event::LibraryNotSaved);
+    log::end();
+}
+
+#[test]
+#[ignore = "a second process for the other tests"]
+fn tells_how_the_last_run_ended() {
+    let unfinished = start(&folder_of_the_test());
+    println!("\nlast: {unfinished:?}\nreport: {:?}", log::report().code);
+    log::end();
+}
+
+#[test]
+#[ignore = "a second process for the other tests"]
+fn deletes_the_log_and_goes_on() {
+    start(&folder_of_the_test());
+    log::write(Event::LibraryNotSaved);
+    assert_eq!(log::delete().recv_blocking(), Ok(true));
+    log::write(Event::SpeakerOpened);
     log::end();
 }
 
@@ -320,4 +338,62 @@ fn the_app_runs_without_a_place_for_the_log() {
     let output = folder.run("panics_with_a_song_in_its_hands");
     // The test ends as it does for any panic. A panic in the hook would abort.
     assert_eq!(output.status.code(), Some(101));
+}
+
+/// What the next start says about the last run, and the code in a report from then.
+fn next_start(folder: &Folder) -> [String; 2] {
+    let output = folder.run("tells_how_the_last_run_ended");
+    assert!(output.status.success(), "{output:?}");
+    let said = String::from_utf8(output.stdout).unwrap();
+    ["last: ", "report: "].map(|name| {
+        let line = said.lines().find_map(|line| line.strip_prefix(name));
+        line.unwrap().to_owned()
+    })
+}
+
+#[test]
+fn the_start_after_a_crash_knows_its_code_and_the_ones_after_that_do_not() {
+    let folder = Folder::new("next");
+    assert_eq!(next_start(&folder), ["None", "None"]);
+    folder.run("panics_with_a_song_in_its_hands");
+    let problem = fs::read_to_string(&folder.problem_files()[0]).unwrap();
+    let (_, code) = problem.trim_end().rsplit_once("\nCode: ").unwrap();
+    let last = format!("Some(Unfinished {{ code: Some({code:?}) }})");
+    assert_eq!(next_start(&folder), [last, format!("Some({code:?})")]);
+    // The file is still there, and is not about what goes wrong now.
+    assert_eq!(folder.problem_files().len(), 1);
+    std::thread::sleep(Duration::from_millis(1100));
+    assert_eq!(next_start(&folder), ["None", "None"]);
+
+    // A power cut after that has no code.
+    fs::write(folder.logs().join("qaraoke.running"), "").unwrap();
+    assert_eq!(
+        next_start(&folder),
+        ["Some(Unfinished { code: None })", "None"]
+    );
+}
+
+#[test]
+fn a_log_that_was_deleted_starts_again_with_the_version() {
+    let folder = Folder::new("deleted");
+    folder.run("panics_with_a_song_in_its_hands");
+    let output = folder.run("deletes_the_log_and_goes_on");
+    assert!(output.status.success(), "{output:?}");
+    assert!(folder.problem_files().is_empty());
+    let log = folder.log();
+    let lines: Vec<_> = log.lines().collect();
+    assert_eq!(lines.len(), 3, "{log}");
+    let version = format!("Qaraoke {} ", env!("CARGO_PKG_VERSION"));
+    assert!(lines[0].contains(&version) && lines[0].contains(std::env::consts::OS));
+    assert!(
+        lines[1].ends_with(&Event::SpeakerOpened.to_string()),
+        "{log}"
+    );
+    assert!(!folder.has_mark());
+}
+
+#[test]
+fn without_a_log_nothing_is_deleted_and_the_report_has_no_code() {
+    assert!(log::delete().recv_blocking().is_err());
+    assert_eq!(log::report().code, None);
 }
