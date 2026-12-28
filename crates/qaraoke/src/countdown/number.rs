@@ -12,9 +12,9 @@ use crate::theme;
 pub fn number(number: u32) -> impl IntoElement {
     canvas(
         |_, _, _| (),
-        move |bounds, _, window, _| {
+        move |bounds, _, window, cx| {
             if let Ok(shape) = shape(number, bounds).build() {
-                window.paint_path(shape, theme::accent());
+                window.paint_path(shape, theme::accent(cx));
             }
         },
     )

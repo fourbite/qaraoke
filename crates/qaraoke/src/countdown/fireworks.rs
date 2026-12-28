@@ -49,6 +49,8 @@ pub struct Fireworks {
     clock: Rc<Clock>,
 }
 
+type Colors = [Rgba; 4];
+
 struct Spark {
     center: Point<Pixels>,
     size: Pixels,
@@ -60,12 +62,12 @@ impl Fireworks {
         Self { clock }
     }
 
-    fn sparks(&self, stands_still: bool, window: Size<Pixels>) -> Vec<Spark> {
+    fn sparks(&self, stands_still: bool, window: Size<Pixels>, colors: Colors) -> Vec<Spark> {
         if stands_still {
-            return still(window);
+            return still(window, colors);
         }
         let since = (self.clock)().as_ref().and_then(since_new_year);
-        since.map_or_else(Vec::new, |since| moving(since, window))
+        since.map_or_else(Vec::new, |since| moving(since, window, colors))
     }
 }
 
@@ -75,7 +77,7 @@ impl Render for Fireworks {
         if !stands_still {
             window.request_animation_frame();
         }
-        let sparks = self.sparks(stands_still, window.viewport_size());
+        let sparks = self.sparks(stands_still, window.viewport_size(), theme::fireworks(cx));
         canvas(
             |_, _, _| (),
             move |_, _, window, _| {
@@ -95,22 +97,26 @@ impl Render for Fireworks {
     }
 }
 
-fn moving(since: Duration, window: Size<Pixels>) -> Vec<Spark> {
+fn moving(since: Duration, window: Size<Pixels>, colors: Colors) -> Vec<Spark> {
     let since = since.as_secs_f32();
-    let sparks = |index| burst(index, since - BURSTS[index].0, window);
+    let sparks = |index| burst(index, since - BURSTS[index].0, window, colors);
     (0..BURSTS.len()).flat_map(sparks).collect()
 }
 
-fn still(window: Size<Pixels>) -> Vec<Spark> {
-    let sparks = |index| burst(index, STILL_AGE, window);
+fn still(window: Size<Pixels>, colors: Colors) -> Vec<Spark> {
+    let sparks = |index| burst(index, STILL_AGE, window, colors);
     (0..STILL).flat_map(sparks).collect()
 }
 
 /// The sparks of one burst when it is `age` seconds old.
-fn burst(index: usize, age: f32, window: Size<Pixels>) -> impl Iterator<Item = Spark> {
+fn burst(
+    index: usize,
+    age: f32,
+    window: Size<Pixels>,
+    colors: Colors,
+) -> impl Iterator<Item = Spark> {
     let (_, x, y) = BURSTS[index];
     let start = point(window.width * x, window.height * y);
-    let colors = theme::fireworks();
     let color = colors[index % colors.len()];
     let ages = (0..=TRAIL).map(move |step| age - step as f32 * TRAIL_STEP);
     ages.filter(|age| (0. ..LIFE).contains(age))
@@ -142,6 +148,11 @@ mod tests {
 
     use super::super::moment::GREETING;
     use super::*;
+    use crate::theme::Theme;
+
+    fn colors() -> Colors {
+        Theme::Night.colors().fireworks
+    }
 
     const WINDOW: Size<Pixels> = Size {
         width: px(960.),
@@ -149,7 +160,7 @@ mod tests {
     };
 
     fn at(millis: u64) -> Vec<Spark> {
-        moving(Duration::from_millis(millis), WINDOW)
+        moving(Duration::from_millis(millis), WINDOW, colors())
     }
 
     /// The left, right, top and bottom end of the sparks.
@@ -178,7 +189,7 @@ mod tests {
 
     #[test]
     fn sparks_fall_get_smaller_and_fade() {
-        let burst = |age| burst(0, age, WINDOW).collect::<Vec<_>>();
+        let burst = |age| burst(0, age, WINDOW, colors()).collect::<Vec<_>>();
         let (young, old) = (burst(0.5), burst(1.9));
         let middle = |sparks| {
             let [_, _, top, bottom] = ends(sparks);
@@ -192,10 +203,10 @@ mod tests {
 
     #[test]
     fn a_burst_is_over_after_its_life() {
-        assert_eq!(burst(0, -0.1, WINDOW).count(), 0);
-        assert_eq!(burst(0, 0., WINDOW).count(), SPARKS);
-        assert_eq!(burst(0, 1., WINDOW).count(), SPARKS * (TRAIL + 1));
-        assert_eq!(burst(0, LIFE + 1., WINDOW).count(), 0);
+        assert_eq!(burst(0, -0.1, WINDOW, colors()).count(), 0);
+        assert_eq!(burst(0, 0., WINDOW, colors()).count(), SPARKS);
+        assert_eq!(burst(0, 1., WINDOW, colors()).count(), SPARKS * (TRAIL + 1));
+        assert_eq!(burst(0, LIFE + 1., WINDOW, colors()).count(), 0);
     }
 
     #[test]
@@ -216,14 +227,14 @@ mod tests {
     #[test]
     fn bursts_that_follow_each_other_have_their_own_colors() {
         for pair in [0, 1, 2, 3, 4].windows(2) {
-            let color = |index| burst(index, 0., WINDOW).next().unwrap().color;
+            let color = |index| burst(index, 0., WINDOW, colors()).next().unwrap().color;
             assert_ne!(color(pair[0]), color(pair[1]));
         }
     }
 
     #[test]
     fn the_still_picture_shows_every_burst_in_the_window() {
-        let sparks = still(WINDOW);
+        let sparks = still(WINDOW, colors());
         assert_eq!(sparks.len(), STILL * SPARKS * (TRAIL + 1));
         let [left, right, top, bottom] = ends(&sparks);
         assert!(left < 100. && right > 860. && top < 100. && bottom > 450.);

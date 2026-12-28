@@ -24,6 +24,7 @@ use qaraoke_engine::{Key, Speed};
 use qaraoke_library::{SongList, SongSettings};
 
 use crate::{
+    background::Background,
     between_songs::Break,
     countdown::Countdown,
     displays::Displays,
@@ -34,12 +35,12 @@ use crate::{
     picker::{NameFieldChanged, Picker, SongChosen},
     player::{Place, Player, PlayerEvent, Trouble},
     search_box::{Edited, Move, SearchBox, take_typing},
-    settings_page::{COUNTDOWN, LANGUAGE, OFF, SettingsPage},
+    settings_page::{COUNTDOWN, LANGUAGE, OFF, SettingsPage, THEME},
     song_page::SongPage,
     speakers::Speakers,
     stage::Stage,
     system::{System, is_comma},
-    theme,
+    theme::{self, Theme},
     words::{self, Text},
 };
 use stage_window::StageWindow;
@@ -271,6 +272,8 @@ pub struct MainWindow {
     screen: Screen,
     first_window: AnyWindowHandle,
     displays: Entity<Displays>,
+    /// The picture behind the lyrics.
+    background: Entity<Background>,
     /// Has the lyrics while they are on another display.
     stage_window: Option<StageWindow>,
     /// The clock on the other display while there is nothing to sing. The idle screen is the same one.
@@ -332,6 +335,7 @@ impl MainWindow {
             let utc = || Timestamp::now().to_zoned_datetime(TimeZone::UTC);
             clock().unwrap_or_else(utc)
         };
+        let background = cx.new(|cx| Background::new(&start.data_folder, cx));
         let host = cx.new(|cx| Host::new(start.data_folder, player.clone(), Rc::new(now), cx));
         let picker = cx.new(|cx| Picker::new(host.clone(), search.clone(), player.clone(), cx));
 
@@ -417,6 +421,7 @@ impl MainWindow {
             screen: Screen::Picker,
             first_window: window.window_handle(),
             displays,
+            background,
             stage_window: None,
             invitation: None,
             idle: None,
@@ -515,6 +520,10 @@ impl MainWindow {
                 let chosen = self.host.read(cx).setting(LANGUAGE);
                 if let Some(language) = chosen.and_then(Language::from_code) {
                     language.show(cx);
+                }
+                let chosen = self.host.read(cx).setting(THEME);
+                if let Some(theme) = chosen.and_then(Theme::from_code) {
+                    theme.show(cx);
                 }
                 if self.host.read(cx).setting(COUNTDOWN) == Some(OFF) {
                     self.countdown
@@ -746,7 +755,13 @@ impl MainWindow {
         match key {
             _ if event.is_held => {}
             OncePressed::Skip => self.skip(cx),
-            OncePressed::Remove if self.screen == Screen::Picker && self.settings.is_none() => {
+            OncePressed::Remove if self.settings.is_some() => {
+                // Nobody would see what goes.
+                if !self.countdown.read(cx).holds_song() {
+                    on_open(&self.settings, SettingsPage::remove, cx);
+                }
+            }
+            OncePressed::Remove if self.screen == Screen::Picker => {
                 self.picker.update(cx, Picker::remove_from_queue);
             }
             OncePressed::Remove => {}
@@ -948,9 +963,9 @@ impl MainWindow {
         }
         let (host, player) = (self.host.clone(), self.player.clone());
         let (countdown, displays) = (self.countdown.clone(), self.displays.clone());
-        let licenses = self.licenses.clone();
+        let (background, licenses) = (self.background.clone(), self.licenses.clone());
         let new = |cx: &mut Context<_>| {
-            SettingsPage::new(host, player, countdown, displays, licenses, cx)
+            SettingsPage::new(host, player, countdown, displays, background, licenses, cx)
         };
         self.settings = Some(cx.new(new));
         cx.notify();
@@ -959,6 +974,7 @@ impl MainWindow {
     fn close_settings(&mut self, cx: &mut Context<Self>) {
         if self.settings.take().is_some() {
             self.player.update(cx, Player::end_test);
+            self.background.update(cx, Background::forget_refusal);
             cx.notify();
         }
     }

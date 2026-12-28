@@ -55,7 +55,7 @@ impl Party {
     }
 
     /// The window of the lyrics, if they have their own.
-    fn second(&mut self) -> Option<AnyWindowHandle> {
+    pub(super) fn second(&mut self) -> Option<AnyWindowHandle> {
         let first = self.first();
         let windows = self.cx.windows();
         assert!(windows.len() <= 2);

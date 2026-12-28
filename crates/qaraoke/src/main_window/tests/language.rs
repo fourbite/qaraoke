@@ -151,7 +151,7 @@ fn width(party: &mut Party, text: &str, size_of_text: f32) -> f32 {
     let run = TextRun {
         len: text.len(),
         font: font(theme::FONT),
-        color: theme::text().into(),
+        color: theme::Theme::Night.colors().text.into(),
         background_color: None,
         underline: None,
         strikethrough: None,
@@ -220,6 +220,8 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
             words::ONLY_DISPLAY,
             words::LICENSES,
             words::NO_NEW_SONGS,
+            words::YOUR_PICTURE,
+            words::OPENING,
         ] {
             texts.push(((*text.of(language)).to_owned(), 1., middle));
         }

@@ -225,9 +225,9 @@ impl Picker {
         let field = self.naming.as_ref().map(|naming| naming.field.clone());
         // A click here is about the text and not about the song.
         row(row_place, look, text_size, cx, |_, _, _| {}, |_, _| {})
-            .child(number(place, look))
+            .child(number(place, look, cx))
             .child(div().flex_none().w(relative(0.5)).children(field))
-            .child(wide(title, theme::muted()))
+            .child(wide(title, theme::muted(cx)))
     }
 
     pub(super) fn name_row(
@@ -257,7 +257,7 @@ impl Picker {
         row(row_place, look, text_size, cx, click, Self::use_name)
             // Under the field, and not under the number of the song.
             .pl(text_size * 2.5)
-            .child(wide(text, look.color(theme::text())))
+            .child(wide(text, look.color(theme::text(cx), cx)))
     }
 }
 

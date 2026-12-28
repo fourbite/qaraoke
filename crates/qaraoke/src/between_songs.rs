@@ -5,6 +5,7 @@ use std::time::Duration;
 use gpui::{Context, Entity, Pixels, Render, Task, Window, div, prelude::*, relative};
 
 use crate::{
+    background,
     countdown::Countdown,
     countdown::corner,
     host::Host,
@@ -124,9 +125,9 @@ impl Render for Break {
         let opening = host.opening_title();
         let singer = host.next_singer().map(words::next_singer);
         let color = if self.is_waiting {
-            theme::muted()
+            theme::muted(cx)
         } else {
-            theme::accent()
+            theme::accent(cx)
         };
         let (wait_key, wait) = Self::wait_hint(self.is_waiting);
         let line = |text: String, size: Pixels| {
@@ -140,34 +141,32 @@ impl Render for Break {
         let heading = match (self.player.read(cx).trouble(), &opening) {
             // The speaker may be back when the next song starts.
             (Some(trouble), _) => div()
-                .text_color(theme::danger())
+                .text_color(theme::danger(cx))
                 .child(words::trouble(trouble).get(cx)),
             (None, Some(_)) => div()
-                .text_color(theme::muted())
+                .text_color(theme::muted(cx))
                 .child(words::OPENING.get(cx)),
             (None, None) if singer.is_some() => div(),
             (None, None) => div()
-                .text_color(theme::muted())
+                .text_color(theme::muted(cx))
                 .child(words::NEXT_SONG.get(cx)),
         };
-        div()
-            .size_full()
+        background::behind(cx)
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
             .px(corner(viewport))
-            .bg(theme::background())
             .font_family(theme::FONT)
             .text_size(text_size)
             .line_height(relative(theme::LINE_HEIGHT))
-            .text_color(theme::text())
+            .text_color(theme::text(cx))
             .child(heading)
             .children(singer.map(|singer| {
                 line(singer.get(cx), text_size * 1.5)
                     .debug_selector(|| "next singer".to_owned())
                     .line_clamp(1)
-                    .text_color(theme::accent())
+                    .text_color(theme::accent(cx))
             }))
             .children(opening.or(title).map(|title| {
                 line(title, viewport.height * 0.1).debug_selector(|| "next title".to_owned())
@@ -176,7 +175,7 @@ impl Render for Break {
                 line(artist, text_size * 1.5)
                     .debug_selector(|| "next artist".to_owned())
                     .line_clamp(1)
-                    .text_color(theme::muted())
+                    .text_color(theme::muted(cx))
             }))
             .child(
                 div()
@@ -189,8 +188,8 @@ impl Render for Break {
                 div()
                     .flex()
                     .gap(text_size)
-                    .child(hint(words::ENTER_KEY, words::START_NOW.get(cx)))
-                    .child(hint(wait_key, wait.get(cx))),
+                    .child(hint(words::ENTER_KEY, words::START_NOW.get(cx), cx))
+                    .child(hint(wait_key, wait.get(cx), cx)),
             )
     }
 }

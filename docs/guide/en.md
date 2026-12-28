@@ -125,6 +125,19 @@ The app remembers the key, the speed and the guide melody of each song.
 
 ![The countdown and the greeting](../images/released/new-year.png)
 
+### Make it look like your party
+
+From 0.2 on, press Cmd + , and go down to these two rows:
+
+- **Theme:** press Left or Right for Night, Sea, Forest or Rose.
+- **Background picture:** press Enter and choose a photo. It shows behind the lyrics, the break and the clock. Qaraoke
+  makes it darker, so that the words can always be read, and keeps its own copy. Cmd + Backspace takes it away.
+
+![Lyrics on a white picture and on a busy one](../images/background.png)
+
+The picture can be a JPEG, PNG or WebP file with up to 25 megapixels. Photos from an iPhone are often HEIC: export them as
+JPEG first.
+
 ### Lyrics on the television, songs on the laptop
 
 From 0.2 on, the lyrics can fill the television while you look for songs on the laptop. Let the television be a

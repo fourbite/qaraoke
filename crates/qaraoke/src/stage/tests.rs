@@ -256,7 +256,7 @@ fn a_letter_and_its_marks_fill_together() {
 fn sung_letters_have_no_pale_rim() {
     let mut screen = Screen::new(WINDOWS[0], vec![line(0, "ที่นี่")]);
     let picture = screen.picture_at(secs(9));
-    assert!(picture.has(theme::accent()));
+    assert!(picture.has(theme::Theme::Night.colors().accent));
     assert!(
         picture
             .pixels
@@ -270,8 +270,11 @@ fn the_line_is_in_the_middle_and_the_next_below_it() {
     for window in WINDOWS {
         let mut screen = Screen::new(window, vec![line(1, "ร้องเพลงกัน"), line(90, "คืนนี้")]);
         let picture = screen.picture_at(secs(50));
-        assert!(picture.has(theme::accent()) && picture.has(theme::muted()));
-        assert!(!picture.has(theme::text()));
+        assert!(
+            picture.has(theme::Theme::Night.colors().accent)
+                && picture.has(theme::Theme::Night.colors().muted)
+        );
+        assert!(!picture.has(theme::Theme::Night.colors().text));
         let shapes = picture.shapes();
         let of_next = shapes.iter().filter(|shape| shape.not_sung > 0).count();
         assert_eq!(of_next, shapes_in("คืนนี้"));

@@ -12,7 +12,7 @@ use jiff::ZonedDateTime;
 
 use qaraoke_library::Song;
 
-use crate::{host::Host, theme, words};
+use crate::{background, host::Host, theme, words};
 
 /// Between two pictures, a little more than a thirtieth of a second.
 const FRAME: Duration = Duration::from_millis(34);
@@ -146,7 +146,7 @@ impl Render for Idle {
             .child(
                 div()
                     .text_size(height * 0.05)
-                    .text_color(theme::muted())
+                    .text_color(theme::muted(cx))
                     .child(words::INVITATION.get(cx)),
             )
             .child(
@@ -166,17 +166,15 @@ impl Render for Idle {
                             .child(offer.get(cx))
                     })),
             );
-        div()
-            .size_full()
+        background::behind(cx)
             .flex()
             .flex_col()
             .p(height * 0.03)
             // The small time of the new year has its corner above.
             .pt(height * 0.12)
-            .bg(theme::background())
             .font_family(theme::FONT)
             .line_height(relative(theme::LINE_HEIGHT))
-            .text_color(theme::text())
+            .text_color(theme::text(cx))
             .child(space(y))
             .child(
                 div()

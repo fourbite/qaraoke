@@ -300,7 +300,7 @@ fn the_small_time_stays_in_its_corner() {
     for window in WINDOWS {
         let mut screen = Screen::sized(window, new_year_eve("23:55:00"));
         let picture = screen.picture();
-        assert!(has(&picture, theme::accent()));
+        assert!(has(&picture, theme::Theme::Night.colors().accent));
         let below = bgr(gpui::rgb(BELOW));
         let [left, right, top, bottom] = ends(&picture, |pixel| pixel != below).unwrap();
         assert!(
@@ -320,7 +320,7 @@ fn a_number_fills_the_screen() {
             let now = new_year_eve(&format!("23:59:{}", 60 - number));
             let picture = Screen::scaled(window, scale, now).picture();
             assert!(!has(&picture, gpui::rgb(BELOW)));
-            let color = bgr(theme::accent());
+            let color = bgr(theme::Theme::Night.colors().accent);
             let case = format!("{number} in {window:?} at {scale}");
             let text = ends(&picture, |pixel| pixel == color);
             let [left, right, top, bottom] = text.unwrap_or_else(|| panic!("no {case}"));
@@ -338,11 +338,11 @@ fn a_number_fills_the_screen() {
 struct Text(u32);
 
 impl Render for Text {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        full_screen()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        full_screen(cx)
             .text_size(window.viewport_size().height)
             .line_height(relative(1.))
-            .text_color(theme::accent())
+            .text_color(theme::Theme::Night.colors().accent)
             .child(self.0.to_string())
     }
 }
@@ -350,7 +350,7 @@ impl Render for Text {
 #[test]
 fn a_number_has_the_shape_of_the_same_text() {
     let area = |picture: BgraImage| {
-        let half = bgr(theme::accent())[1] / 2;
+        let half = bgr(theme::Theme::Night.colors().accent)[1] / 2;
         let inside = picture.pixels().iter().filter(|pixel| pixel[1] > half);
         inside.count() as f32
     };
@@ -385,7 +385,7 @@ fn the_greeting_fits_and_has_fireworks_around_it() {
         let window = (window, language);
         let picture = screen.picture();
         assert!(!has(&picture, gpui::rgb(BELOW)));
-        let color = bgr(theme::text());
+        let color = bgr(theme::Theme::Night.colors().text);
         let text = ends(&picture, |pixel| pixel == color);
         let [left, right, top, bottom] = text.unwrap();
         assert!(left > 0.05 && right < 0.95, "{window:?}: {text:?}");

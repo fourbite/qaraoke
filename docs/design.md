@@ -12,17 +12,21 @@ laughing. Big words, few things on screen, no menus while singing.
 
 ## Look
 
-Dark only in 0.1. Colours are tokens in one file.
+Every theme is dark. Colours are tokens in one file, and a theme is nothing but a value for each of them.
 
-| Token | Value | Use |
-|---|---|---|
-| `background` | `#0B0B12` | Every screen |
-| `surface` | `#171722` | Lists, bars |
-| `text` | `#F5F3FF` | Lyrics not sung yet, titles |
-| `muted` | `#A3A0B8` | Artist, hints, next line |
-| `accent` | `#FFB224` | Sung lyrics, selection, countdown |
-| `danger` | `#FF6369` | Errors |
-| `fireworks` | `#FFB224`, `#FF6369`, `#5CC8FF`, `#B58CFF` | Fireworks, one for each in turn |
+| Token | Night | Sea | Forest | Rose | Use |
+|---|---|---|---|---|---|
+| `background` | `#0B0B12` | `#061420` | `#0A140D` | `#180A12` | Every screen |
+| `surface` | `#171722` | `#0E2333` | `#15241A` | `#28141F` | Lists, bars |
+| `text` | `#F5F3FF` | `#EEF8FF` | `#F3FBEF` | `#FFF2F6` | Lyrics not sung yet, titles |
+| `muted` | `#A3A0B8` | `#93ADBF` | `#9DB3A0` | `#BFA0AE` | Artist, hints, next line |
+| `accent` | `#FFB224` | `#2FD0C8` | `#A4D63A` | `#FF8FB4` | Sung lyrics, selection, countdown |
+| `danger` | `#FF6369` | `#FF7A73` | `#FF7B6B` | `#FFA24A` | Errors |
+| `fireworks` | `#FFB224`, `#FF6369`, `#5CC8FF`, `#B58CFF` | `#2FD0C8`, `#FF7A73`, `#FFC857`, `#7AA2FF` | `#A4D63A`, `#FF7B6B`, `#FFC24B`, `#5FD6C0` | `#FF8FB4`, `#FFA24A`, `#C79BFF`, `#6FCBFF` | Fireworks, one for each in turn |
+
+Night is the one at the start. In Thai they are `กลางคืน`, `ทะเล`, `ป่า` and `กุหลาบ`.
+
+![A song in the four themes](images/themes.png)
 
 - **Type:** Noto Sans Thai for all text, bundled, so that every computer looks the same. Line
   height of at least 1.5, because Thai stacks marks above and below.
@@ -30,7 +34,10 @@ Dark only in 0.1. Colours are tokens in one file.
   height. A line that is still too long breaks at a space, never inside a word. When one stretch
   without a space is too wide by itself, that line alone gets smaller, so that no word is cut off.
 - **Contrast:** text at least 4.5 to 1. The sung and not-sung colours also differ in brightness, so
-  the difference does not rest on hue alone.
+  the difference does not rest on hue alone. Tests work both out for every theme.
+- **Your own picture** can be behind the stage, the break and the idle screen, where few and large words are. It fills
+  the window and is dimmed until every text of every theme has its contrast on every pixel, also on a white one. A dark
+  picture stays as it is.
 - **Motion** is short and calm. With "reduce motion" on, screens change without sliding and the
   fireworks become a still picture.
 - **Sizes:** works from 960 x 600 to a 4K television. Lay out by the space available.
@@ -223,8 +230,8 @@ flashes are dangerous to some people.
 
 ### Settings
 
-One page: folders, sound (device, volume, lyric timing, SoundFont), the display of the lyrics, countdown, what was sung,
-language, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
+One page: folders, sound (device, volume, lyric timing, SoundFont), the display of the lyrics, theme, background
+picture, countdown, what was sung, language, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
 
 Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
 by 5%, the lyric timing by 0.05 seconds, the display of the lyrics between `จอเดียวกัน` or
@@ -238,6 +245,14 @@ folders, `เพิ่มโฟลเดอร์` or `Add a folder` asks for on
 removed files in all of them. That row says how many songs it has seen so far, and then what it found.
 
 ![The question before a folder is taken out, and a folder that is away](images/settings-folders.png)
+
+Left and right on `ธีม` or `Theme` go through the four themes, and round again. Enter on `ภาพพื้นหลัง` or
+`Background picture` asks for a picture, and Cmd + Backspace takes it away. Both show at once in every window. The app
+keeps a copy, so the original may go away. A picture that is damaged or too big changes nothing, and the page says so.
+
+![The rows of the theme and the picture, after a file that is no picture](images/settings-background.png)
+
+![A white picture and a busy one behind the lyrics](images/background.png)
 
 The last rows are about the app: its version, the system, and the licenses. Enter on the version or the system copies both
 in one line, for a report. Enter on the licenses opens the folder that has them, in the file manager of the system.
@@ -298,6 +313,7 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Cmd + Right | Next song, or the first of the queue when nobody sings | Next song |
 | Cmd + Up, Down | In the queue: move the song | |
 | Cmd + Backspace | In the queue: remove the song | |
+| Cmd + Backspace on the background picture in the settings | Take the picture away | |
 | Cmd + N | In the queue: say who sings the song. Enter takes the name, Esc leaves it | |
 | Cmd + Backspace on a name | Delete the name, after one question | |
 | Cmd + Shift + N | Singers take turns, or not, once however long it is held down | |
@@ -364,6 +380,9 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Wrong encoding | `อ่านเนื้อเพลงแบบนี้ไม่ได้ ใช้แบบเดิมต่อ` | `The lyrics cannot be read this way. They stay as they were` |
 | Chosen speaker away | `ลำโพงที่เลือกไว้ ยังไม่ได้เชื่อมต่อ` | `The speaker you chose is not connected` |
 | Bad SoundFont | `เปิดไฟล์เสียงเครื่องดนตรีนี้ไม่ได้ ใช้ไฟล์เดิมต่อ` | `This instrument file does not open. The one from before stays` |
+| Not a picture | `เปิดภาพนี้ไม่ได้ ใช้พื้นหลังเดิมต่อ ลองไฟล์ JPEG, PNG หรือ WebP` | `This picture does not open. The background stays as it was. Try a JPEG, PNG or WebP file` |
+| A picture that is too big | `ภาพนี้ใหญ่เกินไป ใช้พื้นหลังเดิมต่อ ลองภาพที่ไม่เกิน 25 ล้านพิกเซล` | `This picture is too big. The background stays as it was. Try one with up to 25 megapixels` |
+| A picture that cannot be saved | `บันทึกพื้นหลังไม่ได้ ใช้แบบเดิมต่อ ลองดูว่าดิสก์ยังมีที่ว่าง` | `Cannot save the background. It stays as it was. See if the disk still has room` |
 | Test of the lyric timing | `กด Left/Right จนไฟกะพริบพร้อมเสียงกลอง` | `Press Left/Right until the light blinks with the drum` |
 | Only one display, in the settings | `จอเดียวกัน เพราะต่ออยู่จอเดียว` | `The same display, there is no other` |
 | Next song, on the picker | `เริ่มใน 8 วินาที` | `Starts in 8 seconds` |

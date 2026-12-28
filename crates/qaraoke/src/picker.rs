@@ -478,8 +478,8 @@ impl Render for Picker {
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme::background())
-            .text_color(theme::text())
+            .bg(theme::background(cx))
+            .text_color(theme::text(cx))
             .font_family(theme::FONT)
             .text_size(text_size)
             .line_height(relative(theme::LINE_HEIGHT))
@@ -489,7 +489,7 @@ impl Render for Picker {
                     .debug_selector(|| "search".to_owned())
                     .p(text_size)
                     .pr(countdown::corner(viewport))
-                    .bg(theme::surface())
+                    .bg(theme::surface(cx))
                     .text_size(text_size * 1.5)
                     .child(self.search.clone()),
             )
@@ -527,9 +527,9 @@ impl Picker {
                 SongList::LongAgo => ("list long ago", words::SUNG_LONG_AGO),
             };
             let color = if list == self.shown {
-                theme::text()
+                theme::text(cx)
             } else {
-                theme::muted()
+                theme::muted(cx)
             };
             let name = div().text_color(color).child(name.get(cx));
             clickable(id, name, cx, move |this, cx| this.open_list(list, cx))
@@ -541,7 +541,10 @@ impl Picker {
     /// The star of a row, or the room for it.
     fn star(&self, path: &Path, look: Look, text_size: Pixels, cx: &App) -> gpui::Div {
         let is_favourite = self.host.read(cx).is_favourite(path);
-        star(text_size, is_favourite.then(|| look.color(theme::accent())))
+        star(
+            text_size,
+            is_favourite.then(|| look.color(theme::accent(cx), cx)),
+        )
     }
 
     fn render_songs(&self, text_size: Pixels, cx: &Context<Self>) -> AnyElement {
@@ -562,9 +565,9 @@ impl Picker {
             self.has_keys && self.list == List::Songs,
         );
         let title = if song.is_available {
-            theme::text()
+            theme::text(cx)
         } else {
-            theme::muted()
+            theme::muted(cx)
         };
         let click = |this: &mut Self, place, cx: &mut Context<Self>| {
             this.end_naming(cx);
@@ -577,12 +580,12 @@ impl Picker {
             let line = self.host.read(cx).lyric_line(&song.path, text);
             let line = line.unwrap_or_default().to_owned();
             return line_row(place, look, text_size, cx, click, Self::sing_selected)
-                .child(wide(line, look.color(theme::muted())));
+                .child(wide(line, look.color(theme::muted(cx), cx)));
         }
         let artist = song.artist.clone().unwrap_or_default();
         row(place, look, text_size, cx, click, Self::sing_selected)
-            .child(wide(song.title.clone(), look.color(title)))
-            .child(narrow(artist, 0.35, look.color(theme::muted())))
+            .child(wide(song.title.clone(), look.color(title, cx)))
+            .child(narrow(artist, 0.35, look.color(theme::muted(cx), cx)))
             .child(self.star(&song.path, look, text_size, cx))
     }
 
@@ -600,11 +603,11 @@ impl Picker {
             };
             let Skipped { path, reason } = &this.skipped[place];
             row(place, look, text_size, cx, click, |_, _| {})
-                .child(wide(path.clone(), look.color(theme::text())))
+                .child(wide(path.clone(), look.color(theme::text(cx), cx)))
                 .child(narrow(
                     reason.get(cx).to_owned(),
                     0.5,
-                    look.color(theme::muted()),
+                    look.color(theme::muted(cx), cx),
                 ))
         };
         self.in_skipped
@@ -623,7 +626,7 @@ impl Picker {
         let queue = match length {
             0 => div()
                 .px(text_size)
-                .text_color(theme::muted())
+                .text_color(theme::muted(cx))
                 .child(words::EMPTY_QUEUE.get(cx))
                 .into_any_element(),
             _ => {
@@ -639,7 +642,7 @@ impl Picker {
             .flex_col()
             .py(text_size / 2.)
             .border_l_1()
-            .border_color(theme::surface())
+            .border_color(theme::surface(cx))
             .child(
                 div()
                     .flex_none()
@@ -647,11 +650,11 @@ impl Picker {
                     .py(text_size / 4.)
                     .flex()
                     .gap(text_size)
-                    .text_color(theme::muted())
+                    .text_color(theme::muted(cx))
                     .child(words::QUEUE.get(cx))
                     .when(self.host.read(cx).takes_turns(), |head| {
                         let turns = div().debug_selector(|| "turns".to_owned());
-                        let turns = turns.truncate().text_color(theme::accent());
+                        let turns = turns.truncate().text_color(theme::accent(cx));
                         head.child(turns.child(words::TAKE_TURNS.get(cx)))
                     }),
             )
@@ -674,8 +677,8 @@ impl Picker {
         let look = Look::new(has_keys && place == self.in_queue.place(), has_keys);
         // A song that is away or not in the library any more is less bright, as in the songs.
         let title = match host.song(path) {
-            Some(song) if song.is_available => theme::text(),
-            _ => theme::muted(),
+            Some(song) if song.is_available => theme::text(cx),
+            _ => theme::muted(cx),
         };
         let click = move |this: &mut Self, _, cx: &mut Context<Self>| {
             this.end_naming(cx);
@@ -685,14 +688,14 @@ impl Picker {
             this.move_selection(0, cx);
         };
         row(row_place, look, text_size, cx, click, Self::sing_selected)
-            .child(number(place, look))
+            .child(number(place, look, cx))
             .children(singer.map(|singer| {
                 let singer = div().flex_none().truncate().child(singer);
                 singer
                     .max_w(relative(0.4))
-                    .text_color(look.color(theme::accent()))
+                    .text_color(look.color(theme::accent(cx), cx))
             }))
-            .child(wide(host.title(path), look.color(title)))
+            .child(wide(host.title(path), look.color(title, cx)))
             .child(self.star(path, look, text_size, cx))
     }
 
@@ -704,15 +707,15 @@ impl Picker {
                 let key = hint_in(
                     words::ENTER_KEY,
                     words::TRY_DEMO.get(cx),
-                    theme::background(),
+                    theme::background(cx),
                 );
                 let demo = clickable("sing demo", key, cx, Picker::sing_demo);
                 // It looks like a selected song, because Enter sings it.
                 list.child(
                     demo.px(text_size)
                         .py(text_size / 4.)
-                        .bg(theme::accent())
-                        .text_color(theme::background()),
+                        .bg(theme::accent(cx))
+                        .text_color(theme::background(cx)),
                 )
             })
             .when(text == Some(words::NO_SONGS), |list| {
@@ -720,7 +723,7 @@ impl Picker {
             })
             // The song may be in the library and not in this list.
             .when(self.has_text(cx) && self.shown != SongList::All, |list| {
-                let key = hint(words::ALL_KEY, words::ALL.get(cx));
+                let key = hint(words::ALL_KEY, words::ALL.get(cx), cx);
                 let all = |this: &mut Picker, cx: &mut Context<Picker>| {
                     this.open_list(SongList::All, cx);
                 };
@@ -799,9 +802,9 @@ impl Picker {
         Some(
             div()
                 .flex_none()
-                .bg(theme::surface())
+                .bg(theme::surface(cx))
                 .debug_selector(|| "song on".to_owned())
-                .child(div().h(px(4.)).w(relative(part)).bg(theme::accent()))
+                .child(div().h(px(4.)).w(relative(part)).bg(theme::accent(cx)))
                 .child(
                     div()
                         .flex()
@@ -809,7 +812,7 @@ impl Picker {
                         .px(text_size)
                         .py(text_size / 4.)
                         .child(div().flex_1().min_w_0().truncate().child(title))
-                        .child(div().flex_none().text_color(theme::muted()).child(text)),
+                        .child(div().flex_none().text_color(theme::muted(cx)).child(text)),
                 ),
         )
     }
@@ -826,19 +829,19 @@ impl Picker {
                     .children(
                         self.hints(cx)
                             .into_iter()
-                            .map(|(key, does)| hint(key, does.get(cx))),
+                            .map(|(key, does)| hint(key, does.get(cx), cx)),
                     )
                     .when(self.is_quiet(cx) && !self.results.is_empty(), |foot| {
                         // Without songs, the empty list says how to add some.
-                        foot.child(hint(words::FAVOURITE_KEY, words::FAVOURITES.get(cx)))
+                        foot.child(hint(words::FAVOURITE_KEY, words::FAVOURITES.get(cx), cx))
                             .child(add_folder_hint(cx))
-                            .child(hint(words::SETTINGS_KEY, words::SETTINGS.get(cx)))
+                            .child(hint(words::SETTINGS_KEY, words::SETTINGS.get(cx), cx))
                     })
                     .when(self.offers_lists(cx), |foot| {
-                        foot.child(hint(words::LIST_KEYS, words::LISTS.get(cx)))
+                        foot.child(hint(words::LIST_KEYS, words::LISTS.get(cx), cx))
                     })
                     .when(self.offers_skipped(cx), |foot| {
-                        let key = hint(words::SKIPPED_KEY, words::SKIPPED.get(cx));
+                        let key = hint(words::SKIPPED_KEY, words::SKIPPED.get(cx), cx);
                         foot.child(clickable("show skipped", key, cx, Picker::toggle_skipped))
                     })
                     .children(self.busy_text(cx).map(|text| {
@@ -846,7 +849,7 @@ impl Picker {
                             .ml_auto()
                             .max_w_full()
                             .truncate()
-                            .text_color(theme::muted())
+                            .text_color(theme::muted(cx))
                             .child(text)
                     })),
             )
@@ -939,9 +942,9 @@ impl Picker {
     fn render_notice(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         let (text, is_trouble) = self.said(cx)?;
         let color = if is_trouble {
-            theme::danger()
+            theme::danger(cx)
         } else {
-            theme::text()
+            theme::text(cx)
         };
         Some(div().text_color(color).child(text))
     }
@@ -970,10 +973,10 @@ impl Picker {
 type Row = gpui::Stateful<gpui::Div>;
 
 /// The number in front of a song of the queue.
-fn number(place: usize, look: Look) -> gpui::Div {
+fn number(place: usize, look: Look, cx: &App) -> gpui::Div {
     div()
         .flex_none()
-        .text_color(look.color(theme::muted()))
+        .text_color(look.color(theme::muted(cx), cx))
         .child((place + 1).to_string())
 }
 
@@ -990,7 +993,7 @@ fn empty_list(text_size: Pixels) -> gpui::Div {
 }
 
 fn add_folder_hint(cx: &Context<Picker>) -> Row {
-    let key = hint(words::ADD_FOLDER_KEY, words::ADD_FOLDER.get(cx));
+    let key = hint(words::ADD_FOLDER_KEY, words::ADD_FOLDER.get(cx), cx);
     clickable("add folder", key, cx, Picker::ask_for_folder)
 }
 

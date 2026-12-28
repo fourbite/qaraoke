@@ -226,6 +226,27 @@ draws. So a change shows at once, and nothing that plays knows about it.
 language of the system. When the library opens, a choice in its settings takes over. The menus of macOS do not draw
 themselves again, so they are made anew after a change.
 
+## Theme and background
+
+`theme.rs` has the colours of every theme. The one that is on is a global, for the same reasons as the language, and a
+choice in the settings of the library takes over when that opens.
+
+`Background` looks after the picture behind the stage, the break and the idle screen. `background::behind` gives those
+three an empty screen with it, in both windows.
+
+- **The app has a copy**, `background.png` in the application data folder, and that file is the choice. There is no
+  setting that could say something else. The copy is at most 2560 pixels long, so it takes at most 26 MB of memory, and
+  as much on the graphics card for each window. It has nothing of what a phone writes into a photo, such as the place.
+- **A picture is untrusted input**, like a song. Its size is checked before it is decoded, only three kinds are read, and
+  a panic is caught.
+- **It is dimmed once**, for the darkest text of all themes, so that another theme does not need the original. All of it is
+  dimmed evenly until 95% fits, and what is brighter than that is dimmed by itself. So a few lamps do not turn a photo of
+  a night black. Then no pixel is too bright for any text, and the graphics card cannot make one by mixing two.
+- **One thing after the other.** Reading the copy at the start, choosing and taking away wait in one line, in the
+  background. So the last choice wins, however long a large photo takes.
+
+`cargo run --release -p qaraoke --example stage -- --picture` prints the frame times with one.
+
 ## Library
 
 `Library` holds the songs, the folders, the queue and all settings in memory, so the interface never
