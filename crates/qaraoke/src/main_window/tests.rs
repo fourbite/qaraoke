@@ -141,7 +141,7 @@ struct Room {
     /// How many speakers were let go.
     closed: usize,
     logged: Vec<Event>,
-    updates: Option<Arc<dyn Updates>>,
+    updates: Result<Arc<dyn Updates>, NoUpdates>,
     /// How the last run ended, until the app starts.
     unfinished: Option<Unfinished>,
     /// What the files of the log give.
@@ -166,7 +166,7 @@ impl Default for Room {
             opened: 0,
             closed: 0,
             logged: Vec::new(),
-            updates: None,
+            updates: Err(NoUpdates::Built),
             unfinished: None,
             report: Report::default(),
             is_log_free: true,

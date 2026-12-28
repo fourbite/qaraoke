@@ -24,6 +24,7 @@ use qaraoke::{
     main_window::{self, MainWindow, Start},
     speakers::SystemSpeakers,
     system::System,
+    updates::NoUpdates,
 };
 
 use crate::{
@@ -147,7 +148,7 @@ pub fn run(data_folder: PathBuf, sound_font: PathBuf) {
         logs: None,
         unfinished: None,
         speakers: Arc::new(SystemSpeakers),
-        updates: None,
+        updates: Err(NoUpdates::Built),
         system: System {
             log: Rc::new(move |event| {
                 if event == Event::SpeakerOpened && !hears.replace(true) {

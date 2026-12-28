@@ -305,6 +305,17 @@ keeps a copy, so the original may go away. A picture that is damaged or too big 
 where: `เปิด ถามแค่ GitHub ว่ามีรุ่นไหนบ้าง` or `On. Asks only GitHub for the list of versions`, and off
 `ปิด ไม่ใช้เน็ตเลย` or `Off. Nothing goes over the network`. Nothing else is said about an update until it is there.
 
+An app that cannot update itself says so there instead, and Enter does nothing on that row:
+
+| The app | Thai | English |
+|---|---|---|
+| Is on the disk image, or in another place where nothing can replace it | `อัปเดตเองไม่ได้ ย้ายแอปไปที่ Applications ก่อน` | `Not here. Move the app to Applications first` |
+| Would not be replaced in Applications either, or is on Windows | `อัปเดตเองไม่ได้ ดูรุ่นใหม่ที่ GitHub` | `It cannot. Look for new versions on GitHub` |
+| Is a second Qaraoke | `ตั้งค่าใน Qaraoke ที่เปิดไว้ก่อน` | `Set in the Qaraoke that was opened first` |
+| Was built by somebody | `อัปเดตเองไม่ได้ เพราะแอปนี้สร้างเอง` | `It cannot. Somebody built this app` |
+
+![The row for updates of an app on the disk image, in Thai and in English](images/settings-no-updates.png)
+
 ![The row for updates](images/settings-updates.png)
 
 The last rows are about the app: its version, the system, the report of a problem, its log, and the licenses. Enter on

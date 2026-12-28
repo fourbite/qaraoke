@@ -442,7 +442,11 @@ impl SettingsPage {
     }
 
     fn toggle_updates(&mut self, cx: &mut Context<Self>) {
-        let is_on = !self.about.updater.read(cx).is_on();
+        // What the row says is no switch then.
+        let Ok(was_on) = self.about.updater.read(cx).is_on() else {
+            return;
+        };
+        let is_on = !was_on;
         self.about
             .updater
             .update(cx, |updater, cx| updater.set_on(is_on, cx));
@@ -523,12 +527,7 @@ impl SettingsPage {
             ),
             Choice::Countdown | Choice::Guess => self.describe_switch(choice, cx),
             Choice::Updates => {
-                let is_on = self.about.updater.read(cx).is_on();
-                let text = if is_on {
-                    words::UPDATES_ON
-                } else {
-                    words::UPDATES_OFF
-                };
+                let text = words::updates(self.about.updater.read(cx).is_on());
                 line(words::UPDATES, text.get(cx).to_owned(), "")
             }
             Choice::TryCountdown => Line::new("", words::TRY.get(cx), words::TRY_KEY),

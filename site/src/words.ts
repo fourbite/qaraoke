@@ -1,3 +1,5 @@
+import type { Release } from "@/release"
+
 export type Language = "th" | "en"
 
 export const otherLanguage = { th: "en", en: "th" } as const
@@ -44,6 +46,8 @@ type Words = {
     systems: Text
     /** The answer about systems from the release on that has a setup for Windows. */
     systemsWithWindows: string
+    /** From 0.2 on, the app looks for newer versions. */
+    networkWithUpdates: string
     sends: Text
   }
   links: {
@@ -137,6 +141,8 @@ export const words: Record<Language, Words> = {
         text: "ยังไม่ได้ Windows มาในรุ่น 0.2 และ Linux มาในรุ่น 1.0",
       },
       systemsWithWindows: "Windows 11 ใช้ได้แล้ว ส่วน Linux มาในรุ่น 1.0",
+      networkWithUpdates:
+        "ตอนร้องไม่ต้องใช้ ใช้เน็ตตอนดาวน์โหลด และตอนที่แอปถาม GitHub ว่ามีรุ่นใหม่ไหม ซึ่งปิดได้ในหน้าตั้งค่า",
       sends: {
         title: "แอปส่งข้อมูลอะไรออกไปบ้าง",
         text: "ไม่ส่งอะไรเลย ถ้ามีปัญหา คุณเป็นคนเลือกเองว่าจะส่งรายงานไหม หน้าเว็บนี้ก็ไม่มีคุกกี้และไม่ติดตามใคร",
@@ -240,6 +246,8 @@ export const words: Record<Language, Words> = {
         text: "Not yet. Windows comes with 0.2, and Linux with 1.0",
       },
       systemsWithWindows: "It is there for Windows 11. Linux comes with 1.0",
+      networkWithUpdates:
+        "Singing needs none. You need it for the download, and the app asks GitHub for newer versions. You can turn that off in the settings",
       sends: {
         title: "What does it send?",
         text: "Nothing. When something is wrong, you decide whether to send a report. This page has no cookies and follows nobody either",
@@ -267,4 +275,21 @@ export const words: Record<Language, Words> = {
     sharePicture:
       "A yellow microphone, the name Qaraoke and the words Karaoke at home",
   },
+}
+
+/** The questions with the answers that are right for the release that is out. The setup for Windows came with 0.2. */
+export function questionsFor(
+  language: Language,
+  release: Release | null
+): Array<Text> {
+  const text = words[language].questions
+  const { songs, cost, network, systems, sends } = text
+  if (!release?.windows) return [songs, cost, network, systems, sends]
+  return [
+    songs,
+    cost,
+    { ...network, text: text.networkWithUpdates },
+    { ...systems, text: text.systemsWithWindows },
+    sends,
+  ]
 }

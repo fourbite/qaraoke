@@ -16,7 +16,7 @@ use qaraoke::{
     main_window::{self, MainWindow, Start},
     speakers::SystemSpeakers,
     system::System,
-    updates::{Found, Installed, Source, Updates},
+    updates::{Found, Installed, NoUpdates, Source, Updates},
 };
 
 const USAGE: &str = "usage: qaraoke [--sound-font FILE] [--updates FOLDER]";
@@ -35,7 +35,10 @@ fn main() -> Result<(), &'static str> {
     if app.as_ref().is_some_and(Found::wait_for_updater) {
         return start_again();
     }
-    let updates = app.and_then(|app| Installed::new(app, options.updates.clone()));
+    // untested: only the whole app gets here, and `packaging/try-update.sh` runs that
+    let updates = app
+        .ok_or(NoUpdates::Built)
+        .and_then(|app| Installed::new(app, options.updates.clone()));
     let mut start = start(options, updates.map(|updates| Arc::new(updates) as _))?;
     if let Some(folder) = log_folder() {
         start.unfinished = log::start(&folder);
@@ -56,7 +59,10 @@ fn start_again() -> Result<(), &'static str> {
     app.spawn().map(|_| ()).map_err(|_| FAILED)
 }
 
-fn start(options: Options, updates: Option<Arc<dyn Updates>>) -> Result<Start, &'static str> {
+fn start(
+    options: Options,
+    updates: Result<Arc<dyn Updates>, NoUpdates>,
+) -> Result<Start, &'static str> {
     Ok(Start {
         sound_font: options.sound_font,
         bundled_sound_font: env::current_exe()
@@ -313,7 +319,12 @@ mod tests {
         let folder = data_folder().unwrap();
         assert!(folder.is_absolute());
         assert!(folder.ends_with("Qaraoke"));
-        assert_eq!(start(Options::default(), None).unwrap().data_folder, folder);
+        assert_eq!(
+            start(Options::default(), Err(NoUpdates::Built))
+                .unwrap()
+                .data_folder,
+            folder
+        );
     }
 
     #[test]

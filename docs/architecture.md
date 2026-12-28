@@ -446,6 +446,7 @@ rebuilt from the folders, and what the user chose for a song waits until it come
 `Updater` decides when: once the library is open and the setting allows it, every 24 hours after that, and at the end of
 the app. `Installed` is the app as Velopack installed it, and does the work, in the background. For an app that
 Velopack did not install, or that is in a place where it cannot be replaced, there is none, and nothing goes over the network.
+`NoUpdates` says why, and the settings show it. It names Applications only when an app there could be replaced.
 
 1. It reads `releases.<channel>.json` of the latest release at GitHub. The address and the head of the request say
    nothing about the computer or the version. Nothing else is asked, unless the list has a newer version.
