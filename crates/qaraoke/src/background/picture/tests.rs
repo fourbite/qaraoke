@@ -1,7 +1,4 @@
-use std::{
-    path::PathBuf,
-    sync::atomic::{AtomicU32, Ordering},
-};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use gpui::rgb;
 use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};

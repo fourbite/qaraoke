@@ -1,7 +1,12 @@
 //! Reads a picture and makes it small and dark enough to be behind text. A picture is as little to be trusted
 //! as a song.
 
-use std::{fs, io, path::Path, time::Duration};
+use std::{
+    fs::{self, File},
+    io::{self, BufReader},
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use gpui::{ImageFrame, RenderImage};
 use image::{
@@ -50,9 +55,10 @@ pub fn read(file: &Path) -> Result<RgbaImage, Refusal> {
     catch(Catcher::Background, read).unwrap_or(Err(Refusal::Broken))
 }
 
-fn decode(file: &Path) -> Result<DynamicImage, Refusal> {
-    let is_long = |file: &Path| fs::metadata(file).map(|about| about.len() > MOST_IN_FILE);
-    if is_long(file).map_err(|_| Refusal::Broken)? {
+/// The file, with nothing of it decoded yet, when it is of a kind that we read.
+fn open(file: &Path) -> Result<ImageReader<BufReader<File>>, Refusal> {
+    let about = fs::metadata(file).map_err(|_| Refusal::Broken)?;
+    if about.len() > MOST_IN_FILE {
         return Err(Refusal::TooLarge);
     }
     let reader = ImageReader::open(file).and_then(ImageReader::with_guessed_format);
@@ -62,10 +68,15 @@ fn decode(file: &Path) -> Result<DynamicImage, Refusal> {
         reader.format(),
         Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP)
     );
-    if !is_known {
-        return Err(Refusal::Broken);
+    if is_known {
+        Ok(reader)
+    } else {
+        Err(Refusal::Broken)
     }
-    let mut decoder = reader.into_decoder().map_err(refusal)?;
+}
+
+fn decode(file: &Path) -> Result<DynamicImage, Refusal> {
+    let mut decoder = open(file)?.into_decoder().map_err(refusal)?;
     let (width, height) = decoder.dimensions();
     let pixels = u64::from(width) * u64::from(height);
     if pixels > MOST_PIXELS || decoder.total_bytes() > MOST_IN_MEMORY {
@@ -153,7 +164,7 @@ pub fn remove(file: &Path) -> Result<(), Refusal> {
     Ok(())
 }
 
-fn unfinished(file: &Path) -> std::path::PathBuf {
+fn unfinished(file: &Path) -> PathBuf {
     file.with_extension("new")
 }
 

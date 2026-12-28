@@ -95,6 +95,8 @@ people who want to mix: other players already serve musicians well.
 | A-8 | The interface is in Thai and English. It follows the system until the user picks one, and a change shows at once. Titles, artists and lyrics are never translated |
 | A-9 | The lyrics can be on another display than the picker. The choice is remembered for each display. When it is disconnected, the lyrics come back into the first window and the song goes on |
 | A-10 | The settings show the version of the app and the system, copy both with one key, and open the licenses of what is in the app |
+| A-11 | Choose one of four themes. Every text has a contrast of at least 4.5 to 1 in each. A change shows at once |
+| A-12 | Put a picture of one's own behind the stage, the break and the idle screen: JPEG, PNG or WebP, up to 25 million pixels. The app keeps a copy, and dims it until every text has its contrast on every pixel. One that does not open leaves the background as it was, with a message |
 
 ### First run
 
@@ -131,7 +133,8 @@ These are targets until the first measurements. Measure a release build with a g
 ## 5. Privacy
 
 Nothing leaves the computer by itself. There are no usage statistics and no crash uploads. The queue,
-the settings, the log, the favourites, the history of songs and the names of singers stay on the computer, and
+the settings, the log, the favourites, the history of songs, the names of singers and the copy of a
+background picture stay on the computer, and
 the user can delete them. A name can be deleted by itself, and then it is gone from the queue and the history too.
 
 A person can choose to report a problem. They see the whole report first and send it themselves, from

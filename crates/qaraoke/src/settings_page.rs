@@ -435,17 +435,11 @@ impl SettingsPage {
                 let theme = words::theme(Theme::current(cx)).get(cx).to_owned();
                 line(words::THEME, theme, words::ARROW_KEYS)
             }
-            Choice::Background => {
-                let text = if self.background.read(cx).is_busy() {
-                    words::OPENING
-                } else if Background::has_picture(cx) {
-                    words::YOUR_PICTURE
-                } else {
-                    words::NO_FILE
-                };
-                let text = text.get(cx).to_owned();
-                line(words::BACKGROUND, text, words::CHOOSE_FILE.get(cx))
-            }
+            Choice::Background => line(
+                words::BACKGROUND,
+                self.background_text(cx).get(cx).to_owned(),
+                words::CHOOSE_FILE.get(cx),
+            ),
             Choice::Countdown => {
                 let is_on = self.countdown.read(cx).is_on();
                 line(
@@ -469,6 +463,16 @@ impl SettingsPage {
                 let language = words::language(Language::current(cx));
                 Line::new(words::LANGUAGE, language, words::ARROW_KEYS)
             }
+        }
+    }
+
+    fn background_text(&self, cx: &App) -> Text {
+        if self.background.read(cx).is_busy() {
+            words::OPENING
+        } else if Background::has_picture(cx) {
+            words::YOUR_PICTURE
+        } else {
+            words::NO_FILE
         }
     }
 
