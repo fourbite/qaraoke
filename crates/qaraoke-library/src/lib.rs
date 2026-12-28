@@ -8,6 +8,7 @@ mod index;
 mod keeper;
 mod library;
 mod lyrics;
+mod night;
 mod queue;
 mod scan;
 mod singers;
@@ -18,6 +19,7 @@ mod watch;
 
 pub use folder::Folder;
 pub use library::Library;
+pub use night::Night;
 pub use queue::{Queue, QueueEntry};
 pub use song::{News, ReadError, ScanProgress, Song, SongDetails, SongReader, SongSettings};
 pub use store::OpenError;
