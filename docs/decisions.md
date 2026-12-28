@@ -128,3 +128,17 @@ comes in by a pull request, which tries an update on both systems.
 - **A zip for macOS, no `.pkg`.** That would need a second certificate, and does not do more.
 - **No small updates yet.** Velopack can make packages with only what changed. They need the release before, and can
   be added at any time.
+
+## 12. One guide, one web page, no wiki
+
+2026-12-28. People who sing need two things: one address to give to a friend, and one page that says how to use
+the app. People who build it have the documents here already.
+
+- **The guide** is in `docs/guide`, in Thai and English. It changes in the same pull request as the app, and it is
+  the only copy: the web page shows these files, and so will the app.
+- **The web page** ([#86](https://github.com/fourbite/qaraoke/issues/86)) is made from this repository and published by
+  GitHub Pages, at an address of fourbite.dev. That is free for a public repository, and needs no server and no key in
+  the repository. The limit is 100 GB a month, and the app itself is downloaded from Releases, which does not count. To
+  stop it, unpublish it in the settings of the repository and take the address out of the DNS.
+- **No wiki.** It would be a second place to keep right, a change to it is not reviewed, and it does not belong to a
+  version.

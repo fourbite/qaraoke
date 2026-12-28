@@ -9,6 +9,7 @@ Look at the [known problems](docs/known-problems.md) first. [English is below](#
 
 | อยากทำอะไร | ไปที่ไหน |
 |---|---|
+| ดูวิธีใช้ | [คู่มือ](docs/guide/th.md) |
 | ถามวิธีใช้ หรือคุยกับคนอื่นที่ใช้ Qaraoke | [Discord](https://discord.gg/EfhAApyK5p) หรือ [Q&A](https://github.com/fourbite/qaraoke/discussions/categories/q-a) |
 | แจ้งว่าแอปมีปัญหา | [Issues](https://github.com/fourbite/qaraoke/issues/new/choose) หรือ [qaraoke@fourbite.dev](mailto:qaraoke@fourbite.dev) ถ้าไม่มีบัญชี GitHub |
 | แจ้งว่าไฟล์เพลงทำให้แอปปิดเอง | [แจ้งแบบส่วนตัว](SECURITY.md) อย่าโพสต์ในที่ที่ทุกคนอ่านได้ |
@@ -23,6 +24,7 @@ Thai and English are both fine. An answer can take a few days.
 
 | You want to | Go to |
 |---|---|
+| See how to use it | [Guide](docs/guide/en.md) |
 | Ask how something works, or meet others who use Qaraoke | [Discord](https://discord.gg/EfhAApyK5p) or [Q&A](https://github.com/fourbite/qaraoke/discussions/categories/q-a) |
 | Say that something is wrong with the app | [Issues](https://github.com/fourbite/qaraoke/issues/new/choose), or [qaraoke@fourbite.dev](mailto:qaraoke@fourbite.dev) without a GitHub account |
 | Say that a song file makes the app close | [Report it privately](SECURITY.md), not where everyone can read it |

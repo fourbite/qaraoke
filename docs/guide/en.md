@@ -1,0 +1,83 @@
+# How to use Qaraoke
+
+From the download to a whole evening of songs, in a few minutes of reading. Everything works from the keyboard.
+This is about version 0.1, which speaks only Thai, as the pictures show. English comes with 0.2.
+
+[อ่านภาษาไทย](th.md)
+
+## The first start
+
+You need a Mac with Apple silicon and macOS 12 or later. There is no account, and singing needs no network.
+
+1. Download the zip of the latest version from [Releases](https://github.com/fourbite/qaraoke/releases/latest).
+2. Open the zip and move Qaraoke to Applications.
+3. Open Qaraoke. The first time, macOS asks whether to open an app that you downloaded. Click Open.
+4. Press Enter to sing Auld Lang Syne, which comes with the app.
+
+![The first start](../images/first-run.png)
+
+When the party is over, press Cmd + Q. The queue is there again the next time.
+
+## Add your songs
+
+The app comes with no commercial songs. It plays files that you already have the right to use. Press Cmd + O and
+choose the folder with your songs. Folders inside it are read too, and a song can be sung as soon as it is found.
+
+| Kind | The files of one song |
+|---|---|
+| KAR | One `.kar` file |
+| NCN | A `.mid`, a `.lyr` and a `.cur` file with the same name, in one folder or in folders called `Song`, `Lyrics` and `Cursor`. Choose the folder that has these three inside |
+
+- A song is not there? Cmd + E shows the files that were skipped, and why.
+- After you put a new file in the folder, close the app and open it again.
+- Qaraoke never changes, moves or deletes a song file.
+
+## Find a song and queue the next
+
+Type a title, an artist or a song code. There is nothing to click first.
+
+![Looking for a song while somebody sings](../images/picker.png)
+
+| Key | What it does |
+|---|---|
+| Up, Down | Move in the list |
+| Enter | Add to the queue, or sing at once when nobody sings |
+| Cmd + Enter | Sing this one now |
+| Tab | Go to the queue, and back to the songs |
+| Cmd + Up, Down | Move a song in the queue |
+| Cmd + Backspace | Take a song out of the queue |
+| Esc | Clear the search. Press it again to go back to the lyrics |
+
+## Sing
+
+Three dots above the words go out one by one to count you in. Then the words change colour in time with the music.
+
+![The lyrics, just after the key was changed](../images/key.png)
+
+| Key | What it does |
+|---|---|
+| Up, Down | Key up, key down, by a semitone |
+| Shift + Left, Right | Slower, faster, by 5%. The key stays |
+| Tab | Guide melody on, off: the tune that plays along with the words |
+| Space | Pause, and go on |
+| Left, Right | Back, forward 5 seconds |
+| Cmd + Right | The next song |
+| Any letter, or Esc | Look for a song while this one goes on |
+| Cmd + Ctrl + F | Full screen |
+
+The app remembers the key, the speed and the guide melody of each song.
+
+## At a party
+
+- **Television:** connect it, let it show the same picture as the Mac, and press Cmd + Ctrl + F.
+- **Choose a speaker:** press Cmd + , and go down to the one you want, then press Enter. When a speaker goes away, the song waits, and goes on by itself when there is one.
+- **Wireless speakers:** when the words come before the sound, press Cmd + , and choose `จังหวะเนื้อเพลง` (lyric timing), then Enter. Press Left or Right until the light blinks with the drum. The app keeps this for each speaker.
+- **Between songs:** there is a break of 10 seconds. Enter starts the next song at once, and Space waits.
+- **New year:** on 31 December the time that is left shows in the corner from 23:55, and the last 10 seconds fill the screen. A song that is on waits, and goes on by itself. Cmd + T shows it at any time.
+
+![The countdown and the greeting](../images/new-year.png)
+
+## When something is wrong
+
+The [known problems](../known-problems.md#known-problems-in-01) have a way around what comes up often, such as
+garbled lyrics, or a melody that plays on with the guide melody off. Not there? See [where to ask](../../SUPPORT.md).

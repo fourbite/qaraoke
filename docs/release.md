@@ -19,7 +19,8 @@ From then on only fixes go in. A fix is merged into `main` first, and then copie
 
 1. No Urgent or High bug is open, see [Bugs](bugs.md).
 2. `version` in `Cargo.toml` of the branch is the new one. `main` gets the number of the next version.
-3. [Known problems](known-problems.md) in `main` is about the new version.
+3. [Known problems](known-problems.md) and the guide, in [Thai](guide/th.md) and [English](guide/en.md), are about
+   the new version in `main`.
 4. The CI run of the last commit of the branch passed on every system:
    `gh workflow run ci.yml --ref release/0.2`
 

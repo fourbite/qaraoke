@@ -28,6 +28,8 @@ change makes a document wrong, fix the document in the same pull request.
   what to do when a line cannot be tested. A pull request merges after mutation passed on its last commit, which
   the label `ready-to-merge` starts.
 - A fix comes with a test that fails without it. Time in tests comes from a fake clock.
+- A change that people notice when they sing also goes into both languages of `docs/guide`, with the version it
+  comes in, such as "from 0.2 on". So the guide is right for the version people have now, too.
 - A change you can see comes with a screenshot. A change you can hear comes with a rendered-audio
   test, or a note of what was listened to.
 - CI runs on GitHub-hosted runners only. This is a public repository: never add a self-hosted runner.
