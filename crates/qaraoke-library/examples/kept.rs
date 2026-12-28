@@ -43,6 +43,9 @@ fn main() -> ExitCode {
     for what in &missing {
         eprintln!("missing: {what}");
     }
+    for (path, reason) in library.skipped() {
+        eprintln!("skipped: {} ({reason})", path.display());
+    }
     ExitCode::from(u8::from(!missing.is_empty()))
 }
 
@@ -91,11 +94,12 @@ fn missing(library: &Library, songs: &Path) -> Vec<&'static str> {
     .collect()
 }
 
-/// One note and one word, so that the app takes it for a song.
+/// One note with its word, so that the app takes it for a song.
 fn kar() -> Vec<u8> {
     let mut track = Vec::new();
-    for text in [format!("@T{TITLE}").as_str(), "\\la"] {
-        track.extend([0, 0xFF, 1, text.len() as u8]);
+    // A text at the very start counts as a comment, so the word comes a quarter note later.
+    for (pause, text) in [(0, format!("@T{TITLE}").as_str()), (0x60, "\\la")] {
+        track.extend([pause, 0xFF, 1, text.len() as u8]);
         track.extend(text.as_bytes());
     }
     track.extend([0, 0x90, 60, 100, 0x60, 0x80, 60, 0]);
