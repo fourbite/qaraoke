@@ -200,6 +200,14 @@ speaker for 2 seconds.
 
 ![The stage without a speaker](images/speaker-lost.png)
 
+## Web page
+
+[qaraoke.fourbite.dev](https://qaraoke.fourbite.dev) has the colours and the type of the app, on parts of shadcn/ui. Its
+first screen has one button, which is the right one for the computer or the phone that looks. The words over it fill once,
+as on the stage, and stand still with "reduce motion" on. [`site`](../site/README.md) says how it is made.
+
+![The first screen of the web page, on a laptop and on a phone](images/web-page.png)
+
 ## Keys
 
 Keys do not use plain letters, so they work the same with a Thai or an English layout. On Windows,

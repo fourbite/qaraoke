@@ -5,6 +5,7 @@ const webkit = "AppleWebKit/605.1.15 (KHTML, like Gecko)"
 
 test.each([
   ["mac", "Macintosh; Intel Mac OS X 10_15_7", 0],
+  ["mac", "Macintosh; Intel Mac OS X 10_15_7", 1],
   // An iPad says that it is a Mac, but no Mac has a touch screen.
   ["phone", "Macintosh; Intel Mac OS X 10_15_7", 5],
   ["phone", "iPhone; CPU iPhone OS 26_1 like Mac OS X", 5],

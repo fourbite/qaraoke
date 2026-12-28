@@ -22,6 +22,7 @@ function draw(language: Language, latest: Release | null) {
       button: part?.querySelector("a, button")?.text,
       href: part?.querySelector("a")?.getAttribute("href"),
       text: part?.text,
+      version: part?.querySelector("[data-slot=badge]")?.text,
     }
   }
 }
@@ -44,6 +45,7 @@ describe("before the first release", () => {
   })
 
   test("what it needs is there already", () => {
+    expect(draw("th", null)("mac").version).toBeUndefined()
     expect(draw("th", null)("mac").text).toContain("ชิป Apple, macOS 12 ขึ้นไป")
     expect(draw("en", null)("mac").text).toContain(
       "Apple silicon, macOS 12 or later"
@@ -58,7 +60,7 @@ describe("with a release", () => {
       button: "Download for Mac",
       href: release.mac.url,
     })
-    expect(mac.text).toContain("0.1.0")
+    expect(mac.version).toBe("0.1.0")
     expect(mac.text).toContain("48 MB")
     expect(mac.text).toContain("Apple silicon, macOS 12 or later")
   })
