@@ -6,6 +6,7 @@ use std::{
     env, fs, io,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
 use gpui::{
@@ -20,6 +21,10 @@ use crate::{
     words::{self, Text},
 };
 use card::Card;
+
+/// How long the app waits for a picture when it ends. The updater waits up to a minute for the app, so this has
+/// to be much shorter.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 pub struct Summary {
     host: Entity<Host>,
@@ -63,9 +68,22 @@ impl Summary {
                     let drawing = host.read_with(cx, |host, cx| {
                         Some(Card::new(host, cx)?.draw(cx.svg_renderer()))
                     });
+                    let (done, is_done) = async_channel::bounded::<()>(1);
                     let saved = cx.background_spawn(async move {
+                        // Dropped at the end, also by a panic.
+                        let _done = done;
                         let png = drawing.ok().flatten().and_then(|drawing| drawing.png());
                         png.is_some_and(|png| write(&as_png(file), &png).is_ok())
+                    });
+                    // The app gives a future 200 ms when it ends, which can be too short to draw this, so it is
+                    // held up here. The page and the window may be gone by then.
+                    let _wait = cx.update(|cx| {
+                        cx.on_app_quit(move |cx| {
+                            let _ = cx
+                                .foreground_executor()
+                                .block_with_timeout(PATIENCE, is_done.recv());
+                            async {}
+                        })
                     });
                     Some(saved.await)
                 }
