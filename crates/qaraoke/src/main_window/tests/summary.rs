@@ -1,6 +1,6 @@
 //! The page about the night: what it says, when it is there, and the picture of it.
 
-use gpui::{DevicePixels, TestBackgroundExecutorExt};
+use gpui::DevicePixels;
 use qaraoke_library::SongList;
 
 use super::{
@@ -448,23 +448,7 @@ fn a_picture_is_saved_before_the_app_ends() {
         // The place arrives, and the drawing is still to do.
         assert!(party.cx.tick());
         assert!(!file.exists());
-        // Otherwise the test gives up waiting after a random number of steps.
-        party.cx.executor().set_block_on_ticks(1000..=1000);
-
-        let Party {
-            mut cx,
-            window,
-            folder,
-            ..
-        } = party;
-        if closes_window {
-            cx.update(|window, _| window.remove_window());
-        }
-        TestAppContext::update(&cx, |cx| {
-            drop(window);
-            cx.shutdown();
-        });
-        // Nothing runs after this in the real app.
+        let folder = end_app(party, closes_window);
         let saved = image::open(&file).expect("the picture is whole");
         assert_eq!((saved.width(), saved.height()), (1920, 1080));
         assert!(!folder.0.join("night.png.qaraoke").exists());
