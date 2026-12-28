@@ -123,12 +123,12 @@ impl Output {
 
     /// After a speaker was away, Windows can refuse its default one from then on, with an error about
     /// threads. The device that it stands for opens even then.
+    // untested: only a real speaker can be refused. `packaging/windows/try-setup.ps1` takes one away
     fn open_default(
         host: &Host,
         device: &Device,
         sound_font: &SoundFont,
     ) -> Result<(Self, Controls), OutputError> {
-        // untested: only a real speaker can be refused. `packaging/windows/try-setup.ps1` takes one away
         Self::open_device(device, sound_font).or_else(|error| {
             let itself = device.id().ok().and_then(|id| host.device_by_id(&id));
             Self::open_device(&itself.ok_or(error)?, sound_font)
