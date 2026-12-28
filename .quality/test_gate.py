@@ -386,8 +386,9 @@ arguments = sys.argv[1:]
 def after(name):
     return pathlib.Path(arguments[arguments.index(name) + 1])
 if arguments[0] == "llvm-cov":
-    after("--output-path").write_text(play["lcov"])
-    print(play["tests"])
+    of_app = "app_" if "qaraoke" in arguments else ""
+    after("--output-path").write_text(play.get(of_app + "lcov", ""))
+    print(play.get(of_app + "tests", ""))
     sys.exit(play.get("status", 0))
 left_out = [argument.split("=", 1)[1] for argument in arguments if argument.startswith("--exclude-re=")]
 def runs(one):
@@ -653,6 +654,42 @@ class WholeRun(unittest.TestCase):
         status, printed = self.judge()
         self.assertEqual(status, 1)
         self.assertIn("5 lines have no test and no reason, and 0 had neither before", printed)
+
+    def test_the_tests_of_the_app_do_not_count_for_another_crate(self):
+        self.play["lcov"] = self.lcov(0)
+        self.play["app_lcov"] = self.lcov(1)
+        status, printed = self.judge()
+        self.assertEqual(status, 1)
+        self.assertIn(f"- No test runs {KAR}:6", printed)
+
+    def test_the_app_is_judged_by_its_own_tests(self):
+        app = "crates/qaraoke/src/theme.rs"
+        (self.root / app).parent.mkdir(parents=True)
+        (self.root / app).write_text(OLD)
+        self.play["app_tests"] = BASELINE_LOG.replace("qaraoke_song", "qaraoke").replace("render", "log")
+        for hits, expected in [(1, 0), (0, 1)]:
+            self.git("add", "-N", app)
+            self.play["app_lcov"] = f"SF:{self.root / app}\nDA:1,1\nDA:2,{hits}\nend_of_record\n"
+            status, printed = self.judge(with_mutation=False)
+            self.assertEqual(status, expected, printed)
+            self.assertEqual(f"- No test runs {app}:2" in printed, hits == 0)
+
+    def test_a_crate_that_the_old_numbers_do_not_know_is_not_compared(self):
+        app = "crates/qaraoke/src/theme.rs"
+        (self.root / app).parent.mkdir(parents=True)
+        (self.root / app).write_text(OLD)
+        with mock.patch.object(gate, "PACKAGES", ["qaraoke-song"]):
+            self.record([self.control(), self.mutant("CaughtMutant", KILLED_LOG)])
+        self.commit()
+        self.play["app_lcov"] = f"SF:{self.root / app}\nDA:1,0\nDA:2,0\nend_of_record\n"
+        status, printed = self.judge()
+        self.assertEqual(status, 0, printed)
+        self.assertIn("2 without a test and without a reason", printed)
+        # The crates it does know are still compared.
+        self.play["lcov"] = self.without_tests(6)
+        status, printed = self.judge()
+        self.assertEqual(status, 1)
+        self.assertIn("1 lines have no test and no reason, and 0 had neither before", printed)
 
     def excuse_at_the_base(self):
         """The base has a line that no test runs, with its reason, and its numbers are recorded."""
