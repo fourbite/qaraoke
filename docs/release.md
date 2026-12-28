@@ -1,15 +1,15 @@
 # Release
 
-Each version has its own branch, so that work on the next one goes on in `main`. A tag makes a draft with an
-app that is not signed. A maintainer replaces that app with a signed one and publishes the draft. Nothing is
-published by itself.
+Each version has its own branch, so that work on the next one goes on in `main`. A tag makes a draft with
+the packages of macOS and Windows, which are not signed. A maintainer replaces the ones of macOS with signed ones
+and publishes the draft. Nothing is published by itself.
 
 ## The branch
 
 Make it when everything planned for the version is in `main`:
 
 ```sh
-git push origin origin/main:refs/heads/release/0.1
+git push origin origin/main:refs/heads/release/0.2
 ```
 
 From then on only fixes go in. A fix is merged into `main` first, and then copied with
@@ -21,49 +21,84 @@ From then on only fixes go in. A fix is merged into `main` first, and then copie
 2. `version` in `Cargo.toml` of the branch is the new one. `main` gets the number of the next version.
 3. [Known problems](known-problems.md) in `main` is about the new version.
 4. The CI run of the last commit of the branch passed on every system:
-   `gh workflow run ci.yml --ref release/0.1`
+   `gh workflow run ci.yml --ref release/0.2`
 
 ## Tag
 
 ```sh
-git tag v0.1.0 origin/release/0.1
-git push origin v0.1.0
+git tag v0.2.0 origin/release/0.2
+git push origin v0.2.0
 ```
 
-This builds the app and makes a draft release with `Qaraoke-0.1.0-macos-arm64-unsigned.zip`, its SHA-256, and
-notes that say how to open an app without a signature.
+This makes the packages of both systems, tries an update with them, and makes a draft release. Its notes say how
+to open an app without a signature, and have the SHA-256 of each file:
+
+| File | What it is |
+|---|---|
+| `Qaraoke-0.2.0-macos-arm64-unsigned.zip` | The app for macOS |
+| `Qaraoke-0.2.0-windows-x64-setup.exe` | The setup for Windows |
+| `dev.fourbite.qaraoke-0.2.0-<channel>-full.nupkg` | The same app, for an update |
+| `releases.<channel>.json` | The list in which the app looks for a new version |
+| `Qaraoke-0.2.0-<system>.sha256` | The SHA-256 of the files of one system |
+
+The channel is `win`, `osx` for a signed app, or `osx-unsigned`. An app only updates itself inside its own channel,
+so a signed app never becomes an unsigned one.
 
 ## Sign
 
-On a Mac with Apple silicon, with the certificate in its keychain and the tools from
+The notary key goes into the keychain once. Keep its file outside of the repository:
+
+```sh
+xcrun notarytool store-credentials qaraoke --key ~/keys/notary.p8 --key-id ID --issuer ISSUER
+```
+
+Then, on a Mac with Apple silicon, with the certificate in its keychain and the tools from
 [Build it](../README.md#build-it):
 
 ```sh
-git clone --branch v0.1.0 https://github.com/fourbite/qaraoke /tmp/qaraoke
+git clone --branch v0.2.0 https://github.com/fourbite/qaraoke /tmp/qaraoke
 cd /tmp/qaraoke
-DEVELOPER_ID="Developer ID Application: NAME (TEAM)" packaging/macos/build.sh
-NOTARY_KEY_FILE=~/keys/notary.p8 NOTARY_KEY_ID=ID NOTARY_ISSUER=ISSUER packaging/macos/notarize.sh
+export DEVELOPER_ID="Developer ID Application: NAME (TEAM)" NOTARY_PROFILE=qaraoke
+packaging/macos/build.sh
+packaging/try-update.sh
 ```
 
 The app keeps the name of the folder it was built in, so do not build it in your home folder.
 
-Keep the notary key outside of the repository. The last lines have to say `accepted` and
-`source=Notarized Developer ID`. Then look at the app itself:
+`build.sh` signs the app, waits for Apple to accept it, and leaves the files in `target/packaging/release`. It ends
+with an error when Apple or `spctl` refuses. When only that went wrong, `packaging/macos/pack.sh
+target/packaging/Qaraoke.app target/packaging/release` does it again without building.
+
+`try-update.sh` makes two made-up versions, which Apple checks too, and updates one to the other in a folder of its
+own. It has to say `accepted` and `source=Notarized Developer ID` for each version, and end with
+`the update works`.
+
+Then look at the app itself:
 
 1. Put the zip on a Mac or a user account that never had Qaraoke, and turn the network off.
 2. Open the app with a double click. macOS asks once whether to open a downloaded app, and nothing else.
 3. Add a folder and sing a song. Listen to it.
 
+There is no certificate for Windows yet, so its setup stays as the tag made it.
+
 ## Publish
 
+First take every file of the unsigned app out of the draft, then add all the signed ones:
+
 ```sh
-cd target/packaging
-gh release upload v0.1.0 Qaraoke-0.1.0-macos-arm64.zip Qaraoke-0.1.0-macos-arm64.zip.sha256
-gh release delete-asset v0.1.0 Qaraoke-0.1.0-macos-arm64-unsigned.zip
-gh release delete-asset v0.1.0 Qaraoke-0.1.0-macos-arm64-unsigned.zip.sha256
+for file in $(gh release view v0.2.0 --json assets --jq '.assets[].name | select(contains("unsigned"))'); do
+  gh release delete-asset v0.2.0 "$file" --yes
+done
+gh release upload v0.2.0 target/packaging/release/*
 ```
 
-Write the notes of the draft again: what is new, a link to the [known problems](known-problems.md), and the new
-SHA-256. Take out the part about opening an app without a signature. Then publish it.
+Write the notes of the draft again: what is new, a link to the [known problems](known-problems.md), and the
+SHA-256 of the files that are in the draft now. Take out the part about opening an app without a signature. Then
+publish it.
 
 Without the certificate, the app from the draft works too, and its notes stay as they are.
+
+## Try the packages without a release
+
+`packaging/macos/build.sh`, or `packaging/windows/build.sh` in the Git Bash of Windows, makes the packages, and
+`packaging/try-update.sh` tries them. A pull request that changes how they are made does the same on GitHub.
