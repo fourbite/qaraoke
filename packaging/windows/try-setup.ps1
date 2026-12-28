@@ -43,9 +43,10 @@ function Get-UninstallEntry {
     Get-ItemProperty | Where-Object DisplayName -EQ Qaraoke
 }
 
-# A new user of Windows is asked about privacy first, on top of everything.
-function Close-Welcome {
-  Get-Process WWAHost -ErrorAction Ignore | Stop-Process -Force
+# A new user of Windows is asked about privacy, and on this computer about Linux, on top of everything and at any
+# moment.
+function Close-Questions {
+  Get-Process WWAHost, wsl -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore
 }
 
 function Install-Speaker {
@@ -76,10 +77,18 @@ function Start-App {
   Start-Sleep 2
 }
 
-# Keys go to the window in front, so this is always ours. Names are the ones of System.ConsoleKey.
+# Keys go to the window in front, so this is always ours. A person clicks on it again when something else came up.
+function Confirm-Front {
+  if ([Desktop]::IsInFront($app.MainWindowHandle)) { return }
+  Close-Questions
+  Start-Sleep -Milliseconds 500
+  if (-not [Desktop]::BringToFront($app.MainWindowHandle)) { throw 'another window stays in front' }
+}
+
+# Names are the ones of System.ConsoleKey.
 function Send-Key([string[]]$Keys, [switch]$Ctrl, [switch]$Shift) {
   foreach ($key in $Keys) {
-    if (-not [Desktop]::IsInFront($app.MainWindowHandle)) { throw "another window has the key $key" }
+    Confirm-Front
     [Desktop]::Press([ConsoleKey]$key, $Ctrl, $Shift)
     Start-Sleep -Milliseconds 60
   }
@@ -95,6 +104,7 @@ function Confirm-Running {
 # Whether it is the right screen is for a person to see.
 function Save-Picture($Name) {
   Confirm-Running
+  Confirm-Front
   $picture = [Desktop]::Picture($app.MainWindowHandle)
   $picture.Save("$Pictures/$Name.png")
   # Most of every screen of the app is dark, and each picture here is of something else than the one before.
@@ -253,7 +263,7 @@ function Test-Sound {
   Save-Picture song-goes-on
 }
 
-Close-Welcome
+Close-Questions
 Install-Speaker
 Install-App
 try {
