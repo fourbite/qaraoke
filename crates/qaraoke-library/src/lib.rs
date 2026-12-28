@@ -10,6 +10,7 @@ mod queue;
 mod scan;
 mod song;
 mod store;
+mod watch;
 
 pub use library::Library;
 pub use queue::{Queue, QueueEntry};

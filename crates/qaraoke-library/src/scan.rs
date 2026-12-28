@@ -3,7 +3,8 @@
 use std::{
     collections::{HashMap, HashSet},
     fmt::Write,
-    fs, io,
+    fs::{self, DirEntry},
+    io,
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -27,8 +28,19 @@ const PANIC: &str = "panic";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
     Folder(PathBuf),
+    /// A folder in which a look saw a change. Nobody asked for this scan, so it says nothing.
+    Changes(PathBuf),
     /// One song that must be read again.
     Song(PathBuf),
+}
+
+impl Target {
+    pub fn folder(&self) -> Option<&Path> {
+        match self {
+            Self::Folder(folder) | Self::Changes(folder) => Some(folder),
+            Self::Song(_) => None,
+        }
+    }
 }
 
 pub(crate) struct Task {
@@ -39,7 +51,17 @@ pub(crate) struct Task {
     pub known: HashMap<PathBuf, Known>,
     /// The encodings that the user chose.
     pub encodings: HashMap<PathBuf, String>,
+    /// Files that may still be written to. Their songs are left as they are.
+    pub unsettled: HashSet<PathBuf>,
     pub stop: Arc<AtomicBool>,
+}
+
+impl Task {
+    /// Whether one of the files of a song may still be written to.
+    fn is_unsettled(&self, path: &Path, files: &[PathBuf]) -> bool {
+        let mut files = files.iter().map(PathBuf::as_path).chain([path]);
+        files.any(|file| self.unsettled.contains(file))
+    }
 }
 
 pub(crate) struct Known {
@@ -58,6 +80,8 @@ pub(crate) enum Finding {
         is_song: bool,
         was_available: bool,
     },
+    /// Not looked at, because it may still be written to.
+    Unsettled,
     /// Out of reach for now.
     Unavailable(PathBuf),
     /// No longer there.
@@ -78,7 +102,7 @@ pub(crate) fn scan(task: &Task, reader: &dyn SongReader, tell: &mut dyn FnMut(Fi
                 tell(finding);
             }
         }
-        Target::Folder(folder) => scan_folder(folder, task, reader, tell),
+        Target::Folder(folder) | Target::Changes(folder) => scan_folder(folder, task, reader, tell),
     }
     tell(Finding::Done);
 }
@@ -89,11 +113,11 @@ fn scan_folder(folder: &Path, task: &Task, reader: &dyn SongReader, tell: &mut d
     let mut unlisted = Vec::new();
     let mut folders = vec![folder.to_owned()];
     while let Some(folder) = folders.pop() {
-        let Ok(entries) = list(&folder) else {
+        let Ok(entries) = list(&folder, |_| ()) else {
             unlisted.push(folder);
             continue;
         };
-        for (path, is_folder) in entries {
+        for (path, is_folder, ()) in entries {
             if task.stop.load(Ordering::Relaxed) {
                 return;
             }
@@ -118,22 +142,29 @@ fn scan_folder(folder: &Path, task: &Task, reader: &dyn SongReader, tell: &mut d
     unavailable
         .into_iter()
         .for_each(|path| tell(Finding::Unavailable(path)));
-    tell(Finding::Gone(gone));
+    // The interface draws the list again for whatever it is told.
+    if !gone.is_empty() {
+        tell(Finding::Gone(gone));
+    }
 }
 
-/// The files and folders in a folder, by name. One that cannot be listed to its end is an error, so
+/// The files and folders in a folder, by name, each with whether it is a folder and what more is asked
+/// about it. One that cannot be listed to its end is an error, so
 /// that a drive that goes away does not look like a folder with fewer songs.
-fn list(folder: &Path) -> io::Result<Vec<(PathBuf, bool)>> {
+pub(crate) fn list<T>(
+    folder: &Path,
+    more: impl Fn(&DirEntry) -> T,
+) -> io::Result<Vec<(PathBuf, bool, T)>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         // macOS keeps details of a file in a second one with this start, on drives of other systems.
         if !entry.file_name().to_string_lossy().starts_with("._") {
             // A link to a folder counts as a file, so a link back up does not go round.
-            entries.push((entry.path(), entry.file_type()?.is_dir()));
+            entries.push((entry.path(), entry.file_type()?.is_dir(), more(&entry)));
         }
     }
-    entries.sort();
+    entries.sort_by(|(one, ..), (other, ..)| one.cmp(other));
     Ok(entries)
 }
 
@@ -154,6 +185,9 @@ fn check(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<Finding> {
         let is_lost = task.known.contains_key(path) && !is_reachable(path);
         return is_lost.then(|| Finding::Unavailable(path.to_owned()));
     };
+    if task.is_unsettled(path, files.as_deref().unwrap_or_default()) {
+        return Some(Finding::Unsettled);
+    }
     if path.to_str().is_none() {
         let reason = UNREADABLE_NAME.to_owned();
         let path = PathBuf::from(path.to_string_lossy().into_owned());
@@ -265,6 +299,7 @@ mod tests {
             others: Vec::new(),
             known: HashMap::new(),
             encodings: HashMap::new(),
+            unsettled: HashSet::new(),
             stop: Arc::default(),
         };
         let mut findings = Vec::new();
@@ -311,6 +346,7 @@ mod tests {
             others: Vec::new(),
             known: HashMap::from([(song.clone(), known)]),
             encodings: HashMap::new(),
+            unsettled: HashSet::new(),
             stop: Arc::default(),
         };
         let reader = LooseDrive {

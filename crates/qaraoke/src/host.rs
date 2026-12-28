@@ -24,6 +24,9 @@ use crate::{
 /// putting them in order for each would leave no time for the keys.
 const NEWS_PAUSE: Duration = Duration::from_millis(100);
 
+/// The time between two looks for songs that came or went. A song is there after two of them.
+const LOOK_PAUSE: Duration = Duration::from_secs(3);
+
 pub struct Host {
     /// `None` while it opens.
     library: Option<Result<Library, OpenError>>,
@@ -38,6 +41,7 @@ pub struct Host {
     /// Reads the words of a song in the encoding that was chosen last.
     reading_words: Option<Task<()>>,
     _library_news: Task<()>,
+    _looks: Task<()>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -96,6 +100,7 @@ impl Host {
             tried: Vec::new(),
             reading_words: None,
             _library_news: Self::open_library(data_folder, cx),
+            _looks: Self::keep_looking(cx),
             _subscriptions: subscriptions,
         }
     }
@@ -118,6 +123,34 @@ impl Host {
                 cx.background_executor().timer(NEWS_PAUSE).await;
             }
         })
+    }
+
+    /// The library has no timer of its own, so that tests can use the clock of the app.
+    fn keep_looking(cx: &Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(LOOK_PAUSE).await;
+                let now = cx.background_executor().now();
+                let looked = this.update(cx, |this, _| {
+                    this.library().inspect(|library| library.look(now, false));
+                });
+                if looked.is_err() {
+                    return;
+                }
+            }
+        })
+    }
+
+    /// Looks for new songs now, also on a slow drive that is not looked at so often.
+    pub fn look_everywhere(&self, cx: &Context<Self>) {
+        if let Some(library) = self.library() {
+            library.look(cx.background_executor().now(), true);
+        }
+    }
+
+    #[cfg(test)]
+    pub fn wait_for_looks(&self) {
+        self.library().unwrap().wait_for_looks();
     }
 
     fn library_opened(&mut self, library: Result<Library, OpenError>, cx: &mut Context<Self>) {

@@ -23,10 +23,12 @@ pub enum Action {
     Play,
     Unplug,
     PlugIn,
+    /// Copies many songs into the folder, or takes them away again.
+    ChangeSongs,
 }
 
 /// Kinds of action, with the two that end another one.
-pub const KINDS: usize = 10;
+pub const KINDS: usize = 11;
 
 impl Action {
     /// What it is without its numbers.
@@ -36,7 +38,7 @@ impl Action {
 }
 
 /// Every kind of action once, with what ends it.
-fn every_kind(rng: &mut Rng) -> [(Action, Option<Action>); 8] {
+fn every_kind(rng: &mut Rng) -> [(Action, Option<Action>); 9] {
     [
         (Action::Key(rng.i8(-12..=12)), None),
         (Action::Speed(rng.u8(50..=150)), None),
@@ -46,6 +48,7 @@ fn every_kind(rng: &mut Rng) -> [(Action, Option<Action>); 8] {
         (Action::Skip, None),
         (Action::Pause, Some(Action::Play)),
         (Action::Unplug, Some(Action::PlugIn)),
+        (Action::ChangeSongs, None),
     ]
 }
 

@@ -2,6 +2,7 @@
 
 use std::{
     cell::RefCell,
+    fs, io,
     path::PathBuf,
     rc::Rc,
     sync::Arc,
@@ -19,6 +20,7 @@ use qaraoke_library::{News, SongSettings};
 use crate::{
     report::Report,
     schedule::{Action, schedule},
+    songs::write_songs,
     speakers::Removable,
 };
 
@@ -35,12 +37,18 @@ const OPENING: Duration = Duration::from_secs(4);
 /// How long the first speaker may take.
 const START: Duration = Duration::from_secs(60);
 
+/// How long it may take until songs that were copied are found.
+pub const FINDING: Duration = Duration::from_secs(10);
+
 /// Songs that wait in the queue.
 const WAITING: usize = 3;
 
 pub struct Setup {
     pub data_folder: PathBuf,
     pub sound_font: PathBuf,
+    /// The folder for the songs that come and go during the run, inside one of the library.
+    pub new_folder: PathBuf,
+    pub new_songs: usize,
     /// In percent.
     pub volume: u8,
     pub seed: u64,
@@ -58,6 +66,12 @@ pub struct Party {
     pub host: Entity<Host>,
     pub player: Entity<Player>,
     songs: Vec<PathBuf>,
+    has_new_songs: bool,
+    /// Copies songs or takes them away.
+    changing: Option<Task<()>>,
+    /// How many songs the library should have soon, and since when, on the clock of the computer: the
+    /// library works in real time, also in a test.
+    pub awaited: Option<(usize, Instant)>,
     rng: Rng,
     start: Instant,
     has_begun: bool,
@@ -97,6 +111,9 @@ impl Party {
             host,
             player,
             songs: Vec::new(),
+            has_new_songs: false,
+            changing: None,
+            awaited: None,
             start: now,
             has_begun: false,
             is_over: false,
@@ -218,6 +235,9 @@ impl Party {
     }
 
     fn can(&self, action: Action, cx: &Context<Self>) -> bool {
+        if action == Action::ChangeSongs {
+            return self.changing.is_none() && self.awaited.is_none();
+        }
         let ends_something = matches!(action, Action::Play | Action::PlugIn);
         ends_something || self.player.read(cx).song().is_some()
     }
@@ -243,11 +263,58 @@ impl Party {
             }
             Action::Unplug => self.take_away(true),
             Action::PlugIn => self.give_back(cx),
+            Action::ChangeSongs => self.change_songs(cx),
             Action::Key(_) | Action::Speed(_) | Action::ToggleGuide => {
                 self.host.update(cx, |host, cx| {
                     host.change_song(|settings| tune(settings, action), cx)
                 });
             }
+        }
+    }
+
+    /// While the songs play on.
+    fn change_songs(&mut self, cx: &mut Context<Self>) {
+        self.has_new_songs = !self.has_new_songs;
+        let (folder, count) = (self.setup.new_folder.clone(), self.setup.new_songs);
+        let is_coming = self.has_new_songs;
+        let changed = cx.background_spawn(async move {
+            if is_coming {
+                write_songs(&folder, count)
+            } else {
+                fs::remove_dir_all(&folder)
+            }
+        });
+        self.changing = Some(cx.spawn(async move |this, cx| {
+            let changed = changed.await;
+            let _ = this.update(cx, |this, cx| this.songs_changed(changed, cx));
+        }));
+    }
+
+    fn songs_changed(&mut self, changed: io::Result<()>, cx: &Context<Self>) {
+        self.changing = None;
+        if let Err(error) = changed {
+            return self.error(&format!("the songs cannot be copied: {error}"), cx);
+        }
+        let new = if self.has_new_songs {
+            self.setup.new_songs
+        } else {
+            0
+        };
+        self.awaited = Some((self.songs.len() + new, Instant::now()));
+    }
+
+    fn look_for_new_songs(&mut self, cx: &Context<Self>) {
+        let Some((count, since)) = self.awaited else {
+            return;
+        };
+        let found = self.host.read(cx).search("").len();
+        if found == count {
+            self.awaited = None;
+            let time = since.elapsed();
+            self.note(&format!("{count} songs are there after {time:.1?}"), cx);
+        } else if since.elapsed() > FINDING {
+            self.awaited = None;
+            self.error(&format!("{found} songs are there and not {count}"), cx);
         }
     }
 
@@ -275,6 +342,7 @@ impl Party {
             return;
         }
         self.look_at_song(cx);
+        self.look_for_new_songs(cx);
         let mut report = self.report.borrow_mut();
         report.count(time, self.setup.speakers.dropouts());
         let panics = (self.setup.panics)();
@@ -287,7 +355,8 @@ impl Party {
         if time >= pause * report.memory.len() as u32 {
             report.measure(time, (self.setup.memory)());
         }
-        self.is_over = time >= self.setup.length;
+        // The folder is removed at the end, and nobody may still write to it.
+        self.is_over = time >= self.setup.length && self.changing.is_none();
     }
 
     fn look_at_song(&mut self, cx: &mut Context<Self>) {

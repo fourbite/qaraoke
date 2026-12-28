@@ -191,6 +191,11 @@ impl TestLibrary {
         }
     }
 
+    /// Whether the interface was told that something is new since the last call.
+    pub fn take_signals(&mut self) -> bool {
+        self.changed.try_iter().count() > 0
+    }
+
     pub fn wait_for_news(&mut self) -> News {
         while self.news.is_empty() {
             self.changed.recv_timeout(PATIENCE).expect("nothing new");

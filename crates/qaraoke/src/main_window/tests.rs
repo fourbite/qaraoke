@@ -10,6 +10,7 @@ mod menu;
 mod new_year;
 mod pauses;
 mod speaker;
+mod watch;
 
 use std::{
     fs,

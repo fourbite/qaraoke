@@ -8,12 +8,14 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, Sender, TryRecvError},
     },
+    time::Instant,
 };
 
 use crate::{
     scan::{Finding, Known, Target, Task},
     song::{News, ScanProgress},
     store::{Change, Content, Scanned, Store},
+    watch::{Looked, Watches},
 };
 
 /// What the storage thread is asked to do. It is done in this order, but what a scan found waits until
@@ -23,13 +25,25 @@ pub(crate) enum Job {
     RemoveFolder(PathBuf),
     /// Looks for changes in every folder.
     Scan,
+    Watch(WatchJob),
     /// Reads one song again.
     Read(PathBuf),
     Save(Change),
     Found(Finding),
     /// Answers when every change by the user before it is saved.
-    Flush(Sender<()>),
+    Flush(#[expect(dead_code, reason = "dropping it is the answer")] Sender<()>),
     Close,
+}
+
+pub(crate) enum WatchJob {
+    /// Looks whether a folder needs a scan. One that rests is left out, unless this ends its rest.
+    Look {
+        now: Instant,
+        ends_rest: bool,
+    },
+    Looked(Looked),
+    /// Answers when no look and no scan goes on.
+    Wait(Sender<()>),
 }
 
 /// What changed for the interface.
@@ -50,6 +64,9 @@ pub(crate) struct Keeper {
     updates: Sender<Update>,
     notify: Box<dyn Fn() + Send>,
     scans: Scans,
+    watches: Watches,
+    /// Who waits until no look and no scan goes on.
+    waiting: Vec<Sender<()>>,
     /// The last change could not be saved.
     is_broken: bool,
 }
@@ -69,6 +86,7 @@ impl Keeper {
         folders: Vec<PathBuf>,
         tasks: Sender<Task>,
         updates: Sender<Update>,
+        watches: Watches,
         notify: impl Fn() + Send + 'static,
     ) -> Self {
         Self {
@@ -78,6 +96,8 @@ impl Keeper {
             updates,
             notify: Box::new(notify),
             scans: Scans::default(),
+            watches,
+            waiting: Vec::new(),
             is_broken: false,
         }
     }
@@ -86,6 +106,7 @@ impl Keeper {
         let mut found = VecDeque::new();
         while let Some(job) = next_job(&jobs, &mut found) {
             self.handle(job);
+            self.answer_waiting();
         }
         self.stop_scan();
     }
@@ -98,12 +119,31 @@ impl Keeper {
                 let folders = self.folders.clone().into_iter();
                 folders.for_each(|folder| self.request(Target::Folder(folder)));
             }
+            Job::Watch(job) => self.watch(job),
             Job::Read(path) => self.request(Target::Song(path)),
             Job::Save(change) => self.save(&[change]),
             Job::Found(finding) => self.take(finding),
-            Job::Close => {}
-            // Nobody waits any more when this fails.
-            Job::Flush(done) => drop(done.send(())),
+            // Whoever waits hears that the job is dropped.
+            Job::Flush(_) | Job::Close => {}
+        }
+    }
+
+    fn watch(&mut self, job: WatchJob) {
+        match job {
+            WatchJob::Look { now, ends_rest } => self.watches.look(&self.folders, now, ends_rest),
+            WatchJob::Looked(looked) => {
+                if let Some(folder) = self.watches.take(looked) {
+                    self.request(Target::Changes(folder));
+                }
+            }
+            WatchJob::Wait(done) => self.waiting.push(done),
+        }
+    }
+
+    fn answer_waiting(&mut self) {
+        if self.scans.running.is_none() && !self.watches.is_looking() {
+            // Dropping one answers it too.
+            self.waiting.clear();
         }
     }
 
@@ -119,9 +159,10 @@ impl Keeper {
     /// The songs go too, unless they are also inside another folder.
     fn remove_folder(&mut self, folder: &Path) {
         self.folders.retain(|other| other != folder);
-        let target = Target::Folder(folder.to_owned());
-        self.scans.waiting.retain(|waiting| *waiting != target);
-        if self.scans.running.as_ref().is_some_and(|r| r.0 == target) {
+        self.watches.forget(folder);
+        let is_in_it = |target: &Target| target.folder() == Some(folder);
+        self.scans.waiting.retain(|waiting| !is_in_it(waiting));
+        if self.scans.running.as_ref().is_some_and(|r| is_in_it(&r.0)) {
             self.stop_scan();
         }
         let scanned = self.scanned().into_iter().map(|scanned| scanned.path);
@@ -176,7 +217,7 @@ impl Keeper {
         let encodings = self.or_report(encodings);
         let scanned = self.scanned();
         let is_inside = |path: &PathBuf| match &target {
-            Target::Folder(folder) => self.owner(path) == Some(folder),
+            Target::Folder(folder) | Target::Changes(folder) => self.owner(path) == Some(folder),
             Target::Song(song) => path == song,
         };
         let known = scanned
@@ -191,7 +232,11 @@ impl Keeper {
                 (scanned.path, known)
             })
             .collect();
+        // A song that is read again by itself is one that somebody waits for.
+        let folder = target.folder();
+        let unsettled = folder.map(|folder| self.watches.unsettled(folder));
         Task {
+            unsettled: unsettled.unwrap_or_default(),
             known,
             encodings,
             others: self.folders.clone(),
@@ -234,6 +279,7 @@ impl Keeper {
                 }
                 self.count(is_song, false);
             }
+            Finding::Unsettled => {}
             Finding::Unavailable(path) => self.set_available(path, false),
             Finding::Gone(paths) => {
                 self.save(&[Change::Gone(paths.clone())]);
@@ -257,7 +303,7 @@ impl Keeper {
         self.tell(Update::Available(path, is_available));
     }
 
-    /// Counts one file of a folder. A song that is read again by itself is no progress.
+    /// Counts one file of a folder that somebody asked to scan.
     fn count(&mut self, is_song: bool, is_new_song: bool) {
         let is_folder = matches!(self.scans.running, Some((Target::Folder(_), _)));
         if let Some(progress) = self.scans.progress.as_mut().filter(|_| is_folder) {
@@ -361,7 +407,14 @@ mod tests {
         let (store, ..) = Store::open(&folder).unwrap();
         let (tasks, _tasks) = mpsc::channel();
         let (sender, updates) = mpsc::channel();
-        let mut keeper = Keeper::new(store, Vec::new(), tasks, sender, || {});
+        let mut keeper = Keeper::new(
+            store,
+            Vec::new(),
+            tasks,
+            sender,
+            Watches::new(|_| {}),
+            || {},
+        );
         let set = || Job::Save(Change::Setting("volume".to_owned(), "80".to_owned()));
 
         for _ in 0..2 {

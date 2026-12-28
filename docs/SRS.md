@@ -48,7 +48,7 @@ people who want to mix: other players already serve musicians well.
 | L-2 | The user adds one or more folders. Scanning runs in the background and shows progress; songs found so far can be sung at once |
 | L-3 | A file that cannot be read is skipped and listed with a reason a person can understand. It never stops the scan |
 | L-4 | Search by title, artist and song code, in Thai and English, ignoring case. Results follow each key press |
-| L-5 | A "scan again" action picks up new, changed and removed files, and reads only what changed |
+| L-5 | New, changed and removed files are picked up without being asked: a song that is put into a folder can be found within 10 seconds, and one that is taken away is gone. One that is written again in its place is seen within about a minute. A file that is still being copied is read when it has stopped changing for 2 seconds. Only what changed is read |
 | L-6 | Text encoding is detected (UTF-8, otherwise Windows-874). The user can override it for one song, and the choice is kept |
 | L-7 | Qaraoke never changes, moves or deletes a song file |
 
