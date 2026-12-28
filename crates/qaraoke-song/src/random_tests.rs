@@ -1,12 +1,15 @@
 //! Reads broken files made at random. A song or an error is fine, a panic or a hang is not.
 
-use std::time::{Duration, Instant};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
 use fastrand::Rng;
 
 use crate::{
-    Channel, Encoding, Music, Song, follow_melody, kar, ncn,
-    test_files::{LYRIC, QUARTER, TEXT, TRACK_NAME, cur, song, windows_874},
+    Channel, Encoding, MidiError, Music, NewKar, Problem, Song, follow_melody, kar, ncn,
+    test_files::{LYRIC, QUARTER, TEXT, TRACK_NAME, cur, lines, song, windows_874},
 };
 
 const TIME: Duration = Duration::from_secs(2);
@@ -53,7 +56,10 @@ fn read_case(case: u64) -> u64 {
     [kar, ncn]
         .iter()
         .flatten()
-        .inspect(|song| check(song))
+        .inspect(|song| {
+            check(song);
+            check_saved(song, &midi);
+        })
         .count() as u64
 }
 
@@ -105,4 +111,36 @@ fn check(song: &Song) {
             }
         }
     }
+}
+
+/// A song that is saved as a `.kar` file reads back the same.
+fn check_saved(song: &Song, midi: &[u8]) {
+    let new = NewKar {
+        music: Path::new(""),
+        title: &song.title,
+        artist: song.artist.as_deref(),
+        language: None,
+        lyrics: &song.lyrics,
+    };
+    let latest = song.lyrics[song.lyrics.len() - 1].last_start();
+    let saved = match new.bytes(midi, &song.music, &song.title) {
+        Ok(bytes) => kar::read(&bytes, None, "").unwrap(),
+        // Such words are comments in a `.kar` file.
+        Err(Problem::NoLyrics) if latest.is_zero() => return,
+        // A distance was broken, and no single one is long enough for all that silence.
+        Err(Problem::Midi(MidiError::TooLong)) if has_long_track(midi) => return,
+        Err(problem) => panic!("not saved: {problem}"),
+    };
+    assert_eq!((&saved.title, &saved.artist), (&song.title, &song.artist));
+    assert_eq!(saved.music, song.music);
+    assert_eq!(lines(&saved), lines(song));
+}
+
+/// Whether a track has more ticks than fit between two events.
+fn has_long_track(midi: &[u8]) -> bool {
+    let tracks = midly::Smf::parse(midi).unwrap().tracks;
+    tracks.iter().any(|track| {
+        let ticks = track.iter().map(|event| u64::from(event.delta.as_int()));
+        ticks.sum::<u64>() >= 1 << 28
+    })
 }

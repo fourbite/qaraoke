@@ -7,7 +7,7 @@ user of it appears.
 
 | Crate | Holds | Depends on |
 |---|---|---|
-| `qaraoke-song` | The song model, readers for `.kar` and NCN, text decoding, lyric lines | nothing of ours |
+| `qaraoke-song` | The song model, readers for `.kar` and NCN, a writer for `.kar`, text decoding, lyric lines | nothing of ours |
 | `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output | `qaraoke-song` |
 | `qaraoke-library` | Folder scan, search, queue, per-song settings, storage | `qaraoke-song` |
 | `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above |

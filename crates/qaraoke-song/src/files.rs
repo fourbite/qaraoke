@@ -182,19 +182,19 @@ impl SongFiles {
     }
 }
 
-fn error(path: &Path, problem: Problem) -> SongError {
+pub(crate) fn error(path: &Path, problem: Problem) -> SongError {
     SongError {
         path: path.to_owned(),
         problem,
     }
 }
 
-fn stem(path: &Path) -> String {
+pub(crate) fn stem(path: &Path) -> String {
     let stem = path.file_stem().unwrap_or_default();
     stem.to_string_lossy().into_owned()
 }
 
-fn read_file(path: &Path, limit: usize) -> Result<Vec<u8>, SongError> {
+pub(crate) fn read_file(path: &Path, limit: usize) -> Result<Vec<u8>, SongError> {
     let read = || -> io::Result<Vec<u8>> {
         // Opening a pipe would wait for a writer that may never come.
         if !fs::metadata(path)?.is_file() {

@@ -1,4 +1,4 @@
-//! The song model, readers for `.kar` and NCN songs, text decoding and lyric lines.
+//! The song model, readers for `.kar` and NCN songs, a writer for `.kar`, text decoding and lyric lines.
 
 mod caught;
 mod files;
@@ -7,6 +7,7 @@ mod kar;
 mod lyrics;
 mod music;
 mod ncn;
+mod new_kar;
 #[cfg(test)]
 mod random_tests;
 mod song;
@@ -20,6 +21,7 @@ pub use files::{SongFiles, SongFinder};
 pub use held::follow_melody;
 pub use lyrics::{Character, LyricLine};
 pub use music::{Channel, Event, Message, MidiError, Music, Note};
+pub use new_kar::{Language, NewKar};
 pub use song::{Part, Problem, Song, SongError};
 pub use split::{SplitLine, SplitLyrics};
 pub use text::Encoding;

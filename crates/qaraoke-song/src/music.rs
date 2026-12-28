@@ -128,6 +128,11 @@ impl Music {
         self.tempo.time_at(tick)
     }
 
+    /// The tick that is nearest to a time. A time that comes from a tick gives the same time again.
+    pub(crate) fn tick_at(&self, time: Duration) -> u64 {
+        self.tempo.tick_at(time)
+    }
+
     pub fn ticks_per_quarter(&self) -> u16 {
         self.tempo.ticks_per_quarter
     }
@@ -376,6 +381,24 @@ impl TempoMap {
     fn time_at(&self, tick: u64) -> Duration {
         Duration::from_nanos(u64::try_from(self.nanos_at(tick)).unwrap_or(u64::MAX))
     }
+
+    fn tick_at(&self, time: Duration) -> u64 {
+        let nanos = time.as_nanos();
+        let next = self.changes.partition_point(|change| change.nanos <= nanos);
+        let change = self.changes[next - 1];
+        let ticks = match u128::from(change.micros_per_quarter) * 1000 {
+            // The time stands still from here on.
+            0 => 0,
+            // Rounded up, because the time of a tick is rounded down.
+            nanos_per_quarter => ((nanos - change.nanos) * u128::from(self.ticks_per_quarter))
+                .div_ceil(nanos_per_quarter),
+        };
+        let ticks = u64::try_from(ticks).unwrap_or(u64::MAX);
+        let after = change.tick.saturating_add(ticks);
+        let before = after.saturating_sub(1).max(change.tick);
+        let is_nearer = nanos - self.nanos_at(before) < self.nanos_at(after).saturating_sub(nanos);
+        if is_nearer { before } else { after }
+    }
 }
 
 /// Why a file cannot be played.
@@ -394,7 +417,7 @@ pub enum MidiError {
     NoNotes,
 }
 
-fn not_midi(error: midly::Error) -> MidiError {
+pub(crate) fn not_midi(error: midly::Error) -> MidiError {
     MidiError::NotMidi(error.kind().message())
 }
 

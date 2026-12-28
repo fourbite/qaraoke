@@ -91,10 +91,14 @@ impl<'a> Words<'a> {
     }
 }
 
+/// Whether a track with this name is there for the words.
+pub(crate) fn is_words(name: &[u8]) -> bool {
+    name.trim_ascii().eq_ignore_ascii_case(b"words")
+}
+
 /// Takes one track only: a song for two singers can have the same words twice.
 fn find_words<'a>(tracks: &'a [TextTrack]) -> Option<Words<'a>> {
-    let is_words = |track: &&TextTrack| track.name.trim_ascii().eq_ignore_ascii_case(b"words");
-    let named = tracks.iter().filter(is_words);
+    let named = tracks.iter().filter(|track| is_words(track.name));
     most_timed(named, TextKind::Text).or_else(|| {
         let mut texts = most_timed(tracks.iter(), TextKind::Text);
         if let Some(words) = &mut texts {
