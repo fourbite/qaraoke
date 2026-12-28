@@ -166,3 +166,11 @@ tries both together on both systems.
   fails in that moment, the app is gone and the setup has to run again. Songs and settings are somewhere else.
 - **`ureq` stays at 3.4.** Later versions bring a library in C that needs more tools to build. With `rustls` come two more
   licenses, ISC and CDLA-Permissive-2.0, which ask for nothing but their text.
+
+## 14. The note finder is ours
+
+2026-12-29. Finding the note of a voice takes about 200 lines, and the hard part is what a party needs: no note for
+noise, and the right one while music plays. So we wrote it from the paper of McLeod and Wyvill, "A Smarter Way to Find
+Pitch" (2005), and it adds no package. YIN compares the sound in nearly the same way, but the method of the paper also
+gives a number from 0 to 1 that says how sure a note is. A trained network would hear a voice in loud music better, but
+it brings a model file and a runtime for it.

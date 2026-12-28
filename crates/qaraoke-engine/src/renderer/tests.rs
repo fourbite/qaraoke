@@ -389,3 +389,98 @@ fn a_buffer_that_comes_too_late_is_counted_and_the_others_are_not() {
     ends.render(&mut [0.0; 480 * 2], 2, at + ms(10));
     assert_eq!(controls.dropouts().count().late, 1);
 }
+
+/// A note is sung to the sound that was heard at that moment, whatever happened since then.
+#[test]
+fn a_moment_that_has_passed_has_its_place() {
+    let (mut device, mut controls) = Device::new(ms(100));
+    let note: (u32, &[u8]) = (0, &[0x90, 60, 100]);
+    controls
+        .send(load(&[note, (60_000, &[0x80, 60, 0])]))
+        .unwrap();
+    // The song waits for its first buffer.
+    assert_eq!(controls.place_at(ms(5)), None);
+    device.play(480);
+    assert_eq!(controls.place_at(ms(5)), None);
+
+    // It starts to be heard at 115.
+    controls.send(Command::Play).unwrap();
+    for _ in 0..10 {
+        device.play(480);
+    }
+    assert_eq!(controls.place_at(ms(114)), None);
+    assert_eq!(controls.place_at(ms(115)), Some(ms(0)));
+    assert_eq!(controls.place_at(ms(165)), Some(ms(50)));
+    assert_eq!(controls.place_at(ms(215)), Some(ms(100)));
+    assert_eq!(controls.place_at(ms(216)), None);
+
+    // Half as fast from 215 on.
+    controls.send(Command::Speed(Speed::new(50))).unwrap();
+    for _ in 0..10 {
+        device.play(480);
+    }
+    assert_eq!(controls.place_at(ms(165)), Some(ms(50)));
+    assert_eq!(controls.place_at(ms(255)), Some(ms(120)));
+
+    // Asking about the past does not hold up the lyrics or move them on.
+    assert_eq!(controls.position(ms(115)), ms(0));
+    assert_eq!(controls.place_at(ms(315)), Some(ms(150)));
+    assert_eq!(controls.position(ms(165)), ms(50));
+
+    // The pause is from 315 to 415. Nothing before the last two stretches is known.
+    controls.send(Command::Pause).unwrap();
+    for _ in 0..10 {
+        device.play(480);
+    }
+    assert_eq!(controls.place_at(ms(315)), Some(ms(150)));
+    assert_eq!(controls.place_at(ms(365)), None);
+    controls.send(Command::Play).unwrap();
+    for _ in 0..10 {
+        device.play(480);
+    }
+    assert_eq!(
+        controls.place_at(ms(314)),
+        Some(Duration::from_micros(149_500))
+    );
+    assert_eq!(controls.place_at(ms(365)), None);
+    assert_eq!(controls.place_at(ms(435)), Some(ms(160)));
+    assert_eq!(controls.place_at(ms(200)), None);
+}
+
+#[test]
+fn a_moment_before_a_jump_has_no_place_in_the_new_part() {
+    let (mut device, mut controls) = Device::new(ms(0));
+    let note: (u32, &[u8]) = (0, &[0x90, 60, 100]);
+    controls
+        .send(load(&[note, (60_000, &[0x80, 60, 0])]))
+        .unwrap();
+    controls.send(Command::Play).unwrap();
+    // Heard from 5 on.
+    for _ in 0..10 {
+        device.play(480);
+    }
+    controls.send(Command::Seek(ms(30_000))).unwrap();
+    assert_eq!(controls.place_at(ms(55)), None);
+    for _ in 0..5 {
+        device.play(480);
+    }
+    assert_eq!(controls.place_at(ms(104)), None);
+    assert_eq!(controls.place_at(ms(105)), Some(ms(30_000)));
+    assert_eq!(controls.place_at(ms(125)), Some(ms(30_020)));
+
+    // A change of speed soon after the jump does not make the place before it part of the new one.
+    controls.send(Command::Speed(Speed::new(150))).unwrap();
+    device.play(480);
+    assert_eq!(controls.place_at(ms(104)), None);
+    assert_eq!(controls.place_at(ms(125)), Some(ms(30_020)));
+    assert_eq!(controls.place_at(ms(165)), Some(ms(30_065)));
+
+    // While the song is paused, a jump makes no sound.
+    controls.send(Command::Pause).unwrap();
+    device.play(480);
+    controls.send(Command::Seek(ms(10_000))).unwrap();
+    device.play(480);
+    for time in [0, 125, 165, 175, 185] {
+        assert_eq!(controls.place_at(ms(time)), None);
+    }
+}

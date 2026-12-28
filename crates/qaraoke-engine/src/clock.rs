@@ -13,6 +13,8 @@ use crate::player::{Speed, State};
 /// Audio in which the song moved without a break at one speed, known by its end.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Stretch {
+    /// When its first frame is heard.
+    pub from: Duration,
     /// The place in the song after its last frame.
     pub position: Duration,
     /// When that frame is heard, on the clock of the audio device.
@@ -55,6 +57,14 @@ impl Report {
         position
     }
 
+    /// The place in the song that was heard at `time`, when that is in one of the two stretches.
+    pub(crate) fn place_at(&self, time: Duration) -> Option<Duration> {
+        [self.latest, self.before]
+            .into_iter()
+            .find(|stretch| (stretch.from..=stretch.heard_at).contains(&time))
+            .map(|stretch| stretch.heard(time))
+    }
+
     pub(crate) fn is_moving(&self, now: Duration) -> bool {
         self.state == State::Playing || now < self.latest.heard_at
     }
@@ -62,9 +72,11 @@ impl Report {
     fn to_words(self) -> [u64; WORDS] {
         let nanos = |time: Duration| u64::try_from(time.as_nanos()).unwrap_or(u64::MAX);
         [
+            nanos(self.latest.from),
             nanos(self.latest.position),
             nanos(self.latest.heard_at),
             self.latest.speed.percent().into(),
+            nanos(self.before.from),
             nanos(self.before.position),
             nanos(self.before.heard_at),
             self.before.speed.percent().into(),
@@ -77,22 +89,23 @@ impl Report {
 
     fn from_words(words: [u64; WORDS]) -> Self {
         let stretch = |at: usize| Stretch {
-            position: Duration::from_nanos(words[at]),
-            heard_at: Duration::from_nanos(words[at + 1]),
-            speed: Speed::new(words[at + 2] as u8),
+            from: Duration::from_nanos(words[at]),
+            position: Duration::from_nanos(words[at + 1]),
+            heard_at: Duration::from_nanos(words[at + 2]),
+            speed: Speed::new(words[at + 3] as u8),
         };
         Self {
             latest: stretch(0),
-            before: stretch(3),
-            jumps: words[6],
-            loads: words[7],
-            moves: words[8],
-            state: [State::Paused, State::Playing, State::Ended][words[9] as usize],
+            before: stretch(4),
+            jumps: words[8],
+            loads: words[9],
+            moves: words[10],
+            state: [State::Paused, State::Playing, State::Ended][words[11] as usize],
         }
     }
 }
 
-const WORDS: usize = 10;
+const WORDS: usize = 12;
 
 /// The latest report, for one writer and one reader. Neither ever waits for the other.
 #[derive(Default)]
@@ -170,6 +183,7 @@ mod tests {
 
     fn stretch(position: u64, heard_at: u64, percent: u8) -> Stretch {
         Stretch {
+            from: Duration::ZERO,
             position: ms(position),
             heard_at: ms(heard_at),
             speed: Speed::new(percent),
@@ -276,8 +290,14 @@ mod tests {
     fn every_part_of_a_report_arrives() {
         for state in [State::Paused, State::Playing, State::Ended] {
             let report = Report {
-                latest: stretch(1, 2, 50),
-                before: stretch(3, 4, 150),
+                latest: Stretch {
+                    from: ms(5),
+                    ..stretch(1, 2, 50)
+                },
+                before: Stretch {
+                    from: ms(8),
+                    ..stretch(3, 4, 150)
+                },
                 jumps: 6,
                 loads: 7,
                 moves: 9,
