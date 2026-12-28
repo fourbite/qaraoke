@@ -43,6 +43,32 @@ A MIDI file with lyrics in its text events.
   rest of the track along, and the song is refused.
 - A file whose title is missing uses the file name.
 
+### Writing one
+
+`NewKar` puts words on the music of a `.mid` or `.kar` file and saves a new file. It never writes over one
+that is there, and what it makes is read back first, so every file it saves opens in Qaraoke.
+
+- The words go into a new last track called `Words`: `@KMIDI KARAOKE FILE`, `@V0100`, the language when it is
+  known (`@LTHAI` or `@LENGL`), `@T` with the title, `@T` with the artist, and then the syllables. All of it
+  is UTF-8. There is no usual code for Thai, so `THAI` is our choice.
+- Characters that follow each other in a line and have the same time are one syllable. So an NCN song has a
+  text for each character. The first line starts with `\` and every other one with `/`.
+- A syllable in the middle of a line can start with `/`, `\` or `@`. A tab goes in front of it, so that it is
+  not taken for a mark. We leave out control characters when we read. Some players, such as dmidiplayer, break
+  the line at every `/` and `\`, wherever it is.
+- A time becomes the nearest tick. One that was read from a file gives exactly the same time again.
+- The other tracks keep their events and their ticks. What a player could take for the old words is left out:
+  every lyric event, every text after the first tick, those that start with `@`, and all texts of a track
+  called `Words`. That track goes too when nothing else is in it. A comment on the first tick stays.
+- The file always has format 1, because the words are a second track. Parts of the file that are not tracks are
+  left out.
+- Words that are all on the first tick are refused, because other players take them for comments. So is a
+  silence that is too long for one event: 2^28 ticks, which is days at a usual tempo.
+
+dmidiplayer, a free player, shows the words of such a file in time:
+
+![Thai and English words at two moments in dmidiplayer](images/kar-other-player.png)
+
 ## NCN (`.mid` + `.lyr` + `.cur`)
 
 One song is three files with the same name, in the same folder or in parallel folders:

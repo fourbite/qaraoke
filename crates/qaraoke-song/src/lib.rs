@@ -1,4 +1,4 @@
-//! The song model, readers for `.kar` and NCN songs, text decoding and lyric lines.
+//! The song model, readers for `.kar` and NCN songs, a writer for `.kar`, text decoding and lyric lines.
 
 mod caught;
 mod files;
