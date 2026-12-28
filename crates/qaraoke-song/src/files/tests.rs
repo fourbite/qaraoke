@@ -1,37 +1,8 @@
-use std::sync::atomic::{AtomicU32, Ordering};
-
 use super::*;
 use crate::{
     MidiError,
-    test_files::{QUARTER, TEXT, cur, song},
+    test_files::{Folder, QUARTER, TEXT, cur, song},
 };
-
-/// A folder that is gone after the test.
-struct Folder(PathBuf);
-
-impl Folder {
-    fn new() -> Self {
-        static COUNT: AtomicU32 = AtomicU32::new(0);
-        let number = COUNT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("qaraoke-song-{}-{number}", std::process::id());
-        let folder = std::env::temp_dir().join(name);
-        fs::create_dir_all(&folder).unwrap();
-        Self(folder)
-    }
-
-    fn add(&self, name: &str, bytes: &[u8]) -> PathBuf {
-        let path = self.0.join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, bytes).unwrap();
-        path
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 const LYR: &[u8] = b"Title\r\nArtist\r\nC\r\n\r\nla";
 
