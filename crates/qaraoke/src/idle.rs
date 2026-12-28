@@ -340,15 +340,13 @@ mod tests {
             None
         });
         cx.update(|cx| cx.set_reduce_motion(reduces_motion));
-        let window = cx.update(|cx| {
-            cx.open_window(Default::default(), |_, cx| {
-                cx.new(|cx| Idle::new(clock, true, cx))
-            })
-        });
+        let idle = cx.update(|cx| cx.new(|cx| Idle::new(clock, true, cx)));
+        let shown = idle.clone();
+        let window = cx.update(|cx| cx.open_window(Default::default(), move |_, _| shown));
         for millisecond in 0..11_000 {
             if millisecond == 1000 {
                 if rests {
-                    window.update(cx, |idle, _, cx| idle.rest(cx)).unwrap();
+                    cx.update(|cx| idle.update(cx, Idle::rest));
                     cx.run_until_parked_with_frame();
                 }
                 drawn.set(0);
