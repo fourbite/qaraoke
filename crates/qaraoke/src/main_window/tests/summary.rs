@@ -436,6 +436,40 @@ fn a_picture_without_an_ending_gets_one_and_is_saved_when_the_page_is_closed() {
 }
 
 #[test]
+fn a_picture_is_saved_before_the_app_ends() {
+    for closes_window in [false, true] {
+        let mut party = Party::new(short_songs());
+        party.sing_through("Sun");
+        party.press(&key_for_it());
+        party.press("enter");
+        party.cx.run_until_parked();
+        let file = party.folder.0.join("night.png");
+        party.put_picture(Some(file.clone()));
+        // The place arrives, and the drawing is still to do.
+        assert!(party.cx.executor().tick());
+        assert!(!file.exists());
+
+        let Party {
+            mut cx,
+            window,
+            folder,
+            ..
+        } = party;
+        if closes_window {
+            cx.update(|window, _| window.remove_window());
+        }
+        TestAppContext::update(&cx, |cx| {
+            drop(window);
+            cx.shutdown();
+        });
+        // Nothing runs after this in the real app.
+        let saved = image::open(&file).expect("the picture is whole");
+        assert_eq!((saved.width(), saved.height()), (1920, 1080));
+        assert!(!folder.0.join("night.png.qaraoke").exists());
+    }
+}
+
+#[test]
 fn a_history_that_is_cleared_while_somebody_chooses_the_place_is_not_saved() {
     let mut party = Party::new(short_songs());
     party.sing_through("Sun");
