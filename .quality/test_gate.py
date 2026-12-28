@@ -369,15 +369,15 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
         self.assertEqual(gate.budget(song), 5 * 60)
         self.assertEqual(gate.budget(song * 100_000), 30 * 60)
         self.assertEqual(gate.budget(song * 100), 60 + 500)
-        self.assertEqual(gate.budget(app * 10), 600 + 225)
-        self.assertEqual(gate.budget(["qaraoke-engine"] + song + app * 10), 60 + 600 + 235)
+        self.assertEqual(gate.budget(app * 10), 600 + 350)
+        self.assertEqual(gate.budget(["qaraoke-engine"] + song + app * 10), 60 + 600 + 360)
 
     def test_a_larger_change_gets_more_runners(self):
         for packages, count in [
             ([], 1),
-            (["qaraoke-song"] * 120, 1),
-            (["qaraoke-song"] * 121, 2),
-            (["qaraoke"] * 26, 1),
+            (["qaraoke-song"] * 180, 1),
+            (["qaraoke-song"] * 181, 2),
+            (["qaraoke"] * 25, 1),
             (["qaraoke"] * 100, 4),
             (["qaraoke"] * 10_000, 8),
         ]:
@@ -523,7 +523,7 @@ class WholeRun(unittest.TestCase):
         return printed.getvalue()
 
     def test_the_plan_counts_the_mutants_of_the_change(self):
-        self.play["outcomes"] += [self.mutant("CaughtMutant", KILLED_LOG)] * 120
+        self.play["outcomes"] += [self.mutant("CaughtMutant", KILLED_LOG)] * 180
         self.assertEqual(self.plan(), 'shards=["0/2", "1/2"]\n')
         (self.root / KAR).write_text(OLD)
         self.assertEqual(self.plan(), 'shards=["0/1"]\n')

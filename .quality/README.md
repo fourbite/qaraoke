@@ -46,7 +46,7 @@ result.
   the compiler reports an error in the mutated file. Everything else has no clear result, and that is a
   failure.
 - **More runners for a larger change.** The mutants are shared out to 1 to 8 runners, by the time they take. One of the
-  app takes about four times as long as one of another crate. `Changed code with mutation` is good only
+  app takes about seven times as long as one of another crate. `Changed code with mutation` is good only
   when all of them are.
 - **Time budget.** 5 to 30 minutes for each runner, by its number of mutants. When it runs out, the mutants that
   are left have no result, so the check fails, but the report still says what was found.
@@ -74,7 +74,7 @@ python3 .quality/gate.py --mutation            # what CI does, against origin/ma
 # Record the numbers again. This mutates everything, and with the app it takes hours. --shard shares it out to
 # more computers, and --record takes all their folders.
 cargo mutants -p qaraoke-song -p qaraoke-engine -p qaraoke-library -p qaraoke --cargo-arg=--locked --jobs 2 \
-  --cargo-arg=--config=profile.dev.opt-level=1 --cargo-arg=--config=profile.dev.package.qaraoke.opt-level=0
+  --cargo-arg=--config=profile.dev.opt-level=1 --cargo-arg=--config=profile.dev.package.qaraoke.opt-level=0 --timeout-multiplier 3
 python3 .quality/gate.py --record mutants.out
 
 # The same without the mutants: a few minutes, and the old numbers of mutation stay.

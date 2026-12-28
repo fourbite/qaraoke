@@ -46,15 +46,20 @@ class Pace(NamedTuple):
 
 # On a GitHub runner the unchanged code took 10 to 26 seconds, and a mutant 3 to 8 on average. A bit more leaves room.
 PACE = Pace(60, 10)
-# GPUI is built twice, once for each mutant at a time, in 3 to 4 minutes. After that, a mutant took about 35 seconds.
-APP_PACE = Pace(10 * 60, 45)
+# GPUI is built twice, once for each mutant at a time, in 3 to 4 minutes. After that, a mutant took about a minute.
+APP_PACE = Pace(10 * 60, 70)
 SHORTEST, LONGEST = 5 * 60, 30 * 60
 # The mutants of a change are shared out, so that each runner has about this many seconds of them.
-SHARD_SECONDS = 10 * 60
+SHARD_SECONDS = 15 * 60
 MOST_SHARDS = 8
 # The tests of the app mostly wait for the sound and the drawing, so all but the app itself is optimized: 30 seconds
-# instead of 95. Only mutation gains from it, because the first build takes longer.
-APP_PROFILE = ["--cargo-arg=--config=profile.dev.opt-level=1", "--cargo-arg=--config=profile.dev.package.qaraoke.opt-level=0"]
+# instead of 95. Only mutation gains from it, because the first build takes longer. Many mutants make a test wait for
+# what never comes. It gives up after a minute, so three times the usual 30 seconds are enough to call them hung.
+APP_OPTIONS = [
+    "--cargo-arg=--config=profile.dev.opt-level=1",
+    "--cargo-arg=--config=profile.dev.package.qaraoke.opt-level=0",
+    "--timeout-multiplier=3",
+]
 
 # What `#[cfg(...)]` can ask about the system. Of these, the ones that are true where the gate runs.
 SYSTEM = {
@@ -509,7 +514,7 @@ def chosen_mutants(diff: Path, shard: str) -> list[str]:
 def mutate(diff: Path, shard: str, packages: list[str], seconds: int) -> bool:
     """Runs cargo-mutants, and says whether it came to its end in time."""
     command = [
-        *("cargo", "mutants", *chosen_mutants(diff, shard), "--cargo-arg=--locked", *(APP_PROFILE if "qaraoke" in packages else [])),
+        *("cargo", "mutants", *chosen_mutants(diff, shard), "--cargo-arg=--locked", *(APP_OPTIONS if "qaraoke" in packages else [])),
         *("--jobs", str(MUTANTS_AT_ONCE), "--no-shuffle", "--colors", "never", "--output", str(OUTPUT)),
     ]
     with subprocess.Popen(command, cwd=ROOT, start_new_session=True) as process:
