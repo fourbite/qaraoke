@@ -27,16 +27,17 @@ Look at the [known problems](docs/known-problems.md) first. Then write to
 [qaraoke@fourbite.dev](mailto:qaraoke@fourbite.dev), or
 [open an issue](https://github.com/fourbite/qaraoke/issues/new/choose), which everyone can read. Say
 what you did, what happened, and which computer you use. Please do not attach songs. If a song file
-makes the app close, report it [privately](SECURITY.md).
+makes the app close, report it [privately](SECURITY.md). Not sure that it is a problem? Ask on [Discord](https://discord.gg/EfhAApyK5p).
 
 ดู [ปัญหาที่รู้แล้ว](docs/known-problems.md) ก่อน ถ้าไม่มีในนั้น แจ้งได้ที่ [qaraoke@fourbite.dev](mailto:qaraoke@fourbite.dev)
 เขียนภาษาไทยได้ ไม่ต้องมีบัญชี GitHub และไม่ต้องแนบไฟล์เพลง แอปไม่ส่งข้อมูลอะไรออกจากเครื่องเอง
 
 ## Ideas and questions
 
-Talk to us in [Discussions](https://github.com/fourbite/qaraoke/discussions), in Thai or English.
+Ideas live in [Discussions](https://github.com/fourbite/qaraoke/discussions), where everyone can vote on them. For
+a quick question or a chat, come to [Discord](https://discord.gg/EfhAApyK5p). Thai and English are both fine.
 
-ถามวิธีใช้หรือเสนอไอเดียได้ที่ [Discussions](https://github.com/fourbite/qaraoke/discussions)
+เสนอไอเดียและโหวตได้ที่ [Discussions](https://github.com/fourbite/qaraoke/discussions) ถามวิธีใช้หรือคุยกันได้ใน [Discord](https://discord.gg/EfhAApyK5p)
 
 ## Build it
 
