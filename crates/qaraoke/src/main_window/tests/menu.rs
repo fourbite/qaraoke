@@ -87,6 +87,7 @@ fn everything_is_there_again_after_the_key_that_ends_the_app() {
     party.press("up up");
     party.add_to_queue(&["Star", "Rain"]);
     party.press("cmd-q");
+    assert!(!party.is_open());
     let Party {
         cx, window, folder, ..
     } = party;
