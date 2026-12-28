@@ -112,7 +112,7 @@ people who want to mix: other players already serve musicians well.
 | Id | Requirement |
 |---|---|
 | U-1 | The app looks for a newer version when it starts and once a day, loads it in the background, and installs it when it closes. Nothing is installed while it is open, and nothing about it covers a song |
-| U-2 | It can be turned off, and then nothing goes over the network. The settings say what is asked and where |
+| U-2 | It can be turned off, and then nothing goes over the network. The settings say what is asked and where. In an app that cannot update itself, they say so and what to do |
 | U-3 | Only a version whose SHA-256 is right is installed, and on macOS only one with the signature of the same team |
 | U-4 | After a download that was broken, cut off or changed, the app stays as it is, and the next look tries again. Without a network nothing is said |
 | U-5 | The first start of another version says once, in one line, what is new. A key opens the rest |

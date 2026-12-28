@@ -370,21 +370,22 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
         self.assertEqual(gate.budget(song), 5 * 60)
         self.assertEqual(gate.budget(song * 100_000), 30 * 60)
         self.assertEqual(gate.budget(song * 100), 60 + 500)
-        self.assertEqual(gate.budget(app * 10), 600 + 350)
-        self.assertEqual(gate.budget(["qaraoke-engine"] + song + app * 10), 60 + 600 + 360)
+        self.assertEqual(gate.budget(app * 10), 720 + 700)
+        self.assertEqual(gate.budget(["qaraoke-engine"] + song + app * 10), 60 + 720 + 710)
 
     def test_a_larger_change_gets_more_runners(self):
         for packages, count in [
             ([], 1),
             (["qaraoke-song"] * 180, 1),
             (["qaraoke-song"] * 181, 2),
-            (["qaraoke"] * 25, 1),
-            (["qaraoke"] * 100, 4),
-            (["qaraoke"] * 10_000, 8),
+            (["qaraoke"] * 12, 1),
+            (["qaraoke"] * 13, 2),
+            (["qaraoke"] * 200, 16),
+            (["qaraoke"] * 10_000, 16),
         ]:
             self.assertEqual(gate.shards(packages), [f"{number}/{count}" for number in range(count)], len(packages))
             # The usual share of a runner fits into its time.
-            if count < 8:
+            if len(packages) < 10_000:
                 self.assertLess(gate.budget(packages[::count]), 30 * 60)
 
     def test_a_mutant_without_a_result_is_noticed(self):

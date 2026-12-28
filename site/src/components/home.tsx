@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/item"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { Release } from "@/release"
-import { words } from "@/words"
+import { questionsFor, words } from "@/words"
 import type { Language } from "@/words"
 
 function Section({
@@ -118,26 +118,20 @@ function Why({ language }: { language: Language }) {
 
 function Questions({
   language,
-  windows,
+  release,
 }: {
   language: Language
-  windows: boolean
+  release: Release | null
 }) {
-  const text = words[language].questions
-  const systems = windows
-    ? { ...text.systems, text: text.systemsWithWindows }
-    : text.systems
   return (
-    <Section id="questions" heading={text.heading}>
+    <Section id="questions" heading={words[language].questions.heading}>
       <Accordion type="multiple">
-        {[text.songs, text.cost, text.network, systems, text.sends].map(
-          ({ title, text: answer }) => (
-            <AccordionItem key={title} value={title}>
-              <AccordionTrigger>{title}</AccordionTrigger>
-              <AccordionContent>{answer}</AccordionContent>
-            </AccordionItem>
-          )
-        )}
+        {questionsFor(language, release).map(({ title, text: answer }) => (
+          <AccordionItem key={title} value={title}>
+            <AccordionTrigger>{title}</AccordionTrigger>
+            <AccordionContent>{answer}</AccordionContent>
+          </AccordionItem>
+        ))}
       </Accordion>
     </Section>
   )
@@ -167,7 +161,7 @@ export function Home({
         </div>
         <Pictures language={language} />
         <Why language={language} />
-        <Questions language={language} windows={Boolean(release?.windows)} />
+        <Questions language={language} release={release} />
       </div>
     </Layout>
   )

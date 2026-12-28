@@ -57,7 +57,7 @@ impl TestUpdates {
 
 fn room(updates: &Arc<TestUpdates>) -> Arc<Mutex<Room>> {
     let room = Room {
-        updates: Some(updates.clone()),
+        updates: Ok(updates.clone()),
         ..Room::default()
     };
     Arc::new(Mutex::new(room))
@@ -189,6 +189,38 @@ fn turned_off_it_never_looks_also_after_the_next_start() {
         party.wait_until(|_| updates.looks() == 2);
         assert_eq!(party.kept(UPDATES).as_deref(), Some("on"));
     });
+}
+
+#[test]
+fn an_app_that_cannot_update_itself_says_why_and_what_to_do() {
+    let cases = [
+        (
+            NoUpdates::Misplaced,
+            "ย้ายแอปไปที่ Applications",
+            "to Applications",
+        ),
+        (NoUpdates::Fixed, "GitHub", "on GitHub"),
+        (NoUpdates::Second, "ที่เปิดไว้ก่อน", "opened first"),
+        (NoUpdates::Built, "สร้างเอง", "built this app"),
+    ];
+    for (why, thai, english) in cases {
+        let room = Room {
+            updates: Err(why),
+            ..Room::default()
+        };
+        let mut party = Party::start(two_songs(), None, Arc::new(Mutex::new(room)));
+        let row = party.row_of_updates();
+        assert!(row.contains(thai), "{row}");
+        assert!(
+            words::updates(Err(why)).english.contains(english),
+            "{why:?}"
+        );
+        // It is no switch, and what somebody chose before stays.
+        party.select_setting(&row);
+        party.press("enter escape");
+        assert_eq!(party.row_of_updates(), row);
+        assert_eq!(party.kept(UPDATES), None);
+    }
 }
 
 /// Without its library the app does not know whether it may.
