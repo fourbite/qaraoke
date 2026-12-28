@@ -69,18 +69,23 @@ impl Queue {
 
     /// Puts a song at the end and gives the id of its entry.
     pub fn add(&mut self, path: &Path) -> u64 {
-        self.put(self.entries.len(), path, false)
+        self.put(self.entries.len(), path, self.singer.clone(), false)
+    }
+
+    /// The same for one singer, who does not sing the songs that are added next.
+    pub(crate) fn add_for(&mut self, path: &Path, singer: Option<String>) -> u64 {
+        self.put(self.entries.len(), path, singer, false)
     }
 
     /// Puts a song at a place, or at the end when there are fewer entries. It stays there.
     pub fn insert(&mut self, place: usize, path: &Path) -> u64 {
-        self.put(place.min(self.entries.len()), path, true)
+        let place = place.min(self.entries.len());
+        self.put(place, path, self.singer.clone(), true)
     }
 
-    fn put(&mut self, place: usize, path: &Path, is_placed: bool) -> u64 {
+    fn put(&mut self, place: usize, path: &Path, singer: Option<String>, is_placed: bool) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
-        let singer = self.singer.clone();
         let entry = QueueEntry::saved(path.to_owned(), singer, is_placed);
         self.entries.insert(place, QueueEntry { id, ..entry });
         self.take_turns();

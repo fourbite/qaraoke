@@ -27,6 +27,7 @@ use qaraoke::{
     reader::Reader,
     speakers::{Speaker, Speakers},
     system::System,
+    updates::NoUpdates,
 };
 use qaraoke_engine::{OutputDevice, OutputError, SoundFont};
 use qaraoke_library::{Library, News, Now, SongList};
@@ -166,7 +167,7 @@ fn show(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
         logs: None,
         unfinished: None,
         speakers: Arc::new(NoSpeakers),
-        updates: None,
+        updates: Err(NoUpdates::Built),
         system: System::default(),
     };
     let (frames, folder) = (Rc::default(), folder.to_owned());

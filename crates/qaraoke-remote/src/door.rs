@@ -1,0 +1,117 @@
+//! Who may ask anything at all.
+
+use std::net::SocketAddrV4;
+
+use crate::{code::Code, http::Request};
+
+pub(crate) struct Door {
+    /// Where the server listens, as a browser writes it into `Host`.
+    host: String,
+    code: Code,
+}
+
+impl Door {
+    pub fn new(address: SocketAddrV4, code: Code) -> Self {
+        Self {
+            host: address.to_string(),
+            code,
+        }
+    }
+
+    /// What a request asks for, after the code. `None` when it has no business here, and then nobody may
+    /// learn why.
+    pub fn let_in<'a>(&self, request: &'a Request) -> Option<&'a str> {
+        let (code, rest) = request.target.strip_prefix('/')?.split_once('/')?;
+        let is_welcome = self.code.is(code) && self.is_from_our_page(request);
+        is_welcome.then_some(rest)
+    }
+
+    /// A page of another website can make a browser in this network send requests here. The browser says so.
+    fn is_from_our_page(&self, request: &Request) -> bool {
+        // The name of another website can be made to lead to this address. The browser still sends the name.
+        let is_our_host = request.only("host") == Some(&self.host);
+        let is_ours = |origin: &str| origin.strip_prefix("http://") == Some(&self.host);
+        // Browsers leave the origin out when a page only reads from its own server.
+        let has_origin = request.method == "GET" || request.only("origin").is_some();
+        // Older browsers do not send this one.
+        let is_same_site = |site: &str| matches!(site, "same-origin" | "none");
+        is_our_host
+            && has_origin
+            && request.all("origin").all(is_ours)
+            && request.all("sec-fetch-site").all(is_same_site)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOST: (&str, &str) = ("host", "192.168.1.5:4000");
+    const ORIGIN: (&str, &str) = ("origin", "http://192.168.1.5:4000");
+
+    /// What the door lets through for a request with these headers.
+    fn ask(method: &str, target: &str, headers: &[(&str, &str)]) -> Option<String> {
+        let code = Code::new().unwrap();
+        let door = Door::new("192.168.1.5:4000".parse().unwrap(), code);
+        let target = target.replace("CODE", &code.to_string());
+        let request = Request::made(method, &target, headers, b"");
+        door.let_in(&request).map(str::to_owned)
+    }
+
+    #[test]
+    fn the_code_goes_first() {
+        let rest = Some("api/queue?a=/b".to_owned());
+        assert_eq!(ask("GET", "/CODE/api/queue?a=/b", &[HOST]), rest);
+        assert_eq!(ask("GET", "/CODE/", &[HOST]), Some(String::new()));
+        for target in [
+            "/",
+            "//",
+            "/CODE",
+            "CODE/api/queue",
+            "/abcdefgh/api/queue",
+            "/api/queue",
+            "//CODE/api/queue",
+            "/?/CODE/",
+            "http://192.168.1.5:4000/CODE/",
+        ] {
+            assert_eq!(ask("GET", target, &[HOST]), None, "{target}");
+        }
+    }
+
+    #[test]
+    fn pages_of_other_websites_stay_outside() {
+        let is_in = |method, headers: &[_]| ask(method, "/CODE/", headers).is_some();
+        assert!(is_in("GET", &[HOST, ORIGIN]));
+        assert!(is_in("GET", &[HOST, ("sec-fetch-site", "none")]));
+        assert!(is_in("POST", &[HOST, ORIGIN]));
+        assert!(is_in(
+            "DELETE",
+            &[HOST, ORIGIN, ("sec-fetch-site", "same-origin")]
+        ));
+
+        // Changing something needs an origin.
+        assert!(!is_in("POST", &[HOST]));
+        assert!(!is_in("DELETE", &[HOST]));
+        assert!(!is_in("GET", &[]));
+        assert!(!is_in("GET", &[HOST, HOST]));
+        for host in ["party.example:4000", "192.168.1.5", "192.168.1.5:4001", ""] {
+            assert!(!is_in("GET", &[("host", host)]), "{host}");
+        }
+        for origin in [
+            "http://party.example",
+            "https://192.168.1.5:4000",
+            "http://192.168.1.5",
+            "http://192.168.1.5:4000.party.example",
+            "192.168.1.5:4000",
+            "null",
+            "",
+        ] {
+            assert!(!is_in("GET", &[HOST, ("origin", origin)]), "{origin}");
+            assert!(!is_in("POST", &[HOST, ("origin", origin)]), "{origin}");
+            assert!(!is_in("GET", &[HOST, ORIGIN, ("origin", origin)]));
+        }
+        for site in ["cross-site", "same-site", ""] {
+            assert!(!is_in("GET", &[HOST, ("sec-fetch-site", site)]), "{site}");
+        }
+    }
+}

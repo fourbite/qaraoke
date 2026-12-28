@@ -1,8 +1,8 @@
 # Quality gate
 
 `gate.py` checks the code that a pull request adds or changes. What was there before never stops a pull
-request. It looks at all crates, `qaraoke-song`, `qaraoke-engine`, `qaraoke-library` and the app `qaraoke`,
-without their tests and examples.
+request. It looks at all crates, `qaraoke-song`, `qaraoke-engine`, `qaraoke-library`, `qaraoke-remote` and the app
+`qaraoke`, without their tests and examples.
 
 | Check | Fails when | Tool |
 |---|---|---|
@@ -45,15 +45,15 @@ result.
   a mutant is *killed* only when its log shows that tests started and then failed or hung, and *unviable* only when
   the compiler reports an error in the mutated file. Everything else has no clear result, and that is a
   failure.
-- **More runners for a larger change.** The mutants are shared out to 1 to 8 runners, by the time they take. One of the
-  app takes about seven times as long as one of another crate. `Changed code with mutation` is good only
+- **More runners for a larger change.** The mutants are shared out to 1 to 16 runners, by the time they take. One of the
+  app takes about 14 times as long as one of another crate, 140 seconds. 16 runners are enough for 200 of them. `Changed code with mutation` is good only
   when all of them are.
 - **Time budget.** 5 to 30 minutes for each runner, by its number of mutants. When it runs out, the mutants that
   are left have no result, so the check fails, but the report still says what was found.
 - **6 GB of memory for each process, on Linux.** Some mutants make a test ask for memory without an end. That test then fails
   alone, and does not take the runner with it.
 - **An optimized build for the app.** With a mutant of the app, everything but the app itself is optimized. Its tests
-  wait for sound and drawing most of the time, and take 30 seconds that way instead of 95.
+  wait for sound and drawing most of the time, and take about a minute that way instead of more than two.
 - **Why not mutator**, which is made by the people of the other two tools: it counts a mutant that does not
   compile as killed. In Rust those are many, and they say nothing about the tests.
 
@@ -75,7 +75,7 @@ python3 .quality/gate.py --mutation            # what CI does, against origin/ma
 
 # Record the numbers again. This mutates everything, and with the app it takes hours. --shard shares it out to
 # more computers, and --record takes all their folders.
-cargo mutants -p qaraoke-song -p qaraoke-engine -p qaraoke-library -p qaraoke --cargo-arg=--locked --jobs 2 \
+cargo mutants -p qaraoke-song -p qaraoke-engine -p qaraoke-library -p qaraoke-remote -p qaraoke --cargo-arg=--locked --jobs 2 \
   --cargo-arg=--config=profile.dev.opt-level=1 --cargo-arg=--config=profile.dev.package.qaraoke.opt-level=0 --timeout-multiplier 3
 python3 .quality/gate.py --record mutants.out
 

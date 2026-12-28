@@ -30,7 +30,7 @@ LCOV = ROOT / "target/coverage/rust/lcov.info"
 
 # The crates whose tests run together. Those of the app run a lot of the other crates too, and that must not
 # hide what the other crates do not test themselves.
-TEST_RUNS = [["qaraoke-song", "qaraoke-engine", "qaraoke-library"], ["qaraoke"]]
+TEST_RUNS = [["qaraoke-song", "qaraoke-engine", "qaraoke-library", "qaraoke-remote"], ["qaraoke"]]
 PACKAGES = [package for packages in TEST_RUNS for package in packages]
 CRAP_LIMIT = 10
 SIMILARITY = 0.8
@@ -49,15 +49,18 @@ class Pace(NamedTuple):
 
 # On a GitHub runner the unchanged code took 10 to 26 seconds, and a mutant 3 to 8 on average. A bit more leaves room.
 PACE = Pace(60, 10)
-# GPUI is built twice, once for each mutant at a time, in 3 to 4 minutes. After that, a mutant took about a minute.
-APP_PACE = Pace(10 * 60, 70)
+# The first build with its tests took 345 to 349 seconds. GPUI is built again then, for the second mutant at a time,
+# and the first one goes on alone meanwhile. A mutant that no test noticed took 138 seconds.
+APP_PACE = Pace(12 * 60, 140)
 SHORTEST, LONGEST = 5 * 60, 30 * 60
 # The mutants of a change are shared out, so that each runner has about this many seconds of them.
 SHARD_SECONDS = 15 * 60
-MOST_SHARDS = 8
-# The tests of the app mostly wait for the sound and the drawing, so all but the app itself is optimized: 30 seconds
-# instead of 95. Only mutation gains from it, because the first build takes longer. Many mutants make a test wait for
-# what never comes. It gives up after a minute, so three times the usual 30 seconds are enough to call them hung.
+# Enough for 200 mutants of the app. GitHub gives us 20 runners at once, and other jobs need some too.
+MOST_SHARDS = 16
+# The tests of the app mostly wait for the sound and the drawing, so all but the app itself is optimized: about a
+# minute instead of more than two. Only mutation gains from it, because the first build takes longer. Many mutants make
+# a test wait for what never comes. It gives up after a minute, so three times the usual minute is enough to call
+# them hung.
 APP_OPTIONS = [
     "--cargo-arg=--config=profile.dev.opt-level=1",
     "--cargo-arg=--config=profile.dev.package.qaraoke.opt-level=0",

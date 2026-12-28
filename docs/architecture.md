@@ -10,9 +10,10 @@ user of it appears.
 | `qaraoke-song` | The song model, readers for `.kar` and NCN, a writer for `.kar`, text decoding, lyric lines | nothing of ours |
 | `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output, the note of a voice | `qaraoke-song` |
 | `qaraoke-library` | Folder scan, search, favourites, history, queue, singers, per-song settings, storage | `qaraoke-song` |
+| `qaraoke-remote` | The server for phones on the home network: who may ask, for what, and how much. The app does not use it yet | nothing of ours |
 | `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above |
 
-The first three have no GPUI in them, so their tests run fast and on any system.
+All but the last have no GPUI in them, so their tests run fast and on any system.
 
 ## Threads
 
@@ -32,6 +33,8 @@ flowchart LR
 - **Interface thread:** draws and takes input. It never waits for a file, a device or the callback.
 - **Background work:** scanning, reading songs, loading a SoundFont, saving. Scanning and saving have a
   thread each, see Library.
+- **Phones:** while the server for them is on, it has a thread that waits for connections and one for each of them. None
+  touches the library or the sound, see [Remote](#remote).
 
 ## Player
 
@@ -460,6 +463,7 @@ rebuilt from the folders, and what the user chose for a song waits until it come
 `Updater` decides when: once the library is open and the setting allows it, every 24 hours after that, and at the end of
 the app. `Installed` is the app as Velopack installed it, and does the work, in the background. For an app that
 Velopack did not install, or that is in a place where it cannot be replaced, there is none, and nothing goes over the network.
+`NoUpdates` says why, and the settings show it. It names Applications only when an app there could be replaced.
 
 1. It reads `releases.<channel>.json` of the latest release at GitHub. The address and the head of the request say
    nothing about the computer or the version. Nothing else is asked, unless the list has a newer version.
@@ -530,6 +534,22 @@ the form on GitHub with the system, and the mail program or the browser does the
 - **QR code:** by `qrcodegen`, which needs nothing else. A Thai letter takes nine characters in a link, so the text around
   the three things stays short, and the squares stay large enough for a phone. A test reads the drawn code.
 
+## Remote
+
+`Remote` is the server for phones, from its start until it is dropped. [Phones on the home network](remote.md) has what
+they can ask, the limits, and who could do harm.
+
+- **The threads of the server refuse, and the app grants.** What is allowed arrives as an `Ask`. The app takes it to the
+  thread that has the library and answers it there with its `Party`, which can do four things. So the library
+  keeps one owner, and no lock is held while a phone is slow.
+- **A song and its guest go together.** `Guests` is only used inside of an answer, so a phone that goes away in the middle never
+  leaves a song that nobody can take back. An `Ask` whose phone stopped waiting does nothing, because the guest
+  may have asked again.
+- **Turning it off** takes `Guests` away first. An `Ask` that waits for the app then does nothing either. The drop waits only for
+  the thread that takes connections, which looks every 25 milliseconds, and never for a phone or for the app.
+- **`Library::add_for`** adds a song for a guest. The name of a guest must not become the one for the songs that somebody
+  adds at the computer next.
+
 ## Tests
 
 | What | How |
@@ -538,6 +558,7 @@ the form on GitHub with the system, and the mail program or the browser does the
 | Player | Render to memory without a device; compare events and timing, not audio bytes |
 | Library | Made-up songs in a folder of the test, and a second process that is killed |
 | The note of a voice | Voices, noise and music made in the test, and the share of right notes. Never a recording of a person |
+| Remote | Real connections on the same computer, plus random and damaged requests. The limits on a fake clock |
 | Clock, breaks, countdown | A fake clock |
 | Thai text | A picture or the glyph positions of words such as ที่ น้ำ ผู้ ปิ่น เก็บ ก๋วยเตี๋ยว |
 | Problem files | A second process that panics on purpose, with a song title and lyrics that must not appear in any file |

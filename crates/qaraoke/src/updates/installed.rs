@@ -19,7 +19,7 @@ use semver::Version;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::{Source, UpdateTrouble, Updates};
+use super::{NoUpdates, Source, UpdateTrouble, Updates};
 #[cfg(target_os = "macos")]
 use super::{bundle, signature};
 
@@ -27,6 +27,9 @@ const ID: &str = "dev.fourbite.qaraoke";
 
 /// Is there from the end of an app until the next start that is not in the way of the updater.
 const INSTALLING: &str = "installing";
+
+/// Where apps belong on macOS.
+const APPLICATIONS: &str = "/Applications";
 
 /// The package for the updater.
 #[cfg(target_os = "macos")]
@@ -98,17 +101,26 @@ impl Found {
         Some(lock)
     }
 
-    /// Whether the updater could put another app in this place without asking for a password. It moves folders, which
-    /// does not work from one drive to another, or in a folder that somebody else looks after.
-    fn can_be_replaced(&self) -> bool {
+    /// Why the updater could not put another app in the place of this one, if it could not.
+    fn obstacle(&self, applications: &Path) -> Option<NoUpdates> {
         let place = if cfg!(target_os = "macos") {
             self.root.parent()
         } else {
             Some(&*self.root)
         };
-        let Some(place) = place else {
-            return false;
-        };
+        if place.is_some_and(|place| self.can_be_replaced_in(place)) {
+            None
+        } else if cfg!(target_os = "macos") && self.can_be_replaced_in(applications) {
+            // untested: here, the CI on macOS runs it
+            Some(NoUpdates::Misplaced)
+        } else {
+            Some(NoUpdates::Fixed)
+        }
+    }
+
+    /// Whether the updater could put another app in this place without asking for a password. It moves folders, which
+    /// does not work from one drive to another, or in a folder that somebody else looks after.
+    fn can_be_replaced_in(&self, place: &Path) -> bool {
         let test = place.join(format!(".qaraoke-{}", std::process::id()));
         let is_writable = File::create(&test).is_ok() && fs::remove_file(&test).is_ok();
         is_writable && are_on_one_drive(place, &self.packages)
@@ -218,17 +230,22 @@ pub struct Installed {
 }
 
 impl Installed {
-    /// `None` when another Qaraoke is open, or when this one cannot be replaced.
-    pub fn new(app: Found, source: Source) -> Option<Self> {
-        let lock = app.lock()?;
-        let _ = fs::remove_file(app.packages.join(INSTALLING));
-        app.can_be_replaced().then_some(Self {
+    pub fn new(app: Found, source: Source) -> Result<Self, NoUpdates> {
+        let lock = app.lock();
+        if lock.is_some() {
+            let _ = fs::remove_file(app.packages.join(INSTALLING));
+        }
+        // This comes first, because it is still true when the other Qaraoke is closed.
+        if let Some(obstacle) = app.obstacle(Path::new(APPLICATIONS)) {
+            return Err(obstacle);
+        }
+        Ok(Self {
+            _lock: lock.ok_or(NoUpdates::Second)?,
             app,
             source,
             is_on: AtomicBool::new(false),
             fetching: Mutex::default(),
             ready: Mutex::default(),
-            _lock: lock,
         })
     }
 
