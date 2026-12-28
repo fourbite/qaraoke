@@ -113,7 +113,8 @@ same second as in the first window.
 The first window keeps the picker, and its bar has the song that plays or the seconds until the next one. After a
 song was chosen, the keys still are for the picker. Esc gives them to the stage and back. Then no row
 is bright, and the bottom of the picker has the keys of the stage or of the break. A letter or a click is for the
-picker again. A key does the same in both windows. The settings and the page of the song open in the first one.
+picker again. A key does the same in both windows. What the stage says about it, such as a new key or a favourite, is on
+the television. The settings and the page of the song open in the first one.
 
 Cmd + Shift + F moves the lyrics to the next display, and after the last one back into the first window. Each display
 keeps its choice. Without its display, the stage comes back into the first window and the song goes on. It

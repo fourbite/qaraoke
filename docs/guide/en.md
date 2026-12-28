@@ -96,6 +96,19 @@ The app remembers the key, the speed and the guide melody of each song.
 
 ![The countdown and the greeting](../images/new-year.png)
 
+### Lyrics on the television, songs on the laptop
+
+From 0.2 on, the lyrics can fill the television while you look for songs on the laptop. Let the television be a
+display of its own, not the same picture as the laptop. Then press Cmd + Shift + F. Or press Cmd + , go down to
+`จอเนื้อเพลง` (Lyrics on), and press Left or Right until it says the name of the television.
+
+![The laptop with the songs, and the television with the lyrics](../images/two-displays.png)
+
+- **The keys look for songs** at first, also after a song starts. Esc gives them to the singer, for the key, the speed or a pause, and Esc again goes back to the songs. The bottom of the laptop says which keys work now. When there is text in the search, the first Esc clears that.
+- **Cmd + Shift + F** again brings the lyrics back to the laptop. With more displays, they go to the next one first.
+- **When the cable comes out**, the song does not stop. The lyrics come back to the laptop, and go to the television again when you connect it.
+- The app remembers the choice for each display.
+
 ## When something is wrong
 
 The [known problems](../known-problems.md#known-problems-in-01) have a way around what comes up often, such as
