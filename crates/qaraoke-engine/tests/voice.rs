@@ -174,9 +174,11 @@ fn a_steady_tone_is_found_at_every_rate() {
                 "{} at {frequency} Hz, {rate}",
                 notes.len()
             );
+            // Three rounds of a low tone are few to compare.
+            let limit = if frequency < 100.0 { 0.2 } else { 0.05 };
             for sung in notes {
                 let off = sung.note - note(frequency);
-                assert!(off.abs() < 0.15, "{off} at {frequency} Hz, {rate}");
+                assert!(off.abs() < limit, "{off} at {frequency} Hz, {rate}");
                 assert!(
                     sung.sureness > 0.95 && sung.sureness <= 1.0,
                     "{sung:?} {rate}"
