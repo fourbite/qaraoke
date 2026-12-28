@@ -2113,6 +2113,28 @@ fn tab_turns_the_guide_melody_off_and_on() {
 }
 
 #[test]
+fn tab_that_is_held_down_turns_the_guide_melody_once() {
+    let mut party = Party::new(band());
+    party.sing("Band");
+    // On the stage, then on the page of the song.
+    for keys_to_get_there in [None, Some(command("i"))] {
+        if let Some(keys) = keys_to_get_there {
+            party.press(&keys);
+        }
+        party.hold_down("tab");
+        party.play(ms(500));
+        assert_eq!(hears_notes(&mut party, [MELODY]), [false]);
+        party.hold_down("tab");
+        party.play(ms(500));
+        assert_eq!(hears_notes(&mut party, [MELODY]), [true]);
+    }
+    // With Shift it is another key.
+    party.press("shift-tab");
+    party.play(ms(500));
+    assert_eq!(hears_notes(&mut party, [MELODY]), [true]);
+}
+
+#[test]
 fn a_song_without_a_guide_melody_says_how_to_pick_one() {
     let mut party = Party::new(band());
     party.sing("Moon");

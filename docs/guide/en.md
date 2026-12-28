@@ -79,7 +79,7 @@ Three dots above the words go out one by one to count you in. Then the words cha
 |---|---|
 | Up, Down | Key up, key down, by a semitone |
 | Shift + Left, Right | Slower, faster, by 5%. The key stays |
-| Tab | Guide melody on, off: the tune that plays along with the words |
+| Tab | Guide melody on, off: the tune that plays along with the words. From 0.2 on, it changes once, also when you hold the key down |
 | Space | Pause, and go on |
 | Left, Right | Back, forward 5 seconds |
 | Cmd + Right | The next song |
