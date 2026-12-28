@@ -364,7 +364,7 @@ impl Host {
 impl Host {
     /// The names that have the text in them, the one that was used last first.
     pub fn singers(&self, text: &str) -> Vec<&str> {
-        let now = (self.clock)().as_second();
+        let now = self.now().seconds;
         let singers = self.library().map(|library| library.singers(text, now));
         singers.unwrap_or_default()
     }
@@ -372,7 +372,7 @@ impl Host {
     /// Says who sings a song that waits, and the ones that are added next. Without a name, nobody in
     /// particular.
     pub fn name_singer(&mut self, id: u64, name: &str, cx: &mut Context<Self>) {
-        let at = (self.clock)().as_second();
+        let at = self.now().seconds;
         if let Some(library) = self.library_mut() {
             library.name_singer(id, name, at);
             cx.notify();
