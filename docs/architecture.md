@@ -373,7 +373,11 @@ The font is inside the program, and on Windows the icon and the C runtime are to
   which is somewhere else. `packaging/try-update.sh` shows that with the real app on both systems. The app does not look for
   updates by itself yet.
 - **When the setup calls:** on Windows, Velopack starts the app with `--veloapp-install` and three others like it,
-  and warns people when that fails. The app ends at once and opens nothing.
+  and warns people when that fails. The app ends at once and opens nothing. Before it is removed, it deletes its
+  logs, so that only songs and settings stay.
+- **Tried on Windows 11:** `packaging/windows/try-setup.ps1` installs the app in CI, opens it from the start menu,
+  presses keys with a Thai layout, turns the speaker off and on, and removes the app again. Its pictures of
+  each screen are in the run. The machine has an ARM processor and cannot sleep, so a person tries a PC and sleep.
 - **Which SoundFont plays:** the file after `--sound-font`, then the one that worked last, then the one in the
   app. When the one from last time does not open, the one in the app takes its place, and the choice is
   kept for the next start. A bad file after `--sound-font` is told and not replaced. The path in the app is
