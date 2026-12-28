@@ -47,11 +47,14 @@ mod tests {
 
 
 class Scope(unittest.TestCase):
-    def test_only_the_code_of_the_three_crates_is_judged(self):
+    def test_only_the_code_of_the_crates_is_judged(self):
         self.assertTrue(gate.in_scope("crates/qaraoke-song/src/kar.rs"))
         self.assertTrue(gate.in_scope("crates/qaraoke-library/src/store/schema.rs"))
+        self.assertTrue(gate.in_scope("crates/qaraoke/src/main_window/menu.rs"))
         for path in [
-            "crates/qaraoke/src/main.rs",
+            "crates/qaraoke/src/main_window/tests/menu.rs",
+            "crates/qaraoke/examples/stage.rs",
+            "crates/qaraoke/build.rs",
             "crates/qaraoke-song/src/kar/tests.rs",
             "crates/qaraoke-song/src/random_tests.rs",
             "crates/qaraoke-song/src/test_files.rs",
@@ -65,6 +68,85 @@ class Scope(unittest.TestCase):
     def test_test_items_end_where_their_block_ends(self):
         self.assertEqual(gate.test_lines(SOURCE), {*range(6, 12), *range(16, 19), *range(20, 24)})
         self.assertEqual(gate.test_lines(["#[cfg(test)]", "mod a;", "#[cfg(test)]", "mod b;", "mod c;"]), {1, 2, 3, 4})
+
+
+class OtherSystems(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch.object(gate, "SYSTEM", {"unix", 'target_os = "linux"'})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_condition_says_whether_the_code_is_compiled_here(self):
+        for condition, expected in [
+            ("unix", True),
+            ("windows", False),
+            ('target_os = "macos"', False),
+            ('target_os = "linux"', True),
+            ("not(windows)", True),
+            ("not(unix)", False),
+            ('any(target_os = "macos", windows)', False),
+            ('any(target_os = "macos", unix)', True),
+            ('not(any(target_os = "macos", windows))', True),
+            ('all(unix, not(target_os = "macos"))', True),
+            ("all(unix, windows)", False),
+            # Nobody here knows these, so the code is judged.
+            ("test", None),
+            ('feature = "a, b"', None),
+            ("not(debug_assertions)", None),
+            ("any(windows, debug_assertions)", None),
+            ("all(unix, debug_assertions)", None),
+            # One part is enough to know.
+            ("all(test, windows)", False),
+            ("any(unix, debug_assertions)", True),
+        ]:
+            self.assertIs(gate.holds(condition), expected, condition)
+
+    def test_the_lines_of_other_systems_end_where_their_item_ends(self):
+        source = lines(
+            """
+#[cfg(target_os = "macos")]
+mod menu;
+#[cfg(not(windows))]
+mod native {
+    fn here() {}
+}
+fn bind() {
+    #[cfg(windows)]
+    for a in [
+        1,
+    ] {
+        bind(a);
+    }
+    both();
+    #[cfg(target_os = "macos")]
+    let window = actions(window);
+}
+"""
+        )
+        self.assertEqual(gate.other_system_lines(source), {1, 2, *range(8, 14), 15, 16})
+
+    def test_a_file_is_left_out_with_the_line_that_brings_it_in(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name, text in {
+                "lib.rs": "mod window;\n#[cfg(test)]\nmod off_screen;\n#[cfg(windows)]\nmod registry;\n",
+                "off_screen.rs": "fn a() {}\n",
+                "registry.rs": "mod keys;\n",
+                "registry/keys.rs": "fn a() {}\n\nfn b() {}\n",
+                "window.rs": '#[cfg(target_os = "macos")]\npub(super) mod menu;\nmod registry;\n',
+                "window/menu.rs": "fn a() {}\n",
+                "window/registry.rs": "fn a() {}\n",
+            }.items():
+                path = root / "crates/qaraoke/src" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+
+            def found(what):
+                return {path.removeprefix("crates/qaraoke/src/"): lines for path, lines in gate.hidden(root, what).items() if lines}
+
+            self.assertEqual(found(gate.test_lines), {"lib.rs": {2, 3}, "off_screen.rs": {1}})
+            others = {"lib.rs": {4, 5}, "registry.rs": {1}, "registry/keys.rs": {1, 2, 3}, "window.rs": {1, 2}, "window/menu.rs": {1}}
+            self.assertEqual(found(gate.other_system_lines), others)
 
 
 class Diff(unittest.TestCase):
@@ -297,7 +379,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 
 # Plays `cargo llvm-cov` and `cargo mutants`. What it answers is in the file beside it.
 CARGO = """#!/usr/bin/env python3
-import json, pathlib, signal, sys, time
+import json, pathlib, re, signal, sys, time
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 play = json.loads((pathlib.Path(__file__).parent / "play.json").read_text())
 arguments = sys.argv[1:]
@@ -307,6 +389,10 @@ if arguments[0] == "llvm-cov":
     after("--output-path").write_text(play["lcov"])
     print(play["tests"])
     sys.exit(play.get("status", 0))
+left_out = [argument.split("=", 1)[1] for argument in arguments if argument.startswith("--exclude-re=")]
+def runs(one):
+    return one["scenario"] == "Baseline" or not any(re.search(name, one["scenario"]["Mutant"]["name"]) for name in left_out)
+play["outcomes"] = [one for one in play["outcomes"] if runs(one)]
 if "--list" in arguments:
     print(json.dumps([one["scenario"]["Mutant"] for one in play["outcomes"][1:]]))
     sys.exit()
@@ -490,6 +576,31 @@ class WholeRun(unittest.TestCase):
             with mock.patch("sys.argv", ["gate.py", "--record", "a", "b"]):
                 self.assertEqual(gate.main(), 0)
             record.assert_called_once_with([Path("a"), Path("b")])
+
+    OTHER = "".join(f"    if a == {n} {{\n        return {n};\n    }}\n" for n in range(6))
+    OTHER = f"\n#[cfg(windows)]\npub fn other(a: u8) -> u8 {{\n{OTHER}    a\n}}\n"
+
+    def test_code_of_another_system_is_named_and_not_judged(self):
+        code = OLD + NEW + self.OTHER
+        (self.root / KAR).write_text(code)
+        here = self.mutant("CaughtMutant", KILLED_LOG)
+        other = self.mutant("MissedMutant", "")
+        other["scenario"]["Mutant"] |= {"name": f"{KAR}:14:5: replace other", "span": {"start": {"line": 14, "column": 5}}}
+        self.play["outcomes"] = [self.control(), here, other]
+        with mock.patch.object(gate, "SYSTEM", {"unix", 'target_os = "linux"'}):
+            status, printed = self.judge()
+            self.assertEqual(status, 0, printed)
+            self.assertIn(f"{KAR}: 22 lines", printed)
+            self.assertIn("Mutants: 1, {'killed': 1}", printed)
+            numbers = self.record([self.control(), dict(here), dict(other)])
+            self.assertEqual(numbers["mutation"], {"score": 100.0, "killed": 1, "survived": 0, "unviable": 0})
+            self.assertEqual(numbers["crap"]["functionsOver"], 0)
+        # Where the code is compiled, it is judged.
+        with mock.patch.object(gate, "SYSTEM", {"windows", 'target_os = "windows"'}):
+            status, printed = self.judge()
+            self.assertEqual(status, 1)
+            self.assertIn("`crate::kar::other`", printed)
+            self.assertNotIn("22 lines", printed)
 
     def test_a_complex_function_needs_its_tests(self):
         branches = "".join(f"    if a == {n} {{\n        return {n};\n    }}\n" for n in range(6))
