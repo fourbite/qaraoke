@@ -446,7 +446,7 @@ fn a_picture_is_saved_before_the_app_ends() {
         let file = party.folder.0.join("night.png");
         party.put_picture(Some(file.clone()));
         // The place arrives, and the drawing is still to do.
-        assert!(party.cx.executor().tick());
+        assert!(party.cx.tick());
         assert!(!file.exists());
         // Otherwise the test gives up waiting after a random number of steps.
         party.cx.executor().set_block_on_ticks(1000..=1000);
