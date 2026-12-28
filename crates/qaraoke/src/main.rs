@@ -4,6 +4,7 @@
 use std::{
     env,
     ffi::OsString,
+    fs,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -19,7 +20,10 @@ use qaraoke::{
 const USAGE: &str = "usage: qaraoke [--sound-font FILE]";
 
 fn main() -> Result<(), &'static str> {
-    if is_from_setup(env::args_os()) {
+    if let Some(call) = call_of_setup(env::args_os()) {
+        if call == REMOVED {
+            remove_logs();
+        }
         return Ok(());
     }
     let start = start(env::args_os())?;
@@ -59,11 +63,46 @@ fn run(start: Start) {
         });
 }
 
+/// What Velopack calls the app with before it removes it.
+const REMOVED: &str = "uninstall";
+
 /// On Windows, Velopack starts the app when it was installed or updated and before it is removed, and waits
-/// for it to end. There is nothing to do then, but an error would make the setup say that it failed.
-fn is_from_setup(mut args: impl Iterator<Item = OsString>) -> bool {
-    args.nth(1)
-        .is_some_and(|arg| arg.to_string_lossy().starts_with("--veloapp-"))
+/// for it to end. This gives which of these it is. An error would make the setup say that it failed.
+fn call_of_setup(mut args: impl Iterator<Item = OsString>) -> Option<String> {
+    let arg = args.nth(1)?.into_string().ok()?;
+    arg.strip_prefix("--veloapp-").map(str::to_owned)
+}
+
+/// Songs and settings stay when the app is removed, and nothing else does. A file that cannot be deleted must
+/// not keep the app from being removed.
+fn remove_logs() {
+    if let Some(folder) = log_folder() {
+        let _ = fs::remove_dir_all(folder);
+    }
+    if let Some(folder) = data_folder() {
+        remove_setup_logs(&folder.with_file_name("velopack"));
+    }
+}
+
+/// Velopack writes its logs into one folder for all apps that use it, and leaves them there.
+fn remove_setup_logs(folder: &Path) {
+    let _ = fs::remove_file(folder.join("velopack_dev.fourbite.qaraoke.log"));
+    // Every setup writes into this one.
+    let shared = folder.join("velopack.log");
+    if fs::read(&shared).is_ok_and(|log| is_only_about_us(&String::from_utf8_lossy(&log))) {
+        let _ = fs::remove_file(shared);
+    }
+    // Only when it is empty.
+    let _ = fs::remove_dir(folder);
+}
+
+fn is_only_about_us(log: &str) -> bool {
+    let mut packages = log
+        .lines()
+        .filter_map(|line| line.split_once("Package ID: "))
+        .map(|(_, id)| id.trim())
+        .peekable();
+    packages.peek().is_some() && packages.all(|id| id == "dev.fourbite.qaraoke")
 }
 
 /// The file after `--sound-font`, if any. Gives `None` for anything else on the command line, which
@@ -154,25 +193,54 @@ mod tests {
     #[test]
     fn finds_the_sound_font_beside_it_where_an_app_is_a_folder() {
         let folder = env::temp_dir().join(format!("qaraoke-beside-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
+        fs::create_dir_all(&folder).unwrap();
         let program = folder.join("qaraoke.exe");
         assert_eq!(bundled_sound_font(&program), None);
         let file = folder.join("GeneralUser-GS.sf2");
-        std::fs::write(&file, "sounds").unwrap();
+        fs::write(&file, "sounds").unwrap();
         let found = bundled_sound_font(&program);
-        std::fs::remove_dir_all(&folder).unwrap();
+        fs::remove_dir_all(&folder).unwrap();
         assert_eq!(found, Some(file));
     }
 
     #[test]
     fn knows_when_the_setup_calls() {
-        let is_call = |args: &[&str]| is_from_setup(args.iter().map(OsString::from));
-        for hook in ["install", "updated", "obsolete", "uninstall"] {
-            let hook = format!("--veloapp-{hook}");
-            assert!(is_call(&["qaraoke", &hook, "0.2.0"]), "{hook}");
+        let call = |args: &[&str]| call_of_setup(args.iter().map(OsString::from));
+        for hook in ["install", "updated", "obsolete", REMOVED] {
+            let arg = format!("--veloapp-{hook}");
+            assert_eq!(call(&["qaraoke", &arg, "0.2.0"]).as_deref(), Some(hook));
         }
-        assert!(!is_call(&["qaraoke"]));
-        assert!(!is_call(&["qaraoke", "--sound-font", "--veloapp-install"]));
+        assert_eq!(call(&["qaraoke"]), None);
+        assert_eq!(
+            call(&["qaraoke", "--sound-font", "--veloapp-install"]),
+            None
+        );
+    }
+
+    /// What is left in the folder of Velopack after our logs are gone, when its shared one has this text.
+    fn left_by_setup(name: &str, shared: &str) -> Vec<OsString> {
+        let folder = env::temp_dir().join(format!("qaraoke-setup-{name}-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("velopack_dev.fourbite.qaraoke.log"), "ours").unwrap();
+        fs::write(folder.join("velopack.log"), shared).unwrap();
+        remove_setup_logs(&folder);
+        let Ok(files) = fs::read_dir(&folder) else {
+            return Vec::new();
+        };
+        let left = files.map(|file| file.unwrap().file_name()).collect();
+        fs::remove_dir_all(&folder).unwrap();
+        left
+    }
+
+    #[test]
+    fn removes_the_logs_of_its_own_setup_and_of_no_other() {
+        let ours = "[INFO]     Package ID: dev.fourbite.qaraoke\r\n[INFO] done\r\n";
+        let other = "[INFO]     Package ID: dev.fourbite.qaraoke.other\r\n";
+        let nothing: [OsString; 0] = [];
+        assert_eq!(left_by_setup("ours", &ours.repeat(2)), nothing);
+        for (name, text) in [("both", &*format!("{ours}{other}")), ("unknown", "text")] {
+            assert_eq!(left_by_setup(name, text), ["velopack.log"], "{name}");
+        }
     }
 
     #[test]
