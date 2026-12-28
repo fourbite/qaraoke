@@ -22,7 +22,7 @@ const LONG: Duration = Duration::from_secs(20);
 type SharedParty = Arc<Mutex<TestParty>>;
 
 /// A server whose app answers at once.
-fn open(songs: usize) -> (Remote, SharedParty) {
+pub(crate) fn open(songs: usize) -> (Remote, SharedParty) {
     let party = Arc::new(Mutex::new(TestParty::new(songs)));
     let remote = Remote::start_alone({
         let party = party.clone();
@@ -44,7 +44,7 @@ fn open_with(home: Home, patience: Duration) -> Remote {
 }
 
 /// The host and the code of a server.
-fn parts(remote: &Remote) -> (String, String) {
+pub(crate) fn parts(remote: &Remote) -> (String, String) {
     let address = remote.address();
     let (host, code) = address
         .strip_prefix("http://")
@@ -54,7 +54,7 @@ fn parts(remote: &Remote) -> (String, String) {
     (host.to_owned(), code.to_owned())
 }
 
-fn connect(host: &str) -> TcpStream {
+pub(crate) fn connect(host: &str) -> TcpStream {
     let stream = TcpStream::connect(host).unwrap();
     stream.set_read_timeout(Some(LONG)).unwrap();
     stream
@@ -67,7 +67,7 @@ fn send(host: &str, bytes: &[u8]) -> String {
     read(&mut stream)
 }
 
-fn read(stream: &mut TcpStream) -> String {
+pub(crate) fn read(stream: &mut TcpStream) -> String {
     let mut answer = Vec::new();
     // A connection that is cut off is fine here, but not one that stays.
     let end = stream.read_to_end(&mut answer);
@@ -88,7 +88,7 @@ fn request(host: &str, line: &str, key: u8, body: &str) -> String {
 }
 
 /// What the page on a phone gets: the status and the body.
-fn ask(remote: &Remote, key: u8, line: &str, body: &str) -> (String, Value) {
+pub(crate) fn ask(remote: &Remote, key: u8, line: &str, body: &str) -> (String, Value) {
     let (host, code) = parts(remote);
     let line = line.replacen(' ', &format!(" /{code}/api/"), 1);
     let answer = send(&host, request(&host, &line, key, body).as_bytes());

@@ -1,7 +1,8 @@
 //! Sends broken and hostile requests made at random. Any answer is fine, a panic or a hang is not.
 
 use std::{
-    net::Ipv4Addr,
+    io::Write,
+    net::{Ipv4Addr, Shutdown},
     time::{Duration, Instant},
 };
 
@@ -13,10 +14,12 @@ use crate::{
     guests::{Guest, Guests},
     http::{Refusal, Request, Response},
     test_party::TestParty,
+    tests::{ask, connect, open, parts, read},
     wish::{Key, Wish},
 };
 
 const TIME: Duration = Duration::from_secs(1);
+const HOST: &str = "192.168.1.5:5272";
 
 #[test]
 fn random_requests_never_panic() {
@@ -33,15 +36,35 @@ fn random_requests_never_panic() {
     assert!(answered > case, "only {answered} answers in {case} cases");
 }
 
+/// The same through a real connection. After all of them, the server still answers.
+#[test]
+fn random_requests_leave_the_server_running() {
+    let (remote, party) = open(5);
+    let (host, code) = parts(&remote);
+    let mut random = Rng::with_seed(1);
+    for _ in 0..60 {
+        let request = damage(request(&host, &code, &mut random), &mut random);
+        let mut stream = connect(&host);
+        // The server may close it before it has everything.
+        let _ = stream.write_all(&request);
+        let _ = stream.shutdown(Shutdown::Write);
+        read(&mut stream);
+    }
+    assert!(party.lock().unwrap().titles().len() <= 3);
+    // Some of them may have been good enough to use up what this address may ask.
+    let (status, _) = ask(&remote, 1, "GET queue", "");
+    assert!(matches!(&*status, "200" | "429"), "{status}");
+}
+
 /// Sends some requests to one party, and gives how many were granted.
 fn run_case(case: u64) -> u64 {
     let mut random = Rng::with_seed(case);
     let code = Code::new().unwrap();
-    let door = Door::new("192.168.1.5:5272".parse().unwrap(), code);
+    let door = Door::new(HOST.parse().unwrap(), code);
     let (mut guests, mut party) = (Guests::default(), TestParty::new(5));
     let mut granted = 0;
     for _ in 0..20 {
-        let bytes = damage(request(&code, &mut random), &mut random);
+        let bytes = damage(request(HOST, &code.to_string(), &mut random), &mut random);
         let before = party.titles().len();
         let Ok(response) = answer(&bytes, &door, &mut guests, &mut party) else {
             assert_eq!(party.titles().len(), before, "a refusal changed something");
@@ -69,7 +92,7 @@ fn answer(
     guests.grant(&Wish::read(&request, rest)?, guest, party)
 }
 
-fn request(code: &Code, random: &mut Rng) -> Vec<u8> {
+fn request(host: &str, code: &str, random: &mut Rng) -> Vec<u8> {
     let number = random.u8(..6);
     let (line, body) = match random.u8(..4) {
         0 => ("GET", format!("songs?search=Song+%3{number}")),
@@ -81,8 +104,8 @@ fn request(code: &Code, random: &mut Rng) -> Vec<u8> {
     let song = if line == "POST" { &*song } else { "" };
     let (key, length) = (random.u8(..2), song.len());
     let text = format!(
-        "{line} /{code}/api/{body} HTTP/1.1\r\nHost: 192.168.1.5:5272\r\n\
-         Origin: http://192.168.1.5:5272\r\nQaraoke-Phone: {key:032x}\r\n\
+        "{line} /{code}/api/{body} HTTP/1.1\r\nHost: {host}\r\n\
+         Origin: http://{host}\r\nQaraoke-Phone: {key:032x}\r\n\
          Content-Length: {length}\r\n\r\n{song}"
     );
     text.into_bytes()
