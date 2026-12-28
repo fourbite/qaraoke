@@ -127,6 +127,7 @@ fn a_file_takes_its_place_only_when_it_opens() {
     party.choose_file(broken);
     party.wait_for_picture();
     assert!(party.moves());
+    assert_eq!(party.kept_background().as_deref(), Some(MOVING));
     assert_eq!(party.settings_said(), said(Refusal::Broken));
 
     party.press("enter");
@@ -139,6 +140,26 @@ fn a_file_takes_its_place_only_when_it_opens() {
         party.wait_for_picture();
         assert!(!party.moves() && party.has_picture());
     });
+}
+
+#[test]
+fn a_file_takes_its_place_also_when_the_app_ends_right_after_the_choice() {
+    for closes_window in [false, true] {
+        let folder = two_songs();
+        let picture = folder.picture("one.png", [40; 3]);
+        let mut party = Party::new(folder);
+        party.turn_moving_on();
+        let background = party.background();
+        party.cx.update(|_, cx| {
+            background.update(cx, |background, cx| background.choose(picture, cx));
+        });
+        drop(background);
+        assert!(party.moves());
+
+        let mut party = Party::new(end_app(party, closes_window));
+        party.wait_for_picture();
+        assert!(!party.moves() && party.has_picture());
+    }
 }
 
 #[test]

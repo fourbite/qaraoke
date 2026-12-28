@@ -12,11 +12,15 @@ use std::{
     sync::Arc,
 };
 
+use async_channel::Sender;
 use gpui::{App, Context, Div, Global, ObjectFit, RenderImage, Task, div, img, prelude::*};
 use image::RgbaImage;
 use qaraoke_engine::Strengths;
 
-use crate::theme::{self, Theme};
+use crate::{
+    ending,
+    theme::{self, Theme},
+};
 use moving::{Levels, Motion};
 pub use picture::Refusal;
 
@@ -75,29 +79,54 @@ fn shown_picture(cx: &App) -> Option<Arc<RenderImage>> {
     shown.picture.clone().filter(|_| !shown.moves)
 }
 
-type Done = Result<Option<RgbaImage>, Refusal>;
+type Work = Box<dyn FnOnce(&Path) -> Result<Option<RgbaImage>, Refusal> + Send>;
+type Done = Result<Option<Arc<RenderImage>>, Refusal>;
 
-/// Looks after the file. It does one thing after the other, so that the last choice wins however long the ones
-/// before it take.
+/// Looks after the file. One worker does one thing after the other, so that the last choice wins however long
+/// the ones before it take.
 pub struct Background {
-    file: PathBuf,
+    work: Sender<(Work, bool)>,
     refusal: Option<Refusal>,
     /// How many things are still to do.
     waiting: usize,
     /// Nobody chose the moving picture after the last picture.
     wants_picture: bool,
-    last: Task<()>,
+    _news: Task<()>,
 }
 
 impl Background {
     /// Shows the picture from last time as soon as it is read.
     pub fn new(data_folder: &Path, cx: &mut Context<Self>) -> Self {
+        let file = data_folder.join(FILE_NAME);
+        let (work, to_do) = async_channel::unbounded::<(Work, bool)>();
+        let (done, news) = async_channel::unbounded();
+        let worker = cx.background_spawn(async move {
+            while let Ok((work, is_chosen)) = to_do.recv().await {
+                let picture = work(&file);
+                let picture =
+                    picture.map(|it| it.map(|picture| Arc::new(picture::for_display(picture))));
+                // Nobody has to be there to see it.
+                let _ = done.try_send((picture, is_chosen));
+            }
+        });
+        // The window and all that belongs to it may be gone before the app ends, and what was chosen is still
+        // to be done then.
+        let no_more = work.clone();
+        let finish = async move {
+            no_more.close();
+            worker.await;
+        };
+        ending::wait_for(finish, cx).detach();
         let mut this = Self {
-            file: data_folder.join(FILE_NAME),
+            work,
             refusal: None,
             waiting: 0,
             wants_picture: false,
-            last: Task::ready(()),
+            _news: cx.spawn(async move |this, cx| {
+                while let Ok((done, is_chosen)) = news.recv().await {
+                    let _ = this.update(cx, |this, cx| this.finish(done, is_chosen, cx));
+                }
+            }),
         };
         // Nobody asked for anything now. When the file is damaged, there is just no picture.
         this.queue(|file| Ok(picture::read(file).ok()), false, cx);
@@ -127,34 +156,26 @@ impl Background {
         cx.notify();
     }
 
+    /// Whether the moving picture is still wanted the next time. Not once a picture was chosen, because the app may
+    /// end before that one is ready.
+    pub fn keeps_moving(&self, cx: &App) -> bool {
+        Self::moves(cx) && !(self.wants_picture && self.is_busy())
+    }
+
     /// `is_chosen` is for a picture that takes the place of the moving one.
     fn queue(
         &mut self,
-        work: impl FnOnce(&Path) -> Done + Send + 'static,
+        work: impl FnOnce(&Path) -> Result<Option<RgbaImage>, Refusal> + Send + 'static,
         is_chosen: bool,
         cx: &mut Context<Self>,
     ) {
-        let before = std::mem::replace(&mut self.last, Task::ready(()));
-        let file = self.file.clone();
         self.waiting += 1;
-        self.last = cx.spawn(async move |this, cx| {
-            before.await;
-            let done = cx.background_spawn(async move {
-                let picture = work(&file)?;
-                Ok(picture.map(|picture| Arc::new(picture::for_display(picture))))
-            });
-            let done = done.await;
-            let _ = this.update(cx, |this, cx| this.finish(done, is_chosen, cx));
-        });
+        // It is closed only when the app ends.
+        let _ = self.work.try_send((Box::new(work), is_chosen));
         cx.notify();
     }
 
-    fn finish(
-        &mut self,
-        done: Result<Option<Arc<RenderImage>>, Refusal>,
-        is_chosen: bool,
-        cx: &mut Context<Self>,
-    ) {
+    fn finish(&mut self, done: Done, is_chosen: bool, cx: &mut Context<Self>) {
         self.waiting -= 1;
         self.refusal = done.as_ref().err().copied();
         if let Ok(picture) = done {

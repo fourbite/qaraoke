@@ -775,10 +775,16 @@ fn end_app(party: Party, closes_window: bool) -> Folder {
     if closes_window {
         cx.update(|window, _| window.remove_window());
     }
+    let start = cx.executor().now();
     TestAppContext::update(&cx, |cx| {
         drop(window);
         cx.shutdown();
     });
+    let waited = cx.executor().now() - start;
+    assert!(
+        waited < ms(5000),
+        "it waited for something that never comes"
+    );
     folder
 }
 

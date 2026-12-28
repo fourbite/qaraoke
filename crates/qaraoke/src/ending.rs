@@ -1,0 +1,21 @@
+//! What has to be done before the app ends.
+
+use std::{future::Future, time::Duration};
+
+use gpui::{App, Subscription};
+
+/// How long the app waits for one thing when it ends. The updater waits up to a minute for the app, so this has
+/// to be much shorter.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// Holds up the end of the app until this work is done. The work must not need the thread of the interface, which
+/// waits here. GPUI itself gives a future only 200 ms then, which can be too short to make a picture.
+pub fn wait_for(work: impl Future<Output = ()> + 'static, cx: &App) -> Subscription {
+    let mut work = Some(work);
+    cx.on_app_quit(move |cx| {
+        if let Some(work) = work.take() {
+            let _ = cx.foreground_executor().block_with_timeout(PATIENCE, work);
+        }
+        async {}
+    })
+}
