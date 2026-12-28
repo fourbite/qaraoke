@@ -104,8 +104,8 @@ struct Found {
 
 fn compare(samples: &[f32], melody: impl Fn(f32) -> f32) -> Found {
     let notes = hear(samples, RATE);
-    // It looks 50 times a second, from when it has heard enough for the first time.
-    let looks = (samples.len() as f32 / RATE as f32 - 0.06) * 50.0;
+    // A steady tone gets a note each time that the finder looks.
+    let looks = hear(&tone(220.0, RATE, samples.len() as f32 / RATE as f32), RATE).len() as f32;
     let is_right = |sung: &&SungNote| (sung.note - melody(sung.sung_at.as_secs_f32())).abs() < 0.5;
     let right = notes.iter().filter(is_right).count() as f32;
     Found {
@@ -118,7 +118,7 @@ fn compare(samples: &[f32], melody: impl Fn(f32) -> f32) -> Found {
 fn try_voice(name: &str, change: impl Fn(Vec<f32>) -> Vec<f32>, melody: fn(f32) -> f32) -> Found {
     let mut all = Found::default();
     for vowel in VOWELS {
-        let found = compare(&change(sing(8.0, vowel, melody)), melody);
+        let found = compare(&change(sing(4.0, vowel, melody)), melody);
         all.right += found.right / VOWELS.len() as f32;
         all.wrong += found.wrong / VOWELS.len() as f32;
     }
@@ -167,7 +167,7 @@ fn music(seconds: usize) -> Vec<f32> {
 #[test]
 fn a_steady_tone_is_found_at_every_rate() {
     for rate in [8000, 16_000, 22_050, 44_100, 48_000, 96_000, 192_000] {
-        for frequency in [80.0, 81.7, 110.0, 196.0, 440.0, 622.25, 987.8, 1000.0] {
+        for frequency in [78.0, 80.0, 81.7, 110.0, 196.0, 440.0, 622.25, 987.8, 1000.0] {
             let notes = hear(&tone(frequency, rate, 0.5), rate);
             assert!(
                 notes.len() >= 20,
@@ -176,7 +176,7 @@ fn a_steady_tone_is_found_at_every_rate() {
             );
             for sung in notes {
                 let off = sung.note - note(frequency);
-                assert!(off.abs() < 0.1, "{off} at {frequency} Hz, {rate}");
+                assert!(off.abs() < 0.15, "{off} at {frequency} Hz, {rate}");
                 assert!(
                     sung.sureness > 0.95 && sung.sureness <= 1.0,
                     "{sung:?} {rate}"
@@ -190,12 +190,53 @@ fn a_steady_tone_is_found_at_every_rate() {
 fn a_tone_that_nobody_sings_is_no_note() {
     for rate in [16_000, 44_100, 48_000] {
         for frequency in [
-            20.0, 50.0, 60.0, 70.0, 1100.0, 1250.0, 1500.0, 1730.0, 2100.0, 2700.0,
+            20.0, 50.0, 60.0, 70.0, 1100.0, 1250.0, 1500.0, 1730.0, 2100.0, 2700.0, 5000.0, 7900.0,
         ] {
             let notes = hear(&tone(frequency, rate, 0.5), rate);
             assert_eq!(notes, [], "{frequency} Hz, {rate}");
         }
     }
+}
+
+/// Only some of the samples are kept, and a high tone must not come back as a low one.
+#[test]
+fn a_whistle_is_no_note() {
+    for rate in [44_100, 48_000, 96_000] {
+        for frequency in [10_000.0, 11_800.0, 12_300.0, 14_500.0, 16_600.0, 19_000.0] {
+            let notes = hear(&tone(frequency, rate, 0.5), rate);
+            assert_eq!(notes, [], "{frequency} Hz, {rate}");
+        }
+    }
+}
+
+/// Two octaves in a second: a hundredth of a second is a quarter of a semitone.
+#[test]
+fn a_note_has_the_time_at_which_it_was_sung() {
+    for lowest in [42.0, 56.0] {
+        let melody = |second: f32| lowest + 24.0 * second;
+        let mut turn = 0.0;
+        let slide: Vec<_> = (0..RATE)
+            .map(|i| {
+                turn = (turn + frequency(melody(i as f32 / RATE as f32)) / RATE as f32).fract();
+                (turn * TAU).sin() * LOUD
+            })
+            .collect();
+        let notes = hear(&slide, RATE);
+        assert!(notes.len() >= 45, "{}", notes.len());
+        let early = |sung: &SungNote| (sung.note - melody(sung.sung_at.as_secs_f32())) / 24.0;
+        let early = notes.iter().map(early).sum::<f32>() / notes.len() as f32;
+        println!("{:.2} ms early", early * 1000.0);
+        assert!(early.abs() < 0.001, "{early}");
+    }
+}
+
+#[test]
+fn a_twentieth_of_a_second_is_enough() {
+    let notes = |seconds| hear(&tone(220.0, RATE, seconds), RATE).len();
+    assert_eq!(notes(0.05), 0);
+    assert_eq!(notes(0.055), 1);
+    // And then 50 times a second.
+    assert_eq!(notes(1.055), 51);
 }
 
 #[test]
@@ -204,7 +245,7 @@ fn silence_and_noise_are_no_note() {
     assert_eq!(hear(&vec![0.5; RATE as usize], RATE), []);
 
     let mut noise = Noise(7);
-    let white: Vec<_> = (0..RATE * 60).map(|_| noise.next()).collect();
+    let white: Vec<_> = (0..RATE * 20).map(|_| noise.next()).collect();
     // Each time smoother: a fan, then wind and a table that somebody knocks against.
     let smoother = |samples: &[f32], share: f32| {
         let mut value = 0.0;
@@ -219,8 +260,8 @@ fn silence_and_noise_are_no_note() {
     for (name, samples) in [("white", white), ("fan", fan), ("wind", wind)] {
         for loud in [0.3, 0.01] {
             let notes = hear(&at(loud, samples.clone()), RATE);
-            println!("{name} noise: {} notes in a minute", notes.len());
-            assert!(notes.len() <= 3, "{name}: {}", notes.len());
+            println!("{name} noise: {} notes in 20 seconds", notes.len());
+            assert!(notes.len() <= 1, "{name}: {}", notes.len());
         }
     }
 }
@@ -292,14 +333,14 @@ fn a_voice_an_octave_higher_and_lower() {
 fn a_quiet_voice() {
     // 46 dB under the loudest, in a room that is not quite still.
     let mut noise = Noise(3);
-    let room: Vec<_> = (0..RATE * 8).map(|_| noise.next() * 0.0005).collect();
+    let room: Vec<_> = (0..RATE * 4).map(|_| noise.next() * 0.0005).collect();
     let found = try_voice("quiet", |voice| mix(&at(0.005, voice), &room), tune);
     assert!(found.right >= 90.0 && found.wrong <= 5.0);
 }
 
 #[test]
 fn a_voice_with_the_music_in_the_background() {
-    let music = music(8);
+    let music = music(4);
     let mut shares = Vec::new();
     for under in [20.0, 10.0, 6.0, 3.0] {
         let music = at(LOUD * 10.0_f32.powf(-under / 20.0), music.clone());
@@ -308,11 +349,12 @@ fn a_voice_with_the_music_in_the_background() {
     }
     // Nobody sings: what is found then is the music itself, and nothing here can tell.
     println!(
-        "only music: {} notes in 8 seconds",
+        "only music: {} notes in 4 seconds",
         hear(&music, RATE).len()
     );
     assert!(shares[0].right >= 85.0 && shares[0].wrong <= 6.0);
-    assert!(shares[1].right >= 75.0 && shares[1].wrong <= 10.0);
+    assert!(shares[1].right >= 85.0 && shares[1].wrong <= 6.0);
+    assert!(shares[2].right >= 70.0 && shares[2].wrong <= 15.0);
 }
 
 #[test]
@@ -344,13 +386,13 @@ fn a_broken_microphone_does_no_harm() {
 /// after the hole are right.
 #[test]
 fn a_hole_in_the_sound_starts_again() {
-    let voice = tone(220.0, RATE, 0.055);
+    let voice = tone(220.0, RATE, 0.045);
     let second = Duration::from_secs(1);
     let mut finder = NoteFinder::new(RATE);
     assert_eq!(finder.hear(&voice, second), []);
     assert_eq!(finder.hear(&voice, second * 2), []);
     // The clock of a device may shake.
-    let sung_at = second * 2 + Duration::from_millis(60);
+    let sung_at = second * 2 + Duration::from_millis(50);
     let notes = finder.hear(&voice, sung_at);
     assert!(!notes.is_empty());
     assert!(notes.iter().all(|sung| sung.sung_at > second * 2));

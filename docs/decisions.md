@@ -142,3 +142,11 @@ the app. People who build it have the documents here already.
   stop it, unpublish it in the settings of the repository and take the address out of the DNS.
 - **No wiki.** It would be a second place to keep right, a change to it is not reviewed, and it does not belong to a
   version.
+
+## 13. The note finder is ours
+
+2026-12-29. Finding the note of a voice takes about 200 lines, and the hard part is what a party needs: no note for
+noise, and the right one while music plays. So we wrote it from the paper of McLeod and Wyvill, "A Smarter Way to Find
+Pitch" (2005), and it adds no package. YIN compares the sound in nearly the same way, but the method of the paper also
+gives a number from 0 to 1 that says how sure a note is. A trained network would hear a voice in loud music better, but
+it brings a model file and a runtime for it.

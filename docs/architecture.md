@@ -8,7 +8,7 @@ user of it appears.
 | Crate | Holds | Depends on |
 |---|---|---|
 | `qaraoke-song` | The song model, readers for `.kar` and NCN, a writer for `.kar`, text decoding, lyric lines | nothing of ours |
-| `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output | `qaraoke-song` |
+| `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output, the note of a voice | `qaraoke-song` |
 | `qaraoke-library` | Folder scan, search, favourites, history, queue, singers, per-song settings, storage | `qaraoke-song` |
 | `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above |
 
@@ -85,6 +85,29 @@ as it is sent, so that a paused stage draws the new place and two quick presses 
 A wireless speaker still plays old audio for a moment after a change of speed or a pause, so the
 report also holds the stretch of audio before the last change. After a jump, the new place shows at
 once and waits until it is heard.
+
+A moment that has passed has a place in the song too: what a singer heard when they sang a note.
+`Controls::place_at` gives it from the same report, and leaves the clock of the lyrics alone. The report says when
+each of its two stretches of audio began and ended. A moment in neither has no place: the song stood still, was at
+another place before a jump, or it is too long ago.
+
+## Voice
+
+`NoteFinder` turns the sound of a microphone into notes, 50 times a second: which note, how sure it is from 0 to 1,
+and when it was sung. It opens no device and keeps less than a tenth of a second of the sound.
+
+- **How:** the sound is compared with itself a little earlier. The step back at which the two are most alike is one
+  round of the wave. With 40 ms of sound, a voice from 80 to 1,000 Hz is found.
+- **No note** for silence and noise, for a tone above or below that, and for several things at once. Music from
+  the speaker does not matter while it is 10 dB quieter than the voice in the microphone. Music without a voice can
+  give notes, because the finder does not know who makes a sound.
+- **Thread:** it allocates, so it never runs in an audio callback. The callback of a microphone hands the samples on
+  through a bounded lock-free queue, and a thread of its own finds the notes. That takes well under 1% of a core.
+- **Time:** the samples come with the time at which they reached the microphone, so its delay is taken out before.
+  The time of a note is the middle of the sound it was found in. After a hole of more than 20 ms the finder starts
+  again.
+- **Place in the song:** `Controls::place_at` with the time of the note, on the same clock as the speaker. To compare
+  it with the lyrics, take the user's setting off, as for the lyrics.
 
 ## Speaker
 
@@ -457,6 +480,7 @@ the form on GitHub with the system, and the mail program or the browser does the
 | Readers | Small files made in the test, plus random and cut-off input |
 | Player | Render to memory without a device; compare events and timing, not audio bytes |
 | Library | Made-up songs in a folder of the test, and a second process that is killed |
+| The note of a voice | Voices, noise and music made in the test, and the share of right notes. Never a recording of a person |
 | Clock, breaks, countdown | A fake clock |
 | Thai text | A picture or the glyph positions of words such as ที่ น้ำ ผู้ ปิ่น เก็บ ก๋วยเตี๋ยว |
 | Problem files | A second process that panics on purpose, with a song title and lyrics that must not appear in any file |

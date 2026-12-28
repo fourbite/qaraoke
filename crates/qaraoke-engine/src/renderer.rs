@@ -119,6 +119,7 @@ impl<S: Synth> Ends<S> {
             self.jumps = self.player.jumps();
             // The new place shows at once, and waits for its sound.
             self.latest = Stretch {
+                from: heard_at,
                 position: start,
                 heard_at: Duration::ZERO,
                 speed: self.player.speed(),
@@ -141,7 +142,7 @@ impl<S: Synth> Ends<S> {
         }
 
         if moved > 0 {
-            self.extend(start, heard_at + self.length_of(moved));
+            self.extend(start, heard_at, heard_at + self.length_of(moved));
         }
         self.has_moved = moved > 0;
         self.reports.write(Report {
@@ -158,16 +159,20 @@ impl<S: Synth> Ends<S> {
         Duration::from_nanos(frames * 1_000_000_000 / u64::from(self.sample_rate))
     }
 
-    /// Notes that the song moved from `start` to where it is now, which is heard at `heard_at`.
-    fn extend(&mut self, start: Duration, heard_at: Duration) {
+    /// Notes that the song moved from `start`, which is heard at `from`, to where it is now, which is heard
+    /// at `heard_at`.
+    fn extend(&mut self, start: Duration, from: Duration, heard_at: Duration) {
         let speed = self.player.speed();
+        let mut latest_from = self.latest.from;
         if !self.has_moved || speed != self.latest.speed {
             self.before = Stretch {
                 position: start,
                 ..self.latest
             };
+            latest_from = from;
         }
         self.latest = Stretch {
+            from: latest_from,
             position: self.player.position(),
             heard_at,
             speed,
@@ -264,8 +269,10 @@ impl Controls {
     /// Gives `None` when the song stood still then, was at another place than now, or is about to go to
     /// one. Only the last moments are known: back to the change of speed or the pause before the last.
     pub fn place_at(&mut self, time: Duration) -> Option<Duration> {
-        let _ = time;
-        None
+        if self.is_waiting_for_move() {
+            return None;
+        }
+        self.clock.report().place_at(time)
     }
 
     /// The state after the last buffer. Paused for a song that was just sent.
