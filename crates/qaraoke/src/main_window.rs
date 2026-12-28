@@ -360,7 +360,7 @@ pub struct Start {
     /// How the last run ended, when that was not normal.
     pub unfinished: Option<Unfinished>,
     pub speakers: Arc<dyn Speakers>,
-    /// `None` for an app that cannot be replaced.
+    /// Why not, for an app that cannot be replaced.
     pub updates: Result<Arc<dyn Updates>, NoUpdates>,
     pub system: System,
 }
