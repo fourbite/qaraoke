@@ -21,6 +21,7 @@ midly.workspace = true
 qaraoke-engine.workspace = true
 qaraoke-library.workspace = true
 qaraoke-song.workspace = true
+qrcodegen.workspace = true
 skrifa.workspace = true
 unicode-segmentation.workspace = true
 
@@ -39,6 +40,7 @@ embed-resource.workspace = true
 fastrand.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["headless-renderer", "text-system"] }
+rqrr.workspace = true
 rusqlite.workspace = true
 
 # Cargo builds the tests of an example only when it is told to run them.

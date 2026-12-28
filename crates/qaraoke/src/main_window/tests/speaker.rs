@@ -67,7 +67,7 @@ impl Party {
         let is_there = |party: &mut Self| party.rows().iter().position(|row| row == text);
         self.wait_until(|party| is_there(party).is_some());
         let place = is_there(self).unwrap();
-        (0..20).for_each(|_| self.press("up"));
+        (0..40).for_each(|_| self.press("up"));
         (0..place).for_each(|_| self.press("down"));
         assert_eq!(self.selected_setting().as_deref(), Some(text));
     }

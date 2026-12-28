@@ -16,6 +16,8 @@ mod off_screen;
 pub mod picker;
 pub mod player;
 pub mod reader;
+pub mod report;
+pub mod report_page;
 pub mod search_box;
 pub mod settings_page;
 pub mod song_page;

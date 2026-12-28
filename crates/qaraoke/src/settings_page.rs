@@ -6,8 +6,8 @@ use std::{
 };
 
 use gpui::{
-    App, AsyncApp, ClipboardItem, ClipboardKind, Context, Entity, PathPromptOptions, Pixels,
-    Render, Subscription, Task, Window, div, prelude::*, relative,
+    App, AsyncApp, ClipboardItem, ClipboardKind, Context, Entity, EventEmitter, PathPromptOptions,
+    Pixels, Render, Subscription, Task, Window, div, prelude::*, relative,
 };
 use qaraoke_engine::OutputDevice;
 use qaraoke_library::{Folder, News, ScanProgress};
@@ -24,7 +24,7 @@ use crate::{
         rows::{Look, Selection, hint, hints, narrow, row, wide},
     },
     player::{Player, PlayerEvent, Trouble},
-    system,
+    system::{self, DeleteLog},
     theme::{self, Theme},
     words::{self, Text},
 };
@@ -48,14 +48,28 @@ const VOLUME_STEP: i8 = 5;
 /// For one press of a key, in milliseconds. Nobody sees less.
 const DELAY_STEP: i16 = 50;
 
+/// The files of the app itself that the last rows are about.
+#[derive(Clone)]
+pub struct AppFiles {
+    /// The folder with the licenses, when the app has one.
+    pub licenses: Option<PathBuf>,
+    /// The folder with the log, when there is a place for one.
+    pub logs: Option<PathBuf>,
+    pub delete_log: DeleteLog,
+}
+
+/// Somebody wants to report a problem.
+pub struct ReportWanted;
+
+impl EventEmitter<ReportWanted> for SettingsPage {}
+
 pub struct SettingsPage {
     host: Entity<Host>,
     player: Entity<Player>,
     countdown: Entity<Countdown>,
     displays: Entity<Displays>,
     background: Entity<Background>,
-    /// The folder with the licenses, when the app has one.
-    licenses: Option<PathBuf>,
+    files: AppFiles,
     selected: Selection,
     folders: Vec<Folder>,
     /// What the last scan found, until somebody goes on.
@@ -68,6 +82,8 @@ pub struct SettingsPage {
     asks: Option<Choice>,
     /// The version is on the clipboard.
     has_copied: bool,
+    /// Whether the log is gone, after somebody deleted it.
+    is_log_gone: Option<bool>,
     _looks: Task<()>,
     _subscriptions: [Subscription; 7],
 }
@@ -91,6 +107,9 @@ enum Choice {
     Language,
     Version,
     System,
+    Report,
+    OpenLog,
+    DeleteLog,
     Licenses,
 }
 
@@ -120,7 +139,7 @@ impl SettingsPage {
         countdown: Entity<Countdown>,
         displays: Entity<Displays>,
         background: Entity<Background>,
-        licenses: Option<PathBuf>,
+        files: AppFiles,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = [
@@ -155,7 +174,7 @@ impl SettingsPage {
             countdown,
             displays,
             background,
-            licenses,
+            files,
             selected: Selection::default(),
             found: None,
             devices: Vec::new(),
@@ -163,6 +182,7 @@ impl SettingsPage {
             has_failed: false,
             asks: None,
             has_copied: false,
+            is_log_gone: None,
             _looks: looks,
             _subscriptions: subscriptions,
         }
@@ -227,9 +247,13 @@ impl SettingsPage {
             Choice::Language,
             Choice::Version,
             Choice::System,
+            Choice::Report,
         ];
-        let licenses = self.licenses.is_some().then_some(Choice::Licenses);
-        let rows = folders.chain(speakers).chain(others).chain(licenses);
+        let log = [Choice::OpenLog, Choice::DeleteLog];
+        let log = log.into_iter().filter(|_| self.files.logs.is_some());
+        let licenses = self.files.licenses.is_some().then_some(Choice::Licenses);
+        let rows = folders.chain(speakers).chain(others);
+        let rows = rows.chain(log).chain(licenses);
         rows.collect()
     }
 
@@ -249,6 +273,7 @@ impl SettingsPage {
         self.asks = None;
         self.found = None;
         self.has_copied = false;
+        self.is_log_gone = None;
     }
 
     /// Does what the selected row is for.
@@ -264,11 +289,11 @@ impl SettingsPage {
             Some(Choice::AddFolder) => self.ask_for_folder(cx),
             Some(Choice::LookAgain) => self.look_again(cx),
             Some(Choice::Version | Choice::System) => self.copy_version(cx),
-            Some(Choice::Licenses) => {
-                if let Some(licenses) = &self.licenses {
-                    cx.open_with_system(licenses);
-                }
-            }
+            Some(Choice::Report) => cx.emit(ReportWanted),
+            Some(Choice::OpenLog) => open_folder(self.files.logs.as_deref(), cx),
+            Some(Choice::DeleteLog) if was_asked => self.delete_log(cx),
+            Some(Choice::DeleteLog) => self.asks = Some(Choice::DeleteLog),
+            Some(Choice::Licenses) => open_folder(self.files.licenses.as_deref(), cx),
             Some(Choice::Speaker(id)) => self
                 .host
                 .update(cx, |host, cx| host.choose_speaker(id.as_deref(), cx)),
@@ -367,6 +392,18 @@ impl SettingsPage {
         self.has_copied = true;
     }
 
+    fn delete_log(&mut self, cx: &mut Context<Self>) {
+        let answer = (self.files.delete_log)();
+        cx.spawn(async move |this, cx| {
+            let is_gone = answer.recv().await.unwrap_or(false);
+            let _ = this.update(cx, |this, cx| {
+                this.is_log_gone = Some(is_gone);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn toggle_countdown(&mut self, cx: &mut Context<Self>) {
         let is_on = !self.countdown.read(cx).is_on();
         self.countdown
@@ -399,7 +436,15 @@ impl SettingsPage {
             Choice::Folder(_) | Choice::AddFolder | Choice::LookAgain => {
                 self.describe_folders(choice, cx)
             }
-            Choice::Version | Choice::System | Choice::Licenses => self.describe_about(choice, cx),
+            Choice::Version | Choice::System | Choice::Report | Choice::Licenses => {
+                self.describe_about(choice, cx)
+            }
+            Choice::OpenLog => line(
+                words::LOG,
+                words::OPEN_LOG.get(cx).to_owned(),
+                words::OPEN.get(cx),
+            ),
+            Choice::DeleteLog => self.describe_delete_log(cx),
             Choice::Speaker(id) => self.describe_speaker(id.as_deref(), cx),
             Choice::Volume => {
                 let volume = words::percent(player.volume().percent());
@@ -523,8 +568,22 @@ impl SettingsPage {
                 Line::new(words::ABOUT.get(cx), version, copy)
             }
             Choice::System => Line::new("", system::name(), copy),
-            _ => Line::new("", words::LICENSES.get(cx), words::OPEN_LICENSES.get(cx)),
+            Choice::Report => Line::new("", words::REPORT.get(cx), words::REPORT_KEY),
+            _ => Line::new("", words::LICENSES.get(cx), words::OPEN.get(cx)),
         }
+    }
+
+    fn describe_delete_log(&self, cx: &App) -> Line {
+        if self.asks == Some(Choice::DeleteLog) {
+            let question = words::DELETE_LOG_QUESTION.get(cx);
+            return Line::new("", question, words::DELETE.get(cx));
+        }
+        let status = match self.is_log_gone {
+            Some(true) => words::DELETED,
+            Some(false) => words::NOT_DELETED,
+            None => words::NO_STATUS,
+        };
+        Line::new("", words::DELETE_LOG.get(cx), status.get(cx))
     }
 
     fn describe_speaker(&self, id: Option<&str>, cx: &App) -> Line {
@@ -598,6 +657,12 @@ impl Render for SettingsPage {
             .child(render_head(light, text_size, cx).pr(corner))
             .child(div().flex_1().min_h_0().py(text_size / 2.).child(list))
             .child(self.render_foot(text_size, cx))
+    }
+}
+
+fn open_folder(folder: Option<&Path>, cx: &App) {
+    if let Some(folder) = folder {
+        cx.open_with_system(folder);
     }
 }
 
