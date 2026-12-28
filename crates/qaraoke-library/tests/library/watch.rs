@@ -34,7 +34,7 @@ impl Party {
     /// The next look, and the scan it asks for if there is one.
     fn look(&mut self) {
         self.now += PAUSE;
-        self.library.library.look(self.now);
+        self.library.library.look(self.now, false);
         self.library.library.wait_for_looks();
     }
 
@@ -182,6 +182,25 @@ fn a_folder_that_was_away_at_the_start_is_found_again() {
     party.library.library.update();
     assert_eq!(party.library.unavailable(), Vec::<String>::new());
     assert!(party.reader.take_reads().is_empty());
+}
+
+#[test]
+fn a_folder_inside_another_is_scanned_alone() {
+    let folder = TestFolder::new();
+    folder.write_song("1", "One");
+    folder.write_song("inner/2", "Two");
+    let mut party = Party::new(&folder);
+    let inner = folder.songs().join("inner");
+    party.library.library.add_folder(&inner);
+    party.library.wait_for_scan();
+    // The outer folder has less in it now, and the inner one is new.
+    party.look();
+    let scans = party.reader.scans();
+    folder.write_song("inner/3", "Three");
+    party.look();
+    party.look();
+    assert_eq!(party.titles(), ["One", "Three", "Two"]);
+    assert_eq!(party.reader.scans(), scans + 1);
 }
 
 #[test]

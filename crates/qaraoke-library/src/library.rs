@@ -13,7 +13,7 @@ use std::{
 
 use crate::{
     index::Index,
-    keeper::{Job, Keeper, Update},
+    keeper::{Job, Keeper, Update, WatchJob},
     queue::Queue,
     scan,
     song::{News, ScanProgress, Song, SongReader, SongSettings},
@@ -58,7 +58,7 @@ impl Library {
 
         let looks = jobs.clone();
         let watches = Watches::new(move |looked| {
-            let _ = looks.send(Job::Looked(looked));
+            let _ = looks.send(Job::Watch(WatchJob::Looked(looked)));
         });
         let folders = saved.folders.clone();
         let keeper = Keeper::new(store, folders, tasks, updates, watches, notify);
@@ -166,27 +166,18 @@ impl Library {
     /// seconds: a new song is there after the second look that finds its files as they were, when at
     /// least 2 seconds lie between the two.
     ///
-    /// A folder on a slow drive is left out for a while after each look.
-    pub fn look(&self, now: Instant) {
-        self.send(Job::Look {
-            now,
-            ends_rest: false,
-        });
-    }
-
-    /// The same for every folder, also on a slow drive. For somebody who comes back to the app.
-    pub fn look_everywhere(&self, now: Instant) {
-        self.send(Job::Look {
-            now,
-            ends_rest: true,
-        });
+    /// A folder on a slow drive is left out for a while after each look, but not when it is `everywhere`.
+    /// That is for somebody who comes back to the app.
+    pub fn look(&self, now: Instant, everywhere: bool) {
+        let ends_rest = everywhere;
+        self.send(Job::Watch(WatchJob::Look { now, ends_rest }));
     }
 
     /// Waits until no look and no scan goes on. Only for tests: a network drive can make this take
     /// minutes.
     #[doc(hidden)]
     pub fn wait_for_looks(&self) {
-        self.wait(Job::WaitForLooks);
+        self.wait(|done| Job::Watch(WatchJob::Wait(done)));
     }
 
     /// `None` when no scan runs that somebody asked for.

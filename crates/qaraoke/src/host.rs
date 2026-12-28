@@ -132,7 +132,7 @@ impl Host {
                 cx.background_executor().timer(LOOK_PAUSE).await;
                 let now = cx.background_executor().now();
                 let looked = this.update(cx, |this, _| {
-                    this.library().inspect(|library| library.look(now));
+                    this.library().inspect(|library| library.look(now, false));
                 });
                 if looked.is_err() {
                     return;
@@ -144,7 +144,7 @@ impl Host {
     /// Looks for new songs now, also on a slow drive that is not looked at so often.
     pub fn look_everywhere(&self, cx: &Context<Self>) {
         if let Some(library) = self.library() {
-            library.look_everywhere(cx.background_executor().now());
+            library.look(cx.background_executor().now(), true);
         }
     }
 

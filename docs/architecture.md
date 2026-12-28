@@ -181,7 +181,8 @@ otherwise, also behind the idle screen.
 ## Library
 
 `Library` holds the songs, the folders, the queue and all settings in memory, so the interface never
-waits for a disk. Two threads work behind it:
+waits for a disk. Two threads work behind it, and one more for each
+folder, see [below](#songs-that-come-and-go):
 
 - The **storage thread** owns the database and is its only writer. It also starts the scans, one folder
   at a time, so that each starts from what the last one found.
@@ -220,6 +221,24 @@ a size, a change time, the list of files or the chosen encoding is not the same 
 Search runs on the copy in memory. It compares texts in one form: no upper case, single spaces, nothing
 invisible, and one way to write ำ and แ, which can be typed in two. The exact song code goes first, then
 titles that start with the text, then the rest by title.
+
+### Songs that come and go
+
+The app calls `Library::look` every 3 seconds. The timer is in the app, because its tests have a fake clock there.
+
+- **A look lists names, sizes and change times** and opens no file. We do not ask the system to tell about
+  changes: each has its own way, not every drive can do it, and the package for it has a license that is not
+  in `deny.toml`.
+- **It only asks for a scan**, the same as at the start, but one that says nothing. Something that is gone, or a
+  folder that can or cannot be listed again, asks at once. A new or changed file asks when two looks at
+  least 2 seconds apart found it the same.
+- **A scan leaves a file alone that still changes.** A new song is not there yet, and a known one stays as it
+  was. Only the first scan of a folder does not wait, so that its songs can be sung at once. The first look at a
+  folder asks for a scan too, and a file that was caught half copied is read again when it settles.
+- **Each folder has a thread that looks**, with one look at a time, because a network drive can hold it for
+  minutes.
+- **A slow drive rests** for four times as long as the last look at it took, unless a file in it still changes.
+  When the window comes to the front, the look goes everywhere.
 
 ## Demo song
 
@@ -293,8 +312,9 @@ They are plain text in the place the system has for logs: `~/Library/Logs/Qaraok
 
 `cargo run --release -p qaraoke --example long_play` plays made-up songs with the real `Host`, `Player` and
 speaker. It changes key, speed and guide melody, jumps, skips, pauses, and takes the speaker away and gives it
-back. A seed decides when, so that a run can be done again. The report is `target/long-play.txt` and ends with
-yes or no. A report without its last line is from a run that crashed.
+back. It also copies 1,000 songs into the folder and takes them away again, and each time they have to be
+found or gone within 10 seconds. A seed decides when, so that a run can be done again. The report is
+`target/long-play.txt` and ends with yes or no. A report without its last line is from a run that crashed.
 
 - **A dropout is counted in the audio callback**, where the sound is made: a buffer that is heard more than half
   a buffer after the end of the one before, one that took longer to make than it lasts, one that is silent
@@ -304,9 +324,9 @@ yes or no. A report without its last line is from a run that crashed.
   a speaker that is lost by itself, a panic, and a computer that slept.
 - **Memory** is what the system counts for the process, with what is compressed. The first quarter of the run
   is left out. Then the middle of the second half may be 10 MB above the middle of the first.
-- Launch, search and memory are measured before the run with 10,000 songs. The window is only open for that,
-  so the screen has to be on, and may be locked when the songs play. The numbers are from a build with the test
-  code of GPUI, as all examples are.
+- Launch, search and memory are measured before the run with 10,000 songs, and the search also
+  while 1,000 more come in. The window is only open for that, so the screen has to be on, and may be locked
+  when the songs play. The numbers are from a build with the test code of GPUI, as all examples are.
 
 ## Packaging
 

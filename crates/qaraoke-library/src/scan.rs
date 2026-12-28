@@ -56,6 +56,14 @@ pub(crate) struct Task {
     pub stop: Arc<AtomicBool>,
 }
 
+impl Task {
+    /// Whether one of the files of a song may still be written to.
+    fn is_unsettled(&self, path: &Path, files: &[PathBuf]) -> bool {
+        let mut files = files.iter().map(PathBuf::as_path).chain([path]);
+        files.any(|file| self.unsettled.contains(file))
+    }
+}
+
 pub(crate) struct Known {
     pub fingerprint: String,
     pub is_song: bool,
@@ -177,8 +185,7 @@ fn check(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<Finding> {
         let is_lost = task.known.contains_key(path) && !is_reachable(path);
         return is_lost.then(|| Finding::Unavailable(path.to_owned()));
     };
-    let is_unsettled = |file: &Path| task.unsettled.contains(file);
-    if is_unsettled(path) || files.iter().flatten().any(|file| is_unsettled(file)) {
+    if task.is_unsettled(path, files.as_deref().unwrap_or_default()) {
         return Some(Finding::Unsettled);
     }
     if path.to_str().is_none() {

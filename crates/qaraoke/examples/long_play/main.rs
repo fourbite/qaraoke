@@ -239,7 +239,7 @@ fn prepare(
     let mut now = Instant::now();
     let mut look = |library: &Library| {
         now += Duration::from_secs(3);
-        library.look(now);
+        library.look(now, false);
     };
     look(&library);
     library.wait_for_looks();

@@ -25,14 +25,7 @@ pub(crate) enum Job {
     RemoveFolder(PathBuf),
     /// Looks for changes in every folder.
     Scan,
-    /// Looks whether a folder needs a scan. One that rests is left out, unless this ends its rest.
-    Look {
-        now: Instant,
-        ends_rest: bool,
-    },
-    Looked(Looked),
-    /// Answers when no look and no scan goes on.
-    WaitForLooks(Sender<()>),
+    Watch(WatchJob),
     /// Reads one song again.
     Read(PathBuf),
     Save(Change),
@@ -40,6 +33,17 @@ pub(crate) enum Job {
     /// Answers when every change by the user before it is saved.
     Flush(Sender<()>),
     Close,
+}
+
+pub(crate) enum WatchJob {
+    /// Looks whether a folder needs a scan. One that rests is left out, unless this ends its rest.
+    Look {
+        now: Instant,
+        ends_rest: bool,
+    },
+    Looked(Looked),
+    /// Answers when no look and no scan goes on.
+    Wait(Sender<()>),
 }
 
 /// What changed for the interface.
@@ -115,18 +119,24 @@ impl Keeper {
                 let folders = self.folders.clone().into_iter();
                 folders.for_each(|folder| self.request(Target::Folder(folder)));
             }
-            Job::Look { now, ends_rest } => self.watches.look(&self.folders, now, ends_rest),
-            Job::Looked(looked) => {
-                let changed = self.watches.take(looked).into_iter();
-                changed.for_each(|folder| self.request(Target::Changes(folder)));
-            }
-            Job::WaitForLooks(done) => self.waiting.push(done),
+            Job::Watch(job) => self.watch(job),
             Job::Read(path) => self.request(Target::Song(path)),
             Job::Save(change) => self.save(&[change]),
             Job::Found(finding) => self.take(finding),
-            Job::Close => {}
-            // Nobody waits any more when this fails.
-            Job::Flush(done) => drop(done.send(())),
+            // Whoever waits hears that the job is dropped.
+            Job::Flush(_) | Job::Close => {}
+        }
+    }
+
+    fn watch(&mut self, job: WatchJob) {
+        match job {
+            WatchJob::Look { now, ends_rest } => self.watches.look(&self.folders, now, ends_rest),
+            WatchJob::Looked(looked) => {
+                if let Some(folder) = self.watches.take(looked) {
+                    self.request(Target::Changes(folder));
+                }
+            }
+            WatchJob::Wait(done) => self.waiting.push(done),
         }
     }
 
