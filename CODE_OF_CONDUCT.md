@@ -56,6 +56,9 @@ Examples of representing our community include using an official e-mail address,
 posting via an official social media account, or acting as an appointed
 representative at an online or offline event.
 
+The community spaces of Qaraoke are this repository, with its issues and
+Discussions, and the Qaraoke server on [Discord](https://discord.gg/EfhAApyK5p).
+
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be

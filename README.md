@@ -27,10 +27,12 @@ Look at the [known problems](docs/known-problems.md) first. Then write to
 [qaraoke@fourbite.dev](mailto:qaraoke@fourbite.dev), or
 [open an issue](https://github.com/fourbite/qaraoke/issues/new/choose), which everyone can read. Say
 what you did, what happened, and which computer you use. Please do not attach songs. If a song file
-makes the app close, report it [privately](SECURITY.md). Not sure that it is a problem? Ask on [Discord](https://discord.gg/EfhAApyK5p).
+makes the app close, report it [privately](SECURITY.md). Not sure that it is a problem? Ask on
+[Discord](https://discord.gg/EfhAApyK5p).
 
 ดู [ปัญหาที่รู้แล้ว](docs/known-problems.md) ก่อน ถ้าไม่มีในนั้น แจ้งได้ที่ [qaraoke@fourbite.dev](mailto:qaraoke@fourbite.dev)
 เขียนภาษาไทยได้ ไม่ต้องมีบัญชี GitHub และไม่ต้องแนบไฟล์เพลง แอปไม่ส่งข้อมูลอะไรออกจากเครื่องเอง
+ไม่แน่ใจว่าเป็นปัญหาไหม ถามใน [Discord](https://discord.gg/EfhAApyK5p) ก่อนได้
 
 ## Ideas and questions
 
@@ -69,6 +71,7 @@ any other SoundFont (`.sf2`) works too. The app remembers one that works, so giv
 | [Decisions](docs/decisions.md) | Choices made and why |
 | [Roadmap](docs/roadmap.md) | What comes in which version |
 | [Known problems](docs/known-problems.md) | What we know already, in Thai and English, and what you can do about it |
+| [Get help](SUPPORT.md) | Every way to ask or to report, in Thai and English |
 | [Release](docs/release.md) | How to make a version that people can download |
 | [Bugs](docs/bugs.md) | How urgent a bug is, and what must be fixed before a release |
 | [Contributing](CONTRIBUTING.md) | How to help, build and send a change |

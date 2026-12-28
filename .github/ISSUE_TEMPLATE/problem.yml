@@ -8,6 +8,9 @@ body:
         ดู [ปัญหาที่รู้แล้ว](https://github.com/fourbite/qaraoke/blob/main/docs/known-problems.md) ก่อน อาจมีวิธีแก้อยู่แล้ว
         Look at the [known problems](https://github.com/fourbite/qaraoke/blob/main/docs/known-problems.md) first. There may be a way around yours.
 
+        ไม่แน่ใจว่าเป็นปัญหาไหม ถามใน [Discord](https://discord.gg/EfhAApyK5p) ก่อนได้
+        Not sure that it is a problem? Ask on [Discord](https://discord.gg/EfhAApyK5p) first.
+
         ถ้าเพลงไฟล์ใดไฟล์หนึ่งทำให้แอปปิดเอง กรุณา[แจ้งแบบส่วนตัว](https://github.com/fourbite/qaraoke/security/advisories/new)
         If one song file makes the app close, please [report it privately](https://github.com/fourbite/qaraoke/security/advisories/new).
   - type: textarea

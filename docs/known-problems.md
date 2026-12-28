@@ -1,9 +1,9 @@
 # ปัญหาที่รู้แล้ว / Known problems
 
 ดูที่นี่ก่อนแจ้งปัญหา ถ้ามีอยู่แล้วก็ไม่ต้องแจ้งซ้ำ ถ้าไม่มี [แจ้งได้ที่นี่](https://github.com/fourbite/qaraoke/issues/new/choose)
-หรือเขียนถึง qaraoke@fourbite.dev
+หรือเขียนถึง qaraoke@fourbite.dev ไม่แน่ใจว่าเป็นปัญหาไหม ถามใน [Discord](https://discord.gg/EfhAApyK5p) ก่อนได้
 
-Look here before you report a problem. [English is below](#known-problems-in-01).
+Look here before you report a problem. Not sure that it is one? Ask on [Discord](https://discord.gg/EfhAApyK5p). [English is below](#known-problems-in-01).
 
 ## ปัญหาที่รู้แล้วในรุ่น 0.1
 
