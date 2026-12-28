@@ -38,6 +38,19 @@ pub(crate) struct Sung {
     pub last: i64,
 }
 
+/// One thing to save.
+pub(crate) enum TasteChange {
+    /// Whether the song is a favourite now.
+    Favourite(PathBuf, bool),
+    /// An entry of the history, with the time in seconds since 1970.
+    Sung {
+        id: i64,
+        path: PathBuf,
+        at: i64,
+    },
+    ClearHistory,
+}
+
 impl Taste {
     /// Gives whether it is a favourite now.
     pub fn toggle_favourite(&mut self, path: &Path) -> bool {

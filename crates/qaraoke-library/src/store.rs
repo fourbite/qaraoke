@@ -12,7 +12,7 @@ use rusqlite::{Connection, ErrorCode, Row, ToSql, config::DbConfig, params};
 
 use crate::{
     song::{SongDetails, SongSettings},
-    taste::{Sung, Taste},
+    taste::{Sung, Taste, TasteChange},
 };
 
 /// Each step brings the database from the version of its place to the next. Never change one that was
@@ -80,14 +80,7 @@ pub(crate) enum Change {
     SongSettings(PathBuf, SongSettings),
     Setting(String, String),
     Queue(Vec<PathBuf>),
-    Favourite(PathBuf, bool),
-    /// An entry of the history, with its id.
-    Sung {
-        id: i64,
-        path: PathBuf,
-        at: i64,
-    },
-    ClearHistory,
+    Taste(TasteChange),
 }
 
 /// Everything in the database.
@@ -180,13 +173,18 @@ impl Store {
                 Ok((row.get(0)?, row.get(1)?))
             })?,
             queue: self.rows("SELECT path FROM queue ORDER BY place", path)?,
-            taste: Taste {
-                favourites: self.rows("SELECT path FROM favourites", path)?,
-                sung: self.rows(
-                    "SELECT path, COUNT(*) AS times, MAX(id) AS last FROM history GROUP BY path",
-                    sung,
-                )?,
-            },
+            taste: self.taste()?,
+        })
+    }
+
+    fn taste(&self) -> rusqlite::Result<Taste> {
+        let history = "SELECT path, COUNT(*), MAX(id) FROM history GROUP BY path";
+        Ok(Taste {
+            favourites: self.rows("SELECT path FROM favourites", path)?,
+            sung: self.rows(history, |row| {
+                let (times, last) = (row.get(1)?, row.get(2)?);
+                Ok((path(row)?, Sung { times, last }))
+            })?,
         })
     }
 
@@ -273,19 +271,7 @@ fn save(db: &Connection, change: &Change) -> rusqlite::Result<()> {
             run(db, sql, params![name, value])
         }
         Change::Queue(paths) => save_queue(db, paths),
-        Change::Favourite(path, is_favourite) => {
-            let sql = if *is_favourite {
-                "INSERT OR IGNORE INTO favourites VALUES (?)"
-            } else {
-                "DELETE FROM favourites WHERE path = ?"
-            };
-            run(db, sql, params![text(path)])
-        }
-        Change::Sung { id, path, at } => {
-            let sql = "INSERT OR REPLACE INTO history VALUES (?, ?, ?)";
-            run(db, sql, params![id, text(path), at])
-        }
-        Change::ClearHistory => run(db, "DELETE FROM history", params![]),
+        Change::Taste(change) => save_taste(db, change),
     }
 }
 
@@ -340,6 +326,24 @@ fn save_queue(db: &Connection, paths: &[PathBuf]) -> rusqlite::Result<()> {
     paths.try_for_each(|path| run(db, sql, params![text(path)]))
 }
 
+fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
+    match change {
+        TasteChange::Favourite(path, true) => {
+            let sql = "INSERT OR IGNORE INTO favourites VALUES (?)";
+            run(db, sql, params![text(path)])
+        }
+        TasteChange::Favourite(path, false) => {
+            let sql = "DELETE FROM favourites WHERE path = ?";
+            run(db, sql, params![text(path)])
+        }
+        TasteChange::Sung { id, path, at } => {
+            let sql = "INSERT OR REPLACE INTO history VALUES (?, ?, ?)";
+            run(db, sql, params![id, text(path), at])
+        }
+        TasteChange::ClearHistory => run(db, "DELETE FROM history", params![]),
+    }
+}
+
 /// A scan skips names that are not Unicode, so nothing is lost here for a song.
 fn text(path: &Path) -> std::borrow::Cow<'_, str> {
     path.to_string_lossy()
@@ -380,14 +384,6 @@ fn song_settings(row: &Row) -> rusqlite::Result<(PathBuf, SongSettings)> {
         encoding: row.get("encoding")?,
     };
     Ok((path(row)?, settings))
-}
-
-fn sung(row: &Row) -> rusqlite::Result<(PathBuf, Sung)> {
-    let sung = Sung {
-        times: row.get("times")?,
-        last: row.get("last")?,
-    };
-    Ok((path(row)?, sung))
 }
 
 fn update_schema(connection: &mut Connection) -> Result<(), Fault> {

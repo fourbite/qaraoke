@@ -18,7 +18,7 @@ use crate::{
     scan,
     song::{News, ScanProgress, Song, SongReader, SongSettings},
     store::{Change, OpenError, Saved, Store},
-    taste::{SongList, Taste},
+    taste::{SongList, Taste, TasteChange},
     watch::Watches,
 };
 
@@ -226,8 +226,7 @@ impl Library {
     /// Makes a song a favourite, or takes that away again. Gives whether it is one now.
     pub fn toggle_favourite(&mut self, path: &Path) -> bool {
         let is_favourite = self.taste.toggle_favourite(path);
-        let change = Change::Favourite(path.to_owned(), is_favourite);
-        self.send(Job::Save(change));
+        self.save_taste(TasteChange::Favourite(path.to_owned(), is_favourite));
         is_favourite
     }
 
@@ -235,7 +234,7 @@ impl Library {
     pub fn add_sung(&mut self, path: &Path, at: i64) {
         let id = self.taste.add(path);
         let path = path.to_owned();
-        self.send(Job::Save(Change::Sung { id, path, at }));
+        self.save_taste(TasteChange::Sung { id, path, at });
     }
 
     pub fn has_history(&self) -> bool {
@@ -245,7 +244,11 @@ impl Library {
     /// Forgets what was sung. The favourites stay.
     pub fn clear_history(&mut self) {
         self.taste.sung.clear();
-        self.send(Job::Save(Change::ClearHistory));
+        self.save_taste(TasteChange::ClearHistory);
+    }
+
+    fn save_taste(&self, change: TasteChange) {
+        self.send(Job::Save(Change::Taste(change)));
     }
 
     pub fn queue(&self) -> &Queue {
