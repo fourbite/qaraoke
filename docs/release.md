@@ -1,18 +1,32 @@
 # Release
 
-A tag makes a draft with an app that is not signed. A maintainer replaces that app with a signed one and
-publishes the draft. Nothing is published by itself.
+Each version has its own branch, so that work on the next one goes on in `main`. A tag makes a draft with an
+app that is not signed. A maintainer replaces that app with a signed one and publishes the draft. Nothing is
+published by itself.
+
+## The branch
+
+Make it when everything planned for the version is in `main`:
+
+```sh
+git push origin origin/main:refs/heads/release/0.1
+```
+
+From then on only fixes go in. A fix is merged into `main` first, and then copied with
+`git cherry-pick -x <commit>`, so that the next version has it too.
 
 ## Before the tag
 
 1. No Urgent or High bug is open, see [Bugs](bugs.md).
-2. `version` in `Cargo.toml` is the new one, and that is merged.
-3. The CI run of that commit on `main` passed on every system. Start one by hand when it left macOS out.
+2. `version` in `Cargo.toml` of the branch is the new one. `main` gets the number of the next version.
+3. [Known problems](known-problems.md) in `main` is about the new version.
+4. The CI run of the last commit of the branch passed on every system:
+   `gh workflow run ci.yml --ref release/0.1`
 
 ## Tag
 
 ```sh
-git tag v0.1.0 origin/main
+git tag v0.1.0 origin/release/0.1
 git push origin v0.1.0
 ```
 
@@ -49,7 +63,7 @@ gh release delete-asset v0.1.0 Qaraoke-0.1.0-macos-arm64-unsigned.zip
 gh release delete-asset v0.1.0 Qaraoke-0.1.0-macos-arm64-unsigned.zip.sha256
 ```
 
-Write the notes of the draft again: what is new, the Medium and Low bugs that people will notice, and the new
+Write the notes of the draft again: what is new, a link to the [known problems](known-problems.md), and the new
 SHA-256. Take out the part about opening an app without a signature. Then publish it.
 
 Without the certificate, the app from the draft works too, and its notes stay as they are.
