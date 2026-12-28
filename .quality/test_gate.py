@@ -365,11 +365,26 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
         self.assertEqual(gate.verdict(outcome("Failure"), KILLED_LOG), "unknown")
 
     def test_the_budget_follows_the_change_between_its_limits(self):
-        self.assertEqual(gate.budget(1), 5 * 60)
-        self.assertEqual(gate.budget(100_000), 30 * 60)
-        middle = gate.budget(100)
-        self.assertGreater(middle, 5 * 60)
-        self.assertLess(middle, gate.budget(101))
+        song, app = ["qaraoke-song"], ["qaraoke"]
+        self.assertEqual(gate.budget(song), 5 * 60)
+        self.assertEqual(gate.budget(song * 100_000), 30 * 60)
+        self.assertEqual(gate.budget(song * 100), 60 + 500)
+        self.assertEqual(gate.budget(app * 10), 600 + 225)
+        self.assertEqual(gate.budget(["qaraoke-engine"] + song + app * 10), 60 + 600 + 235)
+
+    def test_a_larger_change_gets_more_runners(self):
+        for packages, count in [
+            ([], 1),
+            (["qaraoke-song"] * 120, 1),
+            (["qaraoke-song"] * 121, 2),
+            (["qaraoke"] * 26, 1),
+            (["qaraoke"] * 100, 4),
+            (["qaraoke"] * 10_000, 8),
+        ]:
+            self.assertEqual(gate.shards(packages), [f"{number}/{count}" for number in range(count)], len(packages))
+            # The usual share of a runner fits into its time.
+            if count < 8:
+                self.assertLess(gate.budget(packages[::count]), 30 * 60)
 
     def test_a_mutant_without_a_result_is_noticed(self):
         mutants = [gate.Mutant("a", "x.rs", 1, "killed"), gate.Mutant("b", "x.rs", 2, "unknown")]
@@ -394,6 +409,8 @@ left_out = [argument.split("=", 1)[1] for argument in arguments if argument.star
 def runs(one):
     return one["scenario"] == "Baseline" or not any(re.search(name, one["scenario"]["Mutant"]["name"]) for name in left_out)
 play["outcomes"] = [one for one in play["outcomes"] if runs(one)]
+share, count = map(int, after("--shard").parts)
+play["outcomes"][1:] = play["outcomes"][1:][share::count]
 if "--list" in arguments:
     print(json.dumps([one["scenario"]["Mutant"] for one in play["outcomes"][1:]]))
     sys.exit()
@@ -489,6 +506,28 @@ class WholeRun(unittest.TestCase):
         self.assertIn("Mutation: not run yet", printed)
         self.assertFalse((self.root / "target/quality").exists())
 
+    def test_a_share_of_the_mutants_is_judged_alone(self):
+        self.play["outcomes"].append(self.mutant("MissedMutant", ""))
+        for shard, expected in [("0/2", 0), ("1/2", 1)]:
+            (self.bin / "play.json").write_text(json.dumps(self.play))
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                self.assertEqual(gate.judge("HEAD", True, shard), expected)
+            self.assertIn("Mutants: 1,", printed.getvalue())
+
+    def plan(self):
+        (self.bin / "play.json").write_text(json.dumps(self.play))
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed), mock.patch("sys.argv", ["gate.py", "--base", "HEAD", "--plan"]):
+            self.assertEqual(gate.main(), 0)
+        return printed.getvalue()
+
+    def test_the_plan_counts_the_mutants_of_the_change(self):
+        self.play["outcomes"] += [self.mutant("CaughtMutant", KILLED_LOG)] * 120
+        self.assertEqual(self.plan(), 'shards=["0/2", "1/2"]\n')
+        (self.root / KAR).write_text(OLD)
+        self.assertEqual(self.plan(), 'shards=["0/1"]\n')
+
     def test_a_line_without_a_test_fails_and_stops_mutation(self):
         self.play["lcov"] = self.lcov(0)
         status, printed = self.judge()
@@ -573,7 +612,10 @@ class WholeRun(unittest.TestCase):
         with mock.patch.object(gate, "judge", return_value=1) as judge, mock.patch.object(gate, "record", return_value=0) as record:
             with mock.patch("sys.argv", ["gate.py", "--base", "origin/x", "--mutation"]):
                 self.assertEqual(gate.main(), 1)
-            judge.assert_called_once_with("origin/x", True)
+            judge.assert_called_once_with("origin/x", True, "0/1")
+            with mock.patch("sys.argv", ["gate.py", "--mutation", "--shard", "1/3"]):
+                self.assertEqual(gate.main(), 1)
+            judge.assert_called_with("origin/main", True, "1/3")
             with mock.patch("sys.argv", ["gate.py", "--record", "a", "b"]):
                 self.assertEqual(gate.main(), 0)
             record.assert_called_once_with([Path("a"), Path("b")])

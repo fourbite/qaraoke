@@ -1,6 +1,7 @@
 """Checks the code that a change adds: coverage, complexity, duplication and mutation.
 
-    python .quality/gate.py [--base origin/main] [--mutation]
+    python .quality/gate.py [--base origin/main] [--mutation [--shard 0/3]]
+    python .quality/gate.py [--base origin/main] --plan
     python .quality/gate.py --record mutants.out [mutants.out ...]
 
 README.md beside this file says what each check wants and why.
@@ -8,6 +9,7 @@ README.md beside this file says what each check wants and why.
 
 import argparse
 import json
+import math
 import os
 import re
 import signal
@@ -33,10 +35,26 @@ PACKAGES = [package for packages in TEST_RUNS for package in packages]
 CRAP_LIMIT = 10
 SIMILARITY = 0.8
 MUTANTS_AT_ONCE = 2
+
+
+class Pace(NamedTuple):
+    """The seconds for a build with a test run of the unchanged code, and for one mutant."""
+
+    before: int
+    mutant: int
+
+
 # On a GitHub runner the unchanged code took 10 to 26 seconds, and a mutant 3 to 8 on average. A bit more leaves room.
-SECONDS_BEFORE = 60
-SECONDS_PER_MUTANT = 10
+PACE = Pace(60, 10)
+# GPUI is built twice, once for each mutant at a time, in 3 to 4 minutes. After that, a mutant took about 35 seconds.
+APP_PACE = Pace(10 * 60, 45)
 SHORTEST, LONGEST = 5 * 60, 30 * 60
+# The mutants of a change are shared out, so that each runner has about this many seconds of them.
+SHARD_SECONDS = 10 * 60
+MOST_SHARDS = 8
+# The tests of the app mostly wait for the sound and the drawing, so all but the app itself is optimized: 30 seconds
+# instead of 95. Only mutation gains from it, because the first build takes longer.
+APP_PROFILE = ["--cargo-arg=--config=profile.dev.opt-level=1", "--cargo-arg=--config=profile.dev.package.qaraoke.opt-level=0"]
 
 # What `#[cfg(...)]` can ask about the system. Of these, the ones that are true where the gate runs.
 SYSTEM = {
@@ -340,9 +358,24 @@ def compile_error(log: str, path: str) -> bool:
     return False
 
 
-def budget(mutants: int) -> int:
-    seconds = SECONDS_BEFORE + mutants * SECONDS_PER_MUTANT // MUTANTS_AT_ONCE
-    return min(max(seconds, SHORTEST), LONGEST)
+def pace(package: str) -> Pace:
+    return APP_PACE if package == "qaraoke" else PACE
+
+
+def work(packages: list[str]) -> int:
+    """The seconds that the mutants of these packages take, without what comes before them."""
+    return sum(pace(package).mutant for package in packages) // MUTANTS_AT_ONCE
+
+
+def budget(packages: list[str]) -> int:
+    before = sum(one.before for one in {pace(package) for package in packages})
+    return min(max(before + work(packages), SHORTEST), LONGEST)
+
+
+def shards(packages: list[str]) -> list[str]:
+    """How the mutants are shared out, as cargo-mutants wants to hear it. There is always one, to say the result."""
+    count = min(max(math.ceil(work(packages) / SHARD_SECONDS), 1), MOST_SHARDS)
+    return [f"{number}/{count}" for number in range(count)]
 
 
 # The tools
@@ -463,10 +496,20 @@ def recorded(base: str) -> Recorded:
     return Recorded(numbers["crates"], numbers["coverage"]["uncovered"], scores)
 
 
-def mutate(diff: Path, seconds: int) -> bool:
+def list_mutants(diff: Path, shard: str) -> list[dict]:
+    return json.loads(run("cargo", "mutants", "--list", "--json", *chosen_mutants(diff, shard)) or "[]")
+
+
+def chosen_mutants(diff: Path, shard: str) -> list[str]:
+    # In turns, so that no runner gets all the slow ones.
+    share = ["--shard", shard, "--sharding", "round-robin"]
+    return ["--in-diff", str(diff), *package_arguments(PACKAGES), *without_other_systems(), *share]
+
+
+def mutate(diff: Path, shard: str, packages: list[str], seconds: int) -> bool:
     """Runs cargo-mutants, and says whether it came to its end in time."""
     command = [
-        *("cargo", "mutants", "--in-diff", str(diff), *package_arguments(PACKAGES), *without_other_systems(), "--cargo-arg=--locked"),
+        *("cargo", "mutants", *chosen_mutants(diff, shard), "--cargo-arg=--locked", *(APP_PROFILE if "qaraoke" in packages else [])),
         *("--jobs", str(MUTANTS_AT_ONCE), "--no-shuffle", "--colors", "never", "--output", str(OUTPUT)),
     ]
     with subprocess.Popen(command, cwd=ROOT, start_new_session=True) as process:
@@ -544,27 +587,28 @@ def excuse(report: Report, found: list[tuple[str, int, str]]) -> list[str]:
 
 
 def write_diff(base: str) -> Path:
-    OUTPUT.mkdir(exist_ok=True)
+    OUTPUT.mkdir(parents=True, exist_ok=True)
     diff = OUTPUT / "change.diff"
     diff.write_text(run("git", "diff", "--no-ext-diff", "--diff-filter=d", base, "--", *sources(ROOT)), encoding="utf-8")
     return diff
 
 
-def judge_mutation(report: Report, base: str, tests: dict[str, int]) -> None:
+def judge_mutation(report: Report, base: str, tests: dict[str, int], shard: str) -> None:
     diff = write_diff(base)
-    listed = json.loads(run("cargo", "mutants", "--list", "--json", "--in-diff", str(diff), *package_arguments(PACKAGES), *without_other_systems()) or "[]")
+    listed = list_mutants(diff, shard)
     if not listed:
         report.check("Mutation", [], "The changed lines have nothing to mutate.")
         return
 
-    seconds, start = budget(len(listed)), time.monotonic()
-    in_time = mutate(diff, seconds)
+    packages = [mutant["package"] for mutant in listed]
+    seconds, start = budget(packages), time.monotonic()
+    in_time = mutate(diff, shard, packages, seconds)
     took = time.monotonic() - start
     result = read_mutation(OUTPUT / "mutants.out")
     counts = Counter(mutant.verdict for mutant in result.mutants)
     report.say(f"\nMutants: {len(listed)}, {dict(counts)}, in {took:.0f} s of {seconds} s.")
 
-    control = control_problem(result.summary, result.tests, tests, {mutant["package"] for mutant in listed})
+    control = control_problem(result.summary, result.tests, tests, set(packages))
     report.say(f"Control: {control or f'the unchanged copy passes the same tests as the coverage run, {result.tests}'}.")
     problems = [f"Control failed: {control}"] if control else []
     if not in_time:
@@ -589,9 +633,21 @@ def changed_lines(base: str) -> tuple[Lines, Lines]:
     return tuple({path: lines for path, lines in part.items() if lines} for part in (judged, elsewhere))
 
 
-def judge(base: str, with_mutation: bool) -> int:
+def plan(base: str) -> int:
+    """Says how many runners the mutants of this change need, for the matrix in quality.yml."""
+    base = merge_base(base)
+    packages = [mutant["package"] for mutant in list_mutants(write_diff(base), "0/1")] if changed_lines(base)[0] else []
+    print(f"shards={json.dumps(shards(packages))}")
+    return 0
+
+
+def merge_base(base: str) -> str:
+    return run("git", "merge-base", base, "HEAD").strip()
+
+
+def judge(base: str, with_mutation: bool, shard: str = "0/1") -> int:
     report = Report()
-    base = run("git", "merge-base", base, "HEAD").strip()
+    base = merge_base(base)
     changed, elsewhere = changed_lines(base)
     before = recorded(base)
 
@@ -626,7 +682,7 @@ def judge(base: str, with_mutation: bool) -> int:
     elif report.failed:
         report.say("\n### Mutation: not run, because a check before it failed")
     else:
-        judge_mutation(report, base, tests)
+        judge_mutation(report, base, tests, shard)
     return int(report.failed)
 
 
@@ -690,9 +746,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--base", default="origin/main")
     parser.add_argument("--mutation", action="store_true", help="also mutate the changed lines")
+    parser.add_argument("--shard", default="0/1", metavar="K/N", help="only this share of the mutants")
+    parser.add_argument("--plan", action="store_true", help="say how many shares the mutants need")
     parser.add_argument("--record", nargs="+", type=Path, metavar="FOLDER")
     options = parser.parse_args()
-    return record(options.record) if options.record else judge(options.base, options.mutation)
+    if options.record:
+        return record(options.record)
+    if options.plan:
+        return plan(options.base)
+    return judge(options.base, options.mutation, options.shard)
 
 
 if __name__ == "__main__":

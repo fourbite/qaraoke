@@ -46,16 +46,52 @@ jobs:
       - run: python3 -m unittest discover -s .quality
       - run: python3 .quality/gate.py --base "origin/$GITHUB_BASE_REF"
 
-  mutation:
-    name: Changed code with mutation
+  plan:
+    name: Share out the mutants
     if: ${{ !github.event.pull_request.draft && github.event.label.name == 'ready-to-merge' }}
     runs-on: ubuntu-24.04
-    # The gate ends the mutants itself after 30 minutes at most, and still says what it found.
-    timeout-minutes: 45
+    timeout-minutes: 10
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/quality-tools
-      - run: python3 .quality/gate.py --base "origin/$GITHUB_BASE_REF" --mutation
+      - id: plan
+        run: python3 .quality/gate.py --base "origin/$GITHUB_BASE_REF" --plan | tee -a "$GITHUB_OUTPUT"
+        # With this, a plan that fails also ends the step in front of a pipe.
+        shell: bash
+
+  mutants:
+    name: Mutants (${{ matrix.shard }})
+    needs: plan
+    runs-on: ubuntu-24.04
+    # The gate ends the mutants itself after 30 minutes at most, and still says what it found.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/quality-tools
+      - run: python3 .quality/gate.py --base "origin/$GITHUB_BASE_REF" --mutation --shard "$SHARD"
+        env:
+          SHARD: ${{ matrix.shard }}
+
+  mutation:
+    name: Changed code with mutation
+    needs: mutants
+    # Without always() a failure before this job would skip it, and a skipped check looks like a good one.
+    if: ${{ always() && !github.event.pull_request.draft && github.event.label.name == 'ready-to-merge' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.mutants.result }}
