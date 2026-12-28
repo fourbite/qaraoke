@@ -58,6 +58,7 @@ also on the stage. While a song plays, its name and progress stay in a bar at
 the bottom, and the queue has only the songs that wait.
 
 When nobody sings and nobody waits, Enter sings the song at once, and the hint at the bottom says so.
+Keys that do not fit in one line at the bottom take a second one, so none is cut off.
 A song that somebody chose to sing now opens the stage. The next song of the queue does not take the
 picker away from someone who is there.
 
