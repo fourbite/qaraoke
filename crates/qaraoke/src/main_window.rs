@@ -1,5 +1,8 @@
 //! The window of the app: its screens, and what each key does on them.
 
+#[cfg(target_os = "macos")]
+mod menu;
+
 use std::{
     any::Any,
     path::{Path, PathBuf},
@@ -264,6 +267,8 @@ pub struct Start {
 impl MainWindow {
     pub fn new(start: Start, window: &mut Window, cx: &mut Context<Self>) -> Self {
         bind_keys(cx);
+        #[cfg(target_os = "macos")]
+        menu::set(cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let search = cx.new(|_| SearchBox::new(focus.clone()));
@@ -949,9 +954,10 @@ impl MainWindow {
 impl Render for MainWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let screen = self.render_screen(cx);
-        div()
-            .size_full()
-            .relative()
+        let window = div().size_full().relative();
+        #[cfg(target_os = "macos")]
+        let window = Self::menu_actions(window, cx);
+        window
             .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
             .on_key_down(cx.listener(|this, event, _, cx| this.key_down(event, cx)))
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.touched(cx)))

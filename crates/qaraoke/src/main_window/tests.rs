@@ -5,6 +5,8 @@
 mod sounds;
 
 mod first_run;
+#[cfg(target_os = "macos")]
+mod menu;
 mod new_year;
 mod pauses;
 mod speaker;
@@ -2409,4 +2411,16 @@ fn the_page_of_a_song_is_drawn() {
     // Every choice of a usual song is in sight, above the foot.
     let last = part(&mut party, "choice 6");
     assert!(last.bottom() <= part(&mut party, "foot").top());
+}
+
+/// They belong to macOS. Elsewhere the system has its own keys for this.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn the_keys_of_the_mac_menus_do_nothing_here() {
+    let mut party = Party::new(two_songs());
+    party.cx.simulate_input("Mo");
+    party.press("ctrl-q ctrl-w ctrl-m ctrl-h ctrl-alt-h");
+    assert_eq!(party.searched(), "Mo");
+    assert_eq!(party.cx.windows().len(), 1);
+    assert!(party.cx.update(|_, cx| cx.get_menus().is_none()));
 }
