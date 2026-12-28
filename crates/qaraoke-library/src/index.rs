@@ -184,8 +184,8 @@ impl Index {
             songs
         });
         let (songs, number) = match (never.is_empty(), long_ago.is_empty()) {
-            (false, false) if number.is_multiple_of(2) => (never, number * 2),
-            (false, false) => (long_ago, number * 2),
+            (false, false) if number.is_multiple_of(2) => (never, number / 2),
+            (false, false) => (long_ago, number / 2),
             (true, _) => (long_ago, number),
             (_, true) => (never, number),
         };
