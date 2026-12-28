@@ -1,6 +1,7 @@
 //! The lyrics on another display, while the first window keeps the picker.
 
 use gpui::{AnyWindowHandle, DisplayId, PlatformDisplay};
+use qaraoke_library::SongList;
 
 use super::{
     new_year::{eve, room_at},
@@ -43,10 +44,14 @@ impl Party {
     /// With the lyrics on the television.
     fn with_tv(folder: Folder) -> Self {
         let mut party = Self::new(folder);
-        party.connect(TV);
-        party.press(&move_key());
-        assert_eq!(party.lyrics_on(), Some(TV));
+        party.move_to_tv();
         party
+    }
+
+    pub(super) fn move_to_tv(&mut self) {
+        self.connect(TV);
+        self.press(&move_key());
+        assert_eq!(self.lyrics_on(), Some(TV));
     }
 
     /// The window of the lyrics, if they have their own.
@@ -74,7 +79,7 @@ impl Party {
     }
 
     /// Gives the keys to the stage, or to the break.
-    fn go_to_stage(&mut self) {
+    pub(super) fn go_to_stage(&mut self) {
         for _ in 0..3 {
             if self.keys() == Keys::Picker {
                 self.press("escape");
@@ -250,7 +255,11 @@ fn state(party: &mut Party) -> impl PartialEq + std::fmt::Debug + use<> {
         (party.keys(), party.song_on(), party.song_settings()),
         (party.position(), party.searched(), party.queue()),
         (party.selected(), is_playing, has_settings, is_full_screen),
-        party.is_held(),
+        (party.is_held(), party.value(), party.selected_setting()),
+        (
+            party.listed(SongList::Favourites),
+            party.picker(Picker::shown_list),
+        ),
     )
 }
 
@@ -267,12 +276,16 @@ fn a_key_does_the_same_in_both_windows() {
         party.press(&command("i"));
     };
     let settings = |party: &mut Party| party.press(&command(","));
+    let history = |party: &mut Party| {
+        party.end_song_before(&[]);
+        party.select_setting(words::CLEAR_HISTORY.thai);
+    };
     let break_ = |party: &mut Party| {
         party.end_song_before(&["Star", "Rain"]);
         party.go_to_stage();
     };
     type Go = fn(&mut Party);
-    let screens: [(Go, &[&str]); 5] = [
+    let screens: [(Go, &[&str]); 6] = [
         (
             stage,
             &[
@@ -288,6 +301,11 @@ fn a_key_does_the_same_in_both_windows() {
                 "secondary-i",
                 "secondary-,",
                 "secondary-t",
+                "secondary-d",
+                "secondary-1",
+                "secondary-2",
+                "secondary-3",
+                "secondary-4",
                 FULL_SCREEN,
             ],
         ),
@@ -301,11 +319,17 @@ fn a_key_does_the_same_in_both_windows() {
                 "x",
                 "secondary-enter",
                 "secondary-,",
+                "secondary-d",
+                "secondary-2 secondary-1",
+                "secondary-2",
+                "secondary-3",
+                "secondary-4",
             ],
         ),
         (song, &["escape", "space", "tab", "down"]),
-        (settings, &["escape", "down", "x"]),
-        (break_, &["escape", "space", "enter", "x"]),
+        (settings, &["escape", "down", "x", "secondary-d"]),
+        (history, &["enter", "enter enter", "space", "enter down up"]),
+        (break_, &["escape", "space", "enter", "x", "secondary-d"]),
     ];
     for (go, keys) in screens {
         for key in keys {
@@ -320,6 +344,34 @@ fn a_key_does_the_same_in_both_windows() {
             assert_eq!(here, there, "{key}");
         }
     }
+}
+
+#[test]
+fn a_favourite_from_either_window_is_told_on_the_television() {
+    for press in [Party::press, Party::press_there] {
+        let mut party = Party::with_tv(two_songs());
+        party.sing("Moon");
+        party.go_to_stage();
+        assert_eq!(party.sees("value"), [false, false]);
+        press(&mut party, &command("d"));
+        assert_eq!(party.listed(SongList::Favourites), ["Moon"]);
+        assert_eq!(party.value(), Some(words::favourite(true).thai));
+        assert_eq!(party.sees("value"), [false, true]);
+    }
+}
+
+#[test]
+fn the_window_of_the_lyrics_opens_the_lists_and_clears_the_history() {
+    let mut party = Party::with_tv(four_songs());
+    party.end_song_before(&[]);
+    party.press_there(&command("3"));
+    assert_eq!(party.titles(), ["Sun"]);
+    party.select_setting(words::CLEAR_HISTORY.thai);
+    party.press_there("enter");
+    let question = words::CLEAR_HISTORY_QUESTION.thai;
+    assert_eq!(party.selected_setting().as_deref(), Some(question));
+    party.press_there("enter");
+    assert!(party.listed(SongList::Lately).is_empty());
 }
 
 #[test]

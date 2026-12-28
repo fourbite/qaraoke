@@ -14,7 +14,7 @@ impl Party {
         self.listed(SongList::Lately)
     }
 
-    fn listed(&mut self, list: SongList) -> Vec<String> {
+    pub(super) fn listed(&mut self, list: SongList) -> Vec<String> {
         let window = self.window.clone();
         self.cx.read(|cx| {
             let songs = window.read(cx).host.read(cx).search_in(list, "");

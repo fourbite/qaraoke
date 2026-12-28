@@ -849,7 +849,7 @@ impl Picker {
         let is_trouble = self.said(cx).is_some_and(|(_, is_trouble)| is_trouble);
         let has_news = self.notice.is_some() && !is_trouble;
         let has_room = self.is_quiet(cx) || (self.list == List::Songs && has_news);
-        has_room && self.host.read(cx).skipped().next().is_some()
+        self.has_keys && has_room && self.host.read(cx).skipped().next().is_some()
     }
 
     /// What goes on in the background. A song that opens matters more than a scan.
