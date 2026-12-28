@@ -1674,7 +1674,8 @@ fn the_picker_shows_the_songs_and_the_one_that_is_on() {
     );
     let search = part(&mut party, "search");
     let first = part(&mut party, "song 0");
-    is_close((first.top() - search.bottom()) / text_size, 0.5);
+    // The names of the lists are between the two, with half a line of space on each side.
+    is_close((first.top() - search.bottom()) / text_size, 0.5 + 1.5 + 0.5);
 
     let foot = part(&mut party, "foot");
     assert!(shown.count(foot, TEXT) > 0);
