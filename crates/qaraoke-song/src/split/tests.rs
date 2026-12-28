@@ -38,6 +38,7 @@ fn signs_go_with_a_word() {
     for (text, expected) in [
         ("Oh, (my) love!", "Oh, |(my) |love!"),
         ("(รัก) เธอ...", "(รัก) |เธอ..."),
+        ("(ขนม)", "(ข|นม)"),
         ("- la - la -", "- la |- la -"),
         ("“ ( la", "“ ( la"),
         ("la - -", "la - -"),
@@ -88,6 +89,7 @@ fn other_marks_are_text() {
         ("rock - roll", "rock |- roll"),
         ("la- la /la", "la- |la /|la"),
         ("24/7 1-2", "24/|7 |1-|2"),
+        ("la-2", "la|2"),
         ("-la-", "-la-"),
         ("uh--huh", "uh-|huh"),
         ("AC//DC", "AC/|DC"),
@@ -193,6 +195,9 @@ fn a_split_does_not_move_past_its_neighbours() {
         assert_eq!(moved.then(|| shown(&lyrics).concat()).as_deref(), expected);
         lyrics.undo();
     }
+    // These places are free, but behind the next split or before the last one.
+    assert!(!lyrics.move_split(0, 1, 4));
+    assert!(!lyrics.move_split(0, 6, 2));
 }
 
 #[test]

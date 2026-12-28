@@ -47,7 +47,7 @@ const SYLLABLE: u32 = 10;
 const ALONE_FIRST: u32 = 14;
 const ALONE_INSIDE: u32 = 15;
 const ALONE_LAST: u32 = 25;
-/// อ and ว inside a word are more often a vowel than the start of a syllable without one.
+/// อ and ว are more often a vowel than the start of a syllable without one.
 const VOWEL_AS_START: u32 = 8;
 /// A syllable that reaches over the edge of a word.
 const OVER_AN_EDGE: u32 = 20;
@@ -108,7 +108,7 @@ impl<'a> Ways<'a> {
         for after in SHAPES.iter().flat_map(|shape| endings(shape, rest)) {
             self.add(at, after, SYLLABLE);
         }
-        let is_vowel = rest.starts_with(['อ', 'ว']) && !self.is_edge(at);
+        let is_vowel = rest.starts_with(['อ', 'ว']);
         let more = if is_vowel { VOWEL_AS_START } else { 0 };
         for after in endings(NO_VOWEL, rest) {
             self.add(at, after, SYLLABLE + more);
@@ -139,14 +139,11 @@ impl<'a> Ways<'a> {
         }
     }
 
-    fn is_edge(&self, at: usize) -> bool {
-        at == 0 || at == self.text.len() || self.words.binary_search(&at).is_ok()
-    }
-
     fn alone(&self, from: usize, to: usize) -> u32 {
-        if self.is_edge(to) {
+        let is_edge = |at| self.words.binary_search(&at).is_ok();
+        if to == self.text.len() || is_edge(to) {
             ALONE_LAST
-        } else if self.is_edge(from) {
+        } else if from == 0 || is_edge(from) {
             ALONE_FIRST
         } else {
             ALONE_INSIDE
@@ -203,8 +200,7 @@ fn endings<'a>(shape: &str, text: &'a str) -> Vec<&'a str> {
 
 fn without_part(part: char, text: &str) -> Vec<&str> {
     match part {
-        'K' if text.starts_with(is_consonant) => without_one_of(PAIRS, text, is_consonant),
-        'K' => Vec::new(),
+        'K' => without_one_of(PAIRS, text, is_consonant),
         'T' => vec![text.strip_prefix(is_tone_mark).unwrap_or(text)],
         'F' => without_last(text),
         'f' => [vec![text], without_last(text)].concat(),
