@@ -6,10 +6,10 @@ released when its checks pass, not on a day. The dates are estimates.
 | Version | Theme | Ready around |
 |---|---|---|
 | **0.1** | Sing: songs, Thai lyrics, key, speed, queue, new year countdown. macOS | 31 December 2026, at the latest |
-| **0.2** | Party: Windows, updates, Thai and English, two screens, singers, favourites, themes, song quiz, search inside the lyrics, problem reports | 2 January 2027 |
+| **0.2** | Party: Windows, updates, Thai and English, two screens, singers, favourites, themes, song quiz, search inside the lyrics, problem reports, and a web page to download it from | 2 January 2027 |
 | **0.3** | Microphone and remote: experimental score, phone remote on the home network | 5 January 2027 |
 | **0.4** | Make your own: put lyrics on a MIDI file by tapping along, correct a word, back up; optional sync | 9 January 2027 |
-| **1.0** | Finish: Linux, speed on every system, guide and download page | 14 January 2027 |
+| **1.0** | Finish: Linux, speed on every system, and the whole guide inside the app | 14 January 2027 |
 
 The [board](https://github.com/orgs/fourbite/projects/2) has the work of every version, and what is being
 built now.
