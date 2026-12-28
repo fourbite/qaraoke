@@ -170,7 +170,11 @@ mod native {
     /// GPUI knows a display only by its place in the system, such as the second one, which can be another
     /// television tomorrow. The path has the model and the connector.
     pub fn about_display(display: &dyn PlatformDisplay) -> About {
-        let place = place(HMONITOR(u64::from(display.id()) as _));
+        about_monitor(HMONITOR(u64::from(display.id()) as _))
+    }
+
+    pub(super) fn about_monitor(monitor: HMONITOR) -> About {
+        let place = place(monitor);
         let targets = paths().into_iter().filter(|path| place_of(path) == place);
         let target = place.and_then(|_| targets.filter_map(|path| target(&path)).next());
         let key = target.map(|target| text(&target.monitorDevicePath));
@@ -413,6 +417,25 @@ mod tests {
         assert!(is_comma("ม"));
         assert!(is_comma(","));
         assert!(!is_comma("ใ"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_says_which_display_it_is() {
+        use windows::Win32::{
+            Foundation::POINT,
+            Graphics::Gdi::{HMONITOR, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint},
+        };
+        // SAFETY: it takes a place and gives the display that has it.
+        let first = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
+        let about = native::about_monitor(first);
+        // Both the path of a monitor and the name of its place start like this.
+        assert!(about.key.starts_with(r"\\"), "{about:?}");
+        assert_ne!(about.name.as_deref(), Some(""));
+        assert_eq!(about, native::about_monitor(first));
+
+        let none = native::about_monitor(HMONITOR::default());
+        assert_eq!((none.key.as_str(), none.name), ("", None));
     }
 
     /// Whether the system says that this process keeps the display on.
