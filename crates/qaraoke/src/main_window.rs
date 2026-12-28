@@ -36,19 +36,25 @@ use crate::{
     player::{Place, Player, PlayerEvent, Trouble},
     report_page::ReportPage,
     search_box::{Edited, Move, SearchBox, take_typing},
-    settings_page::{AppFiles, COUNTDOWN, LANGUAGE, OFF, ReportWanted, SettingsPage, THEME},
+    settings_page::{
+        AboutApp, COUNTDOWN, LANGUAGE, OFF, ReportWanted, SettingsPage, THEME, UPDATES,
+    },
     song_page::SongPage,
     speakers::Speakers,
     stage::Stage,
     summary::Summary,
-    system::{System, is_comma},
+    system::{System, VERSION, is_comma},
     theme::{self, Theme},
+    updates::{Updater, Updates},
     words::{self, Text},
 };
 use stage_window::StageWindow;
 
 /// The setting with the path of the SoundFont that worked last.
 const SOUND_FONT: &str = "sound_font";
+
+/// The setting with the version of the app that ran last.
+const LAST_VERSION: &str = "version";
 
 /// The setting with the codes of the crashes that the app has told about, so that it tells each one once.
 const TOLD: &str = "told_problems";
@@ -251,14 +257,16 @@ enum OncePressed {
     TryCountdown,
     MoveLyrics,
     ToggleReport,
+    OpenNews,
 }
 
 impl OncePressed {
-    const KEYS: [(&str, Self); 4] = [
+    const KEYS: [(&str, Self); 5] = [
         ("right", Self::Skip),
         ("backspace", Self::Remove),
         ("t", Self::TryCountdown),
         ("r", Self::ToggleReport),
+        ("u", Self::OpenNews),
     ];
 
     /// Without Shift, these keys look for something and save it in other apps.
@@ -322,6 +330,7 @@ pub struct MainWindow {
     /// Somebody chose a song and did not type since, so its stage opens when it starts.
     awaits_stage: bool,
     countdown: Entity<Countdown>,
+    updater: Entity<Updater>,
     system: System,
     licenses: Option<PathBuf>,
     logs: Option<PathBuf>,
@@ -351,6 +360,8 @@ pub struct Start {
     /// How the last run ended, when that was not normal.
     pub unfinished: Option<Unfinished>,
     pub speakers: Arc<dyn Speakers>,
+    /// `None` for an app that cannot be replaced.
+    pub updates: Option<Arc<dyn Updates>>,
     pub system: System,
 }
 
@@ -380,6 +391,7 @@ impl MainWindow {
         let displays = cx.new(|cx| Displays::new(host.clone(), system.about_display, display, cx));
         let clock = system.clock.clone();
         let countdown = cx.new(|cx| Countdown::new(move || clock(), cx));
+        let updater = cx.new(|cx| Updater::new(start.updates, system.log.clone(), cx));
 
         let (chosen, bundled) = (start.sound_font, start.bundled_sound_font);
         let not_kept = bundled.clone();
@@ -473,6 +485,7 @@ impl MainWindow {
             summary: None,
             awaits_stage: false,
             countdown,
+            updater,
             system,
             licenses: start.licenses,
             logs: start.logs,
@@ -573,6 +586,10 @@ impl MainWindow {
                     self.countdown
                         .update(cx, |countdown, cx| countdown.set_on(false, cx));
                 }
+                let updates = self.host.read(cx).setting(UPDATES) != Some(OFF);
+                self.updater
+                    .update(cx, |updater, cx| updater.set_on(updates, cx));
+                self.tell_update(cx);
             }
             HostEvent::Started => self.open_stage(cx),
             HostEvent::Ended => {
@@ -586,6 +603,22 @@ impl MainWindow {
             HostEvent::SongsChanged | HostEvent::News(_) | HostEvent::WordsNotRead => {}
         }
         self.awaits_stage &= self.host.read(cx).opening_title().is_some();
+    }
+
+    /// Whoever has another version than last time hears about it, and nobody at the very first start.
+    fn tell_update(&self, cx: &mut Context<Self>) {
+        let host = self.host.read(cx);
+        let last = host.setting(LAST_VERSION);
+        if last == Some(VERSION) {
+            return;
+        }
+        // Version 0.1 did not write down which one it was.
+        let was_here = last.is_some() || !host.folders().is_empty();
+        self.host
+            .update(cx, |host, _| host.set_setting(LAST_VERSION, VERSION));
+        if was_here {
+            self.picker.update(cx, Picker::tell_update);
+        }
     }
 
     /// Tells once that the last run did not end normally, and not again when the same crash comes back.
@@ -825,6 +858,13 @@ impl MainWindow {
         }
     }
 
+    /// Only the picker says that this version is new.
+    fn open_news(&mut self, cx: &mut Context<Self>) {
+        if self.keys() == Keys::Picker {
+            self.picker.update(cx, Picker::open_news);
+        }
+    }
+
     /// Keys that do nothing while they are held down.
     fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let Some(key) = OncePressed::new(event, cx) else {
@@ -838,6 +878,7 @@ impl MainWindow {
             OncePressed::ToggleSettings => self.toggle_settings(cx),
             OncePressed::ToggleReport => self.toggle_report(cx),
             OncePressed::ToggleSummary => self.toggle_summary(cx),
+            OncePressed::OpenNews => self.open_news(cx),
             OncePressed::TryCountdown => self.countdown.update(cx, Countdown::toggle_try),
             OncePressed::MoveLyrics => {
                 self.displays.update(cx, |it, cx| it.move_lyrics(1, cx));
@@ -1037,13 +1078,14 @@ impl MainWindow {
         let (host, player) = (self.host.clone(), self.player.clone());
         let (countdown, displays) = (self.countdown.clone(), self.displays.clone());
         let background = self.background.clone();
-        let files = AppFiles {
+        let about = AboutApp {
+            updater: self.updater.clone(),
             licenses: self.licenses.clone(),
             logs: self.logs.clone(),
             delete_log: self.system.delete_log.clone(),
         };
         let new = |cx: &mut Context<_>| {
-            SettingsPage::new(host, player, countdown, displays, background, files, cx)
+            SettingsPage::new(host, player, countdown, displays, background, about, cx)
         };
         let settings = cx.new(new);
         cx.subscribe(&settings, |this, _, _: &ReportWanted, cx| {

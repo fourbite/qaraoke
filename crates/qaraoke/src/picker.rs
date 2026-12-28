@@ -20,12 +20,14 @@ use crate::{
     host::{Host, HostEvent},
     player::{Player, SongOn, Trouble},
     search_box::{Edited, SearchBox},
-    theme,
+    system, theme,
     words::{self, Text},
 };
 pub use naming::NameFieldChanged;
 use naming::{Naming, QueueRow};
 use rows::{Look, Part, Selection, hint, hint_in, hints, line_row, narrow, row, star, wide};
+
+const RELEASES: &str = "https://github.com/fourbite/qaraoke/releases";
 
 /// The part of the window that the queue takes.
 const QUEUE_WIDTH: f32 = 0.32;
@@ -50,6 +52,8 @@ pub struct Picker {
     skipped: Vec<Skipped>,
     in_skipped: Selection,
     notice: Option<Notice>,
+    /// This version is another one than last time, and nobody has gone on since it says so.
+    is_updated: bool,
     /// The last run did not end normally, and nobody typed or sang since.
     offers_report: bool,
     /// The break that goes on behind the picker.
@@ -127,6 +131,7 @@ impl Picker {
             skipped: Vec::new(),
             in_skipped: Selection::default(),
             notice: None,
+            is_updated: false,
             offers_report: false,
             between_songs: None,
             is_adding: false,
@@ -185,6 +190,22 @@ impl Picker {
         }
     }
 
+    /// Says once what is new in this version.
+    pub fn tell_update(&mut self, cx: &mut Context<Self>) {
+        self.is_updated = true;
+        cx.notify();
+    }
+
+    /// Opens the notes of this version. They are a page on the web, so this only happens when somebody asks.
+    pub fn open_news(&mut self, cx: &mut Context<Self>) {
+        cx.open_url(&format!("{RELEASES}/tag/v{}", system::VERSION));
+    }
+
+    fn go_on(&mut self) {
+        self.notice = None;
+        self.is_updated = false;
+    }
+
     fn set_notice(&mut self, text: Text<String>, is_trouble: bool, cx: &mut Context<Self>) {
         self.notice = Some(Notice { text, is_trouble });
         cx.notify();
@@ -199,7 +220,7 @@ impl Picker {
     /// Whoever types wants to see the songs.
     fn search_again(&mut self, cx: &mut Context<Self>) {
         self.end_naming(cx);
-        self.notice = None;
+        self.go_on();
         self.offers_report = false;
         self.list = List::Songs;
         self.find(cx);
@@ -381,7 +402,7 @@ impl Picker {
 
     /// What is typed next is a new search.
     fn song_was_chosen(&mut self, cx: &mut Context<Self>) {
-        self.notice = None;
+        self.go_on();
         self.search.update(cx, SearchBox::select_all);
         cx.notify();
     }
@@ -845,6 +866,10 @@ impl Picker {
                             .into_iter()
                             .map(|(key, does)| hint(key, does.get(cx), cx)),
                     )
+                    .when(self.tells_update(cx), |foot| {
+                        let key = hint(words::NEWS_KEY, words::WHAT_IS_NEW.get(cx), cx);
+                        foot.child(clickable("news", key, cx, Picker::open_news))
+                    })
                     .when(self.is_quiet(cx) && !self.results.is_empty(), |foot| {
                         // Without songs, the empty list says how to add some.
                         foot.child(hint(words::FAVOURITE_KEY, words::FAVOURITES.get(cx), cx))
@@ -937,6 +962,12 @@ impl Picker {
         (self.shown != SongList::All || !self.results.is_empty()) && self.is_quiet(cx)
     }
 
+    /// Only while the line about the new version is there.
+    fn tells_update(&self, cx: &App) -> bool {
+        let is_trouble = self.said(cx).is_some_and(|(_, is_trouble)| is_trouble);
+        self.is_updated && !is_trouble
+    }
+
     fn offers_skipped(&self, cx: &App) -> bool {
         // After trouble, the row is full of more useful keys.
         let is_trouble = self.said(cx).is_some_and(|(_, is_trouble)| is_trouble);
@@ -974,7 +1005,12 @@ impl Picker {
         if trouble == Some(Trouble::OutputLost) {
             return Some((words::trouble(Trouble::OutputLost).get(cx), true));
         }
-        if let Some(notice) = &self.notice {
+        let notice = self.notice.as_ref();
+        let has_trouble = notice.is_some_and(|notice| notice.is_trouble);
+        if self.is_updated && !has_trouble {
+            return Some((words::updated(system::VERSION).get(cx), false));
+        }
+        if let Some(notice) = notice {
             return Some((notice.text.get(cx), notice.is_trouble));
         }
         // Without sound nobody can sing, so this stays until there is some. The library knows where

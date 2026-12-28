@@ -166,6 +166,7 @@ fn show(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
         logs: None,
         unfinished: None,
         speakers: Arc::new(NoSpeakers),
+        updates: None,
         system: System::default(),
     };
     let (frames, folder) = (Rc::default(), folder.to_owned());
