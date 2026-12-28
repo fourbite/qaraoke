@@ -237,6 +237,12 @@ impl SongPage {
             .collect()
     }
 
+    /// What the rows are about, each on the first row of its kind.
+    pub fn headings(&self, cx: &App) -> Vec<&'static str> {
+        let rows = (0..).map_while(|place| self.describe(place, cx));
+        rows.map(|(heading, ..)| heading).collect()
+    }
+
     pub fn has_failed(&self) -> bool {
         self.has_failed
     }

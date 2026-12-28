@@ -57,6 +57,13 @@ fn a_change_of_the_language_shows_at_once_during_a_song() {
     party.press(&command("i"));
     let choices = party.choices().unwrap();
     assert_eq!(choices[0], "* Automatic");
+    let window = party.window.clone();
+    let headings = party.cx.read(|cx| {
+        let page = window.read(cx).song_page.as_ref().unwrap();
+        page.read(cx).headings(cx)
+    });
+    // The encodings, and then the channels.
+    assert_eq!(headings, ["Text", "", "", "Guide melody", ""]);
     party.change_language(Language::Thai);
     assert_eq!(party.choices().unwrap()[0], "* อัตโนมัติ");
 }

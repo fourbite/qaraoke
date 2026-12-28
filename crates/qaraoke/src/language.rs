@@ -46,11 +46,13 @@ impl Language {
             .find(|language| language.code() == code)
     }
 
-    /// The one that is some steps further in the list. It stops at both ends.
-    pub fn step(self, by: i8) -> Self {
-        let place = Self::ALL.iter().position(|language| *language == self);
-        let place = place.unwrap_or_default().saturating_add_signed(by.into());
-        Self::ALL[place.min(Self::ALL.len() - 1)]
+    /// The one on this side of the two: the left one for a negative step.
+    pub fn toward(step: i8) -> Self {
+        if step.is_negative() {
+            Self::Thai
+        } else {
+            Self::English
+        }
     }
 }
 
@@ -67,13 +69,6 @@ mod tests {
         for tag in ["en-TH", "en", "ta-IN", "tha-x", "lo-LA", ""] {
             assert_eq!(Language::from_tag(tag), Language::English, "{tag}");
         }
-    }
-
-    #[test]
-    fn the_keys_stop_at_both_ends() {
-        use Language::{English, Thai};
-        assert_eq!([Thai.step(-1), Thai.step(1)], [Thai, English]);
-        assert_eq!([English.step(-1), English.step(1)], [Thai, English]);
     }
 
     #[test]

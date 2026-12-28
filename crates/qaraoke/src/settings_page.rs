@@ -175,7 +175,7 @@ impl SettingsPage {
         let choice = self.selected_choice(cx);
         self.host.update(cx, |host, cx| match choice {
             Some(Choice::Language) => {
-                let language = Language::current(cx).step(steps);
+                let language = Language::toward(steps);
                 host.set_setting(LANGUAGE, language.code());
                 language.show(cx);
             }
