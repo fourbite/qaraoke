@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::queue::Queue;
+use crate::{night::SungSong, queue::Queue};
 
 /// Which songs to look through.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -83,13 +83,10 @@ pub(crate) struct Sung {
 pub(crate) enum TasteChange {
     /// Whether the song is a favourite now.
     Favourite(PathBuf, bool),
-    /// An entry of the history, with the time in seconds since 1970.
-    Sung {
-        id: i64,
-        path: PathBuf,
-        singer: Option<String>,
-        at: i64,
-    },
+    /// An entry of the history.
+    Sung(SungSong),
+    /// How many seconds of the song of an entry were heard.
+    Heard(i64, u32),
     ClearHistory,
     /// Somebody sang or wants to, at this time.
     Singer(String, i64),

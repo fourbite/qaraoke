@@ -18,6 +18,7 @@ mod pauses;
 mod report;
 mod singers;
 mod speaker;
+mod summary;
 mod taste;
 mod watch;
 

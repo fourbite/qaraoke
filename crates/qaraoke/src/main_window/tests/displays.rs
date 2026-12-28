@@ -9,7 +9,7 @@ use super::{
 };
 use crate::displays::About;
 
-const TV: u64 = 2;
+pub(super) const TV: u64 = 2;
 const PROJECTOR: u64 = 3;
 
 pub(super) fn about(display: &dyn PlatformDisplay) -> About {
@@ -29,20 +29,20 @@ fn move_key() -> String {
 }
 
 impl Party {
-    fn connect(&mut self, display: u64) {
+    pub(super) fn connect(&mut self, display: u64) {
         let display = DisplayId::new(display);
         self.cx.platform().simulate_display_added(display, None);
         self.cx.run_until_parked();
     }
 
-    fn disconnect(&mut self, display: u64) {
+    pub(super) fn disconnect(&mut self, display: u64) {
         let display = DisplayId::new(display);
         self.cx.platform().simulate_display_removed(display);
         self.cx.run_until_parked();
     }
 
     /// With the lyrics on the television.
-    fn with_tv(folder: Folder) -> Self {
+    pub(super) fn with_tv(folder: Folder) -> Self {
         let mut party = Self::new(folder);
         party.move_to_tv();
         party
@@ -89,14 +89,14 @@ impl Party {
     }
 
     /// Presses a key in the window of the lyrics.
-    fn press_there(&mut self, keys: &str) {
+    pub(super) fn press_there(&mut self, keys: &str) {
         let second = self.second().unwrap();
         let mut there = VisualTestContext::from_window(second, &self.cx);
         there.simulate_keystrokes(keys);
     }
 
     /// Whether something with this name is drawn in the first window, and in the other one.
-    fn sees(&mut self, name: &'static str) -> [bool; 2] {
+    pub(super) fn sees(&mut self, name: &'static str) -> [bool; 2] {
         self.cx.run_until_parked_with_frame();
         let second = self.second().unwrap();
         let mut there = VisualTestContext::from_window(second, &self.cx);
@@ -106,7 +106,7 @@ impl Party {
         ]
     }
 
-    fn keys(&mut self) -> Keys {
+    pub(super) fn keys(&mut self) -> Keys {
         let window = self.window.clone();
         self.cx.read(|cx| window.read(cx).keys())
     }

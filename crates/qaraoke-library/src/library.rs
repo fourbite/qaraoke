@@ -15,6 +15,7 @@ use crate::{
     folder::{self, Folder},
     index::Index,
     keeper::{Job, Keeper, Update, WatchJob},
+    night::{Night, SungSong},
     queue::Queue,
     scan,
     singers::Singers,
@@ -38,6 +39,7 @@ pub struct Library {
     settings: HashMap<String, String>,
     queue: Queue,
     taste: Taste,
+    night: Night,
     singers: Singers,
     jobs: Sender<Job>,
     updates: Receiver<Update>,
@@ -103,6 +105,7 @@ impl Library {
             settings: saved.settings,
             queue: saved.queue,
             taste: saved.taste,
+            night: saved.night,
             singers: saved.singers,
             jobs,
             updates,
@@ -273,18 +276,34 @@ impl Library {
         is_favourite
     }
 
-    /// Adds a song that was sung to the history, with who sang it and the time in seconds since 1970.
-    pub fn add_sung(&mut self, path: &Path, singer: Option<&str>, at: i64) {
-        let id = self.taste.add(path, at);
-        self.save_taste(TasteChange::Sung {
-            id,
+    /// Adds a song that was sung to the history, with who sang it and the time in seconds since 1970. Gives
+    /// the id of the entry, for [`Library::set_heard`].
+    pub fn add_sung(&mut self, path: &Path, singer: Option<&str>, at: i64) -> i64 {
+        let song = SungSong {
+            id: self.taste.add(path, at),
             path: path.to_owned(),
             singer: singer.map(str::to_owned),
             at,
-        });
+            seconds: 0,
+        };
+        let id = song.id;
+        self.night.add(song.clone());
+        self.save_taste(TasteChange::Sung(song));
         if let Some(singer) = singer {
             self.use_name(singer, at);
         }
+        id
+    }
+
+    /// Says how many seconds of a song were heard. Does nothing when its entry was cleared since then.
+    pub fn set_heard(&mut self, id: i64, seconds: u32) {
+        self.night.set_heard(id, seconds);
+        self.save_taste(TasteChange::Heard(id, seconds));
+    }
+
+    /// The last night of singing.
+    pub fn night(&self) -> &Night {
+        &self.night
     }
 
     /// Whether there is one, also when its song is not in the library now.
@@ -300,6 +319,7 @@ impl Library {
     /// Forgets what was sung. The favourites stay.
     pub fn clear_history(&mut self) {
         self.taste.sung.clear();
+        self.night = Night::default();
         self.save_taste(TasteChange::ClearHistory);
     }
 
@@ -344,6 +364,7 @@ impl Library {
     pub fn forget_singer(&mut self, name: &str) {
         self.singers.forget(name);
         self.queue.forget_singer(name);
+        self.night.forget_singer(name);
         let change = TasteChange::ForgetSinger(name.to_owned(), self.queue.clone());
         self.save_taste(change);
     }

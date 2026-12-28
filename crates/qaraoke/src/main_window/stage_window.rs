@@ -58,10 +58,15 @@ impl MainWindow {
 
     /// What is on the other display.
     fn lyrics_view(&self) -> Option<AnyView> {
-        let between_songs = self.between_songs.clone().map(AnyView::from);
-        let stage = || self.stage.clone().map(AnyView::from);
+        let summary = || self.summary.clone().map(AnyView::from);
         let invitation = || self.invitation.clone().map(AnyView::from);
-        between_songs.or_else(stage).or_else(invitation)
+        self.break_or_stage().or_else(summary).or_else(invitation)
+    }
+
+    /// What people sing from, or wait with.
+    pub(super) fn break_or_stage(&self) -> Option<AnyView> {
+        let between_songs = self.between_songs.clone().map(AnyView::from);
+        between_songs.or_else(|| self.stage.clone().map(AnyView::from))
     }
 
     /// Opens, moves or closes the window of the lyrics, when it is not where it has to be.

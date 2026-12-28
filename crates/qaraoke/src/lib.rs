@@ -23,6 +23,7 @@ pub mod settings_page;
 pub mod song_page;
 pub mod speakers;
 pub mod stage;
+pub mod summary;
 pub mod system;
 pub mod theme;
 pub mod words;
