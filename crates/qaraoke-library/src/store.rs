@@ -10,11 +10,15 @@ use std::{
 
 use rusqlite::{Connection, ErrorCode, Row, ToSql, config::DbConfig, params};
 
-use crate::song::{SongDetails, SongSettings};
+use crate::{
+    song::{SongDetails, SongSettings},
+    taste::{Sung, Taste},
+};
 
 /// Each step brings the database from the version of its place to the next. Never change one that was
 /// released. When a new reader understands more, add a step that empties the fingerprints.
-const STEPS: &[&str] = &["
+const STEPS: &[&str] = &[
+    "
     CREATE TABLE folders (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE) STRICT;
     CREATE TABLE scanned (
         path TEXT PRIMARY KEY,
@@ -37,7 +41,17 @@ const STEPS: &[&str] = &["
     ) STRICT;
     CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
     CREATE TABLE queue (place INTEGER PRIMARY KEY, path TEXT NOT NULL) STRICT;
-"];
+",
+    // The time is in seconds since 1970.
+    "
+    CREATE TABLE favourites (path TEXT PRIMARY KEY) STRICT;
+    CREATE TABLE history (
+        id INTEGER PRIMARY KEY,
+        path TEXT NOT NULL,
+        sung_at INTEGER NOT NULL
+    ) STRICT;
+",
+];
 
 /// What a scan found at a path.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,6 +80,14 @@ pub(crate) enum Change {
     SongSettings(PathBuf, SongSettings),
     Setting(String, String),
     Queue(Vec<PathBuf>),
+    Favourite(PathBuf, bool),
+    /// An entry of the history, with its id.
+    Sung {
+        id: i64,
+        path: PathBuf,
+        at: i64,
+    },
+    ClearHistory,
 }
 
 /// Everything in the database.
@@ -76,6 +98,7 @@ pub(crate) struct Saved {
     pub song_settings: HashMap<PathBuf, SongSettings>,
     pub settings: HashMap<String, String>,
     pub queue: Vec<PathBuf>,
+    pub taste: Taste,
 }
 
 /// Why the library cannot be opened. The database stays as it is.
@@ -157,6 +180,13 @@ impl Store {
                 Ok((row.get(0)?, row.get(1)?))
             })?,
             queue: self.rows("SELECT path FROM queue ORDER BY place", path)?,
+            taste: Taste {
+                favourites: self.rows("SELECT path FROM favourites", path)?,
+                sung: self.rows(
+                    "SELECT path, COUNT(*) AS times, MAX(id) AS last FROM history GROUP BY path",
+                    sung,
+                )?,
+            },
         })
     }
 
@@ -243,6 +273,19 @@ fn save(db: &Connection, change: &Change) -> rusqlite::Result<()> {
             run(db, sql, params![name, value])
         }
         Change::Queue(paths) => save_queue(db, paths),
+        Change::Favourite(path, is_favourite) => {
+            let sql = if *is_favourite {
+                "INSERT OR IGNORE INTO favourites VALUES (?)"
+            } else {
+                "DELETE FROM favourites WHERE path = ?"
+            };
+            run(db, sql, params![text(path)])
+        }
+        Change::Sung { id, path, at } => {
+            let sql = "INSERT OR REPLACE INTO history VALUES (?, ?, ?)";
+            run(db, sql, params![id, text(path), at])
+        }
+        Change::ClearHistory => run(db, "DELETE FROM history", params![]),
     }
 }
 
@@ -337,6 +380,14 @@ fn song_settings(row: &Row) -> rusqlite::Result<(PathBuf, SongSettings)> {
         encoding: row.get("encoding")?,
     };
     Ok((path(row)?, settings))
+}
+
+fn sung(row: &Row) -> rusqlite::Result<(PathBuf, Sung)> {
+    let sung = Sung {
+        times: row.get("times")?,
+        last: row.get("last")?,
+    };
+    Ok((path(row)?, sung))
 }
 
 fn update_schema(connection: &mut Connection) -> Result<(), Fault> {

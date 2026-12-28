@@ -3,4 +3,5 @@
 mod common;
 mod scan;
 mod storage;
+mod taste;
 mod watch;
