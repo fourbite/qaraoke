@@ -213,6 +213,8 @@ macOS has these menus:
 | `มุมมอง` | `เต็มจอ` Cmd + Ctrl + F |
 | `หน้าต่าง` | `ย่อ` Cmd + M, `ปิด` Cmd + W |
 
+![The three menus on macOS](images/menus.png)
+
 ## Words
 
 Thai, friendly and short, without exclamation marks except at midnight. These are the texts on macOS;

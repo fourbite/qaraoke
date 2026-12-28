@@ -25,9 +25,12 @@ impl Party {
     }
 }
 
+/// What leads to a screen from the picker.
+type Go = fn(&mut Party);
+
 /// Goes to one screen after the other, each time in a new app.
 fn on_each_screen(check: impl Fn(&str, Party)) {
-    let screens: [(&str, fn(&mut Party)); 8] = [
+    let screens: [(&str, Go); 8] = [
         ("picker", |_| {}),
         ("stage", |party| party.sing("Moon")),
         ("song", |party| {
