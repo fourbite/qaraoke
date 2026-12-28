@@ -158,6 +158,9 @@ test("the keyboard alone is enough", async ({ page }) => {
   await page.getByRole("button", { name: "What does it cost?" }).focus()
   await page.keyboard.press("Enter")
   await expect(page.getByText("Nothing. It is open source")).toBeVisible()
+  // The answer knows that the release has a setup.
+  await page.getByRole("button", { name: /Windows and Linux/ }).press("Enter")
+  await expect(page.getByText("It is there for Windows 11")).toBeVisible()
 })
 
 test.describe("reduced motion", () => {
