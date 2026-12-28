@@ -260,11 +260,7 @@ fn save(db: &Connection, change: &Change) -> rusqlite::Result<()> {
             let sql = "UPDATE scanned SET is_available = ? WHERE path = ?";
             run(db, sql, params![is_available, text(path)])
         }
-        Change::Gone(paths) => {
-            let sql = "DELETE FROM scanned WHERE path = ?";
-            let mut paths = paths.iter();
-            paths.try_for_each(|path| run(db, sql, params![text(path)]))
-        }
+        Change::Gone(paths) => forget_scanned(db, paths),
         Change::SongSettings(path, settings) => save_song_settings(db, path, settings),
         Change::Setting(name, value) => {
             let sql = "INSERT OR REPLACE INTO settings VALUES (?, ?)";
@@ -297,6 +293,12 @@ fn save_scanned(db: &Connection, scanned: &Scanned) -> rusqlite::Result<()> {
             reason,
         ],
     )
+}
+
+fn forget_scanned(db: &Connection, paths: &[PathBuf]) -> rusqlite::Result<()> {
+    let sql = "DELETE FROM scanned WHERE path = ?";
+    let mut paths = paths.iter();
+    paths.try_for_each(|path| run(db, sql, params![text(path)]))
 }
 
 fn save_song_settings(
