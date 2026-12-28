@@ -6,7 +6,7 @@ use gpui::{BgraImage, Rgba, TextRenderingMode, WindowHandle, px, size};
 use jiff::SignedDuration;
 
 use super::*;
-use crate::off_screen::OffScreenApp;
+use crate::{language::Language, off_screen::OffScreenApp};
 
 const WINDOWS: [(f32, f32); 5] = [
     (960., 600.),
@@ -52,7 +52,7 @@ fn new_year(clock: &str) -> Option<ZonedDateTime> {
     time(&format!("2027-01-01T{clock}"))
 }
 
-const GREETING: Option<Moment> = Some(Moment::Greeting { year: 2570 });
+const GREETING: Option<Moment> = Some(Moment::Greeting { year: 2027 });
 
 impl Screen {
     fn opened_at(now: Option<ZonedDateTime>) -> Self {
@@ -377,9 +377,12 @@ fn a_number_has_the_shape_of_the_same_text() {
 
 #[test]
 fn the_greeting_fits_and_has_fireworks_around_it() {
-    for window in WINDOWS {
+    let each = |window| Language::ALL.map(|language| (window, language));
+    for (window, language) in WINDOWS.into_iter().flat_map(each) {
         let mut screen = Screen::sized(window, new_year("00:00:01"));
         screen.reduce_motion();
+        screen.cx.update(|cx| language.show(cx));
+        let window = (window, language);
         let picture = screen.picture();
         assert!(!has(&picture, gpui::rgb(BELOW)));
         let color = bgr(theme::text());

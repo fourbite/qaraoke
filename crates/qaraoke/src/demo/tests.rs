@@ -38,7 +38,9 @@ fn its_names_are_the_same_everywhere() {
     assert_eq!(song.artist.as_deref(), Some("Robert Burns"));
     assert_eq!(song.encoding, Encoding::Utf8);
     assert_eq!(FILE_NAME, format!("{}.kar", song.title));
-    assert!(words::TRY_DEMO.contains(&song.title));
+    for text in [words::TRY_DEMO.thai, words::TRY_DEMO.english] {
+        assert!(text.contains(&song.title));
+    }
 }
 
 #[test]

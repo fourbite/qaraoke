@@ -10,10 +10,11 @@ use qaraoke_song::Channel;
 use crate::{
     countdown,
     host::{Host, HostEvent},
-    picker::rows::{Look, Selection, hint, narrow, row, wide},
+    picker::rows::{Look, Selection, hint, hints, narrow, row, wide},
     player::{Player, SongOn},
     reader::ENCODINGS,
-    theme, words,
+    theme,
+    words::{self, Text},
 };
 
 pub struct SongPage {
@@ -49,20 +50,20 @@ impl Choice {
         }
     }
 
-    fn text(self, song: &SongOn) -> String {
+    fn text(self, song: &SongOn) -> Text<String> {
         match self {
-            Self::Encoding(encoding) => words::encoding(encoding).to_owned(),
+            Self::Encoding(encoding) => words::encoding(encoding).into(),
             Self::Guide(None) => words::guessed_channel(song.melody.guess),
             Self::Guide(Some(channel)) => words::channel(channel),
         }
     }
 
     /// What it is about, on the first row of its kind.
-    fn heading(self) -> &'static str {
+    fn heading(self) -> Option<Text> {
         match self {
-            Self::Encoding(None) => words::ENCODING,
-            Self::Guide(None) => words::GUIDE,
-            _ => "",
+            Self::Encoding(None) => Some(words::ENCODING),
+            Self::Guide(None) => Some(words::GUIDE),
+            _ => None,
         }
     }
 }
@@ -181,7 +182,7 @@ impl SongPage {
         row.child(narrow(heading.to_owned(), 0.25, muted))
             .child(wide(text, look.color(theme::text())))
             .when(is_in_use, |row| {
-                row.child(narrow(words::IN_USE.to_owned(), 0.25, muted))
+                row.child(narrow(words::IN_USE.get(cx).to_owned(), 0.25, muted))
             })
     }
 
@@ -191,8 +192,8 @@ impl SongPage {
         let settings = self.host.read(cx).song_settings()?;
         let choice = Choice::all(song).nth(place)?;
         Some((
-            choice.heading(),
-            choice.text(song),
+            choice.heading().map_or("", |heading| heading.get(cx)),
+            choice.text(song).get(cx),
             choice.is_in_use(&settings),
         ))
     }
@@ -200,25 +201,28 @@ impl SongPage {
     fn render_foot(&self, text_size: Pixels, cx: &App) -> impl IntoElement + use<> {
         let settings = self.host.read(cx).song_settings();
         let trouble = self.player.read(cx).trouble().map(words::trouble);
-        let guide = settings.map(|settings| words::guide(settings.has_guide_melody));
+        let guide = settings.map(|settings| words::guide(settings.has_guide_melody).get(cx));
         div()
             .flex_none()
             .debug_selector(|| "foot".to_owned())
             .px(text_size)
             .py(text_size / 2.)
-            .children(trouble.map(|trouble| div().text_color(theme::danger()).child(trouble)))
+            .children(
+                trouble.map(|trouble| div().text_color(theme::danger()).child(trouble.get(cx))),
+            )
             .when(self.has_failed, |foot| {
-                foot.child(div().text_color(theme::danger()).child(words::NOT_READ))
+                foot.child(
+                    div()
+                        .text_color(theme::danger())
+                        .child(words::NOT_READ.get(cx)),
+                )
             })
             .child(
-                div()
-                    .flex()
-                    .gap(text_size)
-                    .child(hint(words::ENTER_KEY, words::CHOOSE))
-                    .child(hint(words::TAB_KEY, words::GUIDE_ON_OFF))
-                    .child(hint(words::ESCAPE_KEY, words::TO_STAGE))
-                    .child(div().flex_1())
-                    .children(guide),
+                hints(text_size)
+                    .child(hint(words::ENTER_KEY, words::CHOOSE.get(cx)))
+                    .child(hint(words::TAB_KEY, words::GUIDE_ON_OFF.get(cx)))
+                    .child(hint(words::ESCAPE_KEY, words::TO_STAGE.get(cx)))
+                    .children(guide.map(|guide| div().ml_auto().child(guide))),
             )
     }
 }
@@ -231,6 +235,12 @@ impl SongPage {
         let rows = (0..).map_while(|place| self.describe(place, cx));
         rows.map(|(_, text, is_in_use)| format!("{}{text}", if is_in_use { "* " } else { "" }))
             .collect()
+    }
+
+    /// What the rows are about, each on the first row of its kind.
+    pub fn headings(&self, cx: &App) -> Vec<&'static str> {
+        let rows = (0..).map_while(|place| self.describe(place, cx));
+        rows.map(|(heading, ..)| heading).collect()
     }
 
     pub fn has_failed(&self) -> bool {

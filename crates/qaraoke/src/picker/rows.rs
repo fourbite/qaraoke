@@ -144,6 +144,11 @@ pub fn narrow(text: String, part: f32, color: Rgba) -> Div {
         .child(text)
 }
 
+/// The row of keys at the bottom of a screen. When they are too many for one line, they take two.
+pub fn hints(text_size: Pixels) -> Div {
+    div().flex().flex_wrap().gap_x(text_size)
+}
+
 /// A key and what it does.
 pub fn hint(key: &'static str, does: &'static str) -> impl IntoElement {
     hint_in(key, does, theme::muted())
@@ -152,6 +157,7 @@ pub fn hint(key: &'static str, does: &'static str) -> impl IntoElement {
 /// The same with another colour for what it does.
 pub fn hint_in(key: &'static str, does: &'static str, color: Rgba) -> impl IntoElement {
     div()
+        .debug_selector(|| format!("hint {key}"))
         .flex()
         .flex_none()
         .gap_2()

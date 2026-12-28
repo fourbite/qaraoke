@@ -32,7 +32,7 @@ impl Party {
     }
 
     /// The title and the time in the bar of the picker.
-    fn bar(&mut self) -> Option<(String, String)> {
+    pub(super) fn bar(&mut self) -> Option<(String, String)> {
         let window = self.window.clone();
         self.cx.update(|_, cx| {
             let picker = window.read(cx).picker.clone();
@@ -257,7 +257,7 @@ fn a_song_chosen_in_a_break_goes_first_and_the_break_goes_on_when_it_does_not_op
     party.cx.dispatch_keystroke(window, key(&command("enter")));
     // The count to the other song waits, so the bar has nothing of it.
     assert_eq!(party.bar_part(), Some(0.));
-    let opening = ("Rain".to_owned(), words::OPENING.to_owned());
+    let opening = ("Rain".to_owned(), words::OPENING.thai.to_owned());
     assert_eq!(party.bar(), Some(opening));
     party.wait_until(|party| party.notice().is_some_and(|text| text.starts_with("Rain")));
     assert!(party.seconds_left() > Some(0));
@@ -283,7 +283,7 @@ fn a_song_chosen_at_the_very_end_of_a_break_leaves_no_silence_when_it_does_not_o
     for name in ["right", "enter"] {
         party.cx.dispatch_keystroke(window, key(&command(name)));
     }
-    assert_eq!(party.foot().busy, Some(words::opening("Rain")));
+    assert_eq!(party.foot().busy, Some(words::opening("Rain").thai));
     party.wait_for("Star");
 }
 
@@ -334,7 +334,7 @@ fn there_is_no_break_before_a_song_that_somebody_chose() {
     party
         .cx
         .update(|_, cx| player.update(cx, |player, cx| player.stop(cx)));
-    assert_eq!(party.foot().busy, Some(words::opening("Moon")));
+    assert_eq!(party.foot().busy, Some(words::opening("Moon").thai));
     assert_eq!(party.seconds_left(), None);
 }
 
@@ -345,7 +345,7 @@ fn a_break_without_sound_ends_and_the_queue_stays() {
     party.unplug();
     party.wait_until(|party| party.seconds_left().is_none());
     assert!(!party.is_on_stage());
-    assert_eq!(party.notice(), Some(words::trouble(Trouble::NoOutput)));
+    assert_eq!(party.notice(), Some(words::trouble(Trouble::NoOutput).thai));
     assert_eq!(party.queue(), ["Star"]);
     party.plug_in();
     party.press(&command("right"));
@@ -582,7 +582,7 @@ fn the_idle_screen_goes_when_the_sound_fails() {
     party.unplug();
     party.wait_until(|party| !party.is_idle());
     let foot = party.foot();
-    assert_eq!(foot.said, Some(words::trouble(Trouble::NoOutput)));
+    assert_eq!(foot.said, Some(words::trouble(Trouble::NoOutput).thai));
     assert!(foot.is_trouble);
     party.leave_alone(seconds(130));
     assert!(!party.is_idle());

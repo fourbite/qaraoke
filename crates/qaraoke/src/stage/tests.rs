@@ -480,7 +480,9 @@ fn a_new_value_and_the_title_are_far_from_the_words() {
             let shapes = picture.shapes();
             shapes.iter().filter(|shape| shape.bottom < first).count()
         };
-        let shown = update(&mut screen, |stage, cx| stage.show_value("+12".into(), cx));
+        let shown = update(&mut screen, |stage, cx| {
+            stage.show_value("+12".to_owned().into(), cx)
+        });
         assert_eq!(above(&shown), 3);
         assert!(words(&shown) == words(&plain));
 
@@ -490,14 +492,22 @@ fn a_new_value_and_the_title_are_far_from_the_words() {
             let first = shapes.iter().min_by_key(|shape| shape.top).unwrap();
             (first.bottom - first.top) as f32
         };
-        let value = update(&mut screen, |stage, cx| stage.show_value("oo".into(), cx));
+        let value = update(&mut screen, |stage, cx| {
+            stage.show_value("oo".to_owned().into(), cx)
+        });
 
         // The title has the most lines with an artist and the key for more.
         let plain = screen.picture_at(secs(1));
         let shown = update(&mut screen, |stage, cx| {
             stage.value = None;
-            (stage.title, stage.artist) = ("oo".into(), Some("oo".into()));
-            stage.hint = Some(("oo", "oo"));
+            (stage.title, stage.artist) = ("oo".to_owned().into(), Some("oo".into()));
+            stage.hint = Some((
+                "oo",
+                Text {
+                    thai: "oo",
+                    english: "oo",
+                },
+            ));
             cx.notify();
         });
         assert_eq!(above(&shown), 8);

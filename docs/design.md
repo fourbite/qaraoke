@@ -58,6 +58,7 @@ also on the stage. While a song plays, its name and progress stay in a bar at
 the bottom, and the queue has only the songs that wait.
 
 When nobody sings and nobody waits, Enter sings the song at once, and the hint at the bottom says so.
+Keys that do not fit in one line at the bottom take a second one, so none is cut off.
 A song that somebody chose to sing now opens the stage. The next song of the queue does not take the
 picker away from someone who is there.
 
@@ -82,7 +83,8 @@ first word and after 5 seconds or more without words. The line then moves up tog
 ![The stage in the first seconds of a song](images/stage.png)
 
 A new key, speed or place in the song, and the guide melody going on or off, show for 2 seconds at the
-top, in the place of the title: `คีย์ +2`, `ความเร็ว 95%`, `0:12 / 3:20`, `เสียงนำ ปิด`.
+top, in the place of the title: `คีย์ +2` or `Key +2`, `ความเร็ว 95%` or `Speed 95%`, `0:12 / 3:20`, `เสียงนำ ปิด` or
+`Guide melody off`.
 
 ![A new key over the lyrics](images/key.png)
 
@@ -106,7 +108,8 @@ stage. After Cmd + Right in the middle of a song, the next one starts without a 
 ![The break before the next song](images/break.png)
 
 Somebody who looks for a song keeps the picker. The bar at the bottom has the next song then, and the
-seconds until it starts. While a song that somebody chose instead opens, the bar has that one and `กำลังเปิด`.
+seconds until it starts. While a song that somebody chose instead opens, the bar has that one and `กำลังเปิด` or
+`Opening`.
 
 ![The picker during a break](images/break-picker.png)
 
@@ -114,8 +117,8 @@ seconds until it starts. While a song that somebody chose instead opens, the bar
 
 ### Idle screen
 
-A large clock that moves slowly around the screen to protect the television, and one line:
-`พิมพ์ชื่อเพลงเพื่อเริ่มร้อง`. It comes when nobody sings or waits and nobody touched the app for a minute.
+A large clock that moves slowly around the screen to protect the television, and one line that asks for the
+name of a song. It comes when nobody sings or waits and nobody touched the app for a minute.
 It stays away while a search is typed, from the settings, and as long as there are no songs or there is no sound.
 When the sound fails while it is there, it goes by itself and the picker says why.
 
@@ -127,9 +130,9 @@ motion" on, the clock changes its place once a minute.
 ### New year
 
 From 23:55 the time left, small, in the top right corner, because the lyrics can reach the bottom of the
-window. The last 10 seconds fill the screen with one number at a time. At midnight: `สวัสดีปีใหม่` and the
-year in the Buddhist calendar for 15 seconds, with fireworks. The year comes from the date, never from a
-fixed text.
+window. The last 10 seconds fill the screen with one number at a time. At midnight: the greeting and
+the year for 15 seconds, with fireworks. The year comes from the date, never from a fixed text. It is `สวัสดีปีใหม่`
+with the year of the Buddhist calendar in Thai, and `Happy New Year` with the common one in English.
 
 A song that is on waits from the last 10 seconds until the greeting is over, and then goes on by itself. One
 that somebody paused stays paused. The keys of the stage and of the page of the song do nothing in that time,
@@ -150,16 +153,22 @@ flashes are dangerous to some people.
 
 ### Settings
 
-One page: folders, sound (device, volume, lyric timing, SoundFont), countdown, and about. Cmd + , opens it
+One page: folders, sound (device, volume, lyric timing, SoundFont), countdown, language, and about. Cmd + , opens it
 on every screen and closes it again, and the song goes on. Folders and about are not there yet.
 
 Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
-by 5%, the lyric timing by 0.05 seconds.
+by 5%, the lyric timing by 0.05 seconds, and the language between `ไทย` and `English`.
+
+The row of the language is `ภาษา / Language` in both, for somebody who cannot read the one that is on. Until
+somebody chooses, the language is the one of the system: Thai on a Thai system, and English on every other. A
+change shows at once on every screen, and the song goes on.
 
 Enter on the lyric timing starts its test. The song waits, a drum sounds every second, and a small light at
 the top goes on with the lyrics. It never flashes more than twice in a second.
 
 ![The settings while the lyric timing is tested](images/settings.png)
+
+![The same in English](images/settings-english.png)
 
 ### A lost speaker
 
@@ -205,37 +214,42 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 These keys work on every screen. The queue is there again after the next start, so nobody is asked before the
 app ends. Windows has Alt + F4 for this.
 
-macOS has these menus:
+macOS has these menus, in the language of the app:
 
 | Menu | Items |
 |---|---|
-| Qaraoke | `เกี่ยวกับ Qaraoke`, `ตั้งค่า…` Cmd + `,`, `ซ่อน Qaraoke` Cmd + H, `ซ่อนแอปอื่น` Option + Cmd + H, `แสดงทั้งหมด`, `ออกจาก Qaraoke` Cmd + Q |
-| `มุมมอง` | `เต็มจอ` Cmd + Ctrl + F |
-| `หน้าต่าง` | `ย่อ` Cmd + M, `ปิด` Cmd + W |
+| Qaraoke | `เกี่ยวกับ Qaraoke` `About Qaraoke`, `ตั้งค่า…` `Settings…` Cmd + `,`, `ซ่อน Qaraoke` `Hide Qaraoke` Cmd + H, `ซ่อนแอปอื่น` `Hide Others` Option + Cmd + H, `แสดงทั้งหมด` `Show All`, `ออกจาก Qaraoke` `Quit Qaraoke` Cmd + Q |
+| `มุมมอง` `View` | `เต็มจอ` `Full Screen` Cmd + Ctrl + F |
+| `หน้าต่าง` `Window` | `ย่อ` `Minimize` Cmd + M, `ปิด` `Close` Cmd + W |
 
 ![The three menus on macOS](images/menus.png)
 
 ## Words
 
-Thai, friendly and short, without exclamation marks except at midnight. These are the texts on macOS;
-a key has its name on the system.
+Thai and English, both friendly and short, without exclamation marks. English says it as a friend would, and not
+as a computer: `Lost the speaker. The song goes on when there is one`, not `Audio device disconnected`. Titles,
+artists, lyrics and the names of speakers and files are never translated.
 
-| Moment | Text |
-|---|---|
-| Empty library | `ยังไม่มีเพลง เพิ่มโฟลเดอร์เพลงของคุณ` |
-| Demo song | `ลองร้อง Auld Lang Syne` |
-| Nothing found | `ไม่พบเพลงนี้ ลองพิมพ์ชื่อนักร้องหรือบางส่วนของชื่อเพลง` |
-| Scan finished | `เพิ่มแล้ว 320 เพลง ข้าม 4 ไฟล์` |
-| Song opens | `กำลังเปิด Moon` |
-| Output lost | `ลำโพงหลุดการเชื่อมต่อ เพลงจะเล่นต่อเองเมื่อมีลำโพง` |
-| Another speaker | `ร้องต่อที่ TV` |
-| No output | `เปิดลำโพงไม่ได้ ตรวจการเชื่อมต่อแล้วกด Cmd+Right` |
-| Sounds of the app missing or damaged | `ไฟล์เสียงเครื่องดนตรีในแอปหายหรือเสียหาย ลง Qaraoke ใหม่แล้วเปิดอีกครั้ง` |
-| Bad song | `Moon: เปิดเพลงนี้ไม่ได้ ไฟล์เนื้อเพลงไม่ครบ` |
-| No guide melody found | `ไม่พบเสียงนำ กด Cmd+I เพื่อเลือกเอง` |
-| Wrong encoding | `อ่านเนื้อเพลงแบบนี้ไม่ได้ ใช้แบบเดิมต่อ` |
-| Chosen speaker away | `ลำโพงที่เลือกไว้ ยังไม่ได้เชื่อมต่อ` |
-| Bad SoundFont | `เปิดไฟล์เสียงเครื่องดนตรีนี้ไม่ได้ ใช้ไฟล์เดิมต่อ` |
-| Test of the lyric timing | `กด Left/Right จนไฟกะพริบพร้อมเสียงกลอง` |
-| Next song, on the picker | `เริ่มใน 8 วินาที` |
-| Idle screen | `พิมพ์ชื่อเพลงเพื่อเริ่มร้อง` |
+These are the texts on macOS; a key has its name on the system, the same in both languages.
+
+| Moment | Thai | English |
+|---|---|---|
+| Empty library | `ยังไม่มีเพลง เพิ่มโฟลเดอร์เพลงของคุณ` | `No songs yet. Add the folder with your songs` |
+| Demo song | `ลองร้อง Auld Lang Syne` | `Try singing Auld Lang Syne` |
+| Nothing found | `ไม่พบเพลงนี้ ลองพิมพ์ชื่อนักร้องหรือบางส่วนของชื่อเพลง` | `No such song here. Try the singer or a part of the title` |
+| Scan finished | `เพิ่มแล้ว 320 เพลง ข้าม 4 ไฟล์` | `Added 320 songs, skipped 4 files` |
+| Song opens | `กำลังเปิด Moon` | `Opening Moon` |
+| Output lost | `ลำโพงหลุดการเชื่อมต่อ เพลงจะเล่นต่อเองเมื่อมีลำโพง` | `Lost the speaker. The song goes on when there is one` |
+| Another speaker | `ร้องต่อที่ TV` | `Now on TV` |
+| No output | `เปิดลำโพงไม่ได้ ตรวจการเชื่อมต่อแล้วกด Cmd+Right` | `Cannot open the speaker. Check its connection, then press Cmd+Right` |
+| Sounds of the app missing or damaged | `ไฟล์เสียงเครื่องดนตรีในแอปหายหรือเสียหาย ลง Qaraoke ใหม่แล้วเปิดอีกครั้ง` | `The instruments in the app are missing or damaged. Install Qaraoke again` |
+| Bad song | `Moon: เปิดเพลงนี้ไม่ได้ ไฟล์เนื้อเพลงไม่ครบ` | `Moon: This song does not open. A part of the lyrics is missing` |
+| No guide melody found | `ไม่พบเสียงนำ กด Cmd+I เพื่อเลือกเอง` | `No guide melody found. Cmd+I to pick one` |
+| Wrong encoding | `อ่านเนื้อเพลงแบบนี้ไม่ได้ ใช้แบบเดิมต่อ` | `The lyrics cannot be read this way. They stay as they were` |
+| Chosen speaker away | `ลำโพงที่เลือกไว้ ยังไม่ได้เชื่อมต่อ` | `The speaker you chose is not connected` |
+| Bad SoundFont | `เปิดไฟล์เสียงเครื่องดนตรีนี้ไม่ได้ ใช้ไฟล์เดิมต่อ` | `This instrument file does not open. The one from before stays` |
+| Test of the lyric timing | `กด Left/Right จนไฟกะพริบพร้อมเสียงกลอง` | `Press Left/Right until the light blinks with the drum` |
+| Next song, on the picker | `เริ่มใน 8 วินาที` | `Starts in 8 seconds` |
+| Idle screen | `พิมพ์ชื่อเพลงเพื่อเริ่มร้อง` | `Type the name of a song to start singing` |
+| Midnight | `สวัสดีปีใหม่` | `Happy New Year` |
+| The year at midnight | `2570` | `2027` |

@@ -99,10 +99,11 @@ fn everything_is_there_again_after_the_key_that_ends_the_app() {
     assert_eq!(party.song_settings().unwrap().key, 2);
 }
 
-#[test]
-fn the_menus_have_their_items_and_keys() {
-    let mut party = Party::new(two_songs());
-    let menus = party.cx.update(|window, cx| {
+/// The menus, each with the names and the keys of its items.
+type Menus = Vec<(String, Vec<(String, String)>)>;
+
+fn menus(party: &mut Party) -> Menus {
+    party.cx.update(|window, cx| {
         let os = cx.platform_info().os;
         let shown = |item| match item {
             MenuItem::Action { name, action, .. } => {
@@ -114,34 +115,75 @@ fn the_menus_have_their_items_and_keys() {
             _ => None,
         };
         let menus = cx.get_menus().unwrap().into_iter();
-        menus
-            .map(|menu| {
-                let items: Vec<_> = menu.items.into_iter().filter_map(shown).collect();
-                (menu.name.to_string(), items)
-            })
-            .collect::<Vec<_>>()
-    });
-    let expected: [(&str, &[(&str, &str)]); 3] = [
-        (
-            "Qaraoke",
-            &[
-                ("เกี่ยวกับ Qaraoke", ""),
-                ("ตั้งค่า…", "cmd-,"),
-                ("ซ่อน Qaraoke", "cmd-h"),
-                ("ซ่อนแอปอื่น", "alt-cmd-h"),
-                ("แสดงทั้งหมด", ""),
-                ("ออกจาก Qaraoke", "cmd-q"),
-            ],
-        ),
-        ("มุมมอง", &[("เต็มจอ", "ctrl-cmd-f")]),
-        ("หน้าต่าง", &[("ย่อ", "cmd-m"), ("ปิด", "cmd-w")]),
+        let menus = menus.map(|menu| {
+            let items = menu.items.into_iter().filter_map(shown).collect();
+            (menu.name.to_string(), items)
+        });
+        menus.collect()
+    })
+}
+
+/// The names of the three menus and of their items, from the first to the last.
+fn expected([app, view, window]: [&str; 3], names: [&str; 9]) -> Menus {
+    let keys = [
+        "",
+        "cmd-,",
+        "cmd-h",
+        "alt-cmd-h",
+        "",
+        "cmd-q",
+        "ctrl-cmd-f",
+        "cmd-m",
+        "cmd-w",
     ];
-    let expected = expected.map(|(menu, items)| {
-        let items = items.iter();
-        let items = items.map(|(name, key)| ((*name).to_owned(), (*key).to_owned()));
-        (menu.to_owned(), items.collect::<Vec<_>>())
-    });
-    assert_eq!(menus, expected);
+    let items = names.iter().zip(keys);
+    let items: Vec<_> = items
+        .map(|(name, key)| ((*name).to_owned(), key.to_owned()))
+        .collect();
+    vec![
+        (app.to_owned(), items[..6].to_vec()),
+        (view.to_owned(), items[6..7].to_vec()),
+        (window.to_owned(), items[7..].to_vec()),
+    ]
+}
+
+#[test]
+fn the_menus_have_their_items_and_keys_in_both_languages() {
+    let mut party = Party::new(two_songs());
+    let thai = expected(
+        ["Qaraoke", "มุมมอง", "หน้าต่าง"],
+        [
+            "เกี่ยวกับ Qaraoke",
+            "ตั้งค่า…",
+            "ซ่อน Qaraoke",
+            "ซ่อนแอปอื่น",
+            "แสดงทั้งหมด",
+            "ออกจาก Qaraoke",
+            "เต็มจอ",
+            "ย่อ",
+            "ปิด",
+        ],
+    );
+    assert_eq!(menus(&mut party), thai);
+    party.select_setting("ไทย");
+    party.press("right");
+    let english = expected(
+        ["Qaraoke", "View", "Window"],
+        [
+            "About Qaraoke",
+            "Settings…",
+            "Hide Qaraoke",
+            "Hide Others",
+            "Show All",
+            "Quit Qaraoke",
+            "Full Screen",
+            "Minimize",
+            "Close",
+        ],
+    );
+    assert_eq!(menus(&mut party), english);
+    party.press("left");
+    assert_eq!(menus(&mut party), thai);
 }
 
 #[test]

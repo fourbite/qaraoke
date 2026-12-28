@@ -1,86 +1,163 @@
-//! All interface text, so that another language needs a change in one place only.
+//! All interface text, in Thai and in English, so that another language needs a change in one place only.
+//!
+//! Titles, artists, lyrics and the names of speakers and files are not in here: they are shown as they are.
 
 use std::time::Duration;
 
+use gpui::App;
 use qaraoke_library::{News, OpenError, ScanProgress};
 use qaraoke_song::Channel;
 
-use crate::{player::Trouble, reader};
+use crate::{language::Language, player::Trouble, reader};
+
+/// One text in every language. Leaving one out does not compile.
+///
+/// What is shown later or for longer keeps all of them, so that it follows when the language changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Text<S = &'static str> {
+    pub thai: S,
+    pub english: S,
+}
+
+impl<S> Text<S> {
+    pub fn of(&self, language: Language) -> &S {
+        match language {
+            Language::Thai => &self.thai,
+            Language::English => &self.english,
+        }
+    }
+}
+
+impl<S: Clone> Text<S> {
+    /// In the language that the app has now.
+    pub fn get(&self, cx: &App) -> S {
+        self.of(Language::current(cx)).clone()
+    }
+}
+
+/// What is the same in every language, such as the title of a song.
+impl From<String> for Text<String> {
+    fn from(name: String) -> Self {
+        Self {
+            thai: name.clone(),
+            english: name,
+        }
+    }
+}
+
+impl From<Text> for Text<String> {
+    fn from(text: Text) -> Self {
+        Self {
+            thai: text.thai.to_owned(),
+            english: text.english.to_owned(),
+        }
+    }
+}
+
+const fn text(thai: &'static str, english: &'static str) -> Text {
+    Text { thai, english }
+}
 
 pub const APP_NAME: &str = "Qaraoke";
 
 /// The greeting at midnight, above the year.
-pub const HAPPY_NEW_YEAR: &str = "สวัสดีปีใหม่";
+pub const HAPPY_NEW_YEAR: Text = text("สวัสดีปีใหม่", "Happy New Year");
 
-pub const SEARCH: &str = "พิมพ์ชื่อเพลง นักร้อง หรือรหัสเพลง";
-pub const NOTHING_FOUND: &str = "ไม่พบเพลงนี้ ลองพิมพ์ชื่อนักร้องหรือบางส่วนของชื่อเพลง";
-pub const NO_SONGS: &str = "ยังไม่มีเพลง เพิ่มโฟลเดอร์เพลงของคุณ";
+pub const SEARCH: Text = text(
+    "พิมพ์ชื่อเพลง นักร้อง หรือรหัสเพลง",
+    "Type a song, a singer or a song code",
+);
+pub const NOTHING_FOUND: Text = text(
+    "ไม่พบเพลงนี้ ลองพิมพ์ชื่อนักร้องหรือบางส่วนของชื่อเพลง",
+    "No such song here. Try the singer or a part of the title",
+);
+pub const NO_SONGS: Text = text(
+    "ยังไม่มีเพลง เพิ่มโฟลเดอร์เพลงของคุณ",
+    "No songs yet. Add the folder with your songs",
+);
 /// The title is the one in the song itself.
-pub const TRY_DEMO: &str = "ลองร้อง Auld Lang Syne";
-pub const ADD_FOLDER: &str = "เพิ่มโฟลเดอร์";
-pub const SING_NOW: &str = "ร้องเลย";
-pub const CLEAR_SEARCH: &str = "ล้างคำค้น";
-pub const TO_STAGE: &str = "กลับไปร้อง";
-pub const TO_SONGS: &str = "กลับไปที่เพลง";
-pub const SONGS: &str = "เพลง";
-pub const QUEUE: &str = "คิว";
-pub const EMPTY_QUEUE: &str = "ยังไม่มีเพลงในคิว";
-pub const ADD_TO_QUEUE: &str = "เพิ่มในคิว";
-pub const SING_QUEUE: &str = "ร้องเพลงแรกในคิว";
-pub const MOVE: &str = "เลื่อน";
-pub const REMOVE: &str = "เอาออก";
-pub const SKIPPED: &str = "ไฟล์ที่ข้าม";
-pub const NOTHING_SKIPPED: &str = "ไม่มีไฟล์ที่ข้าม";
+pub const TRY_DEMO: Text = text("ลองร้อง Auld Lang Syne", "Try singing Auld Lang Syne");
+pub const ADD_FOLDER: Text = text("เพิ่มโฟลเดอร์", "Add a folder");
+pub const SING_NOW: Text = text("ร้องเลย", "Sing now");
+pub const CLEAR_SEARCH: Text = text("ล้างคำค้น", "Clear search");
+pub const TO_STAGE: Text = text("กลับไปร้อง", "Back to the song");
+pub const TO_SONGS: Text = text("กลับไปที่เพลง", "Back to the songs");
+pub const SONGS: Text = text("เพลง", "Songs");
+pub const QUEUE: Text = text("คิว", "Queue");
+pub const EMPTY_QUEUE: Text = text("ยังไม่มีเพลงในคิว", "No songs in the queue yet");
+pub const ADD_TO_QUEUE: Text = text("เพิ่มในคิว", "Add to queue");
+pub const SING_QUEUE: Text = text("ร้องเพลงแรกในคิว", "Start the queue");
+pub const MOVE: Text = text("เลื่อน", "Move");
+pub const REMOVE: Text = text("เอาออก", "Remove");
+pub const SKIPPED: Text = text("ไฟล์ที่ข้าม", "Skipped files");
+pub const NOTHING_SKIPPED: Text = text("ไม่มีไฟล์ที่ข้าม", "No skipped files");
 
-pub const SONG_SETTINGS: &str = "เสียงนำและตัวอักษร";
-pub const CHOOSE: &str = "เลือก";
-pub const IN_USE: &str = "ใช้อยู่";
-pub const ENCODING: &str = "ตัวอักษร";
-pub const GUIDE: &str = "เสียงนำ";
-pub const GUIDE_ON_OFF: &str = "เปิดปิดเสียงนำ";
-pub const NOT_READ: &str = "อ่านเนื้อเพลงแบบนี้ไม่ได้ ใช้แบบเดิมต่อ";
+pub const SONG_SETTINGS: Text = text("เสียงนำและตัวอักษร", "Guide melody and text");
+pub const CHOOSE: Text = text("เลือก", "Choose");
+pub const IN_USE: Text = text("ใช้อยู่", "In use");
+pub const ENCODING: Text = text("ตัวอักษร", "Text");
+pub const GUIDE: Text = text("เสียงนำ", "Guide melody");
+pub const GUIDE_ON_OFF: Text = text("เปิดปิดเสียงนำ", "Guide melody on or off");
+pub const NOT_READ: Text = text(
+    "อ่านเนื้อเพลงแบบนี้ไม่ได้ ใช้แบบเดิมต่อ",
+    "The lyrics cannot be read this way. They stay as they were",
+);
 
-pub const SETTINGS: &str = "ตั้งค่า";
-pub const SPEAKER: &str = "ลำโพง";
+pub const SETTINGS: Text = text("ตั้งค่า", "Settings");
+pub const SPEAKER: Text = text("ลำโพง", "Speaker");
 /// For a device that was chosen and is not connected.
-pub const SPEAKER_AWAY: &str = "ลำโพงที่เลือกไว้ ยังไม่ได้เชื่อมต่อ";
-pub const VOLUME: &str = "ความดัง";
-pub const LYRIC_DELAY: &str = "จังหวะเนื้อเพลง";
-pub const TEST: &str = "Enter ทดสอบ";
-pub const END_TEST: &str = "Enter หยุดทดสอบ";
-pub const TEST_HINT: &str = "กด Left/Right จนไฟกะพริบพร้อมเสียงกลอง";
-pub const SOUND_FONT: &str = "เสียงเครื่องดนตรี";
-pub const NO_FILE: &str = "ยังไม่ได้เลือก";
-pub const CHOOSE_FILE: &str = "เลือกไฟล์";
-pub const SOUND_FONT_REFUSED: &str = "เปิดไฟล์เสียงเครื่องดนตรีนี้ไม่ได้ ใช้ไฟล์เดิมต่อ";
-pub const COUNTDOWN: &str = "นับถอยหลังปีใหม่";
-pub const TRY: &str = "ลองดูการนับถอยหลัง";
-pub const CHANGE: &str = "ปรับ";
-pub const BACK: &str = "กลับ";
+pub const SPEAKER_AWAY: Text = text(
+    "ลำโพงที่เลือกไว้ ยังไม่ได้เชื่อมต่อ",
+    "The speaker you chose is not connected",
+);
+pub const VOLUME: Text = text("ความดัง", "Volume");
+pub const LYRIC_DELAY: Text = text("จังหวะเนื้อเพลง", "Lyric timing");
+pub const TEST: Text = text("Enter ทดสอบ", "Enter to test");
+pub const END_TEST: Text = text("Enter หยุดทดสอบ", "Enter to stop");
+pub const TEST_HINT: Text = text(
+    "กด Left/Right จนไฟกะพริบพร้อมเสียงกลอง",
+    "Press Left/Right until the light blinks with the drum",
+);
+pub const SOUND_FONT: Text = text("เสียงเครื่องดนตรี", "Instruments");
+pub const NO_FILE: Text = text("ยังไม่ได้เลือก", "None yet");
+pub const CHOOSE_FILE: Text = text("เลือกไฟล์", "Choose a file");
+pub const SOUND_FONT_REFUSED: Text = text(
+    "เปิดไฟล์เสียงเครื่องดนตรีนี้ไม่ได้ ใช้ไฟล์เดิมต่อ",
+    "This instrument file does not open. The one from before stays",
+);
+pub const COUNTDOWN: Text = text("นับถอยหลังปีใหม่", "New year countdown");
+pub const TRY: Text = text("ลองดูการนับถอยหลัง", "Try the countdown");
+/// In both at once, for somebody who cannot read the one that is on.
+pub const LANGUAGE: &str = "ภาษา / Language";
+pub const CHANGE: Text = text("ปรับ", "Change");
+pub const BACK: Text = text("กลับ", "Back");
 
 /// The menu bar of macOS.
-pub const ABOUT: &str = "เกี่ยวกับ Qaraoke";
-pub const OPEN_SETTINGS: &str = "ตั้งค่า…";
-pub const HIDE: &str = "ซ่อน Qaraoke";
-pub const HIDE_OTHERS: &str = "ซ่อนแอปอื่น";
-pub const SHOW_ALL: &str = "แสดงทั้งหมด";
-pub const QUIT: &str = "ออกจาก Qaraoke";
-pub const VIEW: &str = "มุมมอง";
-pub const FULL_SCREEN: &str = "เต็มจอ";
-pub const WINDOW: &str = "หน้าต่าง";
-pub const MINIMIZE: &str = "ย่อ";
-pub const CLOSE: &str = "ปิด";
+pub const ABOUT: Text = text("เกี่ยวกับ Qaraoke", "About Qaraoke");
+pub const OPEN_SETTINGS: Text = text("ตั้งค่า…", "Settings…");
+pub const HIDE: Text = text("ซ่อน Qaraoke", "Hide Qaraoke");
+pub const HIDE_OTHERS: Text = text("ซ่อนแอปอื่น", "Hide Others");
+pub const SHOW_ALL: Text = text("แสดงทั้งหมด", "Show All");
+pub const QUIT: Text = text("ออกจาก Qaraoke", "Quit Qaraoke");
+pub const VIEW: Text = text("มุมมอง", "View");
+pub const FULL_SCREEN: Text = text("เต็มจอ", "Full Screen");
+pub const WINDOW: Text = text("หน้าต่าง", "Window");
+pub const MINIMIZE: Text = text("ย่อ", "Minimize");
+pub const CLOSE: Text = text("ปิด", "Close");
 
 /// The break between two songs.
-pub const NEXT_SONG: &str = "เพลงต่อไป";
-pub const OPENING: &str = "กำลังเปิด";
-pub const START_NOW: &str = "เริ่มเลย";
-pub const WAIT: &str = "รอก่อน";
-pub const COUNT_ON: &str = "นับต่อ";
-pub const WAITING: &str = "รออยู่";
+pub const NEXT_SONG: Text = text("เพลงต่อไป", "Next song");
+pub const OPENING: Text = text("กำลังเปิด", "Opening");
+pub const START_NOW: Text = text("เริ่มเลย", "Start now");
+pub const WAIT: Text = text("รอก่อน", "Wait");
+pub const COUNT_ON: Text = text("นับต่อ", "Go on");
+pub const WAITING: Text = text("รออยู่", "Waiting");
 
 /// Under the clock, when nobody sings.
-pub const INVITATION: &str = "พิมพ์ชื่อเพลงเพื่อเริ่มร้อง";
+pub const INVITATION: Text = text(
+    "พิมพ์ชื่อเพลงเพื่อเริ่มร้อง",
+    "Type the name of a song to start singing",
+);
 
 /// The name of a key that is pressed together with the main modifier of the system.
 macro_rules! with_command {
@@ -108,16 +185,49 @@ pub const SETTINGS_KEY: &str = with_command!(",");
 pub const TRY_KEY: &str = with_command!("T");
 pub const ARROW_KEYS: &str = "Left/Right";
 
-/// The key of a song, in semitones from its own.
-pub fn key(semitones: i8) -> String {
-    match semitones {
-        0 => "คีย์ 0".to_owned(),
-        _ => format!("คีย์ {semitones:+}"),
+/// The name of a language, in itself.
+pub fn language(language: Language) -> &'static str {
+    match language {
+        Language::Thai => "ไทย",
+        Language::English => "English",
     }
 }
 
-pub fn speed(percent: u8) -> String {
-    format!("ความเร็ว {percent}%")
+/// The new year, which comes in the common calendar.
+pub fn year(year: i16) -> Text<String> {
+    /// Years that the Buddhist calendar is ahead.
+    const BUDDHIST: i16 = 543;
+    Text {
+        thai: (year + BUDDHIST).to_string(),
+        english: year.to_string(),
+    }
+}
+
+/// A number of things in English, where one of them has another word.
+fn count(number: usize, one: &str, more: &str) -> String {
+    match number {
+        1 => format!("1 {one}"),
+        _ => format!("{number} {more}"),
+    }
+}
+
+/// The key of a song, in semitones from its own.
+pub fn key(semitones: i8) -> Text<String> {
+    let number = match semitones {
+        0 => "0".to_owned(),
+        _ => format!("{semitones:+}"),
+    };
+    Text {
+        thai: format!("คีย์ {number}"),
+        english: format!("Key {number}"),
+    }
+}
+
+pub fn speed(percent: u8) -> Text<String> {
+    Text {
+        thai: format!("ความเร็ว {percent}%"),
+        english: format!("Speed {percent}%"),
+    }
 }
 
 pub fn percent(percent: u8) -> String {
@@ -125,59 +235,90 @@ pub fn percent(percent: u8) -> String {
 }
 
 /// How much later than the sound the lyrics are, in milliseconds.
-pub fn lyric_delay(ms: i16) -> String {
+pub fn lyric_delay(ms: i16) -> Text<String> {
     let seconds = f32::from(ms.unsigned_abs()) / 1000.;
     match ms {
-        0 => "ตามเสียง".to_owned(),
-        1.. => format!("ช้าลง {seconds:.2} วินาที"),
-        _ => format!("เร็วขึ้น {seconds:.2} วินาที"),
+        0 => text("ตามเสียง", "With the sound").into(),
+        1.. => Text {
+            thai: format!("ช้าลง {seconds:.2} วินาที"),
+            english: format!("{seconds:.2} seconds later"),
+        },
+        _ => Text {
+            thai: format!("เร็วขึ้น {seconds:.2} วินาที"),
+            english: format!("{seconds:.2} seconds earlier"),
+        },
     }
 }
 
 /// The choice that leaves the device to the system, with the name of the one that plays.
-pub fn system_speaker(playing: Option<&str>) -> String {
+pub fn system_speaker(playing: Option<&str>) -> Text<String> {
+    let system = text("ตามระบบ", "Same as the system");
     match playing {
-        Some(name) => format!("ตามระบบ ({name})"),
-        None => "ตามระบบ".to_owned(),
+        Some(name) => Text {
+            thai: format!("{} ({name})", system.thai),
+            english: format!("{} ({name})", system.english),
+        },
+        None => system.into(),
     }
 }
 
 /// After a song went on with another speaker.
-pub fn plays_on(speaker: &str) -> String {
-    format!("ร้องต่อที่ {speaker}")
+pub fn plays_on(speaker: &str) -> Text<String> {
+    Text {
+        thai: format!("ร้องต่อที่ {speaker}"),
+        english: format!("Now on {speaker}"),
+    }
 }
 
-pub fn on_or_off(is_on: bool) -> &'static str {
-    if is_on { "เปิด" } else { "ปิด" }
+pub fn on_or_off(is_on: bool) -> Text {
+    if is_on {
+        text("เปิด", "On")
+    } else {
+        text("ปิด", "Off")
+    }
 }
 
-pub fn guide(is_on: bool) -> String {
-    format!("{GUIDE} {}", on_or_off(is_on))
+pub fn guide(is_on: bool) -> Text<String> {
+    let value = on_or_off(is_on);
+    Text {
+        thai: format!("{} {}", GUIDE.thai, value.thai),
+        english: format!("{} {}", GUIDE.english, value.english.to_lowercase()),
+    }
 }
 
 /// There is nothing to turn off until the user picks a channel.
-pub fn no_guide() -> String {
-    format!("ไม่พบเสียงนำ กด {SONG_SETTINGS_KEY} เพื่อเลือกเอง")
+pub fn no_guide() -> Text<String> {
+    Text {
+        thai: format!("ไม่พบเสียงนำ กด {SONG_SETTINGS_KEY} เพื่อเลือกเอง"),
+        english: format!("No guide melody found. {SONG_SETTINGS_KEY} to pick one"),
+    }
 }
 
-pub fn channel(channel: Channel) -> String {
-    format!("ช่อง {}", channel.number())
+pub fn channel(channel: Channel) -> Text<String> {
+    let number = channel.number();
+    Text {
+        thai: format!("ช่อง {number}"),
+        english: format!("Channel {number}"),
+    }
 }
 
 /// The choice that leaves the channel to the guess.
-pub fn guessed_channel(guess: Option<Channel>) -> String {
-    let guess = guess.map_or("ไม่พบ".to_owned(), channel);
-    format!("{AUTOMATIC} ({guess})")
+pub fn guessed_channel(guess: Option<Channel>) -> Text<String> {
+    let guess = guess.map_or(text("ไม่พบ", "none found").into(), channel);
+    Text {
+        thai: format!("{} ({})", AUTOMATIC.thai, guess.thai),
+        english: format!("{} ({})", AUTOMATIC.english, guess.english.to_lowercase()),
+    }
 }
 
-const AUTOMATIC: &str = "อัตโนมัติ";
+const AUTOMATIC: Text = text("อัตโนมัติ", "Automatic");
 
 /// An encoding as the settings of a song have it.
-pub fn encoding(name: Option<&str>) -> &'static str {
+pub fn encoding(name: Option<&str>) -> Text {
     match name {
         None => AUTOMATIC,
-        Some("utf-8") => "UTF-8",
-        Some(_) => "Windows-874",
+        Some("utf-8") => text("UTF-8", "UTF-8"),
+        Some(_) => text("Windows-874", "Windows-874"),
     }
 }
 
@@ -193,102 +334,214 @@ pub fn clock(hour: i8, minute: i8) -> String {
 }
 
 /// Behind the title of the next song, on the picker.
-pub fn starts_in(seconds: u32) -> String {
-    format!("เริ่มใน {seconds} วินาที")
+pub fn starts_in(seconds: u32) -> Text<String> {
+    Text {
+        thai: format!("เริ่มใน {seconds} วินาที"),
+        english: format!("Starts in {}", count(seconds as usize, "second", "seconds")),
+    }
 }
 
 /// Where the song is that goes on behind the picker.
-pub fn place(position: Duration, length: Duration, is_playing: bool) -> String {
+pub fn place(position: Duration, length: Duration, is_playing: bool) -> Text<String> {
     let place = format!("{} / {}", time(position), time(length));
     if is_playing {
-        place
-    } else {
-        format!("หยุดอยู่ {place}")
+        return place.into();
+    }
+    Text {
+        thai: format!("หยุดอยู่ {place}"),
+        english: format!("Paused {place}"),
     }
 }
 
-pub fn opening(title: &str) -> String {
-    format!("{OPENING} {title}")
+pub fn opening(title: &str) -> Text<String> {
+    Text {
+        thai: format!("{} {title}", OPENING.thai),
+        english: format!("{} {title}", OPENING.english),
+    }
 }
 
-pub fn scanning(progress: ScanProgress) -> String {
-    format!("กำลังหาเพลง พบแล้ว {} เพลง", progress.songs)
+pub fn scanning(progress: ScanProgress) -> Text<String> {
+    let songs = progress.songs;
+    Text {
+        thai: format!("กำลังหาเพลง พบแล้ว {songs} เพลง"),
+        english: format!(
+            "Looking for songs, {} so far",
+            count(songs, "song", "songs")
+        ),
+    }
 }
 
-pub fn news(news: &News) -> String {
+pub fn news(news: &News) -> Text<String> {
     match news {
         News::ScanFinished(progress) => scan_finished(*progress),
-        News::DatabaseReplaced(_) => {
-            "ข้อมูลเพลงเสียหาย เก็บไฟล์เดิมไว้ให้แล้ว เพิ่มโฟลเดอร์เพลงของคุณอีกครั้ง".to_owned()
-        }
-        News::NotSaved(_) => "บันทึกไม่ได้ ร้องต่อได้ แต่ลองดูว่าดิสก์ยังมีที่ว่าง".to_owned(),
+        News::DatabaseReplaced(_) => text(
+            "ข้อมูลเพลงเสียหาย เก็บไฟล์เดิมไว้ให้แล้ว เพิ่มโฟลเดอร์เพลงของคุณอีกครั้ง",
+            "The song list was damaged. The old file is kept. Add the folder with your songs again",
+        )
+        .into(),
+        News::NotSaved(_) => text(
+            "บันทึกไม่ได้ ร้องต่อได้ แต่ลองดูว่าดิสก์ยังมีที่ว่าง",
+            "Cannot save. You can sing on, but see if the disk still has room",
+        )
+        .into(),
     }
 }
 
-fn scan_finished(progress: ScanProgress) -> String {
-    let added = format!("เพิ่มแล้ว {} เพลง", progress.added);
-    match progress.skipped {
-        0 => added,
-        skipped => format!("{added} ข้าม {skipped} ไฟล์"),
+fn scan_finished(progress: ScanProgress) -> Text<String> {
+    let ScanProgress { added, skipped, .. } = progress;
+    let songs = Text {
+        thai: format!("เพิ่มแล้ว {added} เพลง"),
+        english: format!("Added {}", count(added, "song", "songs")),
+    };
+    if skipped == 0 {
+        return songs;
+    }
+    let files = count(skipped, "file", "files");
+    Text {
+        thai: format!("{} ข้าม {skipped} ไฟล์", songs.thai),
+        english: format!("{}, skipped {files}", songs.english),
     }
 }
 
-pub fn library_trouble(error: &OpenError) -> &'static str {
+pub fn library_trouble(error: &OpenError) -> Text {
     match error {
-        OpenError::InUse => "Qaraoke เปิดอยู่แล้วอีกหน้าต่างหนึ่ง ปิดหน้าต่างนี้แล้วใช้หน้าต่างเดิม",
-        OpenError::Newer => "ข้อมูลเพลงมาจาก Qaraoke รุ่นใหม่กว่า ลงรุ่นใหม่แล้วเปิดอีกครั้ง",
-        OpenError::Io(_) | OpenError::Database(_) => "เปิดข้อมูลเพลงไม่ได้ ปิดแล้วเปิด Qaraoke อีกครั้ง",
+        OpenError::InUse => text(
+            "Qaraoke เปิดอยู่แล้วอีกหน้าต่างหนึ่ง ปิดหน้าต่างนี้แล้วใช้หน้าต่างเดิม",
+            "Qaraoke is open in another window already. Close this one and use that one",
+        ),
+        OpenError::Newer => text(
+            "ข้อมูลเพลงมาจาก Qaraoke รุ่นใหม่กว่า ลงรุ่นใหม่แล้วเปิดอีกครั้ง",
+            "The song list is from a newer Qaraoke. Install that one and open it again",
+        ),
+        OpenError::Io(_) | OpenError::Database(_) => text(
+            "เปิดข้อมูลเพลงไม่ได้ ปิดแล้วเปิด Qaraoke อีกครั้ง",
+            "The song list does not open. Close Qaraoke and open it again",
+        ),
     }
 }
 
-pub fn trouble(trouble: Trouble) -> String {
+pub fn trouble(trouble: Trouble) -> Text<String> {
     match trouble {
-        Trouble::NoSoundFont => {
-            "ยังไม่มีไฟล์เสียงเครื่องดนตรี เปิด Qaraoke ด้วย --sound-font ตามด้วยไฟล์ .sf2".to_owned()
+        Trouble::NoSoundFont => text(
+            "ยังไม่มีไฟล์เสียงเครื่องดนตรี เปิด Qaraoke ด้วย --sound-font ตามด้วยไฟล์ .sf2",
+            "No instruments yet. Start Qaraoke with --sound-font and an .sf2 file",
+        )
+        .into(),
+        Trouble::BadSoundFont => text(
+            "เปิดไฟล์เสียงเครื่องดนตรีไม่ได้ ลองใช้ไฟล์ .sf2 อื่น",
+            "The instrument file does not open. Try another .sf2 file",
+        )
+        .into(),
+        Trouble::BadBundle => text(
+            "ไฟล์เสียงเครื่องดนตรีในแอปหายหรือเสียหาย ลง Qaraoke ใหม่แล้วเปิดอีกครั้ง",
+            "The instruments in the app are missing or damaged. Install Qaraoke again",
+        )
+        .into(),
+        Trouble::NoOutput => Text {
+            thai: format!("เปิดลำโพงไม่ได้ ตรวจการเชื่อมต่อแล้วกด {NEXT_KEY}"),
+            english: format!(
+                "Cannot open the speaker. Check its connection, then press {NEXT_KEY}"
+            ),
+        },
+        Trouble::OutputLost => text(
+            "ลำโพงหลุดการเชื่อมต่อ เพลงจะเล่นต่อเองเมื่อมีลำโพง",
+            "Lost the speaker. The song goes on when there is one",
+        )
+        .into(),
+        Trouble::Song(problem) => {
+            let reason = reason(reader::reason(problem));
+            Text {
+                thai: format!("เปิดเพลงนี้ไม่ได้ {}", reason.thai),
+                english: format!("This song does not open. {}", reason.english),
+            }
         }
-        Trouble::BadSoundFont => "เปิดไฟล์เสียงเครื่องดนตรีไม่ได้ ลองใช้ไฟล์ .sf2 อื่น".to_owned(),
-        Trouble::BadBundle => {
-            "ไฟล์เสียงเครื่องดนตรีในแอปหายหรือเสียหาย ลง Qaraoke ใหม่แล้วเปิดอีกครั้ง".to_owned()
-        }
-        Trouble::NoOutput => format!("เปิดลำโพงไม่ได้ ตรวจการเชื่อมต่อแล้วกด {NEXT_KEY}"),
-        Trouble::OutputLost => "ลำโพงหลุดการเชื่อมต่อ เพลงจะเล่นต่อเองเมื่อมีลำโพง".to_owned(),
-        Trouble::Song(problem) => format!("เปิดเพลงนี้ไม่ได้ {}", reason(reader::reason(problem))),
     }
 }
 
 /// With the title of the song when there is one, because the queue goes on by itself and nobody may
 /// have asked for this song just now.
-pub fn failed(trouble: Trouble, title: Option<&str>) -> String {
+pub fn failed(trouble: Trouble, title: Option<&str>) -> Text<String> {
     let text = self::trouble(trouble);
     match title {
-        Some(title) => format!("{title}: {text}"),
+        Some(title) => Text {
+            thai: format!("{title}: {}", text.thai),
+            english: format!("{title}: {}", text.english),
+        },
         None => text,
     }
 }
 
 /// Why a file was skipped, for each code that the reader or the library gives.
-const REASONS: &[(&str, &str)] = &[
-    ("too-large", "ไฟล์ใหญ่หรือยาวเกินไป"),
-    ("music-cut-off", "ไฟล์ดนตรีไม่ครบ"),
-    ("not-midi", "ไฟล์ดนตรีเสียหาย"),
-    ("midi-kind", "ไฟล์ดนตรีเป็นแบบที่ยังไม่รองรับ"),
-    ("no-notes", "ไฟล์ไม่มีดนตรี"),
-    ("no-lyrics", "ไฟล์ไม่มีเนื้อเพลง"),
-    ("words-missing", "ไม่มีไฟล์เนื้อเพลง (.lyr)"),
-    ("times-missing", "ไม่มีไฟล์จังหวะเนื้อเพลง (.cur)"),
-    ("words-cut-off", "ไฟล์เนื้อเพลงไม่ครบ"),
-    ("times-cut-off", "ไฟล์จังหวะเนื้อเพลงไม่ครบ"),
-    ("not-a-song", "ไฟล์นี้ไม่ใช่เพลง"),
-    ("name", "ชื่อไฟล์มีตัวอักษรที่อ่านไม่ได้"),
-    ("panic", "ไฟล์นี้ทำให้ตัวอ่านเพลงมีปัญหา"),
+const REASONS: &[(&str, Text)] = &[
+    (
+        "too-large",
+        text("ไฟล์ใหญ่หรือยาวเกินไป", "The file is too big or too long"),
+    ),
+    (
+        "music-cut-off",
+        text("ไฟล์ดนตรีไม่ครบ", "A part of the music is missing"),
+    ),
+    (
+        "not-midi",
+        text("ไฟล์ดนตรีเสียหาย", "The music file is damaged"),
+    ),
+    (
+        "midi-kind",
+        text(
+            "ไฟล์ดนตรีเป็นแบบที่ยังไม่รองรับ",
+            "Cannot play this kind of file yet",
+        ),
+    ),
+    (
+        "no-notes",
+        text("ไฟล์ไม่มีดนตรี", "There is no music in the file"),
+    ),
+    (
+        "no-lyrics",
+        text("ไฟล์ไม่มีเนื้อเพลง", "There are no lyrics in the file"),
+    ),
+    (
+        "words-missing",
+        text("ไม่มีไฟล์เนื้อเพลง (.lyr)", "The lyrics file (.lyr) is missing"),
+    ),
+    (
+        "times-missing",
+        text(
+            "ไม่มีไฟล์จังหวะเนื้อเพลง (.cur)",
+            "The timing file (.cur) is missing",
+        ),
+    ),
+    (
+        "words-cut-off",
+        text("ไฟล์เนื้อเพลงไม่ครบ", "A part of the lyrics is missing"),
+    ),
+    (
+        "times-cut-off",
+        text("ไฟล์จังหวะเนื้อเพลงไม่ครบ", "A part of the timing is missing"),
+    ),
+    (
+        "not-a-song",
+        text("ไฟล์นี้ไม่ใช่เพลง", "This file is not a song"),
+    ),
+    (
+        "name",
+        text("ชื่อไฟล์มีตัวอักษรที่อ่านไม่ได้", "The file name cannot be read"),
+    ),
+    (
+        "panic",
+        text("ไฟล์นี้ทำให้ตัวอ่านเพลงมีปัญหา", "The song reader stumbled over it"),
+    ),
 ];
 
 /// Also for what the system says about a file, which the library keeps as it is.
-const UNREADABLE: &str = "อ่านไฟล์ไม่ได้ ตรวจว่าไดรฟ์ยังต่ออยู่";
+const UNREADABLE: Text = text(
+    "อ่านไฟล์ไม่ได้ ตรวจว่าไดรฟ์ยังต่ออยู่",
+    "Cannot read it. Check the drive",
+);
 
-pub fn reason(code: &str) -> &'static str {
+pub fn reason(code: &str) -> Text {
     let known = REASONS.iter().find(|(known, _)| *known == code);
-    known.map_or(UNREADABLE, |(_, text)| text)
+    known.map_or(UNREADABLE, |(_, text)| *text)
 }
 
 #[cfg(test)]
@@ -302,15 +555,16 @@ mod tests {
         assert_eq!(time(Duration::from_millis(65_900)), "1:05");
         assert_eq!(time(Duration::from_secs(3599)), "59:59");
         let place = |is_playing| place(Duration::from_secs(5), Duration::from_secs(60), is_playing);
-        assert_eq!(place(true), "0:05 / 1:00");
-        assert_eq!(place(false), "หยุดอยู่ 0:05 / 1:00");
+        assert_eq!(place(true), "0:05 / 1:00".to_owned().into());
+        assert_eq!(place(false).thai, "หยุดอยู่ 0:05 / 1:00");
+        assert_eq!(place(false).english, "Paused 0:05 / 1:00");
     }
 
-    /// The table of texts in the design has what the app says.
+    /// The table of texts in the design has what the app says, in both languages.
     #[test]
     fn the_design_page_has_these_texts() {
         let page = include_str!("../../../docs/design.md");
-        let (_, table) = page.split_once("| Moment | Text |").unwrap();
+        let (_, table) = page.split_once("| Moment | Thai | English |").unwrap();
         let progress = ScanProgress {
             songs: 0,
             added: 320,
@@ -318,37 +572,76 @@ mod tests {
         };
         let cut_off = Trouble::Song(Problem::CutOff(Part::Words));
         let texts = [
-            NO_SONGS.to_owned(),
-            TRY_DEMO.to_owned(),
-            NOTHING_FOUND.to_owned(),
+            NO_SONGS.into(),
+            TRY_DEMO.into(),
+            NOTHING_FOUND.into(),
             news(&News::ScanFinished(progress)),
             opening("Moon"),
             trouble(Trouble::OutputLost),
             plays_on("TV"),
-            trouble(Trouble::NoOutput).replace("Ctrl", "Cmd"),
+            trouble(Trouble::NoOutput),
             trouble(Trouble::BadBundle),
             failed(cut_off, Some("Moon")),
-            no_guide().replace("Ctrl", "Cmd"),
-            NOT_READ.to_owned(),
-            SPEAKER_AWAY.to_owned(),
-            SOUND_FONT_REFUSED.to_owned(),
-            TEST_HINT.to_owned(),
+            no_guide(),
+            NOT_READ.into(),
+            SPEAKER_AWAY.into(),
+            SOUND_FONT_REFUSED.into(),
+            TEST_HINT.into(),
             starts_in(8),
-            INVITATION.to_owned(),
+            INVITATION.into(),
+            HAPPY_NEW_YEAR.into(),
+            year(2027),
         ];
+        let texts = texts.into_iter().flat_map(|text| [text.thai, text.english]);
+        let texts: Vec<_> = texts.map(|text| text.replace("Ctrl", "Cmd")).collect();
         let in_table: Vec<_> = table.split('`').skip(1).step_by(2).collect();
         assert_eq!(in_table, texts);
     }
 
     #[test]
     fn numbers_are_in_the_text() {
-        let progress = ScanProgress {
-            songs: 7,
-            added: 320,
-            skipped: 4,
+        let progress = |songs, added, skipped| ScanProgress {
+            songs,
+            added,
+            skipped,
         };
-        assert_eq!(scanning(progress), "กำลังหาเพลง พบแล้ว 7 เพลง");
-        let finished = News::ScanFinished(progress);
-        assert_eq!(news(&finished), "เพิ่มแล้ว 320 เพลง ข้าม 4 ไฟล์");
+        assert_eq!(scanning(progress(7, 0, 0)).thai, "กำลังหาเพลง พบแล้ว 7 เพลง");
+        let finished = |added, skipped| news(&News::ScanFinished(progress(0, added, skipped)));
+        assert_eq!(finished(320, 4).thai, "เพิ่มแล้ว 320 เพลง ข้าม 4 ไฟล์");
+
+        // Only English has another word for one.
+        for (songs, text) in [(0, "0 songs"), (1, "1 song"), (2, "2 songs")] {
+            let text = format!("Looking for songs, {text} so far");
+            assert_eq!(scanning(progress(songs, 0, 0)).english, text);
+        }
+        assert_eq!(finished(1, 0).english, "Added 1 song");
+        assert_eq!(finished(2, 1).english, "Added 2 songs, skipped 1 file");
+        assert_eq!(starts_in(1).english, "Starts in 1 second");
+    }
+
+    #[test]
+    fn a_text_inside_another_one_is_in_small_letters_in_english() {
+        assert_eq!(guide(false).english, "Guide melody off");
+        assert_eq!(guide(true).english, "Guide melody on");
+        assert_eq!(guessed_channel(None).english, "Automatic (none found)");
+        let channel = guessed_channel(Channel::from_number(5));
+        assert_eq!(channel.english, "Automatic (channel 5)");
+    }
+
+    #[test]
+    fn the_lyric_timing_says_which_way_it_goes() {
+        let texts = [0, 150, -1000].map(|ms| lyric_delay(ms).english);
+        let expected = [
+            "With the sound",
+            "0.15 seconds later",
+            "1.00 seconds earlier",
+        ];
+        assert_eq!(texts, expected);
+    }
+
+    #[test]
+    fn a_year_is_in_the_calendar_of_the_language() {
+        let year = year(2027);
+        assert_eq!([year.thai, year.english], ["2570", "2027"]);
     }
 }

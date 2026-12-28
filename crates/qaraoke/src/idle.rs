@@ -91,7 +91,7 @@ impl Render for Idle {
                 div()
                     .text_size(height * 0.05)
                     .text_color(theme::muted())
-                    .child(words::INVITATION),
+                    .child(words::INVITATION.get(cx)),
             );
         div()
             .size_full()

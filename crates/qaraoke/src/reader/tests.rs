@@ -6,7 +6,7 @@ use std::{fs, io, sync::mpsc, time::Duration};
 use qaraoke_library::{Library, News};
 
 use super::*;
-use crate::words;
+use crate::{language::Language, words};
 
 /// The words and times of a made-up NCN song, and a MIDI file with one note.
 const LYR: &[u8] = b"Title\r\nArtist\r\nC\r\n\r\nla";
@@ -168,8 +168,11 @@ fn every_problem_has_words_of_its_own() {
         .collect();
     // The library has two reasons of its own.
     texts.extend(["name", "panic"].map(words::reason));
-    let count = texts.len();
-    texts.sort_unstable();
-    texts.dedup();
-    assert_eq!(texts.len(), count);
+    for language in Language::ALL {
+        let mut texts: Vec<_> = texts.iter().map(|text| text.of(language)).collect();
+        let count = texts.len();
+        texts.sort_unstable();
+        texts.dedup();
+        assert_eq!(texts.len(), count);
+    }
 }

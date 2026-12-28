@@ -5,7 +5,7 @@ use objc2::MainThreadMarker;
 use objc2_app_kit::NSApplication;
 
 use super::{MainWindow, ToggleFullScreen};
-use crate::words;
+use crate::{language::Language, words};
 
 actions!(
     qaraoke,
@@ -51,22 +51,34 @@ pub(super) fn set(cx: &mut App) {
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
     cx.on_action(|_: &Quit, cx| cx.quit());
+    show(cx);
+    // The menus keep their names until they are made again.
+    cx.observe_global::<Language>(show).detach();
+}
+
+fn show(cx: &mut App) {
     cx.set_menus([
         Menu::new(words::APP_NAME).items([
-            MenuItem::action(words::ABOUT, About),
+            MenuItem::action(words::ABOUT.get(cx), About),
             MenuItem::separator(),
-            MenuItem::action(words::OPEN_SETTINGS, ToggleSettings { is_from_key: false }),
+            MenuItem::action(
+                words::OPEN_SETTINGS.get(cx),
+                ToggleSettings { is_from_key: false },
+            ),
             MenuItem::separator(),
-            MenuItem::action(words::HIDE, Hide),
-            MenuItem::action(words::HIDE_OTHERS, HideOthers),
-            MenuItem::action(words::SHOW_ALL, ShowAll),
+            MenuItem::action(words::HIDE.get(cx), Hide),
+            MenuItem::action(words::HIDE_OTHERS.get(cx), HideOthers),
+            MenuItem::action(words::SHOW_ALL.get(cx), ShowAll),
             MenuItem::separator(),
-            MenuItem::action(words::QUIT, Quit),
+            MenuItem::action(words::QUIT.get(cx), Quit),
         ]),
-        Menu::new(words::VIEW).items([MenuItem::action(words::FULL_SCREEN, ToggleFullScreen)]),
-        Menu::new(words::WINDOW).items([
-            MenuItem::action(words::MINIMIZE, Minimize),
-            MenuItem::action(words::CLOSE, CloseWindow),
+        Menu::new(words::VIEW.get(cx)).items([MenuItem::action(
+            words::FULL_SCREEN.get(cx),
+            ToggleFullScreen,
+        )]),
+        Menu::new(words::WINDOW.get(cx)).items([
+            MenuItem::action(words::MINIMIZE.get(cx), Minimize),
+            MenuItem::action(words::CLOSE.get(cx), CloseWindow),
         ]),
     ]);
 }

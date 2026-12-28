@@ -10,7 +10,7 @@ pub enum Moment {
     Small { seconds: u32 },
     /// One of the last seconds, which fills the screen.
     Number(u32),
-    /// The new year, in the Buddhist calendar, is here.
+    /// The new year is here. `words` has it in the calendar of the language.
     Greeting { year: i16 },
 }
 
@@ -30,17 +30,13 @@ const NUMBERS: Duration = Duration::from_secs(10);
 /// How long the greeting stays, and with it the pause of a song.
 pub const GREETING: Duration = Duration::from_secs(15);
 
-/// Years that the Buddhist calendar is ahead.
-const BUDDHIST: i16 = 543;
-
 /// Gives `None` when it is not the time for a countdown.
 ///
 /// It depends on the time and its time zone alone, so a computer that slept and a clock that was
 /// changed need nothing special.
 pub fn moment(now: &ZonedDateTime) -> Option<Moment> {
     if since_new_year(now)? < GREETING {
-        let year = now.year() + BUDDHIST;
-        return Some(Moment::Greeting { year });
+        return Some(Moment::Greeting { year: now.year() });
     }
     let next = start_of_year(now.year() + 1, now.time_zone())?;
     let left = now.duration_until(&next).unsigned_abs();
@@ -121,14 +117,14 @@ mod tests {
 
     #[test]
     fn the_greeting_stays_for_fifteen_seconds() {
-        assert_eq!(in_bangkok("2027-01-01T00:00:00"), greeting(2570));
-        assert_eq!(in_bangkok("2027-01-01T00:00:14.999"), greeting(2570));
+        assert_eq!(in_bangkok("2027-01-01T00:00:00"), greeting(2027));
+        assert_eq!(in_bangkok("2027-01-01T00:00:14.999"), greeting(2027));
         assert_eq!(in_bangkok("2027-01-01T00:00:15"), None);
     }
 
     #[test]
     fn the_year_comes_from_the_date() {
-        assert_eq!(in_bangkok("2030-01-01T00:00:01"), greeting(2573));
+        assert_eq!(in_bangkok("2030-01-01T00:00:01"), greeting(2030));
     }
 
     #[test]
@@ -165,7 +161,7 @@ mod tests {
     fn a_time_zone_can_be_half_an_hour_off() {
         for (time, shown) in [
             ("2026-12-31T18:29:55Z", Some(Moment::Number(5))),
-            ("2026-12-31T18:30:00Z", greeting(2570)),
+            ("2026-12-31T18:30:00Z", greeting(2027)),
         ] {
             let now: jiff::Timestamp = time.parse().unwrap();
             let now = now.in_tz("Asia/Kolkata").unwrap();

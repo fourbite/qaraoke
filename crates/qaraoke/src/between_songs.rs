@@ -129,9 +129,13 @@ impl Render for Break {
             // The speaker may be back when the next song starts.
             (Some(trouble), _) => div()
                 .text_color(theme::danger())
-                .child(words::trouble(trouble)),
-            (None, Some(_)) => div().text_color(theme::muted()).child(words::OPENING),
-            (None, None) => div().text_color(theme::muted()).child(words::NEXT_SONG),
+                .child(words::trouble(trouble).get(cx)),
+            (None, Some(_)) => div()
+                .text_color(theme::muted())
+                .child(words::OPENING.get(cx)),
+            (None, None) => div()
+                .text_color(theme::muted())
+                .child(words::NEXT_SONG.get(cx)),
         };
         div()
             .size_full()
@@ -166,8 +170,8 @@ impl Render for Break {
                 div()
                     .flex()
                     .gap(text_size)
-                    .child(hint(words::ENTER_KEY, words::START_NOW))
-                    .child(hint(words::SPACE_KEY, wait)),
+                    .child(hint(words::ENTER_KEY, words::START_NOW.get(cx)))
+                    .child(hint(words::SPACE_KEY, wait.get(cx))),
             )
     }
 }
