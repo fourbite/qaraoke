@@ -237,7 +237,7 @@ fn another_speaker_takes_over_the_song_and_is_used_the_next_time() {
     party.sing("Moon");
     party.play(ms(990));
     party.press(&command(","));
-    party.wait_until(|party| party.rows().len() == 10);
+    party.wait_until(|party| party.rows().len() == 11);
     let rows = party.rows();
     assert_eq!(rows[..3], ["* ตามระบบ (Laptop)", "Laptop", "TV"]);
     let before = party.speakers_opened();
@@ -616,7 +616,7 @@ fn the_selected_row_stays_and_is_bright_when_a_device_comes() {
     };
     assert_eq!(bright(&mut party, &mut screen), [false, true, false]);
     party.devices(&["Laptop", "TV"]);
-    party.wait_until(|party| party.rows().len() == 10);
+    party.wait_until(|party| party.rows().len() == 11);
     assert_eq!(party.selected_setting().as_deref(), Some("100%"));
     assert_eq!(bright(&mut party, &mut screen), [false, false, true]);
 }

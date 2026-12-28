@@ -210,6 +210,7 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
             words::CLEAR_HISTORY,
             words::CLEAR_HISTORY_QUESTION,
             words::NO_HISTORY,
+            words::ONLY_DISPLAY,
         ] {
             texts.push(((*text.of(language)).to_owned(), 1., middle));
         }
@@ -250,6 +251,7 @@ fn hints_in_sight(party: &mut Party, screen: &mut OffScreenApp) -> usize {
         words::SONG_SETTINGS_KEY,
         words::SETTINGS_KEY,
         words::ARROW_KEYS,
+        words::KEY_KEYS,
     ];
     let mut seen = 0;
     for key in keys {
@@ -286,6 +288,32 @@ fn no_key_at_the_bottom_is_cut_off_in_the_smallest_window() {
         assert_eq!(hints_in_sight(&mut party, &mut screen), 6);
         party.press(&command(","));
         assert_eq!(hints_in_sight(&mut party, &mut screen), 3);
+    }
+}
+
+#[test]
+fn no_key_of_the_stage_is_cut_off_on_the_picker_in_the_smallest_window() {
+    for language in Language::ALL {
+        let folder = four_songs();
+        fs::write(folder.songs().join("1001.mid"), "").unwrap();
+        let (mut party, mut screen) = drawn_party_in(folder, room(language));
+        party.use_sound_font();
+        party.add_folder();
+        party.move_to_tv();
+        party.end_song_before(&["Star", "Rain"]);
+        party.go_to_stage();
+        // Start, wait, and back to the songs.
+        assert_eq!(hints_in_sight(&mut party, &mut screen), 3);
+        party.press("enter");
+        party.wait_for("Star");
+        // The news of a scan come with the key for the skipped files, which is none of the stage.
+        party.press("escape");
+        party.folder.add_song("Wind", "", 1000);
+        party.add_folder();
+        assert!(party.notice().is_some());
+        party.go_to_stage();
+        // Pause, the key, the page of the song, and back.
+        assert_eq!(hints_in_sight(&mut party, &mut screen), 4);
     }
 }
 

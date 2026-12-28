@@ -132,6 +132,7 @@ impl Render for Stage {
             ),
             (None, Some(value)) => Some(
                 at_the_top(text_size * VALUE_SIZE, viewport)
+                    .debug_selector(|| "value".to_owned())
                     .child(div().truncate().child(value.get(cx))),
             ),
             (None, None) => (position < TITLE_TIME).then(|| self.render_title(viewport, cx)),

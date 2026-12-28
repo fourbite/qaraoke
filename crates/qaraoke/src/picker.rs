@@ -35,6 +35,8 @@ pub struct Picker {
     list: List,
     /// The songs that are shown, and that a search looks through.
     shown: SongList,
+    /// Not while the lyrics are on another display and the keys are for them.
+    has_keys: bool,
     results: Vec<Arc<Song>>,
     selected: Selection,
     /// The entry that is selected in the queue, which stays when others come and go.
@@ -109,6 +111,7 @@ impl Picker {
             player,
             list: List::Songs,
             shown: SongList::default(),
+            has_keys: true,
             results: Vec::new(),
             selected: Selection::default(),
             queued: None,
@@ -163,6 +166,13 @@ impl Picker {
     pub fn set_break(&mut self, between_songs: Option<Entity<Break>>, cx: &mut Context<Self>) {
         self.between_songs = between_songs;
         cx.notify();
+    }
+
+    pub fn set_has_keys(&mut self, has_keys: bool, cx: &mut Context<Self>) {
+        if self.has_keys != has_keys {
+            self.has_keys = has_keys;
+            cx.notify();
+        }
     }
 
     fn set_notice(&mut self, text: Text<String>, is_trouble: bool, cx: &mut Context<Self>) {
@@ -514,7 +524,10 @@ impl Picker {
 
     fn song_row(&self, place: usize, text_size: Pixels, cx: &Context<Self>) -> Row {
         let song = &self.results[place];
-        let look = Look::new(place == self.selected.place(), self.list == List::Songs);
+        let look = Look::new(
+            place == self.selected.place(),
+            self.has_keys && self.list == List::Songs,
+        );
         let title = if song.is_available {
             theme::text()
         } else {
@@ -539,7 +552,7 @@ impl Picker {
                 .into_any_element();
         }
         let row = move |this: &Self, place, cx: &Context<Self>| {
-            let look = Look::new(place == this.in_skipped.place(), true);
+            let look = Look::new(place == this.in_skipped.place(), this.has_keys);
             let click = |this: &mut Self, place, cx: &mut Context<Self>| {
                 this.in_skipped.select(place);
                 cx.notify();
@@ -592,7 +605,7 @@ impl Picker {
     fn queue_row(&self, place: usize, text_size: Pixels, cx: &Context<Self>) -> Row {
         let host = self.host.read(cx);
         let path = &host.waiting()[place].path;
-        let has_keys = self.list == List::Queue;
+        let has_keys = self.has_keys && self.list == List::Queue;
         let look = Look::new(has_keys && place == self.in_queue.place(), has_keys);
         // A song that is away or not in the library any more is less bright, as in the songs.
         let title = match host.song(path) {
@@ -770,6 +783,9 @@ impl Picker {
 
     /// The keys that do something now, the most useful one first.
     fn hints(&self, cx: &App) -> Vec<(&'static str, Text)> {
+        if !self.has_keys {
+            return self.stage_hints(cx);
+        }
         let next = self.host.read(cx).is_silent() && self.queued.is_some();
         let next = next.then_some((words::NEXT_KEY, words::SING_QUEUE));
         let escape = self.escape(cx).map(|does| (words::ESCAPE_KEY, does));
@@ -786,6 +802,21 @@ impl Picker {
         });
         hints.extend(escape);
         hints
+    }
+
+    /// The keys of the stage, or of the break, which are on another display.
+    fn stage_hints(&self, cx: &App) -> Vec<(&'static str, Text)> {
+        let back = (words::ESCAPE_KEY, words::TO_SONGS);
+        let Some(between_songs) = &self.between_songs else {
+            return vec![
+                (words::SPACE_KEY, words::PAUSE),
+                (words::KEY_KEYS, words::CHANGE_KEY),
+                (words::SONG_SETTINGS_KEY, words::SONG_SETTINGS),
+                back,
+            ];
+        };
+        let wait = Break::wait_hint(between_songs.read(cx).is_waiting());
+        vec![(words::ENTER_KEY, words::START_NOW), wait, back]
     }
 
     fn song_hints(&self, cx: &App) -> &'static [(&'static str, Text)] {
@@ -818,7 +849,7 @@ impl Picker {
         let is_trouble = self.said(cx).is_some_and(|(_, is_trouble)| is_trouble);
         let has_news = self.notice.is_some() && !is_trouble;
         let has_room = self.is_quiet(cx) || (self.list == List::Songs && has_news);
-        has_room && self.host.read(cx).skipped().next().is_some()
+        self.has_keys && has_room && self.host.read(cx).skipped().next().is_some()
     }
 
     /// What goes on in the background. A song that opens matters more than a scan.

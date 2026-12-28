@@ -11,6 +11,7 @@ use qaraoke_engine::OutputDevice;
 use crate::{
     beat::Flash,
     countdown::{self, Countdown},
+    displays::Displays,
     host::Host,
     language::Language,
     picker::rows::{Look, Selection, hint, hints, narrow, row, wide},
@@ -39,6 +40,7 @@ pub struct SettingsPage {
     host: Entity<Host>,
     player: Entity<Player>,
     countdown: Entity<Countdown>,
+    displays: Entity<Displays>,
     selected: Selection,
     devices: Vec<OutputDevice>,
     flash: Flash,
@@ -47,7 +49,7 @@ pub struct SettingsPage {
     /// The next Enter clears the history.
     asks_to_clear: bool,
     _looks: Task<()>,
-    _subscriptions: [Subscription; 4],
+    _subscriptions: [Subscription; 5],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,6 +59,7 @@ enum Choice {
     Volume,
     LyricDelay,
     SoundFont,
+    LyricsDisplay,
     Countdown,
     TryCountdown,
     ClearHistory,
@@ -77,12 +80,14 @@ impl SettingsPage {
         host: Entity<Host>,
         player: Entity<Player>,
         countdown: Entity<Countdown>,
+        displays: Entity<Displays>,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = [
             cx.observe(&host, |_, _, cx| cx.notify()),
             cx.observe(&player, |_, _, cx| cx.notify()),
             cx.observe(&countdown, |_, _, cx| cx.notify()),
+            cx.observe(&displays, |_, _, cx| cx.notify()),
             cx.subscribe(&player, |this, _, event, cx| {
                 if let PlayerEvent::SoundFontRefused = event {
                     this.has_failed = true;
@@ -105,6 +110,7 @@ impl SettingsPage {
             host,
             player,
             countdown,
+            displays,
             selected: Selection::default(),
             devices: Vec::new(),
             flash: Flash::default(),
@@ -141,6 +147,7 @@ impl SettingsPage {
             Choice::Volume,
             Choice::LyricDelay,
             Choice::SoundFont,
+            Choice::LyricsDisplay,
             Choice::Countdown,
             Choice::TryCountdown,
             Choice::ClearHistory,
@@ -176,7 +183,7 @@ impl SettingsPage {
                 self.host.update(cx, Host::clear_history);
             }
             Some(Choice::ClearHistory) => self.asks_to_clear = self.host.read(cx).has_history(),
-            Some(Choice::Volume | Choice::Language) | None => {}
+            Some(Choice::Volume | Choice::LyricsDisplay | Choice::Language) | None => {}
         }
         cx.notify();
     }
@@ -184,6 +191,10 @@ impl SettingsPage {
     /// Makes the value of the selected row bigger, or smaller when negative, by some steps.
     pub fn change(&mut self, steps: i8, cx: &mut Context<Self>) {
         let choice = self.selected_choice(cx);
+        if choice == Some(Choice::LyricsDisplay) {
+            let displays = self.displays.clone();
+            return displays.update(cx, |displays, cx| displays.move_lyrics(steps, cx));
+        }
         self.host.update(cx, |host, cx| match choice {
             Some(Choice::Language) => {
                 let language = Language::toward(steps);
@@ -254,6 +265,17 @@ impl SettingsPage {
                 let name = name.map(|name| name.to_string_lossy().into_owned());
                 let name = name.unwrap_or_else(|| words::NO_FILE.get(cx).to_owned());
                 line(words::SOUND_FONT, name, words::CHOOSE_FILE.get(cx))
+            }
+            Choice::LyricsDisplay => {
+                let displays = self.displays.read(cx);
+                let (text, status) = match displays.with_lyrics(cx) {
+                    Some(display) => (display.name(), words::ARROW_KEYS),
+                    None if displays.has_others() => {
+                        (words::SAME_DISPLAY.into(), words::ARROW_KEYS)
+                    }
+                    None => (words::ONLY_DISPLAY.into(), ""),
+                };
+                line(words::LYRICS_ON, text.get(cx), status)
             }
             Choice::Countdown => {
                 let is_on = self.countdown.read(cx).is_on();
