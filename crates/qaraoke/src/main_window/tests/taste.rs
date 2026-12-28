@@ -211,6 +211,7 @@ fn the_picker_has_four_lists_and_searches_in_the_open_one() {
     assert_eq!(party.shows("1"), ["Moon", "Sun"]);
 
     party.press(&command("2"));
+    assert_eq!(party.picker(Picker::shown_list), SongList::Favourites);
     party.cx.simulate_input("sun");
     assert!(party.titles().is_empty());
     assert_eq!(party.empty_list_text(), Some(words::NOTHING_FOUND));
@@ -221,6 +222,19 @@ fn the_picker_has_four_lists_and_searches_in_the_open_one() {
     assert!(party.picker(Picker::skipped_files).is_some());
     assert_eq!(party.shows("3"), ["Sun"]);
     assert!(party.picker(Picker::skipped_files).is_none());
+}
+
+/// What `MapVirtualKeyExW` gives for the keys 1 to 4 on the two Thai layouts.
+#[cfg(windows)]
+#[test]
+fn the_lists_open_with_a_thai_layout_on_windows() {
+    let mut party = Party::new(two_songs());
+    for keys in [["ๅ", "/", "-", "ภ"], ["=", "๒", "๓", "๔"]] {
+        for (key, list) in keys.into_iter().zip(SongList::ALL) {
+            party.press(&command(key));
+            assert_eq!(party.picker(Picker::shown_list), list, "{key}");
+        }
+    }
 }
 
 #[test]

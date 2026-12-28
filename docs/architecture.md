@@ -9,7 +9,7 @@ user of it appears.
 |---|---|---|
 | `qaraoke-song` | The song model, readers for `.kar` and NCN, a writer for `.kar`, text decoding, lyric lines | nothing of ours |
 | `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output | `qaraoke-song` |
-| `qaraoke-library` | Folder scan, search, queue, per-song settings, storage | `qaraoke-song` |
+| `qaraoke-library` | Folder scan, search, favourites, history, queue, per-song settings, storage | `qaraoke-song` |
 | `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above |
 
 The first three have no GPUI in them, so their tests run fast and on any system.
@@ -247,6 +247,18 @@ Search runs on the copy in memory. It compares texts in one form: no upper case,
 invisible, and one way to write ำ and แ, which can be typed in two. The exact song code goes first, then
 titles that start with the text, then the rest by title.
 
+### Favourites and history
+
+Both are kept by path and apart from the scan, like the settings of a song. So a song that is away, or whose folder was
+taken out of the library, finds its places again when it comes back.
+
+- **In memory** there is the set of favourites, and for each song how often it was sung and the id of its last entry. So a
+  key press never goes through the history, however long that is.
+- **The order is by id** and not by time, because somebody may put the clock back.
+- **The player says when a song counts**, once, at the moment when more than half of its seconds were heard, or at its
+  end. It does not wait until the song is left, so a skip, a lost speaker or a crash after that loses nothing. It
+  looks four times a second which second of the song is heard, so jumps need no code of their own.
+
 ### Songs that come and go
 
 The app calls `Library::look` every 3 seconds. The timer is in the app, because its tests have a fake clock there.
@@ -278,7 +290,7 @@ it. Whoever only adds their own folder never gets it. A file that is there and w
 ## Storage
 
 One SQLite database, `library.db` in the user's application data folder, holds the song index, settings,
-per-song settings and the queue. Songs are known by their path everywhere, so the index can always be
+per-song settings, the queue, the favourites and the history, with the time of each entry. Songs are known by their path everywhere, so the index can always be
 rebuilt from the folders, and what the user chose for a song waits until it comes back.
 
 - Schema changes are numbered and run at start. When a reader understands more than before, a schema

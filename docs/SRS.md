@@ -51,6 +51,8 @@ people who want to mix: other players already serve musicians well.
 | L-5 | New, changed and removed files are picked up without being asked: a song that is put into a folder can be found within 10 seconds, and one that is taken away is gone. One that is written again in its place is seen within about a minute. A file that is still being copied is read when it has stopped changing for 2 seconds. Only what changed is read |
 | L-6 | Text encoding is detected (UTF-8, otherwise Windows-874). The user can override it for one song, and the choice is kept |
 | L-7 | Qaraoke never changes, moves or deletes a song file |
+| L-8 | The user marks favourites. The picker lists all songs, the favourites, what was sung lately and what was sung most, and searches inside the open list |
+| L-9 | A song counts as sung when it came to its end or more than half of it was heard. The history keeps the song and the time, and the user can clear it. The favourites stay then |
 
 ### Singing
 
@@ -125,7 +127,7 @@ These are targets until the first measurements. Measure a release build with a g
 ## 5. Privacy
 
 Nothing leaves the computer by itself. There are no usage statistics and no crash uploads. The queue,
-the settings, the log and, in a later version, the history of songs stay on the computer, and the user
+the settings, the log, the favourites and the history of songs stay on the computer, and the user
 can delete them.
 
 A person can choose to report a problem. They see the whole report first and send it themselves, from

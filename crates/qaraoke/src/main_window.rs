@@ -200,6 +200,19 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new(command!("x"), Cut, on),
         KeyBinding::new(command!("v"), Paste, on),
     ]);
+    // Windows names a key for a number by what it writes: here on the two Thai layouts, Kedmanee and Pattachote.
+    #[cfg(windows)]
+    for [all, favourites, lately, most] in [
+        ["ctrl-ๅ", "ctrl-/", "ctrl--", "ctrl-ภ"],
+        ["ctrl-=", "ctrl-๒", "ctrl-๓", "ctrl-๔"],
+    ] {
+        cx.bind_keys([
+            KeyBinding::new(all, ShowAll, on),
+            KeyBinding::new(favourites, ShowFavourites, on),
+            KeyBinding::new(lately, ShowLately, on),
+            KeyBinding::new(most, ShowMost, on),
+        ]);
+    }
 }
 
 /// A key that takes a song out of the queue, or turns something on and off. An action does not know that

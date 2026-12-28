@@ -42,6 +42,8 @@ Dark only in 0.1. Colours are tokens in one file.
 ```text
 +--------------------------------------------------------------+
 |  Search: ร_                                                   |
++--------------------------------------------------------------+
+|  All   Favourites   Sung lately   Sung most                   |
 +--------------------------------------+-----------------------+
 |  Song title              Artist      |  Queue                |
 |> Song title              Artist      |  1  Song title        |
@@ -56,6 +58,17 @@ Dark only in 0.1. Colours are tokens in one file.
 The cursor is always in the search box. After a song was chosen, the next letter starts a new search,
 also on the stage. While a song plays, its name and progress stay in a bar at
 the bottom, and the queue has only the songs that wait.
+
+Under the search box are the names of four lists: `ทั้งหมด`, `เพลงโปรด`, `เพิ่งร้อง` and `ร้องบ่อย`. The open one is in
+`text` and the others in `muted`. Cmd + 1 to 4 opens them, and so does a click. A search looks inside the open one. When it
+finds nothing there, the list offers Cmd + 1, because the song may be in another one. An empty list says how to fill
+it. Without any songs, the names are not there.
+
+Cmd + D makes the selected song a favourite, or takes that away again. A favourite has a small filled star at the end
+of its row, in `accent`, also in the queue. The star of the selected row has the colour of its text.
+
+A song counts as sung when more than half of it was heard, or when it came to its end. A part that is heard twice counts
+once, and a jump leaves out what is in between.
 
 When nobody sings and nobody waits, Enter sings the song at once, and the hint at the bottom says so.
 Keys that do not fit in one line at the bottom take a second one, so none is cut off.
@@ -83,7 +96,7 @@ first word and after 5 seconds or more without words. The line then moves up tog
 ![The stage in the first seconds of a song](images/stage.png)
 
 A new key, speed or place in the song, and the guide melody going on or off, show for 2 seconds at the
-top, in the place of the title: `คีย์ +2` or `Key +2`, `ความเร็ว 95%` or `Speed 95%`, `0:12 / 3:20`, `เสียงนำ ปิด` or
+top, in the place of the title, and so does a song that becomes a favourite: `คีย์ +2` or `Key +2`, `ความเร็ว 95%` or `Speed 95%`, `0:12 / 3:20`, `เสียงนำ ปิด` or
 `Guide melody off`.
 
 ![A new key over the lyrics](images/key.png)
@@ -153,11 +166,15 @@ flashes are dangerous to some people.
 
 ### Settings
 
-One page: folders, sound (device, volume, lyric timing, SoundFont), countdown, language, and about. Cmd + , opens it
+One page: folders, sound (device, volume, lyric timing, SoundFont), countdown, what was sung, language, and about. Cmd + , opens it
 on every screen and closes it again, and the song goes on. Folders and about are not there yet.
 
 Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
 by 5%, the lyric timing by 0.05 seconds, and the language between `ไทย` and `English`.
+
+Enter on `ล้างประวัติ` or `Clear the history` asks once, and a second Enter clears what was sung. Another row or
+Esc means no. The favourites stay. On this page Enter and Space act once for each press, however long they are held
+down, so that no key answers its own question.
 
 The row of the language is `ภาษา / Language` in both, for somebody who cannot read the one that is on. Until
 somebody chooses, the language is the one of the system: Thai on a Thai system, and English on every other. A
@@ -199,6 +216,8 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Cmd + Right | Next song, or the first of the queue when nobody sings | Next song |
 | Cmd + Up, Down | In the queue: move the song | |
 | Cmd + Backspace | In the queue: remove the song | |
+| Cmd + D | The selected song becomes a favourite, and none again, once however long it is held down | The same for the song that is on |
+| Cmd + 1, 2, 3, 4 | All songs, favourites, sung lately, sung most | |
 | Cmd + E | Skipped files, and back | |
 | Cmd + O | Add a folder | |
 | Cmd + T | Try the new year countdown, and end that | The same |
