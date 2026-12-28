@@ -72,8 +72,8 @@ pub(crate) enum Content {
 
 /// One thing to save. Saving it twice is the same as once.
 pub(crate) enum Change {
-    AddFolder(PathBuf),
-    RemoveFolder(PathBuf),
+    /// Whether the folder is in the library now.
+    Folder(PathBuf, bool),
     Scanned(Scanned),
     Available(PathBuf, bool),
     Gone(Vec<PathBuf>),
@@ -247,13 +247,10 @@ fn connect(path: &Path) -> Result<Connection, Fault> {
 
 fn save(db: &Connection, change: &Change) -> rusqlite::Result<()> {
     match change {
-        Change::AddFolder(path) => {
-            let sql = "INSERT OR IGNORE INTO folders (path) VALUES (?)";
-            run(db, sql, params![text(path)])
-        }
-        Change::RemoveFolder(path) => {
-            let sql = "DELETE FROM folders WHERE path = ?";
-            run(db, sql, params![text(path)])
+        Change::Folder(path, is_in) => {
+            let add = "INSERT OR IGNORE INTO folders (path) VALUES (?)";
+            let remove = "DELETE FROM folders WHERE path = ?";
+            add_or_remove(db, path, *is_in, [add, remove])
         }
         Change::Scanned(scanned) => save_scanned(db, scanned),
         Change::Available(path, is_available) => {
@@ -273,6 +270,15 @@ fn save(db: &Connection, change: &Change) -> rusqlite::Result<()> {
 
 fn run(db: &Connection, sql: &str, values: &[&dyn ToSql]) -> rusqlite::Result<()> {
     db.execute(sql, values).map(|_| ())
+}
+
+fn add_or_remove(
+    db: &Connection,
+    path: &Path,
+    is_in: bool,
+    [add, remove]: [&str; 2],
+) -> rusqlite::Result<()> {
+    run(db, if is_in { add } else { remove }, params![text(path)])
 }
 
 /// Runs it once for each path.
@@ -328,13 +334,10 @@ fn save_queue(db: &Connection, paths: &[PathBuf]) -> rusqlite::Result<()> {
 
 fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
     match change {
-        TasteChange::Favourite(path, true) => {
-            let sql = "INSERT OR IGNORE INTO favourites VALUES (?)";
-            run(db, sql, params![text(path)])
-        }
-        TasteChange::Favourite(path, false) => {
-            let sql = "DELETE FROM favourites WHERE path = ?";
-            run(db, sql, params![text(path)])
+        TasteChange::Favourite(path, is_favourite) => {
+            let add = "INSERT OR IGNORE INTO favourites VALUES (?)";
+            let remove = "DELETE FROM favourites WHERE path = ?";
+            add_or_remove(db, path, *is_favourite, [add, remove])
         }
         TasteChange::Sung { id, path, at } => {
             let sql = "INSERT OR REPLACE INTO history VALUES (?, ?, ?)";
