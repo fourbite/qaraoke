@@ -298,6 +298,8 @@ An app that cannot update itself says so there instead, and Enter does nothing o
 | Is a second Qaraoke | `ตั้งค่าใน Qaraoke ที่เปิดไว้ก่อน` | `Set in the Qaraoke that was opened first` |
 | Was built by somebody | `อัปเดตเองไม่ได้ เพราะแอปนี้สร้างเอง` | `It cannot. Somebody built this app` |
 
+![The row for updates of an app on the disk image, in Thai and in English](images/settings-no-updates.png)
+
 ![The row for updates](images/settings-updates.png)
 
 The last rows are about the app: its version, the system, the report of a problem, its log, and the licenses. Enter on
