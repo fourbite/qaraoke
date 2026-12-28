@@ -122,6 +122,7 @@ impl Render for Break {
         let title = next.map(|entry| host.title(&entry.path));
         let artist = next.and_then(|entry| host.song(&entry.path)?.artist.clone());
         let opening = host.opening_title();
+        let singer = host.next_singer().map(words::next_singer);
         let color = if self.is_waiting {
             theme::muted()
         } else {
@@ -144,6 +145,7 @@ impl Render for Break {
             (None, Some(_)) => div()
                 .text_color(theme::muted())
                 .child(words::OPENING.get(cx)),
+            (None, None) if singer.is_some() => div(),
             (None, None) => div()
                 .text_color(theme::muted())
                 .child(words::NEXT_SONG.get(cx)),
@@ -161,6 +163,12 @@ impl Render for Break {
             .line_height(relative(theme::LINE_HEIGHT))
             .text_color(theme::text())
             .child(heading)
+            .children(singer.map(|singer| {
+                line(singer.get(cx), text_size * 1.5)
+                    .debug_selector(|| "next singer".to_owned())
+                    .line_clamp(1)
+                    .text_color(theme::accent())
+            }))
             .children(opening.or(title).map(|title| {
                 line(title, viewport.height * 0.1).debug_selector(|| "next title".to_owned())
             }))

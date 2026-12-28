@@ -78,6 +78,24 @@ Keys that do not fit in one line at the bottom take a second one, so none is cut
 A song that somebody chose to sing now opens the stage. The next song of the queue does not take the
 picker away from someone who is there.
 
+Cmd + N on a song of the queue opens a field for who sings it, in its row, with at most five names under it. Enter
+takes what was typed, or the name that Up and Down selected, and Esc leaves the song as it was. The next songs get the
+same name until another one is chosen, and an empty field means nobody in particular, for them too. The name stands
+before the title, in `accent`. The names are those of the last three months, the last one first. An older one shows when
+it is typed in full.
+
+Cmd + Backspace on a selected name asks once, and the same key again deletes it everywhere: from the names, the queue and
+the history. The songs stay.
+
+![A name is typed, with the names of the last months below it](images/singer.png)
+
+Cmd + Shift + N lets singers take turns, and the same key ends that. The head of the queue says so: `คิว  สลับคนร้อง`.
+The next song is always of the singer whose last turn is the longest ago. The songs of one singer keep their order, and
+those without a name count as one singer. A song that was moved by hand stays where it was put, also one that was moved
+before. When turns end, the order stays as it is.
+
+![Singers take turns](images/turns.png)
+
 Cmd + E shows the files that were skipped, each with its reason, in the place of the songs.
 
 ![The files that were skipped](images/skipped.png)
@@ -91,7 +109,7 @@ Cmd + O adds a folder. The demo song looks like a selected one, because Enter ac
 
 The current line sits in the middle and the next line below it in `muted`. The next one moves up a
 second before it is sung, or halfway through a shorter gap. Title and artist show for the first 5
-seconds, with the key for the page of the song.
+seconds, with the key for the page of the song. Who sings stands above them, in `accent`: `ถัดไป พี่เอ`.
 
 Three dots above the line count the singer in, and one goes out each second. They show before the
 first word and after 5 seconds or more without words. The line then moves up together with them.
@@ -137,10 +155,13 @@ An encoding that does not fit the song changes nothing, and the page says so.
 ### Break
 
 When a song has ended and another one waits: the title of the next song in large type, a 10 second
-countdown, and two keys: Enter to start now, Space to wait and to count on. It takes the place of the
+countdown, and two keys: Enter to start now, Space to wait and to count on. When the song has a singer, `ถัดไป พี่เอ`
+stands above the title in the place of `เพลงต่อไป`. It takes the place of the
 stage. After Cmd + Right in the middle of a song, the next one starts without a break.
 
 ![The break before the next song](images/break.png)
+
+![The break before the song of a singer](images/break-singer.png)
 
 Somebody who looks for a song keeps the picker. The bar at the bottom has the next song then, and the
 seconds until it starts. While a song that somebody chose instead opens, the bar has that one and `กำลังเปิด` or
@@ -250,6 +271,9 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Cmd + Right | Next song, or the first of the queue when nobody sings | Next song |
 | Cmd + Up, Down | In the queue: move the song | |
 | Cmd + Backspace | In the queue: remove the song | |
+| Cmd + N | In the queue: say who sings the song. Enter takes the name, Esc leaves it | |
+| Cmd + Backspace on a name | Delete the name, after one question | |
+| Cmd + Shift + N | Singers take turns, or not, once however long it is held down | |
 | Cmd + D | The selected song becomes a favourite, and none again, once however long it is held down | The same for the song that is on |
 | Cmd + 1, 2, 3, 4 | All songs, favourites, sung lately, sung most | |
 | Cmd + E | Skipped files, and back | |
@@ -311,6 +335,8 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Test of the lyric timing | `กด Left/Right จนไฟกะพริบพร้อมเสียงกลอง` | `Press Left/Right until the light blinks with the drum` |
 | Only one display, in the settings | `จอเดียวกัน เพราะต่ออยู่จอเดียว` | `The same display, there is no other` |
 | Next song, on the picker | `เริ่มใน 8 วินาที` | `Starts in 8 seconds` |
+| Who sings next | `ถัดไป พี่เอ` | `Next up พี่เอ` |
+| Before a name is deleted | `ลบชื่อ พี่เอ ทุกที่ไหม` | `Delete พี่เอ everywhere?` |
 | Idle screen | `พิมพ์ชื่อเพลงเพื่อเริ่มร้อง` | `Type the name of a song to start singing` |
 | Midnight | `สวัสดีปีใหม่` | `Happy New Year` |
 | The year at midnight | `2570` | `2027` |

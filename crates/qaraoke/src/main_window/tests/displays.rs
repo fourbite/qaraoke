@@ -387,6 +387,29 @@ fn letters_go_into_the_search_from_the_window_of_the_lyrics() {
 }
 
 #[test]
+fn a_name_can_be_typed_in_the_window_of_the_lyrics() {
+    let mut party = Party::with_tv(two_songs());
+    party.sing("Moon");
+    party.add_to_queue(&["Sun"]);
+    party.press("escape tab");
+    party.press_there(&command("n"));
+    let second = party.second().unwrap();
+    let mut there = VisualTestContext::from_window(second, &party.cx);
+    there.simulate_input("Malee");
+    party.press_there("enter");
+    let window = party.window.clone();
+    let singer = party.cx.read(|cx| {
+        let host = window.read(cx).host.read(cx);
+        host.waiting()[0].singer.clone()
+    });
+    assert_eq!(singer.as_deref(), Some("Malee"));
+    // The next letters are for the search again.
+    let mut there = VisualTestContext::from_window(second, &party.cx);
+    there.simulate_input("mo");
+    assert_eq!(party.searched(), "mo");
+}
+
+#[test]
 fn the_same_key_brings_the_lyrics_back_from_every_screen() {
     let mut party = Party::with_tv(two_songs());
     party.hold_down(&move_key());

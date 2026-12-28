@@ -1,4 +1,5 @@
-//! The search text. It takes what is typed on every screen of the app.
+//! A line of text that somebody types: the search, which takes what is typed on every screen of the app, and the
+//! name of a singer.
 
 mod line;
 
@@ -11,13 +12,17 @@ use gpui::{
     size,
 };
 
-use crate::{theme, words};
+use crate::{theme, words::Text};
 pub use line::Move;
 use line::{Line, from_utf16};
 
 pub struct SearchBox {
     line: Line,
     focus: FocusHandle,
+    /// What it says while it is empty.
+    hint: Text,
+    /// Another box takes what is typed.
+    is_resting: bool,
     /// The text as it was drawn last and how far it was moved, for the window of an input method.
     drawn: Option<(ShapedLine, Pixels)>,
 }
@@ -28,12 +33,28 @@ pub struct Edited;
 impl EventEmitter<Edited> for SearchBox {}
 
 impl SearchBox {
-    pub fn new(focus: FocusHandle) -> Self {
+    pub fn new(focus: FocusHandle, hint: Text) -> Self {
         Self {
             line: Line::default(),
             focus,
+            hint,
+            is_resting: false,
             drawn: None,
         }
+    }
+
+    /// Another one that takes the place of this one while this one rests. Its text goes when somebody types.
+    pub fn another(&self, hint: Text, text: &str) -> Self {
+        let mut other = Self::new(self.focus.clone(), hint);
+        other.line.insert(text);
+        other.line.select_all();
+        other
+    }
+
+    /// Whether it leaves what is typed to another one, and has no cursor.
+    pub fn rest(&mut self, is_resting: bool, cx: &mut Context<Self>) {
+        self.is_resting = is_resting;
+        cx.notify();
     }
 
     pub fn text(&self) -> &str {
@@ -133,11 +154,14 @@ impl Render for SearchBox {
         let shaped = self.shape(text_size, window, cx);
         let (cursor, selection) = (self.line.cursor(), self.line.selection());
         let is_empty = self.line.text().is_empty();
+        let is_resting = self.is_resting;
         let search = cx.entity();
         canvas(
             |_, _, _| (),
             move |bounds, (), window, cx| {
-                take_input(bounds, &search, window, cx);
+                if !is_resting {
+                    take_input(bounds, &search, window, cx);
+                }
                 let x = |at| {
                     if is_empty {
                         px(0.)
@@ -155,7 +179,9 @@ impl Render for SearchBox {
                 };
                 let selected = x(selection.end) - x(selection.start);
                 let accent = Hsla::from(theme::accent());
-                window.paint_quad(mark(x(selection.start), selected, accent.opacity(0.35)));
+                if !is_resting {
+                    window.paint_quad(mark(x(selection.start), selected, accent.opacity(0.35)));
+                }
                 // The hint starts behind the cursor, which would cover its first letter.
                 let hint = if is_empty { cursor_width * 2. } else { px(0.) };
                 // A letter that the system cannot draw must not end the app.
@@ -167,7 +193,9 @@ impl Render for SearchBox {
                     window,
                     cx,
                 );
-                window.paint_quad(mark(x(cursor), cursor_width, accent));
+                if !is_resting {
+                    window.paint_quad(mark(x(cursor), cursor_width, accent));
+                }
                 search.update(cx, |search, _| search.drawn = Some((shaped, left)));
             },
         )
@@ -192,7 +220,7 @@ impl SearchBox {
         };
         let text = self.line.text();
         let (text, runs) = if text.is_empty() {
-            let text = words::SEARCH.get(cx);
+            let text = self.hint.get(cx);
             let run = run(text.len(), theme::muted().into(), false);
             (text.to_owned(), vec![run])
         } else {

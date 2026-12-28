@@ -1,5 +1,6 @@
 //! The screen for finding a song, with the queue beside it.
 
+mod naming;
 pub(crate) mod rows;
 
 use std::{
@@ -22,6 +23,8 @@ use crate::{
     theme,
     words::{self, Text},
 };
+pub use naming::NameFieldChanged;
+use naming::{Naming, QueueRow};
 use rows::{Look, Selection, hint, hint_in, hints, narrow, row, star, wide};
 
 /// The part of the window that the queue takes.
@@ -42,6 +45,8 @@ pub struct Picker {
     /// The entry that is selected in the queue, which stays when others come and go.
     queued: Option<u64>,
     in_queue: Selection,
+    /// Somebody says who sings a song of the queue.
+    naming: Option<Naming>,
     skipped: Vec<Skipped>,
     in_skipped: Selection,
     notice: Option<Notice>,
@@ -116,6 +121,7 @@ impl Picker {
             selected: Selection::default(),
             queued: None,
             in_queue: Selection::default(),
+            naming: None,
             skipped: Vec::new(),
             in_skipped: Selection::default(),
             notice: None,
@@ -140,6 +146,7 @@ impl Picker {
             | HostEvent::Started
             | HostEvent::Ended
             | HostEvent::WordsChanged
+            | HostEvent::SingerForgotten
             | HostEvent::WordsNotRead => {}
         }
     }
@@ -182,6 +189,7 @@ impl Picker {
 
     /// Whoever types wants to see the songs.
     fn search_again(&mut self, cx: &mut Context<Self>) {
+        self.end_naming(cx);
         self.notice = None;
         self.list = List::Songs;
         self.find(cx);
@@ -197,6 +205,7 @@ impl Picker {
     /// Shows another list of songs, with what somebody searches for now. A text that is left from the last
     /// search would hide most of the list.
     pub fn open_list(&mut self, list: SongList, cx: &mut Context<Self>) {
+        self.end_naming(cx);
         if !self.search.read(cx).is_searching() {
             self.search.update(cx, SearchBox::clear);
         }
@@ -251,6 +260,7 @@ impl Picker {
         if self.list == List::Queue && self.queued.is_none() {
             self.list = List::Songs;
         }
+        self.follow_naming(cx);
         cx.notify();
     }
 
@@ -368,10 +378,17 @@ impl Picker {
         }
     }
 
+    /// While somebody types a name, the key is about the names.
     pub fn remove_from_queue(&mut self, cx: &mut Context<Self>) {
-        if let Some(id) = self.queued.filter(|_| self.list == List::Queue) {
+        if self.naming.is_some() {
+            self.delete_name(cx);
+        } else if let Some(id) = self.queued.filter(|_| self.list == List::Queue) {
             self.host.update(cx, |host, cx| host.remove(id, cx));
         }
+    }
+
+    pub fn toggle_turns(&mut self, cx: &mut Context<Self>) {
+        self.host.update(cx, Host::toggle_turns);
     }
 
     /// Asks for folders and adds them.
@@ -534,6 +551,7 @@ impl Picker {
             theme::muted()
         };
         let click = |this: &mut Self, place, cx: &mut Context<Self>| {
+            this.end_naming(cx);
             this.list = List::Songs;
             this.selected.select(place);
             cx.notify();
@@ -572,15 +590,23 @@ impl Picker {
 
     fn render_queue(&self, text_size: Pixels, cx: &Context<Self>) -> impl IntoElement + use<> {
         let length = self.host.read(cx).waiting().len();
-        let row =
-            move |this: &Self, place, cx: &Context<Self>| this.queue_row(place, text_size, cx);
+        let row = move |this: &Self, row, cx: &Context<Self>| match this.queue_row_at(row, cx) {
+            QueueRow::Entry(place) if this.is_naming(place, cx) => {
+                this.naming_row(row, place, text_size, cx)
+            }
+            QueueRow::Entry(place) => this.queue_row(row, place, text_size, cx),
+            QueueRow::Name(name) => this.name_row(row, name, text_size, cx),
+        };
         let queue = match length {
             0 => div()
                 .px(text_size)
                 .text_color(theme::muted())
                 .child(words::EMPTY_QUEUE.get(cx))
                 .into_any_element(),
-            _ => self.in_queue.render("queued", length, cx, row),
+            _ => {
+                let rows = length + self.names_shown(cx);
+                self.in_queue.render("queued", rows, cx, row)
+            }
         };
         div()
             .debug_selector(|| "queue".to_owned())
@@ -596,15 +622,31 @@ impl Picker {
                     .flex_none()
                     .px(text_size)
                     .py(text_size / 4.)
+                    .flex()
+                    .gap(text_size)
                     .text_color(theme::muted())
-                    .child(words::QUEUE.get(cx)),
+                    .child(words::QUEUE.get(cx))
+                    .when(self.host.read(cx).takes_turns(), |head| {
+                        let turns = div().debug_selector(|| "turns".to_owned());
+                        let turns = turns.truncate().text_color(theme::accent());
+                        head.child(turns.child(words::TAKE_TURNS.get(cx)))
+                    }),
             )
             .child(div().flex_1().min_h_0().child(queue))
     }
 
-    fn queue_row(&self, place: usize, text_size: Pixels, cx: &Context<Self>) -> Row {
+    /// The row can be further down than the place in the queue, because names can be above it.
+    fn queue_row(
+        &self,
+        row_place: usize,
+        place: usize,
+        text_size: Pixels,
+        cx: &Context<Self>,
+    ) -> Row {
         let host = self.host.read(cx);
-        let path = &host.waiting()[place].path;
+        let entry = &host.waiting()[place];
+        let path = &entry.path;
+        let singer = entry.singer.clone();
         let has_keys = self.has_keys && self.list == List::Queue;
         let look = Look::new(has_keys && place == self.in_queue.place(), has_keys);
         // A song that is away or not in the library any more is less bright, as in the songs.
@@ -612,19 +654,21 @@ impl Picker {
             Some(song) if song.is_available => theme::text(),
             _ => theme::muted(),
         };
-        let click = |this: &mut Self, place, cx: &mut Context<Self>| {
+        let click = move |this: &mut Self, _, cx: &mut Context<Self>| {
+            this.end_naming(cx);
             this.list = List::Queue;
             this.in_queue.select(place);
             // Takes the entry in this place.
             this.move_selection(0, cx);
         };
-        row(place, look, text_size, cx, click, Self::sing_selected)
-            .child(
-                div()
-                    .flex_none()
-                    .text_color(look.color(theme::muted()))
-                    .child((place + 1).to_string()),
-            )
+        row(row_place, look, text_size, cx, click, Self::sing_selected)
+            .child(number(place, look))
+            .children(singer.map(|singer| {
+                let singer = div().flex_none().truncate().child(singer);
+                singer
+                    .max_w(relative(0.4))
+                    .text_color(look.color(theme::accent()))
+            }))
             .child(wide(host.title(path), look.color(title)))
             .child(self.star(path, look, text_size, cx))
     }
@@ -786,6 +830,9 @@ impl Picker {
         if !self.has_keys {
             return self.stage_hints(cx);
         }
+        if let Some(naming) = &self.naming {
+            return naming.hints();
+        }
         let next = self.host.read(cx).is_silent() && self.queued.is_some();
         let next = next.then_some((words::NEXT_KEY, words::SING_QUEUE));
         let escape = self.escape(cx).map(|does| (words::ESCAPE_KEY, does));
@@ -795,6 +842,8 @@ impl Picker {
             List::Queue => &[
                 (words::ENTER_KEY, words::SING_NOW),
                 (words::MOVE_KEYS, words::MOVE),
+                (words::NAME_KEY, words::WHO_SINGS),
+                (words::TURNS_KEY, words::TAKE_TURNS),
                 (words::REMOVE_KEY, words::REMOVE),
                 (words::TAB_KEY, words::SONGS),
             ],
@@ -892,6 +941,14 @@ impl Picker {
 }
 
 type Row = gpui::Stateful<gpui::Div>;
+
+/// The number in front of a song of the queue.
+fn number(place: usize, look: Look) -> gpui::Div {
+    div()
+        .flex_none()
+        .text_color(look.color(theme::muted()))
+        .child((place + 1).to_string())
+}
 
 fn empty_list(text_size: Pixels) -> gpui::Div {
     div()
