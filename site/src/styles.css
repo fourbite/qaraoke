@@ -1,0 +1,120 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "./typeset.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@font-face {
+  font-family: "Noto Sans Thai";
+  src: url("./made/NotoSansThai-Regular.woff2") format("woff2");
+  font-display: swap;
+}
+
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: "Noto Sans Thai", sans-serif;
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Dark only. The names are those of shadcn/ui, and the colours those of docs/design.md. */
+:root {
+  --background: #0b0b12;
+  --foreground: #f5f3ff;
+  --card: #171722;
+  --card-foreground: #f5f3ff;
+  --popover: #171722;
+  --popover-foreground: #f5f3ff;
+  --primary: #ffb224;
+  --primary-foreground: #0b0b12;
+  --secondary: #171722;
+  --secondary-foreground: #f5f3ff;
+  --muted: #171722;
+  --muted-foreground: #a3a0b8;
+  --accent: #171722;
+  --accent-foreground: #f5f3ff;
+  --destructive: #ff6369;
+  --border: rgb(245 243 255 / 12%);
+  --input: rgb(245 243 255 / 16%);
+  --ring: #ffb224;
+  --radius: 0.625rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply bg-background font-sans text-foreground;
+    color-scheme: dark;
+    /* The small text of the components is too small for the marks of Thai. */
+    font-size: 112.5%;
+  }
+}
+
+/* The head of the page writes down the system. Without JavaScript, the button for the Mac is there. */
+html:not([data-system="windows"]) [data-for="windows"],
+html:not([data-system="linux"]) [data-for="linux"],
+html:not([data-system="phone"]) [data-for="phone"],
+html:is([data-system="windows"], [data-system="linux"], [data-system="phone"])
+  [data-for="mac"] {
+  display: none;
+}
+
+/* Fills once, like a line on the stage. Someone who wants no motion sees it filled. */
+.sung {
+  color: var(--primary);
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .sung {
+    background: linear-gradient(
+        90deg,
+        var(--primary) 50%,
+        var(--foreground) 50%
+      )
+      0 / 200% 100%;
+    background-clip: text;
+    color: transparent;
+    animation: sing 2.4s linear 0.6s backwards;
+  }
+}
+
+@keyframes sing {
+  from {
+    background-position-x: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
