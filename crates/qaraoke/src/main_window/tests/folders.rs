@@ -14,7 +14,7 @@ impl Party {
     }
 
     /// What the first row of this text says at its end.
-    fn end_of(&mut self, text: &str) -> Option<String> {
+    pub(super) fn end_of(&mut self, text: &str) -> Option<String> {
         let page = self.settings().unwrap();
         let place = self.rows().iter().position(|row| row == text)?;
         let ends = self.cx.read(|cx| page.read(cx).ends_of_rows(cx));
@@ -51,13 +51,13 @@ impl Party {
         self.press("escape");
     }
 
-    fn copy(&mut self, text: &str) {
+    pub(super) fn copy(&mut self, text: &str) {
         let item = ClipboardItem::new_string(text.to_owned());
         self.cx
             .update(|_, cx| cx.write_clipboard(ClipboardKind::Standard, item));
     }
 
-    fn copied(&mut self) -> Option<String> {
+    pub(super) fn copied(&mut self) -> Option<String> {
         let read = |_: &mut Window, cx: &mut App| cx.read_clipboard(ClipboardKind::Standard);
         self.cx.update(read).and_then(|item| item.text())
     }

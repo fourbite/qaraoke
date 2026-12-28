@@ -31,11 +31,12 @@ use crate::{
     host::{Host, HostEvent},
     idle::Idle,
     language::Language,
-    log::Event,
+    log::{Event, Unfinished},
     picker::{NameFieldChanged, Picker, SongChosen},
     player::{Place, Player, PlayerEvent, Trouble},
+    report_page::ReportPage,
     search_box::{Edited, Move, SearchBox, take_typing},
-    settings_page::{COUNTDOWN, LANGUAGE, OFF, SettingsPage, THEME},
+    settings_page::{AppFiles, COUNTDOWN, LANGUAGE, OFF, ReportWanted, SettingsPage, THEME},
     song_page::SongPage,
     speakers::Speakers,
     stage::Stage,
@@ -47,6 +48,9 @@ use stage_window::StageWindow;
 
 /// The setting with the path of the SoundFont that worked last.
 const SOUND_FONT: &str = "sound_font";
+
+/// The setting with the codes of the crashes that the app has told about, so that it tells each one once.
+const TOLD: &str = "told_problems";
 
 /// Rows for one press of Page Up or Page Down.
 const PAGE: isize = 10;
@@ -76,6 +80,7 @@ const NAME: &str = "Name";
 const STAGE: &str = "Stage";
 const SONG: &str = "Song";
 const SETTINGS: &str = "Settings";
+const REPORT: &str = "Report";
 const BREAK: &str = "Break";
 const IDLE: &str = "Idle";
 
@@ -123,6 +128,7 @@ actions!(
         Less,
         More,
         LeaveSettings,
+        LeaveReport,
         WriteNothing,
         CursorLeft,
         CursorRight,
@@ -182,6 +188,9 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("left", Less, Some(SETTINGS)),
         KeyBinding::new("right", More, Some(SETTINGS)),
         KeyBinding::new("escape", LeaveSettings, Some(SETTINGS)),
+        KeyBinding::new("up", SelectPreviousChoice, Some(REPORT)),
+        KeyBinding::new("down", SelectNextChoice, Some(REPORT)),
+        KeyBinding::new("escape", LeaveReport, Some(REPORT)),
         KeyBinding::new("enter", Play, Some(BREAK)),
         KeyBinding::new("escape", LeaveStage, Some(BREAK)),
         // These would write something into the search.
@@ -234,6 +243,7 @@ enum OncePressed {
     ToggleSettings,
     TryCountdown,
     MoveLyrics,
+    ToggleReport,
 }
 
 impl OncePressed {
@@ -252,6 +262,7 @@ impl OncePressed {
             "backspace" => Some(Self::Remove),
             key if is_comma(key) => Some(Self::ToggleSettings),
             "t" => Some(Self::TryCountdown),
+            "r" => Some(Self::ToggleReport),
             _ => None,
         }
     }
@@ -287,11 +298,16 @@ pub struct MainWindow {
     mouse: Option<Point<Pixels>>,
     /// On top of the screen, which is the same when they close. Made again each time they open.
     settings: Option<Entity<SettingsPage>>,
+    /// On top of the settings too, because they lead to it.
+    report: Option<Entity<ReportPage>>,
+    /// The last run did not end normally, and nobody was told yet.
+    unfinished: Option<Unfinished>,
     /// Somebody chose a song and did not type since, so its stage opens when it starts.
     awaits_stage: bool,
     countdown: Entity<Countdown>,
     system: System,
     licenses: Option<PathBuf>,
+    logs: Option<PathBuf>,
     /// Keeps the display on while there is something to see without touching the computer.
     display: Option<Box<dyn Any>>,
     _subscriptions: [Subscription; 14],
@@ -313,6 +329,10 @@ pub struct Start {
     pub bundled_sound_font: Option<PathBuf>,
     /// The folder with the licenses of what is in the app, when it runs from a bundle.
     pub licenses: Option<PathBuf>,
+    /// The folder with the log, when there is a place for one.
+    pub logs: Option<PathBuf>,
+    /// How the last run ended, when that was not normal.
+    pub unfinished: Option<Unfinished>,
     pub speakers: Arc<dyn Speakers>,
     pub system: System,
 }
@@ -352,6 +372,7 @@ impl MainWindow {
             cx.subscribe(&search, |this, _, _: &Edited, cx| {
                 this.touched(cx);
                 this.awaits_stage = false;
+                this.close_report(cx);
                 this.close_settings(cx);
                 this.show(Screen::Picker, cx);
             }),
@@ -429,10 +450,13 @@ impl MainWindow {
             idling: None,
             mouse: None,
             settings: None,
+            report: None,
+            unfinished: start.unfinished,
             awaits_stage: false,
             countdown,
             system,
             licenses: start.licenses,
+            logs: start.logs,
             display: None,
             _subscriptions: subscriptions,
         };
@@ -516,6 +540,7 @@ impl MainWindow {
         self.log(event, cx);
         match event {
             HostEvent::LibraryOpened => {
+                self.offer_report(cx);
                 self.place_lyrics(cx);
                 let chosen = self.host.read(cx).setting(LANGUAGE);
                 if let Some(language) = chosen.and_then(Language::from_code) {
@@ -537,12 +562,28 @@ impl MainWindow {
             }
             HostEvent::Failed { trouble, .. } => self.on_failure(*trouble, cx),
             HostEvent::WordsChanged | HostEvent::SingerForgotten => self.set_stage(cx),
-            HostEvent::LibraryNotOpened
-            | HostEvent::SongsChanged
-            | HostEvent::News(_)
-            | HostEvent::WordsNotRead => {}
+            // Nothing can be kept, and the line says what may have to do with it.
+            HostEvent::LibraryNotOpened => self.offer_report(cx),
+            HostEvent::SongsChanged | HostEvent::News(_) | HostEvent::WordsNotRead => {}
         }
         self.awaits_stage &= self.host.read(cx).opening_title().is_some();
+    }
+
+    /// Tells once that the last run did not end normally, and not again when the same crash comes back.
+    fn offer_report(&mut self, cx: &mut Context<Self>) {
+        let Some(Unfinished { code }) = self.unfinished.take() else {
+            return;
+        };
+        if let Some(code) = code {
+            let told = self.host.read(cx).setting(TOLD).unwrap_or_default();
+            let Some(told) = with_code(told, &code) else {
+                return;
+            };
+            self.host
+                .update(cx, |host, _| host.set_setting(TOLD, &told));
+        }
+        self.picker
+            .update(cx, |picker, cx| picker.offer_report(true, cx));
     }
 
     fn on_failure(&mut self, trouble: Trouble, cx: &mut Context<Self>) {
@@ -702,7 +743,8 @@ impl MainWindow {
     /// Gives whether the idle screen is there now. Without songs or without sound, the picker
     /// has to say what to do.
     fn show_idle(&mut self, cx: &mut Context<Self>) -> bool {
-        let is_free = self.settings.is_none()
+        // Somebody may hold a phone to the report.
+        let is_free = !self.has_page()
             && !self.search.read(cx).is_searching()
             && self.player.read(cx).trouble().is_none()
             && self.host.read(cx).has_songs();
@@ -755,8 +797,10 @@ impl MainWindow {
         match key {
             _ if event.is_held => {}
             OncePressed::Skip => self.skip(cx),
+            // Nobody would see what goes from the screen below.
+            OncePressed::Remove if self.report.is_some() => {}
             OncePressed::Remove if self.settings.is_some() => {
-                // Nobody would see what goes.
+                // Nor behind the countdown.
                 if !self.countdown.read(cx).holds_song() {
                     on_open(&self.settings, SettingsPage::remove, cx);
                 }
@@ -766,6 +810,7 @@ impl MainWindow {
             }
             OncePressed::Remove => {}
             OncePressed::ToggleSettings => self.toggle_settings(cx),
+            OncePressed::ToggleReport => self.toggle_report(cx),
             OncePressed::TryCountdown => self.countdown.update(cx, Countdown::toggle_try),
             OncePressed::MoveLyrics => {
                 self.displays.update(cx, |it, cx| it.move_lyrics(1, cx));
@@ -958,16 +1003,27 @@ impl MainWindow {
         if self.countdown.read(cx).holds_song() {
             return;
         }
+        self.close_report(cx);
         if self.settings.is_some() {
             return self.close_settings(cx);
         }
         let (host, player) = (self.host.clone(), self.player.clone());
         let (countdown, displays) = (self.countdown.clone(), self.displays.clone());
-        let (background, licenses) = (self.background.clone(), self.licenses.clone());
-        let new = |cx: &mut Context<_>| {
-            SettingsPage::new(host, player, countdown, displays, background, licenses, cx)
+        let background = self.background.clone();
+        let files = AppFiles {
+            licenses: self.licenses.clone(),
+            logs: self.logs.clone(),
+            delete_log: self.system.delete_log.clone(),
         };
-        self.settings = Some(cx.new(new));
+        let new = |cx: &mut Context<_>| {
+            SettingsPage::new(host, player, countdown, displays, background, files, cx)
+        };
+        let settings = cx.new(new);
+        cx.subscribe(&settings, |this, _, _: &ReportWanted, cx| {
+            this.toggle_report(cx);
+        })
+        .detach();
+        self.settings = Some(settings);
         cx.notify();
     }
 
@@ -977,6 +1033,47 @@ impl MainWindow {
             self.background.update(cx, Background::forget_refusal);
             cx.notify();
         }
+    }
+
+    /// Whether a page is on top of the screen.
+    fn has_page(&self) -> bool {
+        self.settings.is_some() || self.report.is_some()
+    }
+
+    fn toggle_report(&mut self, cx: &mut Context<Self>) {
+        // Nobody would see it.
+        if self.countdown.read(cx).holds_song() {
+            return;
+        }
+        if self.report.is_some() {
+            return self.close_report(cx);
+        }
+        self.picker
+            .update(cx, |picker, cx| picker.offer_report(false, cx));
+        let find_report = self.system.find_report.clone();
+        self.report = Some(cx.new(|cx| ReportPage::new(find_report, cx)));
+        cx.notify();
+    }
+
+    fn close_report(&mut self, cx: &mut Context<Self>) {
+        if self.report.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    fn report_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        let moves = |by| {
+            move |this: &mut Self, cx: &mut Context<Self>| {
+                on_open(&this.report, |page, cx| page.move_selection(by, cx), cx);
+            }
+        };
+        let screen = on_seen::<SelectPreviousChoice>(screen, cx, moves(-1));
+        let screen = on_seen::<SelectNextChoice>(screen, cx, moves(1));
+        // Held down, it would open one email after the other.
+        let screen = on_press(screen, cx, is_choice_key, |this, cx| {
+            on_open(&this.report, ReportPage::choose, cx);
+        });
+        on_seen::<LeaveReport>(screen, cx, Self::close_report)
     }
 
     fn settings_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
@@ -990,8 +1087,7 @@ impl MainWindow {
         let screen = on_seen::<SelectPreviousChoice>(screen, cx, moves(-1));
         let screen = on_seen::<SelectNextChoice>(screen, cx, moves(1));
         // One press must not answer its own question.
-        let is_key = |key: &Keystroke, cx: &App| is_enter(key, cx) || is_space(key, cx);
-        let screen = on_press(screen, cx, is_key, acts(SettingsPage::choose));
+        let screen = on_press(screen, cx, is_choice_key, acts(SettingsPage::choose));
         let screen = on_seen::<Less>(screen, cx, changes(-1));
         let screen = on_seen::<More>(screen, cx, changes(1));
         on_seen::<LeaveSettings>(screen, cx, Self::close_settings)
@@ -1026,6 +1122,17 @@ impl MainWindow {
         let screen = on_press(screen, cx, is_favourite_key, Self::toggle_favourite);
         on_seen::<OpenSongPage>(screen, cx, Self::open_song_page)
     }
+}
+
+/// The list of codes with one more, unless that one is in it. The oldest ones go.
+fn with_code(codes: &str, code: &str) -> Option<String> {
+    const KEPT: usize = 20;
+    let mut codes: Vec<_> = codes.split_whitespace().collect();
+    if codes.contains(&code) {
+        return None;
+    }
+    codes.push(code);
+    Some(codes[codes.len().saturating_sub(KEPT)..].join(" "))
 }
 
 /// Does something on a page, if it is open.
@@ -1112,6 +1219,11 @@ fn is_enter(key: &Keystroke, _: &App) -> bool {
     key.key == "enter" && !key.modifiers.modified()
 }
 
+/// On a page where a row is chosen.
+fn is_choice_key(key: &Keystroke, cx: &App) -> bool {
+    is_enter(key, cx) || is_space(key, cx)
+}
+
 fn is_tab(key: &Keystroke, _: &App) -> bool {
     key.key == "tab" && !key.modifiers.modified()
 }
@@ -1157,13 +1269,16 @@ enum Keys {
     Stage,
     Song,
     Settings,
+    Report,
     Break,
     Idle,
 }
 
 impl MainWindow {
     fn keys(&self) -> Keys {
-        if self.settings.is_some() {
+        if self.report.is_some() {
+            Keys::Report
+        } else if self.settings.is_some() {
             Keys::Settings
         } else if self.idle.is_some() {
             Keys::Idle
@@ -1197,6 +1312,7 @@ impl MainWindow {
             Keys::Stage => self.stage_keys(screen.key_context(STAGE), cx),
             Keys::Song => self.song_keys(screen.key_context(SONG), cx),
             Keys::Settings => self.settings_keys(screen.key_context(SETTINGS), cx),
+            Keys::Report => self.report_keys(screen.key_context(REPORT), cx),
             Keys::Break => self.break_keys(screen.key_context(BREAK), cx),
             // Every key has made it go already.
             Keys::Idle => {
@@ -1211,6 +1327,7 @@ impl MainWindow {
     fn view(&self, keys: Keys) -> Option<AnyView> {
         match keys {
             Keys::Settings => self.settings.clone().map(AnyView::from),
+            Keys::Report => self.report.clone().map(AnyView::from),
             Keys::Idle => self.idle.clone().map(AnyView::from),
             Keys::Song => self.song_page.clone().map(AnyView::from),
             Keys::Break | Keys::Stage if self.are_lyrics_away() => None,

@@ -143,7 +143,7 @@ pub const NO_NEW_SONGS: Text = text("ไม่มีเพลงใหม่", "
 pub const COPY: Text = text("Enter คัดลอก", "Enter to copy");
 pub const COPIED: Text = text("คัดลอกแล้ว", "Copied");
 pub const LICENSES: Text = text("สัญญาอนุญาต", "Licenses");
-pub const OPEN_LICENSES: Text = text("Enter เปิด", "Enter to open");
+pub const OPEN: Text = text("Enter เปิด", "Enter to open");
 pub const SPEAKER: Text = text("ลำโพง", "Speaker");
 /// For a device that was chosen and is not connected.
 pub const SPEAKER_AWAY: Text = text(
@@ -194,7 +194,36 @@ pub const BACK: Text = text("กลับ", "Back");
 
 /// Also the heading of the last part of the settings.
 pub const ABOUT: Text = text("เกี่ยวกับ Qaraoke", "About Qaraoke");
+/// The page for a report, and its row in the settings.
+pub const REPORT: Text = text("แจ้งปัญหา", "Report a problem");
+pub const YOU_SEND: Text = text(
+    "ทั้งหมดที่จะส่ง แอปไม่ส่งเอง คุณเป็นคนส่ง",
+    "This is all of it. Qaraoke sends nothing, you do",
+);
+pub const SCAN: Text = text("หรือสแกนด้วยมือถือ", "Or scan with a phone");
+pub const SEND_EMAIL: Text = text("ส่งอีเมล", "Send an email");
+pub const OPENS_MAIL: Text = text("เปิดแอปอีเมล", "Opens your mail");
+pub const SEND_FORM: Text = text("แจ้งบน GitHub", "Report on GitHub");
+pub const NEEDS_ACCOUNT: Text = text("ต้องมีบัญชี ทุกคนอ่านได้", "Needs an account, public");
+pub const COPY_REPORT: Text = text("คัดลอก", "Copy it");
+pub const KNOWN_PROBLEMS: Text = text("ปัญหาที่รู้แล้ว", "Known Problems");
+pub const GET_HELP: Text = text("ขอความช่วยเหลือ", "Get Help");
+pub const OPENS_BROWSER: Text = text("เปิดเบราว์เซอร์", "Opens your browser");
+pub const NO_STATUS: Text = text("", "");
+/// What the app wrote down about itself, in the settings.
+pub const LOG: Text = text("บันทึกของแอป", "Log of the app");
+pub const OPEN_LOG: Text = text("เปิดบันทึก", "Open the log");
+pub const DELETE_LOG: Text = text("ลบบันทึก", "Delete the log");
+pub const DELETE_LOG_QUESTION: Text = text(
+    "ลบทั้งหมดไหม รหัสปัญหาจะหายไปด้วย",
+    "Delete all of it? Problem codes go too",
+);
+pub const DELETE: Text = text("Enter ลบเลย", "Enter to delete");
+pub const DELETED: Text = text("ลบแล้ว", "Deleted");
+pub const NOT_DELETED: Text = text("ลบไม่ได้", "Could not delete it");
 /// The menu bar of macOS.
+pub const HELP: Text = text("วิธีใช้", "Help");
+pub const OPEN_REPORT: Text = text("แจ้งปัญหา…", "Report a Problem…");
 pub const OPEN_SETTINGS: Text = text("ตั้งค่า…", "Settings…");
 pub const HIDE: Text = text("ซ่อน Qaraoke", "Hide Qaraoke");
 pub const HIDE_OTHERS: Text = text("ซ่อนแอปอื่น", "Hide Others");
@@ -274,6 +303,7 @@ pub const LIST_KEYS: &str = with_command!("1-6");
 pub const SONG_SETTINGS_KEY: &str = with_command!("I");
 pub const SETTINGS_KEY: &str = with_command!(",");
 pub const TRY_KEY: &str = with_command!("T");
+pub const REPORT_KEY: &str = with_command!("R");
 pub const ARROW_KEYS: &str = "Left/Right";
 pub const KEY_KEYS: &str = "Up/Down";
 
@@ -569,6 +599,25 @@ pub fn version(version: &str) -> Text<String> {
     }
 }
 
+/// All that is in a report. The question is for the person, who writes the answer below it. Every letter makes the
+/// squares of the QR code smaller, a Thai one nine times as much.
+pub fn report(version: &str, system: &str, code: Option<&str>) -> Text<String> {
+    let about = format!("{APP_NAME} {version}\n{system}");
+    let code = |name| code.map_or_else(String::new, |code| format!("\n{name} {code}"));
+    Text {
+        thai: format!("เกิดอะไรขึ้น\n\n\n{about}{}", code("รหัส")),
+        english: format!("What happened?\n\n\n{about}{}", code("Problem code")),
+    }
+}
+
+/// At the start, after a run that did not end normally.
+pub fn did_not_close() -> Text<String> {
+    Text {
+        thai: format!("ครั้งก่อน Qaraoke ไม่ได้ปิดตามปกติ กด {REPORT_KEY} เพื่อแจ้งปัญหา"),
+        english: format!("Last time, Qaraoke did not close as usual. {REPORT_KEY} to report it"),
+    }
+}
+
 fn scan_finished(progress: ScanProgress) -> Text<String> {
     let ScanProgress { added, skipped, .. } = progress;
     let songs = Text {
@@ -787,6 +836,9 @@ mod tests {
             starts_in(8),
             next_singer("พี่เอ"),
             delete_name("พี่เอ"),
+            did_not_close(),
+            DELETE_LOG_QUESTION.into(),
+            YOU_SEND.into(),
             INVITATION.into(),
             offer("Moon"),
             HAPPY_NEW_YEAR.into(),

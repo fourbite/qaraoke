@@ -1,6 +1,7 @@
 //! The files on the disk. Every write can fail, and then the app goes on without it.
 
 use std::{
+    fmt::Display,
     fs::{self, File, OpenOptions, TryLockError},
     io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
@@ -8,12 +9,17 @@ use std::{
 
 use jiff::Timestamp;
 
+use crate::report::Report;
+
 /// The log is in two files, and the older one goes when the newer one is full. Together with the problem
 /// files that stays under 5 MB.
 const HALF: u64 = 2_400_000;
 
 /// How many problem files stay.
 const PROBLEMS: usize = 20;
+
+const LOG: &str = "qaraoke.log";
+const OLD_LOG: &str = "qaraoke.old.log";
 
 #[derive(Clone)]
 pub struct Files {
@@ -29,7 +35,7 @@ impl Files {
 
     /// Writes a line, and makes room for it first. Without room the line is left out.
     pub fn log(&self, now: Timestamp, text: &str) -> io::Result<()> {
-        let (new, old) = (self.log_file(), self.folder.join("qaraoke.old.log"));
+        let (new, old) = (self.log_file(), self.folder.join(OLD_LOG));
         let line = line(now, text);
         let size = fs::metadata(&new).map_or(0, |file| file.len());
         if size + line.len() as u64 > HALF {
@@ -52,7 +58,7 @@ impl Files {
     }
 
     fn log_file(&self) -> PathBuf {
-        self.folder.join("qaraoke.log")
+        self.folder.join(LOG)
     }
 
     pub fn write_problem(&self, now: Timestamp, code: &str, text: &str) -> io::Result<()> {
@@ -62,11 +68,38 @@ impl Files {
         self.remove_old_problems()
     }
 
+    /// What the newest problem file says, unless it is from before this time.
+    pub fn last_problem(&self, since: Timestamp) -> Option<Report> {
+        let names = fs::read_dir(&self.folder).ok()?.flatten();
+        let names = names.filter_map(|file| file.file_name().into_string().ok());
+        // The time is in the name, in whole seconds as well.
+        let first = format!("problem-{}", since.strftime("%Y%m%d-%H%M%S"));
+        let newest = names
+            .filter(|name| is_problem(name) && *name >= first)
+            .max()?;
+        read_problem(&fs::read_to_string(self.folder.join(newest)).ok()?)
+    }
+
+    /// Deletes the log and the problem files. The mark of this run stays. One that cannot be deleted does not
+    /// keep the others.
+    pub fn delete(&self) -> io::Result<()> {
+        let mut result = Ok(());
+        for file in fs::read_dir(&self.folder)? {
+            let file = file?;
+            let name = file.file_name();
+            let name = name.to_string_lossy();
+            if is_problem(&name) || [LOG, OLD_LOG].contains(&&*name) {
+                result = result.and(fs::remove_file(file.path()));
+            }
+        }
+        result
+    }
+
     fn remove_old_problems(&self) -> io::Result<()> {
         let mut problems = Vec::new();
         for file in fs::read_dir(&self.folder)? {
             let file = file?;
-            if file.file_name().to_string_lossy().starts_with("problem-") {
+            if is_problem(&file.file_name().to_string_lossy()) {
                 problems.push(file.path());
             }
         }
@@ -76,12 +109,49 @@ impl Files {
     }
 }
 
+fn is_problem(name: &str) -> bool {
+    name.starts_with("problem-")
+}
+
+/// The text of a problem file.
+pub fn problem_text(report: &Report, time: impl Display, place: impl Display) -> String {
+    let Report {
+        version,
+        system,
+        code,
+    } = report;
+    let code = code.as_deref().unwrap_or_default();
+    format!("Qaraoke {version}\nSystem: {system}\nTime: {time}\nPlace: {place}\nCode: {code}\n")
+}
+
+/// Takes the three things for a report out of a problem file. A file that somebody changed gives nothing, because
+/// this goes into links.
+fn read_problem(text: &str) -> Option<Report> {
+    let value = |name: &str| {
+        let value = text.lines().find_map(|line| line.strip_prefix(name))?;
+        let is_short = (1..=100).contains(&value.len());
+        let is_plain = value.bytes().all(|byte| (b' '..=b'~').contains(&byte));
+        (is_short && is_plain).then(|| value.to_owned())
+    };
+    let code = value("Code: ").filter(|code| is_code(code))?;
+    Some(Report {
+        version: value("Qaraoke ")?,
+        system: value("System: ")?,
+        code: Some(code),
+    })
+}
+
+fn is_code(code: &str) -> bool {
+    let digits = code.strip_prefix("QK-").unwrap_or_default();
+    digits.len() == 4 && digits.bytes().all(|digit| digit.is_ascii_hexdigit())
+}
+
 fn line(now: Timestamp, text: &str) -> String {
     format!("{} {text}\n", time(now))
 }
 
 /// In UTC, because the time zone tells where somebody lives.
-pub fn time(now: Timestamp) -> impl std::fmt::Display {
+pub fn time(now: Timestamp) -> impl Display {
     now.strftime("%Y-%m-%dT%H:%M:%SZ")
 }
 
@@ -236,6 +306,82 @@ mod tests {
         assert_eq!(names[19], "problem-20270115-080024-QK-7F3A.txt");
         assert_eq!(names[20], "qaraoke.log");
         assert_eq!(folder.read(&names[0]), "text");
+    }
+
+    fn report(version: &str) -> Report {
+        Report {
+            version: version.to_owned(),
+            system: "macos Version 27.2 (Build 26C5035a) aarch64".to_owned(),
+            code: Some("QK-7F3A".to_owned()),
+        }
+    }
+
+    #[test]
+    fn the_newest_problem_is_found_unless_it_is_too_old() {
+        let folder = Folder::new("last");
+        let files = folder.files();
+        assert_eq!(files.last_problem(at(0)), None);
+        for (second, version) in [(5, "0.1.0"), (10, "0.2.0")] {
+            let text = problem_text(
+                &report(version),
+                time(at(second)),
+                "qaraoke/src/main.rs:1:2",
+            );
+            files.write_problem(at(second), "QK-7F3A", &text).unwrap();
+        }
+        assert_eq!(files.last_problem(at(0)), Some(report("0.2.0")));
+        assert_eq!(files.last_problem(at(10)), Some(report("0.2.0")));
+        assert_eq!(files.last_problem(at(11)), None);
+    }
+
+    #[test]
+    fn a_problem_file_that_was_changed_gives_nothing() {
+        let text = problem_text(&report("0.2.0"), "now", "here");
+        assert_eq!(read_problem(&text), Some(report("0.2.0")));
+        let long = "a".repeat(101);
+        for (part, other) in [
+            ("QK-7F3A", "QK-7F3"),
+            ("QK-7F3A", "QK-7F3G"),
+            ("QK-7F3A", "7F3A"),
+            ("0.2.0", ""),
+            ("0.2.0", "ดาว"),
+            ("0.2.0", "\t"),
+            ("macos", &long),
+            ("System: ", ""),
+        ] {
+            assert_eq!(read_problem(&text.replace(part, other)), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn deleting_leaves_only_what_belongs_to_this_run() {
+        let folder = Folder::new("delete");
+        let files = folder.files();
+        let Before::Closed(_mark) = Mark::put(&folder.0, at(0)).unwrap() else {
+            panic!("there was no run before")
+        };
+        files.log(at(0), "one").unwrap();
+        fs::write(folder.0.join(OLD_LOG), "older").unwrap();
+        files.write_problem(at(1), "QK-7F3A", "text").unwrap();
+        fs::write(folder.0.join("notes.txt"), "of a person").unwrap();
+        files.delete().unwrap();
+        assert_eq!(folder.names(), ["notes.txt", "qaraoke.running"]);
+        // There is nothing left to do.
+        files.delete().unwrap();
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_deleted_is_told_and_does_not_keep_the_others() {
+        let folder = Folder::new("not-deleted");
+        // A folder is not deleted as a file.
+        fs::create_dir_all(folder.0.join(OLD_LOG)).unwrap();
+        folder.files().log(at(0), "one").unwrap();
+        folder
+            .files()
+            .write_problem(at(1), "QK-7F3A", "text")
+            .unwrap();
+        assert!(folder.files().delete().is_err());
+        assert_eq!(folder.names(), [OLD_LOG]);
     }
 
     #[test]

@@ -97,6 +97,7 @@ people who want to mix: other players already serve musicians well.
 | A-10 | The settings show the version of the app and the system, copy both with one key, and open the licenses of what is in the app |
 | A-11 | Choose one of four themes. Every text has a contrast of at least 4.5 to 1 in each. A change shows at once |
 | A-12 | Put a picture of one's own behind the stage, the break and the idle screen: JPEG, PNG or WebP, up to 25 million pixels. The app keeps a copy, and dims it until every text has its contrast on every pixel. One that does not open leaves the background as it was, with a message |
+| A-13 | The log can be opened and deleted from the settings, together with the problem files |
 
 ### First run
 
@@ -114,6 +115,9 @@ people who want to mix: other players already serve musicians well.
 | D-3 | The next start notices that the last run did not end normally, also when the system, the graphics driver or a power cut ended it, and writes that in the log |
 | D-4 | The log and the problem files never hold a song title, an artist, lyrics, a singer's name, or the name of a file or folder. A song is written as its number in the library |
 | D-5 | When the log cannot be written, singing goes on |
+| D-6 | A person can report a problem. They see the whole report first, and send it themselves: by email, with the form on GitHub, or as text that they copy. It has the version, the system and the problem code, and nothing else. The app sends nothing |
+| D-7 | A QR code opens the same email on a phone, for a computer without a network |
+| D-8 | After a run that did not end normally, one line at the start says so and names the key for the report. It never shows during a song, and never twice for the same crash |
 
 ## 4. Quality targets
 
@@ -133,8 +137,8 @@ These are targets until the first measurements. Measure a release build with a g
 ## 5. Privacy
 
 Nothing leaves the computer by itself. There are no usage statistics and no crash uploads. The queue,
-the settings, the log, the favourites, the history of songs, the names of singers and the copy of a
-background picture stay on the computer, and
+the settings, the log, the problem files, the favourites, the history of songs, the names of singers and the
+copy of a background picture stay on the computer, and
 the user can delete them. A name can be deleted by itself, and then it is gone from the queue and the history too.
 
 A person can choose to report a problem. They see the whole report first and send it themselves, from
