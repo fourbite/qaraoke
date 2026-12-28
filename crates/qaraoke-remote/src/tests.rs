@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// Longer than any test should take, so that a broken server fails a test and does not stop it.
-const LONG: Duration = Duration::from_secs(20);
+const LONG: Duration = Duration::from_secs(8);
 
 type SharedParty = Arc<Mutex<TestParty>>;
 

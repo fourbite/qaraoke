@@ -23,8 +23,7 @@ impl Request {
     pub fn read(from: &mut impl Read) -> Option<Self> {
         let mut bytes = Vec::new();
         let (mut request, head) = loop {
-            // One byte more than fits, so that a head that is too long is seen.
-            read_some(from, &mut bytes, HEAD + 1)?;
+            read_some(from, &mut bytes, HEAD)?;
             if let Some(found) = read_head(&bytes).ok()? {
                 break found;
             }
@@ -204,6 +203,8 @@ mod tests {
         assert_eq!(request.only("x-none"), None);
         assert_eq!(request.all("x-two").collect::<Vec<_>>(), ["1", "2"]);
         assert_eq!(read(b"GET / HTTP/1.1\r\n\r\n").unwrap().body, b"");
+        let short = read(b"POST / HTTP/1.1\r\nContent-Length: 1\r\n\r\na");
+        assert_eq!(short.unwrap().body, b"a");
     }
 
     #[test]
@@ -231,8 +232,8 @@ mod tests {
             let rest = "GET / HTTP/1.1\r\nA: \r\n\r\n".len();
             format!("GET / HTTP/1.1\r\nA: {}\r\n\r\n", "a".repeat(length - rest))
         };
-        assert!(read(with_head(HEAD).as_bytes()).is_some());
-        assert!(read(with_head(HEAD + 2).as_bytes()).is_none());
+        assert!(read(with_head(8192).as_bytes()).is_some());
+        assert!(read(with_head(8193).as_bytes()).is_none());
 
         let with_body = |length: usize| {
             let body = "a".repeat(length);

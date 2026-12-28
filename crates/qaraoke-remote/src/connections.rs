@@ -92,6 +92,7 @@ impl Write for Timed {
         self.stream.write(from)
     }
 
+    // untested: a TCP stream keeps nothing back, so nobody can see a difference
     fn flush(&mut self) -> io::Result<()> {
         self.stream.flush()
     }

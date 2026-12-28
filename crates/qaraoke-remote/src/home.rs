@@ -67,11 +67,10 @@ fn choose(interfaces: &[Interface], way_out: Option<IpAddr>) -> Option<Home> {
 
 /// The address from which this computer would reach the internet. Nothing is sent: connecting a UDP
 /// socket only looks up the way, and nobody has this address, which is for examples in documents.
+// untested: depends on the network of the computer that runs the test
 fn way_out() -> Option<IpAddr> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
-    // untested: depends on the network of the computer that runs the test
     socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
-    // untested: as above
     Some(socket.local_addr().ok()?.ip())
 }
 
