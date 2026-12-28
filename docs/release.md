@@ -114,7 +114,9 @@ Afterwards:
    tag without that file, such as `v0.1.0`, starts nothing, so start it by hand: `gh workflow run site.yml`
 2. Look at the news channel on [Discord](https://discord.gg/EfhAApyK5p), where the version is announced by itself. When
    it is not there, the webhook in the settings of the repository says why.
-3. Change what still speaks of the version before, or says that there is nothing to download: the README and the
+3. In a pull request, give the page and the guide the pictures of this version, and read whether their texts still fit:
+   `for p in docs/images/released/*.png; do git show "v0.2.0:docs/images/${p##*/}" > "$p"; done`
+4. Change what still speaks of the version before, or says that there is nothing to download: the README and the
    pinned discussion.
 
 ## Try the packages without a release

@@ -16,6 +16,9 @@ pnpm preview                      # the finished pages, http://localhost:4186
 
 - **Words** are in `src/words.ts`, in Thai and English. A text in only one language is a type error.
 - **The guide** is `docs/guide`, and is never copied here.
+- **The pictures of the app** are in `docs/images/released`, from the version that is out.
+  [Release](../docs/release.md#publish) says how they change. In the guide, a picture of something newer stands under
+  words such as "From 0.2 on".
 - **The release** comes from GitHub when the page is built. `RELEASE_FILE` takes its place, for a test.
 - **The components** in `src/components/ui` are as shadcn/ui makes them: `pnpm shadcn add <name>` brings a new one. Our
   own classes only place things, and `@shadcn/lint` looks after that.

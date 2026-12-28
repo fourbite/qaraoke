@@ -4,9 +4,9 @@ import {
   TypeIcon,
   Volume2Icon,
 } from "lucide-react"
-import newYear from "../../../docs/images/new-year.png"
-import picker from "../../../docs/images/picker.png"
-import stage from "../../../docs/images/stage.png"
+import newYear from "../../../docs/images/released/new-year.png"
+import picker from "../../../docs/images/released/picker.png"
+import stage from "../../../docs/images/released/stage.png"
 import { Download } from "@/components/download"
 import { Layout } from "@/components/layout"
 import {

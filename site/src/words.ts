@@ -88,7 +88,7 @@ export const words: Record<Language, Words> = {
       heading: "หน้าตาของแอป",
       picker: {
         title: "ค้นเพลง",
-        text: "หน้าค้นเพลง มีช่องค้นหาอยู่บนสุด รายการเพลงโปรดอยู่ซ้าย คิวอยู่ขวา และเพลงที่กำลังร้องอยู่ล่างสุด",
+        text: "หน้าค้นเพลง มีช่องค้นหาอยู่บนสุด รายการเพลงอยู่ซ้าย คิวอยู่ขวา และเพลงที่กำลังร้องอยู่ล่างสุด",
       },
       stage: {
         title: "ร้อง",
@@ -191,7 +191,7 @@ export const words: Record<Language, Words> = {
       heading: "What it looks like",
       picker: {
         title: "Find a song",
-        text: "The picker in Thai: the search at the top, the favourite songs on the left, the queue on the right, and the song that is on at the bottom",
+        text: "The picker in Thai: the search at the top, the songs on the left, the queue on the right, and the song that is on at the bottom",
       },
       stage: {
         title: "Sing",
