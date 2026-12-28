@@ -1,4 +1,4 @@
-## Open it / วิธีเปิด
+## macOS
 
 For a Mac with Apple silicon and macOS 12 or later. This app is not signed yet, so macOS asks before it opens
 the first time:
@@ -16,5 +16,3 @@ On macOS 14 or older, Control-click the app and choose Open instead.
 3. เปิด System Settings ไปที่ Privacy & Security เลื่อนลงไปที่ Security แล้วกด Open Anyway
 
 macOS 14 หรือเก่ากว่า ให้กด Control ค้างไว้แล้วคลิกแอป แล้วเลือก Open
-
-## SHA-256

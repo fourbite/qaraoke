@@ -118,6 +118,9 @@ fi
 cp "$work/windows/"* "$out/"
 ./draft.sh "$out" "$work/notes.md" >/dev/null
 grep -q "Qaraoke-1.2.3-windows-x64-setup.exe" "$work/notes.md" || fail "the notes have no SHA-256"
+for way in "Open Anyway" "Run anyway"; do
+  grep -q "$way" "$work/notes.md" || fail "the notes do not say how to open an app without a signature: $way"
+done
 echo "changed" >>"$out/Qaraoke-1.2.3-windows-x64-setup.exe"
 if ./draft.sh "$out" "$work/notes.md" >/dev/null 2>&1; then
   fail "it took a changed file"

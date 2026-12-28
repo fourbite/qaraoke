@@ -11,8 +11,11 @@ sums=("$folder"/*.sha256)
 }
 (cd "$folder" && "$packaging/sha256.sh" --check ./*.sha256)
 {
+  printf '# Open it / วิธีเปิด\n\n'
   cat "$packaging/macos/unsigned.md"
-  printf '\n```\n'
+  echo
+  cat "$packaging/windows/unsigned.md"
+  printf '\n## SHA-256\n\n```\n'
   cat "${sums[@]}"
   printf '```\n'
 } >"$notes"
