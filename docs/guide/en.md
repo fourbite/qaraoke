@@ -48,6 +48,20 @@ Type a title, an artist or a song code. There is nothing to click first.
 | Cmd + Backspace | Take a song out of the queue |
 | Esc | Clear the search. Press it again to go back to the lyrics |
 
+From 0.2 on, there are four lists under the search, as in the picture:
+
+| Key | What it does |
+|---|---|
+| Cmd + D | Make the song a favourite, or take that away again. This also works while you sing it |
+| Cmd + 1 | All songs |
+| Cmd + 2 | Your favourites |
+| Cmd + 3 | What you sang lately |
+| Cmd + 4 | What you sing most |
+
+A search looks inside the list that is open. A song counts as sung when more than half of it was heard, or at its end.
+This stays on your computer. To clear what was sung, press Cmd + , and choose `ล้างประวัติ` (Clear the history). Your
+favourites stay.
+
 ## Sing
 
 Three dots above the words go out one by one to count you in. Then the words change colour in time with the music.
