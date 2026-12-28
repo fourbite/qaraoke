@@ -238,6 +238,17 @@ fn the_lists_open_with_a_thai_layout_on_windows() {
 }
 
 #[test]
+fn a_text_from_the_last_search_does_not_hide_the_list() {
+    let mut party = Party::new(two_songs());
+    party.press(&command("d"));
+    party.sing("Sun");
+    party.press("escape");
+    assert_eq!(party.searched(), "Sun");
+    assert_eq!(party.shows("2"), ["Moon"]);
+    assert_eq!(party.searched(), "");
+}
+
+#[test]
 fn a_list_that_is_empty_says_how_to_fill_it() {
     let mut party = Party::new(two_songs());
     for (key, text) in [

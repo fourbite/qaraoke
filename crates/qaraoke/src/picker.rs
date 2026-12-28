@@ -184,8 +184,12 @@ impl Picker {
         self.results = self.host.read(cx).search_in(self.shown, text);
     }
 
-    /// Shows another list of songs. The text of the search stays.
+    /// Shows another list of songs, with what somebody searches for now. A text that is left from the last
+    /// search would hide most of the list.
     pub fn open_list(&mut self, list: SongList, cx: &mut Context<Self>) {
+        if !self.search.read(cx).is_searching() {
+            self.search.update(cx, SearchBox::clear);
+        }
         self.shown = list;
         self.list = List::Songs;
         self.find(cx);

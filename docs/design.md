@@ -60,7 +60,8 @@ also on the stage. While a song plays, its name and progress stay in a bar at
 the bottom, and the queue has only the songs that wait.
 
 Under the search box are the names of four lists: `ทั้งหมด`, `เพลงโปรด`, `เพิ่งร้อง` and `ร้องบ่อย`. The open one is in
-`text` and the others in `muted`. Cmd + 1 to 4 opens them, and so does a click. A search looks inside the open one. When it
+`text` and the others in `muted`. Cmd + 1 to 4 opens them, and so does a click. A search looks inside the open one, and a text
+that is left from a song that was chosen goes when a list opens. When a search
 finds nothing there, the list offers Cmd + 1, because the song may be in another one. An empty list says how to fill
 it. Without any songs, the names are not there.
 
