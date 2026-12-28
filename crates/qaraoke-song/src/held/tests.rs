@@ -192,11 +192,13 @@ fn a_note_belongs_to_the_syllable_it_starts_near() {
 
 #[test]
 fn notes_after_a_second_come_too_late() {
-    let notes = [(1000, 2500), (2500, 4000), (4000, 4100)];
-    assert_eq!(
-        with_notes(&[(1000, "ab"), (4000, "c")], &notes),
-        [[1000, 1500, 4000]]
-    );
+    for second in [2000, 2500] {
+        let notes = [(1000, second), (second, 4000), (4000, 4100)];
+        assert_eq!(
+            with_notes(&[(1000, "ab"), (4000, "c")], &notes),
+            [[1000, 1500, 4000]]
+        );
+    }
 }
 
 #[test]
