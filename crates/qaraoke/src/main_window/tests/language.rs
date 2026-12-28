@@ -210,6 +210,7 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
             words::CLEAR_HISTORY,
             words::CLEAR_HISTORY_QUESTION,
             words::NO_HISTORY,
+            words::ONLY_DISPLAY,
         ] {
             texts.push(((*text.of(language)).to_owned(), 1., middle));
         }

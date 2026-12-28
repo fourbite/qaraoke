@@ -4,6 +4,7 @@
 #[allow(dead_code)]
 mod sounds;
 
+mod displays;
 mod first_run;
 mod language;
 #[cfg(target_os = "macos")]
@@ -158,6 +159,7 @@ fn system(room: &Arc<Mutex<Room>>) -> System {
             display.lock().unwrap().display_holds += 1;
             Box::new(DisplayHold(display.clone()))
         }),
+        about_display: displays::about,
         log: Rc::new(move |event| log.lock().unwrap().logged.push(event)),
     }
 }
