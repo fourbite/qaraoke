@@ -59,7 +59,10 @@ fn the_selected_song_becomes_a_favourite_and_none_again() {
     party.press("down");
     let second = party.selected().unwrap();
     party.press(&command("d"));
-    assert_eq!(party.listed(SongList::Favourites), [second.clone()]);
+    assert_eq!(
+        party.listed(SongList::Favourites),
+        std::slice::from_ref(&second)
+    );
     // It is still the selected one.
     assert_eq!(party.selected(), Some(second));
     party.press(&command("d"));

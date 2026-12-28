@@ -92,10 +92,10 @@ actions!(
         MoveUp,
         MoveDown,
         ToggleSkipped,
-        ShowAll,
-        ShowFavourites,
-        ShowLately,
-        ShowMost,
+        ListAll,
+        ListFavourites,
+        ListLately,
+        ListMost,
         ToggleFullScreen,
         AddFolder,
         LeavePicker,
@@ -190,10 +190,10 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new(command!("up"), MoveUp, on),
         KeyBinding::new(command!("down"), MoveDown, on),
         KeyBinding::new(command!("e"), ToggleSkipped, on),
-        KeyBinding::new(command!("1"), ShowAll, on),
-        KeyBinding::new(command!("2"), ShowFavourites, on),
-        KeyBinding::new(command!("3"), ShowLately, on),
-        KeyBinding::new(command!("4"), ShowMost, on),
+        KeyBinding::new(command!("1"), ListAll, on),
+        KeyBinding::new(command!("2"), ListFavourites, on),
+        KeyBinding::new(command!("3"), ListLately, on),
+        KeyBinding::new(command!("4"), ListMost, on),
         KeyBinding::new(command!("o"), AddFolder, on),
         KeyBinding::new(command!("a"), SelectAll, on),
         KeyBinding::new(command!("c"), Copy, on),
@@ -207,10 +207,10 @@ fn bind_keys(cx: &mut App) {
         ["ctrl-=", "ctrl-๒", "ctrl-๓", "ctrl-๔"],
     ] {
         cx.bind_keys([
-            KeyBinding::new(all, ShowAll, on),
-            KeyBinding::new(favourites, ShowFavourites, on),
-            KeyBinding::new(lately, ShowLately, on),
-            KeyBinding::new(most, ShowMost, on),
+            KeyBinding::new(all, ListAll, on),
+            KeyBinding::new(favourites, ListFavourites, on),
+            KeyBinding::new(lately, ListLately, on),
+            KeyBinding::new(most, ListMost, on),
         ]);
     }
 }
@@ -701,10 +701,10 @@ impl MainWindow {
         let screen = on::<MoveDown>(screen, cx, acts(|picker, cx| picker.move_in_queue(1, cx)));
         let screen = on::<ToggleSkipped>(screen, cx, acts(Picker::toggle_skipped));
         let shows = |list| acts(move |picker, cx| picker.open_list(list, cx));
-        let screen = on::<ShowAll>(screen, cx, shows(SongList::All));
-        let screen = on::<ShowFavourites>(screen, cx, shows(SongList::Favourites));
-        let screen = on::<ShowLately>(screen, cx, shows(SongList::Lately));
-        let screen = on::<ShowMost>(screen, cx, shows(SongList::Most));
+        let screen = on::<ListAll>(screen, cx, shows(SongList::All));
+        let screen = on::<ListFavourites>(screen, cx, shows(SongList::Favourites));
+        let screen = on::<ListLately>(screen, cx, shows(SongList::Lately));
+        let screen = on::<ListMost>(screen, cx, shows(SongList::Most));
         let screen = on_press(screen, cx, is_favourite_key, acts(Picker::toggle_favourite));
         on::<AddFolder>(screen, cx, acts(Picker::ask_for_folder))
     }
