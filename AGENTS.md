@@ -12,6 +12,7 @@ change makes a document wrong, fix the document in the same pull request.
 - The lyric clock comes from the audio that was played, never from a wall clock or a frame count.
 - Domain crates (`qaraoke-song`, `qaraoke-engine`, `qaraoke-library`) never depend on GPUI.
 - All interface text lives in one place, `words.rs`, in Thai and English. A new text comes with both.
+  The web page has its own, `site/src/words.ts`.
 - Never commit a song, lyric or SoundFont without a license entry in `THIRD_PARTY.md`. Test files
   are made for the test, never taken from a real collection.
 - Never copy code from a GPL project. Reading one to learn a file format is fine; say so in the
@@ -27,6 +28,7 @@ change makes a document wrong, fix the document in the same pull request.
 - The Quality job passes on code you change in the domain crates. `.quality/README.md` has its rules, and says
   what to do when a line cannot be tested. A pull request merges after mutation passed on its last commit, which
   the label `ready-to-merge` starts.
+- For the web page, `site/README.md` has the commands instead.
 - A fix comes with a test that fails without it. Time in tests comes from a fake clock.
 - A change that people notice when they sing also goes into both languages of `docs/guide`, with the version it
   comes in, such as "from 0.2 on". So the guide is right for the version people have now, too.

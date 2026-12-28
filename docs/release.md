@@ -98,7 +98,7 @@ gh release upload v0.2.0 target/packaging/release/*
 Write the notes of the draft again: what is new, links to the [known problems](known-problems.md) and to
 [Get help](../SUPPORT.md), and the SHA-256 of the files that are in the draft now. Take out the part about macOS,
 which is for an app without a signature, and keep the one about Windows. Without the certificate, the app from the
-draft works too, and both parts stay.
+draft works too, and both parts stay. The web page offers only the signed app, so it then stays as it was.
 
 Then publish it, with a post in the Announcements of Discussions:
 
@@ -106,11 +106,15 @@ Then publish it, with a post in the Announcements of Discussions:
 gh release edit v0.2.0 --draft=false --discussion-category Announcements
 ```
 
+A fix for a version that is not the newest one gets `--latest=false` too, because the web page offers the latest.
+
 Afterwards:
 
-1. Look at the news channel on [Discord](https://discord.gg/EfhAApyK5p), where the version is announced by itself. When
+1. Open [qaraoke.fourbite.dev](https://qaraoke.fourbite.dev). The release builds it again with `site.yml` of its tag. A
+   tag without that file, such as `v0.1.0`, starts nothing, so start it by hand: `gh workflow run site.yml`
+2. Look at the news channel on [Discord](https://discord.gg/EfhAApyK5p), where the version is announced by itself. When
    it is not there, the webhook in the settings of the repository says why.
-2. Change what still speaks of the version before, or says that there is nothing to download: the README and the
+3. Change what still speaks of the version before, or says that there is nothing to download: the README and the
    pinned discussion.
 
 ## Try the packages without a release
