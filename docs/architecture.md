@@ -138,6 +138,20 @@ What the stage shows depends only on the lyrics, the position and the window siz
 nothing special. `cargo run --release -p qaraoke --example stage` shows it with a made-up song and
 prints the frame times.
 
+## Splitting Thai
+
+Thai has no space between words, and spelling alone does not say where a syllable ends: ดีกว่า could be ดีก|ว่า.
+`split/syllables.rs` tries every way to cut a stretch of Thai into the shapes a syllable is written in. Each has a
+cost, and the cheapest one wins, in a time that grows with the length of the text.
+
+- The words come from the dictionary of `icu_segmenter` and are only a hint: a syllable that reaches over the edge
+  of a word costs more. The dictionary takes the longest word it knows and goes wrong after it, as in มีด|า|ว for
+  มีดาว, and it has no names or slang.
+- `EXCEPTIONS` has what spelling cannot say, such as เพ|ลา. A word that is split wrongly goes there, and into
+  `words.txt`, which the tests read.
+- `unseen.txt` has words that the rules were not made with. It shows how good they are with others, so never change
+  a rule for one of them.
+
 ## New year countdown
 
 What the countdown shows depends only on the time and its time zone. It looks at the clock at every full
