@@ -31,7 +31,7 @@ pub(crate) enum Job {
     Save(Change),
     Found(Finding),
     /// Answers when every change by the user before it is saved.
-    Flush(Sender<()>),
+    Flush(#[expect(dead_code, reason = "dropping it is the answer")] Sender<()>),
     Close,
 }
 

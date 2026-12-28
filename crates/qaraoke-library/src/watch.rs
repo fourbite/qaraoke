@@ -20,10 +20,6 @@ use crate::scan::list;
 /// A file that did not change for this long is not being copied any more.
 const SETTLED: Duration = Duration::from_secs(2);
 
-/// A folder is left alone for this many times as long as the last look at it took, so that a slow drive
-/// is not busy with us all the time.
-const REST: u32 = 4;
-
 /// Hears what a look found, on another thread.
 type Tell = Arc<dyn Fn(Looked) + Send + Sync>;
 
@@ -185,7 +181,7 @@ impl Watch {
         let start = Instant::now();
         let (files, unlisted) = files_in(&self.folder, &look.folders);
         let took = start.elapsed();
-        self.rests_until = Some(look.now + took * REST);
+        self.rests_until = Some(look.now + rest(took));
         if let Some(picture) = &mut self.picture {
             return picture.change(files, unlisted, look.now, took);
         }
@@ -194,10 +190,9 @@ impl Watch {
         if unlisted.contains(&self.folder) {
             return false;
         }
-        let since = look.now + took;
         let seen = |stamp| Seen {
             stamp,
-            since,
+            since: look.now,
             is_unsettled: false,
         };
         let files = files.into_iter().map(|(path, stamp)| (path, seen(stamp)));
@@ -245,6 +240,12 @@ impl Picture {
         self.unlisted = unlisted;
         needs_scan
     }
+}
+
+/// How long a folder is left alone after a look that took this long, so that a slow drive is not busy
+/// with us all the time.
+fn rest(took: Duration) -> Duration {
+    4 * took
 }
 
 /// Every file in a folder and the folders in it, without the other folders of the library, and the
@@ -301,6 +302,7 @@ mod tests {
         assert!(watch.look(&look(now, false)).needs_scan);
         let rest = watch.rests_until.unwrap() - now;
         assert!(rest > Duration::ZERO && rest < Duration::from_secs(60));
+        assert_eq!(super::rest(SETTLED), Duration::from_secs(8));
 
         let minute = Duration::from_secs(60);
         watch.rests_until = Some(now + minute);
@@ -376,5 +378,15 @@ mod tests {
         assert!(!watches.is_looking());
         watches.look(&folders, now, false);
         assert!(looks.try_recv().unwrap().ends_rest);
+
+        // It was removed from the library before the look ended.
+        watches.forget(&folders[0]);
+        assert!(!watches.is_looking());
+        let looked = Looked {
+            folder: folders[0].clone(),
+            needs_scan: true,
+            unsettled: HashSet::new(),
+        };
+        assert_eq!(watches.take(looked), None);
     }
 }

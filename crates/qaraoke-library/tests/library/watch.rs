@@ -104,12 +104,13 @@ fn a_file_that_is_still_being_copied_is_not_read() {
         assert_eq!(party.library.skipped(), []);
         assert_eq!(party.library.unavailable(), Vec::<String>::new());
     }
-    fs::write(&known, "Another").unwrap();
+    // Not as long as the text before, because the clock of a drive can be slower than this test.
+    fs::write(&known, "Another one").unwrap();
     folder.write_song("2", "Two");
     party.look();
     assert!(party.reader.take_reads().is_empty());
     party.look();
-    assert_eq!(party.titles(), ["Another", "Two"]);
+    assert_eq!(party.titles(), ["Another one", "Two"]);
     assert_eq!(party.reader.take_reads(), ["1", "2"]);
 }
 
