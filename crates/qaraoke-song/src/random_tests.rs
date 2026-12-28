@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use fastrand::Rng;
 
 use crate::{
-    Encoding, Music, Song, kar, ncn,
+    Channel, Encoding, Music, Song, follow_melody, kar, ncn,
     test_files::{LYRIC, QUARTER, TEXT, TRACK_NAME, cur, song, windows_874},
 };
 
@@ -90,4 +90,19 @@ fn check(song: &Song) {
         assert!((1..=120).contains(&line.characters().len()));
     }
     assert!(song.lyrics.is_sorted_by_key(|line| line.first_start()));
+
+    for melody in [None, Channel::from_number(1)] {
+        let mut lyrics = song.lyrics.clone();
+        follow_melody(&mut lyrics, &song.music, melody);
+        for line in &lyrics {
+            let characters = line.characters();
+            assert!(characters.is_sorted_by_key(|c| c.reached));
+            for c in characters {
+                assert!(c.reached >= c.start && c.reached <= c.start + Duration::from_secs(1));
+            }
+            for pair in characters.windows(2) {
+                assert!(pair[0].reached <= pair[1].start || pair[0].start == pair[1].start);
+            }
+        }
+    }
 }

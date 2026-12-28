@@ -31,6 +31,8 @@ A MIDI file with lyrics in its text events.
 - Lyrics are usually text events on a track called `Words`. Without one, use the text events or the
   lyric events, whichever has more timed text in one track. Lyric events win a tie. Timed means after
   the first tick, where the comments are.
+- A syllable has one time for all its characters, and the file does not say how long it is held.
+  [Architecture](architecture.md#lyrics-on-screen) has how the colour moves through it.
 - The words come from one track only. When several could have them, the one with the most timed text
   counts, because a song for two singers can hold the same words twice.
 - Some files use lyric events with a carriage return or line feed as the line break. It can also be in

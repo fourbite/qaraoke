@@ -67,7 +67,8 @@ pub enum HostEvent {
         trouble: Trouble,
         title: Option<String>,
     },
-    /// The song that is on has its words in another encoding now.
+    /// The song that is on has its words in another encoding now, or their colour follows another
+    /// channel.
     WordsChanged,
     /// A song cannot be read in the encoding that was chosen, so it keeps the one it had.
     WordsNotRead,
@@ -339,6 +340,9 @@ impl Host {
                 player.prepare(settings.clone());
             }
         });
+        if is_on && settings.guide_channel != before.guide_channel {
+            cx.emit(HostEvent::WordsChanged);
+        }
         cx.notify();
         Some(settings)
     }

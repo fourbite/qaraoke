@@ -9,7 +9,7 @@ use std::{
 use gpui::{AppContext, Context, EventEmitter, Task};
 use qaraoke_engine::{Command, Key, OutputDevice, OutputError, SoundFont, Speed, State, Volume};
 use qaraoke_library::SongSettings;
-use qaraoke_song::{Channel, LyricLine, Music, Problem, Song};
+use qaraoke_song::{Channel, LyricLine, Music, Problem, Song, follow_melody};
 
 use crate::{
     beat::{self, BeatPlace},
@@ -89,8 +89,17 @@ impl SongOn {
             music: Arc::new(song.music),
             waits_at: Some(Duration::ZERO),
         };
-        song_on.tuning = Tuning::new(&song_on, settings);
+        song_on.set_tuning(settings);
         song_on
+    }
+
+    /// Gives the tuning from before. The colour of the lyrics follows the guide melody, also while that
+    /// is off.
+    fn set_tuning(&mut self, settings: &SongSettings) -> Tuning {
+        let melody = self.guide_channel(settings);
+        follow_melody(&mut self.lyrics, &self.music, melody);
+        let new = Tuning::new(self, settings);
+        std::mem::replace(&mut self.tuning, new)
     }
 
     /// Everything a speaker has to know to go on with it.
@@ -557,15 +566,15 @@ impl Player {
         let Some(song) = &mut self.song else {
             return;
         };
-        let new = Tuning::new(song, settings);
-        let before = std::mem::replace(&mut song.tuning, new);
-        for change in new.changes(before) {
+        let before = song.set_tuning(settings);
+        for change in song.tuning.changes(before) {
             self.send(change, cx);
         }
         cx.notify();
     }
 
-    /// Gives the song that is on its words in another encoding. The sound goes on.
+    /// Gives the song that is on its words in another encoding. The sound goes on. [`Player::tune`] has to
+    /// come after this, because the guess of the guide melody can be another one.
     pub fn set_words(&mut self, song: Song, melody: Melody, cx: &mut Context<Self>) {
         if let Some(on) = &mut self.song {
             (on.title, on.artist, on.lyrics) = (song.title, song.artist, song.lyrics);

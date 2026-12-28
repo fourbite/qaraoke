@@ -120,6 +120,20 @@ mark can reach over the next letter, as in รัก, and an edge there would cu
 
 ![Words with marks above and below, half sung](images/thai-marks.png)
 
+A character has two times. `start` is the one in the file. It decides which line shows and which channel
+is the guide melody. `reached` is when the colour comes to it. The two are the same in an NCN song, which
+has a time for each character. A `.kar` has one for a whole syllable, and there `follow_melody` moves
+the colour through a syllable that is held:
+
+- A syllable lasts until the next one starts, or until its last note in the guide melody ends. One under 0.3
+  seconds changes at once.
+- Its characters share that time evenly, or a second when it is longer, because nobody knows how much of a
+  pause is sung. The last syllable of a line has half the time until the next line, which takes over then.
+- With several notes in the guide melody, the characters are shared out over them, and each note starts with
+  a whole character. The melody is the channel that the user chose, or the guess, also while it is off.
+
+![A held word at four moments](images/held-syllable.png)
+
 What the stage shows depends only on the lyrics, the position and the window size, so seeking needs
 nothing special. `cargo run --release -p qaraoke --example stage` shows it with a made-up song and
 prints the frame times.
