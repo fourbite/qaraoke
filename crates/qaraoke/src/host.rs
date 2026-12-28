@@ -12,7 +12,7 @@ use std::{
 use gpui::{AppContext, Context, Entity, EventEmitter, Subscription, Task};
 use jiff::Timestamp;
 use qaraoke_library::{
-    Library, News, OpenError, Queue, QueueEntry, ScanProgress, Song, SongList, SongSettings,
+    Folder, Library, News, OpenError, Queue, QueueEntry, ScanProgress, Song, SongList, SongSettings,
 };
 use qaraoke_song::{Problem, SongError};
 
@@ -233,6 +233,20 @@ impl Host {
         self.library().map_or(&[], Library::folders)
     }
 
+    /// Every folder with the number of its songs. Not for every frame, as in [`Library::folder_states`].
+    pub fn folder_states(&self) -> Vec<Folder> {
+        self.library()
+            .map(Library::folder_states)
+            .unwrap_or_default()
+    }
+
+    /// Looks for new, changed and removed files in every folder, and tells what it found.
+    pub fn scan(&self) {
+        if let Some(library) = self.library() {
+            library.scan();
+        }
+    }
+
     pub fn add_folder(&self, folder: &Path) {
         if let Some(library) = self.library() {
             library.add_folder(folder);
@@ -364,8 +378,28 @@ impl Host {
 
     /// The song itself is not touched when it is on already.
     pub fn remove(&mut self, id: u64, cx: &mut Context<Self>) {
-        let was_opening = self.opening.take_if(|opening| opening.entry == Some(id));
-        self.edit_queue(|queue| queue.remove(id), cx);
+        self.remove_all(&[id], cx);
+    }
+
+    /// Takes a folder out of the library, and its songs out of the queue. Only the one that is on stays, and
+    /// is sung to its end. The files are not touched.
+    pub fn remove_folder(&mut self, folder: &Path, cx: &mut Context<Self>) {
+        let Some(library) = self.library() else {
+            return;
+        };
+        let waiting = self.waiting().iter();
+        let leaving = waiting.filter(|entry| library.leaves_with(folder, &entry.path));
+        let leaving: Vec<_> = leaving.map(|entry| entry.id).collect();
+        library.remove_folder(folder);
+        if !leaving.is_empty() {
+            self.remove_all(&leaving, cx);
+        }
+    }
+
+    fn remove_all(&mut self, ids: &[u64], cx: &mut Context<Self>) {
+        let is_leaving = |opening: &mut Opening| opening.entry.is_some_and(|id| ids.contains(&id));
+        let was_opening = self.opening.take_if(is_leaving);
+        self.edit_queue(|queue| ids.iter().for_each(|id| queue.remove(*id)), cx);
         if let Some(opening) = was_opening {
             self.player.update(cx, |player, _| player.cancel());
             if opening.goes_on {

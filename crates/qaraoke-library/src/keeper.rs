@@ -1,7 +1,7 @@
 //! The storage thread. It saves every change, starts the scans, and tells the interface what is new.
 
 use std::{
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -12,6 +12,7 @@ use std::{
 };
 
 use crate::{
+    folder,
     scan::{Finding, Known, Target, Task},
     song::{News, ScanProgress},
     store::{Change, Content, Scanned, Store},
@@ -48,7 +49,11 @@ pub(crate) enum WatchJob {
 
 /// What changed for the interface.
 pub(crate) enum Update {
-    Folders(Vec<PathBuf>),
+    /// Every folder of the library, and the ones that cannot be listed now.
+    Folders {
+        all: Vec<PathBuf>,
+        away: HashSet<PathBuf>,
+    },
     Scanned(Scanned),
     Available(PathBuf, bool),
     Gone(Vec<PathBuf>),
@@ -60,6 +65,7 @@ pub(crate) enum Update {
 pub(crate) struct Keeper {
     store: Store,
     folders: Vec<PathBuf>,
+    folders_away: HashSet<PathBuf>,
     tasks: Sender<Task>,
     updates: Sender<Update>,
     notify: Box<dyn Fn() + Send>,
@@ -92,6 +98,7 @@ impl Keeper {
         Self {
             store,
             folders,
+            folders_away: HashSet::new(),
             tasks,
             updates,
             notify: Box::new(notify),
@@ -132,11 +139,25 @@ impl Keeper {
         match job {
             WatchJob::Look { now, ends_rest } => self.watches.look(&self.folders, now, ends_rest),
             WatchJob::Looked(looked) => {
-                if let Some(folder) = self.watches.take(looked) {
-                    self.request(Target::Changes(folder));
+                if let Some(looked) = self.watches.take(looked) {
+                    self.take_looked(looked);
                 }
             }
             WatchJob::Wait(done) => self.waiting.push(done),
+        }
+    }
+
+    fn take_looked(&mut self, looked: Looked) {
+        if let Some(is_available) = looked.is_available {
+            if is_available {
+                self.folders_away.remove(&looked.folder);
+            } else {
+                self.folders_away.insert(looked.folder.clone());
+            }
+            self.tell_folders();
+        }
+        if looked.needs_scan {
+            self.request(Target::Changes(looked.folder));
         }
     }
 
@@ -151,7 +172,7 @@ impl Keeper {
         if !self.folders.contains(&folder) {
             self.save(&[Change::Folder(folder.clone(), true)]);
             self.folders.push(folder.clone());
-            self.tell(Update::Folders(self.folders.clone()));
+            self.tell_folders();
         }
         self.request(Target::Folder(folder));
     }
@@ -159,6 +180,7 @@ impl Keeper {
     /// The songs go too, unless they are also inside another folder.
     fn remove_folder(&mut self, folder: &Path) {
         self.folders.retain(|other| other != folder);
+        self.folders_away.remove(folder);
         self.watches.forget(folder);
         let is_in_it = |target: &Target| target.folder() == Some(folder);
         self.scans.waiting.retain(|waiting| !is_in_it(waiting));
@@ -172,16 +194,11 @@ impl Keeper {
             Change::Gone(gone.clone()),
         ]);
         self.tell(Update::Gone(gone));
-        self.tell(Update::Folders(self.folders.clone()));
+        self.tell_folders();
     }
 
-    /// The folder of the library that a song belongs to: the nearest one around it.
     fn owner(&self, path: &Path) -> Option<&PathBuf> {
-        let around = self
-            .folders
-            .iter()
-            .filter(|folder| path.starts_with(folder));
-        around.max_by_key(|folder| folder.components().count())
+        folder::owner(&self.folders, path)
     }
 
     fn request(&mut self, target: Target) {
@@ -337,6 +354,11 @@ impl Keeper {
         })
     }
 
+    fn tell_folders(&self) {
+        let (all, away) = (self.folders.clone(), self.folders_away.clone());
+        self.tell(Update::Folders { all, away });
+    }
+
     fn tell(&self, update: Update) {
         // It fails only when the library is being closed.
         let _ = self.updates.send(update);
@@ -375,6 +397,38 @@ mod tests {
         updates.try_iter().filter(is_not_saved).count()
     }
 
+    fn data_folder(name: &str) -> PathBuf {
+        let name = format!("qaraoke-keeper-{name}-{}", std::process::id());
+        std::env::temp_dir().join(name)
+    }
+
+    /// One without folders, with what it asks the scan thread and what it tells the interface.
+    fn keeper_in(folder: &Path) -> (Keeper, Receiver<Task>, Receiver<Update>) {
+        let (store, ..) = Store::open(folder).unwrap();
+        let (tasks, task_list) = mpsc::channel();
+        let (updates, update_list) = mpsc::channel();
+        let watches = Watches::new(|_| {});
+        let keeper = Keeper::new(store, Vec::new(), tasks, updates, watches, || {});
+        (keeper, task_list, update_list)
+    }
+
+    #[test]
+    fn a_look_that_ends_after_its_folder_was_taken_out_changes_nothing() {
+        let folder = data_folder("late-look");
+        let (mut keeper, tasks, updates) = keeper_in(&folder);
+        let looked = Looked {
+            folder: "/songs".into(),
+            needs_scan: true,
+            is_available: Some(false),
+            unsettled: HashSet::new(),
+        };
+        keeper.handle(Job::Watch(WatchJob::Looked(looked)));
+        assert_eq!(updates.try_iter().count(), 0);
+        assert_eq!(tasks.try_iter().count(), 0);
+        drop(keeper);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
     #[test]
     fn what_the_user_did_goes_before_what_a_scan_found() {
         let (sender, jobs) = mpsc::channel();
@@ -402,19 +456,8 @@ mod tests {
 
     #[test]
     fn trouble_with_saving_is_told_once_until_it_works_again() {
-        let name = format!("qaraoke-keeper-{}", std::process::id());
-        let folder = std::env::temp_dir().join(name);
-        let (store, ..) = Store::open(&folder).unwrap();
-        let (tasks, _tasks) = mpsc::channel();
-        let (sender, updates) = mpsc::channel();
-        let mut keeper = Keeper::new(
-            store,
-            Vec::new(),
-            tasks,
-            sender,
-            Watches::new(|_| {}),
-            || {},
-        );
+        let folder = data_folder("saving");
+        let (mut keeper, _tasks, updates) = keeper_in(&folder);
         let set = || Job::Save(Change::Setting("volume".to_owned(), "80".to_owned()));
 
         for _ in 0..2 {

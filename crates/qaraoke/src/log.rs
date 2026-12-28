@@ -25,11 +25,12 @@ use jiff::Timestamp;
 use qaraoke_library::{News, OpenError};
 use qaraoke_song::{Catcher, take_catcher};
 
-use crate::{player::Trouble, system};
+use crate::{
+    player::Trouble,
+    system::{self, VERSION},
+};
 use files::{Before, Files, Mark, time};
 use place::{Place, problem_code};
-
-const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// How often the log thread looks for a panic in the audio callback, which cannot wake it.
 const LOOK: Duration = Duration::from_secs(1);

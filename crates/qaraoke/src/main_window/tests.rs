@@ -6,6 +6,7 @@ mod sounds;
 
 mod displays;
 mod first_run;
+mod folders;
 mod language;
 #[cfg(target_os = "macos")]
 mod menu;
@@ -73,21 +74,30 @@ impl Folder {
         self.0.join("bundled.sf2")
     }
 
+    /// The folder with the licenses inside the app.
+    fn licenses(&self) -> PathBuf {
+        self.0.join("Licenses")
+    }
+
     /// A song of this many milliseconds, with its words after half a second.
     fn add_song(&self, title: &str, artist: &str, length: u32) {
-        let text = |text: String| [&[0xFF, 1, text.len() as u8], text.as_bytes()].concat();
-        let (title_event, artist_event) = (text(format!("@T{title}")), text(format!("@T{artist}")));
-        let words = text(format!("la {title}"));
-        let song = midi(&[
-            (0, &title_event),
-            (0, &artist_event),
-            (0, &[0x90, 60, 100]),
-            (500, &words),
-            (length, &[0x80, 60, 0]),
-            (length, &[0xFF, 0x2F, 0]),
-        ]);
-        fs::write(self.songs().join(title).with_extension("kar"), song).unwrap();
+        write_song(&self.songs(), title, artist, length);
     }
+}
+
+fn write_song(folder: &Path, title: &str, artist: &str, length: u32) {
+    let text = |text: String| [&[0xFF, 1, text.len() as u8], text.as_bytes()].concat();
+    let (title_event, artist_event) = (text(format!("@T{title}")), text(format!("@T{artist}")));
+    let words = text(format!("la {title}"));
+    let song = midi(&[
+        (0, &title_event),
+        (0, &artist_event),
+        (0, &[0x90, 60, 100]),
+        (500, &words),
+        (length, &[0x80, 60, 0]),
+        (length, &[0xFF, 0x2F, 0]),
+    ]);
+    fs::write(folder.join(title).with_extension("kar"), song).unwrap();
 }
 
 impl Drop for Folder {
@@ -279,6 +289,7 @@ impl Party {
             data_folder: folder.0.join("data"),
             sound_font,
             bundled_sound_font: Some(folder.bundled_sound_font()).filter(|file| file.exists()),
+            licenses: Some(folder.licenses()),
             speakers: Arc::new(TestSpeakers(room.clone())),
             system: system(&room),
         };

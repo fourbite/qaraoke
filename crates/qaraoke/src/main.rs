@@ -39,7 +39,10 @@ fn start(args: impl Iterator<Item = OsString>) -> Result<Start, &'static str> {
         sound_font: sound_font(args).ok_or(USAGE)?,
         bundled_sound_font: env::current_exe()
             .ok()
-            .and_then(|program| bundled_sound_font(&program)),
+            .and_then(|program| in_app(&program, SOUND_FONT)),
+        licenses: env::current_exe()
+            .ok()
+            .and_then(|program| in_app(&program, LICENSES)),
         data_folder: data_folder().ok_or("there is no home folder to keep the library in")?,
         speakers: Arc::new(SystemSpeakers),
         system: System::default(),
@@ -117,18 +120,21 @@ fn sound_font(args: impl Iterator<Item = OsString>) -> Option<Option<PathBuf>> {
     }
 }
 
-/// The place of the SoundFont in the app that this program is part of. It gives `None` for a program
-/// that runs by itself. In a bundle of macOS, whether the file is there and whole shows when it is opened.
-fn bundled_sound_font(program: &Path) -> Option<PathBuf> {
-    const FILE: &str = "GeneralUser-GS.sf2";
+/// What the packages have beside the program: a file, and a folder.
+const SOUND_FONT: &str = "GeneralUser-GS.sf2";
+const LICENSES: &str = "Licenses";
+
+/// The place of a file or folder in the app that this program is part of. It gives `None` for a program
+/// that runs by itself. In a bundle of macOS, whether it is there and whole shows when it is opened.
+fn in_app(program: &Path, name: &str) -> Option<PathBuf> {
     let folder = program.parent()?;
     let contents = folder.parent();
     let bundle = contents.and_then(Path::parent).and_then(Path::extension);
     if bundle.is_some_and(|ending| ending == "app") {
-        return Some(contents?.join("Resources").join(FILE));
+        return Some(contents?.join("Resources").join(name));
     }
     // On Windows an app is a folder.
-    Some(folder.join(FILE)).filter(|file| file.is_file())
+    Some(folder.join(name)).filter(|path| path.exists())
 }
 
 /// The place that the system has for the data of an app.
@@ -178,30 +184,33 @@ mod tests {
     }
 
     #[test]
-    fn finds_the_sound_font_of_its_app() {
-        let in_app = bundled_sound_font(Path::new("/A/Qaraoke.app/Contents/MacOS/qaraoke"));
-        let file = "/A/Qaraoke.app/Contents/Resources/GeneralUser-GS.sf2";
-        assert_eq!(in_app, Some(file.into()));
+    fn finds_the_files_of_its_app() {
+        let program = Path::new("/A/Qaraoke.app/Contents/MacOS/qaraoke");
+        let resources = Path::new("/A/Qaraoke.app/Contents/Resources");
+        for name in [SOUND_FONT, LICENSES] {
+            assert_eq!(in_app(program, name), Some(resources.join(name)));
+        }
         for alone in [
             "/code/target/release/qaraoke",
             "/A/MacOS/qaraoke",
             "qaraoke",
         ] {
-            assert_eq!(bundled_sound_font(Path::new(alone)), None, "{alone}");
+            assert_eq!(in_app(Path::new(alone), SOUND_FONT), None, "{alone}");
         }
     }
 
     #[test]
-    fn finds_the_sound_font_beside_it_where_an_app_is_a_folder() {
+    fn finds_the_files_beside_it_where_an_app_is_a_folder() {
         let folder = env::temp_dir().join(format!("qaraoke-beside-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let program = folder.join("qaraoke.exe");
-        assert_eq!(bundled_sound_font(&program), None);
-        let file = folder.join("GeneralUser-GS.sf2");
+        assert_eq!(in_app(&program, SOUND_FONT), None);
+        let (file, licenses) = (folder.join(SOUND_FONT), folder.join(LICENSES));
         fs::write(&file, "sounds").unwrap();
-        let found = bundled_sound_font(&program);
+        fs::create_dir(&licenses).unwrap();
+        let found = [SOUND_FONT, LICENSES].map(|name| in_app(&program, name));
         fs::remove_dir_all(&folder).unwrap();
-        assert_eq!(found, Some(file));
+        assert_eq!(found, [Some(file), Some(licenses)]);
     }
 
     #[test]

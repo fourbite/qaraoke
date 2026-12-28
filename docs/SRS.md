@@ -45,7 +45,7 @@ people who want to mix: other players already serve musicians well.
 | Id | Requirement |
 |---|---|
 | L-1 | Read `.kar` and NCN songs as described in `formats.md` |
-| L-2 | The user adds one or more folders. Scanning runs in the background and shows progress; songs found so far can be sung at once |
+| L-2 | The user adds one or more folders. Scanning runs in the background and shows progress; songs found so far can be sung at once. A folder can be taken out again, and what was set for its songs is there when it comes back |
 | L-3 | A file that cannot be read is skipped and listed with a reason a person can understand. It never stops the scan |
 | L-4 | Search by title, artist and song code, in Thai and English, ignoring case. Results follow each key press |
 | L-5 | New, changed and removed files are picked up without being asked: a song that is put into a folder can be found within 10 seconds, and one that is taken away is gone. One that is written again in its place is seen within about a minute. A file that is still being copied is read when it has stopped changing for 2 seconds. Only what changed is read |
@@ -92,6 +92,7 @@ people who want to mix: other players already serve musicians well.
 | A-7 | Messages appear inside the app and never cover the lyrics |
 | A-8 | The interface is in Thai and English. It follows the system until the user picks one, and a change shows at once. Titles, artists and lyrics are never translated |
 | A-9 | The lyrics can be on another display than the picker. The choice is remembered for each display. When it is disconnected, the lyrics come back into the first window and the song goes on |
+| A-10 | The settings show the version of the app and the system, copy both with one key, and open the licenses of what is in the app |
 
 ### First run
 

@@ -37,6 +37,11 @@ choose the folder with your songs. Folders inside it are read too, and a song ca
 - After you put a new file in the folder, close the app and open it again.
 - Qaraoke never changes, moves or deletes a song file.
 
+From 0.2 on, the folders are at the top of the settings. Press Cmd + , to see them, each with the number of its songs.
+Enter on a folder asks whether to remove it, and Enter again does. Its songs leave the search and the queue, but your files
+stay, and so do the key and speed of each song for when you add the folder again. `Look again` looks for songs that are new,
+changed or gone.
+
 ## Find a song and queue the next
 
 Type a title, an artist or a song code. There is nothing to click first.
@@ -115,3 +120,6 @@ display of its own, not the same picture as the laptop. Then press Cmd + Shift +
 
 The [known problems](../known-problems.md#known-problems-in-01) have a way around what comes up often, such as
 garbled lyrics, or a melody that plays on with the guide melody off. Not there? See [where to ask](../../SUPPORT.md).
+
+From 0.2 on, `About Qaraoke` near the end of the settings has the version and the system. Enter copies both, to paste into
+a report.

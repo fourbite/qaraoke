@@ -2,8 +2,11 @@
 
 use std::{
     fs,
+    path::PathBuf,
     time::{Duration, Instant},
 };
+
+use qaraoke_library::Folder;
 
 use crate::common::{TestFolder, TestLibrary, TestReader};
 
@@ -183,6 +186,66 @@ fn a_folder_that_goes_away_and_comes_back_keeps_its_songs() {
     party.library.library.update();
     assert_eq!(party.library.unavailable(), Vec::<String>::new());
     assert!(party.reader.take_reads().is_empty());
+}
+
+#[test]
+fn a_folder_says_how_many_songs_it_has_and_whether_it_is_there() {
+    let folder = TestFolder::new();
+    folder.write_song("1", "One");
+    folder.write_song("inner/2", "Two");
+    folder.write_song("inner/3", "Three");
+    // One that is no song does not count.
+    folder.write_song("4", "");
+    let mut party = Party::new(&folder);
+    let state = |path: PathBuf, songs, is_available| Folder {
+        path,
+        songs,
+        is_available,
+    };
+    let (songs, inner) = (folder.songs(), folder.songs().join("inner"));
+    let library = &party.library.library;
+    assert_eq!(library.folder_states(), [state(songs.clone(), 3, true)]);
+
+    // Each song counts once, in the folder that looks after it.
+    party.library.library.add_folder(&inner);
+    party.library.wait_for_scan();
+    party.look();
+    let away = folder.path().join("away");
+    fs::rename(&inner, &away).unwrap();
+    party.look();
+    party.library.library.update();
+    let states = party.library.library.folder_states();
+    let expected = [
+        state(songs.clone(), 1, true),
+        state(inner.clone(), 2, false),
+    ];
+    assert_eq!(states, expected);
+
+    fs::rename(&away, &inner).unwrap();
+    party.look();
+    party.library.library.update();
+    let states = party.library.library.folder_states();
+    assert_eq!(states, [state(songs, 1, true), state(inner, 2, true)]);
+}
+
+#[test]
+fn a_folder_that_was_taken_out_while_it_was_away_starts_anew() {
+    let folder = TestFolder::new();
+    folder.write_song("1", "One");
+    let mut party = Party::new(&folder);
+    let away = folder.path().join("away");
+    fs::rename(folder.songs(), &away).unwrap();
+    party.look();
+    party.library.library.update();
+    assert!(!party.library.library.folder_states()[0].is_available);
+
+    party.library.library.remove_folder(&folder.songs());
+    party.library.wait_until(|it| it.folders().is_empty());
+    fs::rename(&away, folder.songs()).unwrap();
+    party.library.library.add_folder(&folder.songs());
+    party.library.wait_for_scan();
+    let states = party.library.library.folder_states();
+    assert!(states[0].is_available && states[0].songs == 1);
 }
 
 #[test]

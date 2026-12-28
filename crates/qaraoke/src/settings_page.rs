@@ -1,22 +1,29 @@
-//! The settings of the app: the sound, and the countdown to the new year. The song goes on behind them.
+//! The settings of the app, from the folders with the songs to its version. The song goes on behind them.
 
-use std::{path::Path, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use gpui::{
-    App, Context, Entity, PathPromptOptions, Pixels, Render, Subscription, Task, Window, div,
-    prelude::*, relative,
+    App, ClipboardItem, ClipboardKind, Context, Entity, PathPromptOptions, Pixels, Render,
+    Subscription, Task, Window, div, prelude::*, relative,
 };
 use qaraoke_engine::OutputDevice;
+use qaraoke_library::{Folder, News, ScanProgress};
 
 use crate::{
     beat::Flash,
     countdown::{self, Countdown},
     displays::Displays,
-    host::Host,
+    host::{Host, HostEvent},
     language::Language,
-    picker::rows::{Look, Selection, hint, hints, narrow, row, wide},
+    picker::{
+        choose_folders,
+        rows::{Look, Selection, hint, hints, narrow, row, wide},
+    },
     player::{Player, PlayerEvent, Trouble},
-    theme,
+    system, theme,
     words::{self, Text},
 };
 
@@ -41,19 +48,29 @@ pub struct SettingsPage {
     player: Entity<Player>,
     countdown: Entity<Countdown>,
     displays: Entity<Displays>,
+    /// The folder with the licenses, when the app has one.
+    licenses: Option<PathBuf>,
     selected: Selection,
+    folders: Vec<Folder>,
+    /// What the last scan found, until somebody goes on.
+    found: Option<ScanProgress>,
     devices: Vec<OutputDevice>,
     flash: Flash,
     /// The SoundFont that was chosen last does not work.
     has_failed: bool,
-    /// The next Enter clears the history.
-    asks_to_clear: bool,
+    /// The row that asks a question. The next Enter on it is the answer.
+    asks: Option<Choice>,
+    /// The version is on the clipboard.
+    has_copied: bool,
     _looks: Task<()>,
-    _subscriptions: [Subscription; 5],
+    _subscriptions: [Subscription; 6],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Choice {
+    Folder(PathBuf),
+    AddFolder,
+    LookAgain,
     /// The device with this id, or the one of the system.
     Speaker(Option<String>),
     Volume,
@@ -64,6 +81,9 @@ enum Choice {
     TryCountdown,
     ClearHistory,
     Language,
+    Version,
+    System,
+    Licenses,
 }
 
 /// What a row says.
@@ -72,7 +92,17 @@ struct Line {
     heading: &'static str,
     text: String,
     /// What it has to do with the choice, or what a key does with it.
-    status: &'static str,
+    status: String,
+}
+
+impl Line {
+    fn new(heading: &'static str, text: impl Into<String>, status: impl Into<String>) -> Self {
+        Self {
+            heading,
+            text: text.into(),
+            status: status.into(),
+        }
+    }
 }
 
 impl SettingsPage {
@@ -81,6 +111,7 @@ impl SettingsPage {
         player: Entity<Player>,
         countdown: Entity<Countdown>,
         displays: Entity<Displays>,
+        licenses: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = [
@@ -94,6 +125,7 @@ impl SettingsPage {
                     cx.notify();
                 }
             }),
+            cx.subscribe(&host, |this, _, event, cx| this.on_host(event, cx)),
         ];
         let speakers = player.read(cx).speakers();
         let looks = cx.spawn(async move |this, cx| {
@@ -107,27 +139,48 @@ impl SettingsPage {
             }
         });
         Self {
+            folders: host.read(cx).folder_states(),
             host,
             player,
             countdown,
             displays,
+            licenses,
             selected: Selection::default(),
+            found: None,
             devices: Vec::new(),
             flash: Flash::default(),
             has_failed: false,
-            asks_to_clear: false,
+            asks: None,
+            has_copied: false,
             _looks: looks,
             _subscriptions: subscriptions,
         }
     }
 
-    /// The selection stays on its row when a device comes or goes.
     fn found(&mut self, devices: Vec<OutputDevice>, cx: &mut Context<Self>) {
-        if self.devices == devices {
-            return;
+        if self.devices != devices {
+            self.change_rows(|this| this.devices = devices, cx);
         }
+    }
+
+    fn on_host(&mut self, event: &HostEvent, cx: &mut Context<Self>) {
+        match event {
+            HostEvent::SongsChanged => {
+                let folders = self.host.read(cx).folder_states();
+                self.change_rows(|this| this.folders = folders, cx);
+            }
+            HostEvent::News(News::ScanFinished(progress)) => {
+                self.found = Some(*progress);
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    /// The selection stays on its row when a folder or a device comes or goes.
+    fn change_rows(&mut self, change: impl FnOnce(&mut Self), cx: &mut Context<Self>) {
         let selected = self.selected_choice(cx);
-        self.devices = devices;
+        change(self);
         let choices = self.choices(cx);
         let place = choices
             .iter()
@@ -137,6 +190,13 @@ impl SettingsPage {
     }
 
     fn choices(&self, cx: &App) -> Vec<Choice> {
+        let has_library = self.host.read(cx).has_library();
+        let folders = self.folders.iter().map(|folder| folder.path.clone());
+        let look = (!self.folders.is_empty()).then_some(Choice::LookAgain);
+        let folders = folders
+            .map(Choice::Folder)
+            .chain(has_library.then_some(Choice::AddFolder))
+            .chain(look);
         let chosen = self.host.read(cx).chosen_speaker();
         let is_away = |id: &&str| self.devices.iter().all(|device| device.id != *id);
         let away = chosen.filter(is_away).map(str::to_owned);
@@ -152,8 +212,12 @@ impl SettingsPage {
             Choice::TryCountdown,
             Choice::ClearHistory,
             Choice::Language,
+            Choice::Version,
+            Choice::System,
         ];
-        speakers.chain(others).collect()
+        let licenses = self.licenses.is_some().then_some(Choice::Licenses);
+        let rows = folders.chain(speakers).chain(others).chain(licenses);
+        rows.collect()
     }
 
     fn selected_choice(&self, cx: &App) -> Option<Choice> {
@@ -162,16 +226,35 @@ impl SettingsPage {
 
     /// Moves the selection by some places, down when positive, and stops at both ends.
     pub fn move_selection(&mut self, by: isize, cx: &mut Context<Self>) {
-        self.asks_to_clear = false;
+        self.go_on();
         self.selected.move_by(by, self.choices(cx).len());
         cx.notify();
     }
 
+    /// What the last key did has been seen, and a question has no for an answer.
+    fn go_on(&mut self) {
+        self.asks = None;
+        self.found = None;
+        self.has_copied = false;
+    }
+
     /// Does what the selected row is for.
     pub fn choose(&mut self, cx: &mut Context<Self>) {
+        let choice = self.selected_choice(cx);
+        let was_asked = self.asks.is_some() && self.asks == choice;
         self.has_failed = false;
-        let was_asked = std::mem::take(&mut self.asks_to_clear);
-        match self.selected_choice(cx) {
+        self.go_on();
+        match choice {
+            Some(Choice::Folder(folder)) if was_asked => self.remove_folder(&folder, cx),
+            Some(Choice::Folder(folder)) => self.asks = Some(Choice::Folder(folder)),
+            Some(Choice::AddFolder) => self.ask_for_folder(cx),
+            Some(Choice::LookAgain) => self.look_again(cx),
+            Some(Choice::Version | Choice::System) => self.copy_version(cx),
+            Some(Choice::Licenses) => {
+                if let Some(licenses) = &self.licenses {
+                    cx.open_with_system(licenses);
+                }
+            }
             Some(Choice::Speaker(id)) => self
                 .host
                 .update(cx, |host, cx| host.choose_speaker(id.as_deref(), cx)),
@@ -182,7 +265,10 @@ impl SettingsPage {
             Some(Choice::ClearHistory) if was_asked => {
                 self.host.update(cx, Host::clear_history);
             }
-            Some(Choice::ClearHistory) => self.asks_to_clear = self.host.read(cx).has_history(),
+            Some(Choice::ClearHistory) => {
+                let has_history = self.host.read(cx).has_history();
+                self.asks = has_history.then_some(Choice::ClearHistory);
+            }
             Some(Choice::Volume | Choice::LyricsDisplay | Choice::Language) | None => {}
         }
         cx.notify();
@@ -207,6 +293,46 @@ impl SettingsPage {
             }
             _ => {}
         });
+    }
+
+    fn remove_folder(&mut self, folder: &Path, cx: &mut Context<Self>) {
+        self.host
+            .update(cx, |host, cx| host.remove_folder(folder, cx));
+        // The library needs a moment for a large one.
+        self.change_rows(|this| this.folders.retain(|one| one.path != folder), cx);
+    }
+
+    fn ask_for_folder(&mut self, cx: &mut Context<Self>) {
+        let folders = choose_folders(cx);
+        let host = self.host.downgrade();
+        cx.spawn(async move |_, cx| {
+            if let Some(folders) = folders.await {
+                let _ = host.update(cx, |host, _| {
+                    folders.iter().for_each(|folder| host.add_folder(folder));
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn look_again(&self, cx: &App) {
+        let host = self.host.read(cx);
+        // The one that goes on finds the same.
+        if host.scan_progress().is_none() {
+            host.scan();
+        }
+    }
+
+    /// In one line, because a field of a form takes no more.
+    fn copy_version(&mut self, cx: &mut Context<Self>) {
+        let about = format!(
+            "{} {}, {}",
+            words::APP_NAME,
+            system::VERSION,
+            system::name()
+        );
+        cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string(about));
+        self.has_copied = true;
     }
 
     fn toggle_countdown(&mut self, cx: &mut Context<Self>) {
@@ -240,12 +366,12 @@ impl SettingsPage {
 
     fn describe(&self, choice: &Choice, cx: &App) -> Line {
         let player = self.player.read(cx);
-        let line = |heading: Text, text, status| Line {
-            heading: heading.get(cx),
-            text,
-            status,
-        };
+        let line = |heading: Text, text, status| Line::new(heading.get(cx), text, status);
         match choice {
+            Choice::Folder(_) | Choice::AddFolder | Choice::LookAgain => {
+                self.describe_folders(choice, cx)
+            }
+            Choice::Version | Choice::System | Choice::Licenses => self.describe_about(choice, cx),
             Choice::Speaker(id) => self.describe_speaker(id.as_deref(), cx),
             Choice::Volume => {
                 let volume = words::percent(player.volume().percent());
@@ -285,40 +411,84 @@ impl SettingsPage {
                     "",
                 )
             }
-            Choice::TryCountdown => Line {
-                heading: "",
-                text: words::TRY.get(cx).to_owned(),
-                status: words::TRY_KEY,
-            },
+            Choice::TryCountdown => Line::new("", words::TRY.get(cx), words::TRY_KEY),
             Choice::ClearHistory => {
                 let (text, status) = if !self.host.read(cx).has_history() {
                     (words::NO_HISTORY, "")
-                } else if self.asks_to_clear {
+                } else if self.asks == Some(Choice::ClearHistory) {
                     (words::CLEAR_HISTORY_QUESTION, words::CLEAR.get(cx))
                 } else {
                     (words::CLEAR_HISTORY, "")
                 };
                 line(words::HISTORY, text.get(cx).to_owned(), status)
             }
-            Choice::Language => Line {
-                heading: words::LANGUAGE,
-                text: words::language(Language::current(cx)).to_owned(),
-                status: words::ARROW_KEYS,
-            },
+            Choice::Language => {
+                let language = words::language(Language::current(cx));
+                Line::new(words::LANGUAGE, language, words::ARROW_KEYS)
+            }
+        }
+    }
+
+    fn describe_folders(&self, choice: &Choice, cx: &App) -> Line {
+        let is_first = self.choices(cx).first() == Some(choice);
+        let heading = if is_first { words::FOLDERS.get(cx) } else { "" };
+        let Choice::Folder(path) = choice else {
+            let text = match choice {
+                Choice::AddFolder => words::ADD_FOLDER.into(),
+                _ => self.look_text(cx),
+            };
+            return Line::new(heading, text.get(cx), "");
+        };
+        if self.asks.as_ref() == Some(choice) {
+            let name = path.file_name().unwrap_or(path.as_os_str());
+            let question = words::remove_folder_question(&name.to_string_lossy());
+            return Line::new(heading, question.get(cx), words::REMOVE_FOLDER.get(cx));
+        }
+        let songs = self
+            .folder(path)
+            .map(|folder| words::songs_in(folder.songs, folder.is_available));
+        let songs = songs.map(|songs| songs.get(cx)).unwrap_or_default();
+        Line::new(heading, path.display().to_string(), songs)
+    }
+
+    fn folder(&self, path: &Path) -> Option<&Folder> {
+        self.folders.iter().find(|folder| folder.path == path)
+    }
+
+    /// What the row that looks again says: how far it is, what it found, or what it does.
+    fn look_text(&self, cx: &App) -> Text<String> {
+        let progress = self.host.read(cx).scan_progress();
+        let going_on = progress.map(words::scanning);
+        going_on
+            .or_else(|| self.found.map(words::found))
+            .unwrap_or_else(|| words::LOOK_AGAIN.into())
+    }
+
+    fn describe_about(&self, choice: &Choice, cx: &App) -> Line {
+        let copy = if self.has_copied && self.selected_choice(cx).as_ref() == Some(choice) {
+            words::COPIED.get(cx)
+        } else {
+            words::COPY.get(cx)
+        };
+        match choice {
+            Choice::Version => {
+                let version = words::version(system::VERSION).get(cx);
+                Line::new(words::ABOUT.get(cx), version, copy)
+            }
+            Choice::System => Line::new("", system::name(), copy),
+            _ => Line::new("", words::LICENSES.get(cx), words::OPEN_LICENSES.get(cx)),
         }
     }
 
     fn describe_speaker(&self, id: Option<&str>, cx: &App) -> Line {
         let is_chosen = self.host.read(cx).chosen_speaker() == id;
-        Line {
-            heading: if id.is_none() {
-                words::SPEAKER.get(cx)
-            } else {
-                ""
-            },
-            text: self.speaker_text(id, cx),
-            status: if is_chosen { words::IN_USE.get(cx) } else { "" },
-        }
+        let heading = if id.is_none() {
+            words::SPEAKER.get(cx)
+        } else {
+            ""
+        };
+        let status = if is_chosen { words::IN_USE.get(cx) } else { "" };
+        Line::new(heading, self.speaker_text(id, cx), status)
     }
 
     fn speaker_text(&self, id: Option<&str>, cx: &App) -> String {
@@ -404,7 +574,9 @@ impl SettingsPage {
         let look = Look::new(place == self.selected.place(), true);
         let click = |this: &mut Self, place, cx: &mut Context<Self>| {
             // A double click starts with this, and may be the answer.
-            this.asks_to_clear &= place == this.selected.place();
+            if place != this.selected.place() {
+                this.go_on();
+            }
             this.selected.select(place);
             cx.notify();
         };
@@ -419,8 +591,23 @@ impl SettingsPage {
         } = self.describe(&choice, cx);
         let muted = look.color(theme::muted());
         row.child(narrow(heading.to_owned(), 0.25, muted))
-            .child(wide(text, look.color(theme::text())))
-            .child(narrow(status.to_owned(), 0.25, muted))
+            .child(self.render_text(&choice, text, look))
+            .child(narrow(status, 0.25, muted))
+    }
+
+    fn render_text(&self, choice: &Choice, text: String, look: Look) -> gpui::Div {
+        match choice {
+            Choice::Folder(path) if self.asks.as_ref() != Some(choice) => {
+                let color = if self.folder(path).is_some_and(|folder| folder.is_available) {
+                    theme::text()
+                } else {
+                    theme::muted()
+                };
+                // The end of a path says which folder it is.
+                wide(text, look.color(color)).text_ellipsis_start()
+            }
+            _ => wide(text, look.color(theme::text())),
+        }
     }
 
     /// The sentence for the user when something does not work.
@@ -435,6 +622,10 @@ impl SettingsPage {
 
     fn render_foot(&self, text_size: Pixels, cx: &App) -> impl IntoElement + use<> {
         let trouble = self.trouble(cx);
+        let enter = match self.selected_choice(cx) {
+            Some(Choice::Folder(_)) => words::REMOVE,
+            _ => words::CHOOSE,
+        };
         div()
             .flex_none()
             .debug_selector(|| "foot".to_owned())
@@ -443,7 +634,7 @@ impl SettingsPage {
             .children(trouble.map(|trouble| div().text_color(theme::danger()).child(trouble)))
             .child(
                 hints(text_size)
-                    .child(hint(words::ENTER_KEY, words::CHOOSE.get(cx)))
+                    .child(hint(words::ENTER_KEY, enter.get(cx)))
                     .child(hint(words::ARROW_KEYS, words::CHANGE.get(cx)))
                     .child(hint(words::ESCAPE_KEY, words::BACK.get(cx))),
             )
@@ -469,10 +660,11 @@ impl SettingsPage {
     }
 
     /// The heading of every row and what it says at its end.
-    pub fn ends_of_rows(&self, cx: &App) -> Vec<[&'static str; 2]> {
+    pub fn ends_of_rows(&self, cx: &App) -> Vec<[String; 2]> {
         let rows = self.choices(cx).into_iter();
         let rows = rows.map(|choice| self.describe(&choice, cx));
-        rows.map(|line| [line.heading, line.status]).collect()
+        rows.map(|line| [line.heading.to_owned(), line.status])
+            .collect()
     }
 
     pub fn selected_row(&self, cx: &App) -> Option<String> {

@@ -1,7 +1,7 @@
 //! The library as the interface sees it.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -12,6 +12,7 @@ use std::{
 };
 
 use crate::{
+    folder::{self, Folder},
     index::Index,
     keeper::{Job, Keeper, Update, WatchJob},
     queue::Queue,
@@ -29,6 +30,8 @@ use crate::{
 pub struct Library {
     index: Index,
     folders: Vec<PathBuf>,
+    /// The folders that cannot be listed now.
+    folders_away: HashSet<PathBuf>,
     scan_progress: Option<ScanProgress>,
     song_settings: HashMap<PathBuf, SongSettings>,
     settings: HashMap<String, String>,
@@ -92,6 +95,7 @@ impl Library {
         Self {
             index,
             folders: saved.folders,
+            folders_away: HashSet::new(),
             scan_progress: None,
             song_settings: saved.song_settings,
             settings: saved.settings,
@@ -109,7 +113,7 @@ impl Library {
         let mut has_new_songs = false;
         for update in self.updates.try_iter() {
             match update {
-                Update::Folders(folders) => self.folders = folders,
+                Update::Folders { all, away } => (self.folders, self.folders_away) = (all, away),
                 Update::Progress(progress) => self.scan_progress = progress,
                 Update::News(one) => news.push(one),
                 Update::Scanned(scanned) => {
@@ -153,6 +157,28 @@ impl Library {
 
     pub fn folders(&self) -> &[PathBuf] {
         &self.folders
+    }
+
+    /// Every folder with the number of its songs. It goes through all songs, so do not ask in every frame.
+    pub fn folder_states(&self) -> Vec<Folder> {
+        let mut songs: HashMap<&Path, usize> = HashMap::new();
+        let paths = self.index.paths();
+        for folder in paths.filter_map(|path| folder::owner(&self.folders, path)) {
+            *songs.entry(folder).or_default() += 1;
+        }
+        let state = |path: &PathBuf| Folder {
+            path: path.clone(),
+            songs: songs.get(path.as_path()).copied().unwrap_or_default(),
+            is_available: !self.folders_away.contains(path),
+        };
+        self.folders.iter().map(state).collect()
+    }
+
+    /// Whether a song would leave the library together with this folder. One that is also inside another
+    /// folder stays.
+    pub fn leaves_with(&self, folder: &Path, song: &Path) -> bool {
+        let mut around = self.folders.iter().filter(|one| song.starts_with(one));
+        around.next().is_some_and(|one| one == folder) && around.next().is_none()
     }
 
     /// Adds a folder and scans it. One that is already there is scanned again.

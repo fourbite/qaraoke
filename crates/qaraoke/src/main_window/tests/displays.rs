@@ -251,11 +251,14 @@ fn state(party: &mut Party) -> impl PartialEq + std::fmt::Debug + use<> {
         let has_settings = window.read(cx).settings.is_some();
         (is_playing, has_settings, window_of_test.is_fullscreen())
     });
+    // Each party has a folder of its own, whose path is in the settings.
+    let own = party.folder.0.display().to_string();
+    let setting = party.selected_setting().map(|row| row.replace(&own, ""));
     (
         (party.keys(), party.song_on(), party.song_settings()),
         (party.position(), party.searched(), party.queue()),
         (party.selected(), is_playing, has_settings, is_full_screen),
-        (party.is_held(), party.value(), party.selected_setting()),
+        (party.is_held(), party.value(), setting),
         (
             party.listed(SongList::Favourites),
             party.picker(Picker::shown_list),

@@ -376,14 +376,9 @@ impl Picker {
 
     /// Asks for folders and adds them.
     pub fn ask_for_folder(&mut self, cx: &mut Context<Self>) {
-        let folders = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: true,
-            prompt: Some(words::ADD_FOLDER.get(cx).into()),
-        });
+        let folders = choose_folders(cx);
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(folders))) = folders.await {
+            if let Some(folders) = folders.await {
                 let _ = this.update(cx, |this, cx| this.add_folders(&folders, cx));
             }
         })
@@ -427,6 +422,17 @@ impl Picker {
             has_stage.then_some(words::TO_STAGE)
         }
     }
+}
+
+/// Asks the user for folders with songs. Gives `None` when they chose none.
+pub(crate) fn choose_folders(cx: &App) -> impl Future<Output = Option<Vec<PathBuf>>> + use<> {
+    let folders = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: true,
+        prompt: Some(words::ADD_FOLDER.get(cx).into()),
+    });
+    async move { folders.await.ok()?.ok()? }
 }
 
 /// The path of a file as the user knows it, without what leads to their folder.
