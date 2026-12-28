@@ -146,3 +146,40 @@ mod tests {
         }
     }
 }
+
+pub fn trial_0(a: u8) -> u8 {
+    if a > 3 { a - 1 } else { a }
+}
+
+pub fn trial_1(a: u8) -> u8 {
+    if a > 4 { a - 1 } else { a }
+}
+
+pub fn trial_2(a: u8) -> u8 {
+    if a > 5 { a - 1 } else { a }
+}
+
+pub fn trial_3(a: u8) -> u8 {
+    if a > 6 { a - 1 } else { a }
+}
+
+pub fn trial_4(a: u8) -> u8 {
+    if a > 7 { a - 1 } else { a }
+}
+
+#[cfg(windows)]
+pub fn other(a: u8) -> u8 {
+    a + 1
+}
+
+#[cfg(test)]
+mod trial_tests {
+    #[test]
+    fn trial_works() {
+        assert_eq!([3, 4, 20].map(super::trial_0), [3, 3, 19]);
+        assert_eq!([4, 5, 20].map(super::trial_1), [4, 4, 19]);
+        assert_eq!([5, 6, 20].map(super::trial_2), [5, 5, 19]);
+        assert_eq!([6, 7, 20].map(super::trial_3), [6, 6, 19]);
+        assert_eq!([7, 8, 20].map(super::trial_4), [7, 7, 19]);
+    }
+}
