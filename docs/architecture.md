@@ -405,6 +405,9 @@ found or gone within 10 seconds. A seed decides when, so that a run can be done 
   a speaker that is lost by itself, a panic, and a computer that slept.
 - **Memory** is what the system counts for the process, with what is compressed. The first quarter of the run
   is left out. Then the middle of the second half may be 10 MB above the middle of the first.
+- **Launch** has two times: until the picker is drawn with its songs, and until the speaker is open. N-1 is about
+  the first. In a first start after a while the second is some seconds longer on macOS, because the system has
+  stopped its service for audio components and looks for all of them again.
 - Launch, search and memory are measured before the run with 10,000 songs, and the search also
   while 1,000 more come in. The window is only open for that, so the screen has to be on, and may be locked
   when the songs play. The numbers are from a build with the test code of GPUI, as all examples are.

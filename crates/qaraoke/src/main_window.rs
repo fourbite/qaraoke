@@ -427,6 +427,11 @@ impl MainWindow {
         this
     }
 
+    /// Whether the songs are there. The picker can be used from then on.
+    pub fn has_library(&self, cx: &App) -> bool {
+        self.host.read(cx).has_library()
+    }
+
     fn follow_countdown(&mut self, cx: &mut Context<Self>) {
         // GPUI does not ask the system itself.
         cx.set_reduce_motion((self.system.reduces_motion)());

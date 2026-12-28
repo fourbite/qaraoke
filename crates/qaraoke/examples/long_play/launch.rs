@@ -1,7 +1,8 @@
 //! Starts the app with its window in a process of its own, to see how long that takes and how much memory
 //! it needs.
 //!
-//! The time is a little longer than what N-1 asks for: the songs are there and the speaker is open too.
+//! There are two times. The picker can be used once it is drawn with its songs, and that is what N-1 asks for.
+//! The speaker opens after that by itself, and only a song has to wait for it.
 
 use std::{
     cell::Cell,
@@ -17,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{AppContext, QuitMode, Window};
+use gpui::{App, AppContext, Entity, QuitMode, Window};
 use qaraoke::{
     log::Event,
     main_window::{self, MainWindow, Start},
@@ -42,7 +43,13 @@ const PATIENCE: Duration = Duration::from_secs(30);
 /// How long the app has to settle before its memory is measured.
 const SETTLE: Duration = Duration::from_secs(3);
 
-const READY: &str = "ready";
+/// The time between two looks for the speaker.
+const LOOK_PAUSE: Duration = Duration::from_millis(50);
+
+/// What the app says when the picker was drawn with its songs, and when the speaker is open. The second can
+/// come first.
+const PICKER: &str = "picker";
+const SPEAKER: &str = "speaker";
 
 /// The command that starts this program as the app.
 pub fn app(data_folder: &Path, sound_font: &Path) -> io::Result<Command> {
@@ -63,24 +70,39 @@ pub fn measure(mut app: Command, report: &mut Report) -> io::Result<Numbers> {
         let _ = app.kill();
         app.wait()?;
         match one {
-            Some((time, used)) => {
-                let memory = megabytes(Some(used));
-                report.line(&format!("launch: {time:.1?}, then {memory} in use"));
+            Some(Launch {
+                picker,
+                speaker,
+                memory,
+            }) => {
+                let memory = megabytes(Some(memory));
+                report.line(&format!(
+                    "launch: the picker after {picker:.2?}, the speaker after {speaker:.2?}, then {memory} in use"
+                ));
             }
-            None => report.line("launch: nothing was drawn. Is the screen locked?"),
+            None => {
+                report.line("launch: not measured. Is the screen locked, or is there no speaker?");
+            }
         }
         all.push(one);
     }
     let all: Option<Vec<_>> = all.into_iter().collect();
     let all = all.unwrap_or_default();
     Ok(Numbers {
-        launch: all.iter().map(|(time, _)| *time).max(),
-        memory: all.iter().map(|(_, used)| *used).max(),
+        picker: all.iter().map(|one| one.picker).max(),
+        memory: all.iter().map(|one| one.memory).max(),
         search: None,
     })
 }
 
-fn follow(app: &mut Child, start: Instant) -> Option<(Duration, u64)> {
+/// One start of the app.
+struct Launch {
+    picker: Duration,
+    speaker: Duration,
+    memory: u64,
+}
+
+fn follow(app: &mut Child, start: Instant) -> Option<Launch> {
     let output = BufReader::new(app.stdout.take()?);
     let (sender, lines) = mpsc::channel();
     thread::spawn(move || {
@@ -89,9 +111,18 @@ fn follow(app: &mut Child, start: Instant) -> Option<(Duration, u64)> {
         }
     });
     let next = |lines: &Receiver<(Instant, String)>| lines.recv_timeout(PATIENCE).ok();
-    let (ready, _) = next(&lines).filter(|(_, line)| line == READY)?;
+    let (first, second) = (next(&lines)?, next(&lines)?);
+    let (picker, speaker) = match (first.1.as_str(), second.1.as_str()) {
+        (PICKER, SPEAKER) => (first.0, second.0),
+        (SPEAKER, PICKER) => (second.0, first.0),
+        _ => return None,
+    };
     let (_, used) = next(&lines)?;
-    Some((ready - start, used.parse().ok()?))
+    Some(Launch {
+        picker: picker - start,
+        speaker: speaker - start,
+        memory: used.parse().ok()?,
+    })
 }
 
 /// The files for the other process, when this is the one.
@@ -106,8 +137,8 @@ pub fn is_asked(args: &[String]) -> Option<(PathBuf, PathBuf)> {
 
 /// The other process: the app itself, until it was measured.
 pub fn run(data_folder: PathBuf, sound_font: PathBuf) {
-    let is_ready = Rc::new(Cell::new(false));
-    let hears = is_ready.clone();
+    let has_speaker = Rc::new(Cell::new(false));
+    let hears = has_speaker.clone();
     let start = Start {
         data_folder,
         sound_font: Some(sound_font),
@@ -115,7 +146,11 @@ pub fn run(data_folder: PathBuf, sound_font: PathBuf) {
         licenses: None,
         speakers: Arc::new(SystemSpeakers),
         system: System {
-            log: Rc::new(move |event| hears.set(hears.get() || event == Event::SpeakerOpened)),
+            log: Rc::new(move |event| {
+                if event == Event::SpeakerOpened && !hears.replace(true) {
+                    say(SPEAKER);
+                }
+            }),
             ..System::default()
         },
     };
@@ -123,8 +158,9 @@ pub fn run(data_folder: PathBuf, sound_font: PathBuf) {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             let window = main_window::open(cx, move |window, cx| {
-                wait_for_picture(is_ready, window);
-                cx.new(|cx| MainWindow::new(start, window, cx))
+                let app = cx.new(|cx| MainWindow::new(start, window, cx));
+                wait_for_picker(app.clone(), has_speaker, window);
+                app
             });
             cx.spawn(async move |_| window.await.expect("the window opens"))
                 .detach();
@@ -132,24 +168,31 @@ pub fn run(data_folder: PathBuf, sound_font: PathBuf) {
         });
 }
 
-fn wait_for_picture(is_ready: Rc<Cell<bool>>, window: &Window) {
-    window.on_next_frame(move |window, _| {
-        if !is_ready.get() {
-            window.refresh();
-            return wait_for_picture(is_ready, window);
+fn wait_for_picker(app: Entity<MainWindow>, has_speaker: Rc<Cell<bool>>, window: &Window) {
+    window.on_next_frame(move |window, cx| {
+        window.refresh();
+        if !app.read(cx).has_library(cx) {
+            return wait_for_picker(app, has_speaker, window);
         }
         // This frame is drawn after this. The next one says that it was.
         window.on_next_frame(|_, cx| {
-            say(READY);
-            cx.spawn(async |cx| {
-                cx.background_executor().timer(SETTLE).await;
-                say(&memory::used().map_or("unknown".to_owned(), |used| used.to_string()));
-                cx.update(|cx| cx.quit());
-            })
-            .detach();
+            say(PICKER);
+            measure_memory(has_speaker, cx);
         });
-        window.refresh();
     });
+}
+
+/// Without a speaker this never ends, and the one who measures has no patience for that.
+fn measure_memory(has_speaker: Rc<Cell<bool>>, cx: &App) {
+    cx.spawn(async move |cx| {
+        while !has_speaker.get() {
+            cx.background_executor().timer(LOOK_PAUSE).await;
+        }
+        cx.background_executor().timer(SETTLE).await;
+        say(&memory::used().map_or("unknown".to_owned(), |used| used.to_string()));
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
 }
 
 fn say(text: &str) {
@@ -185,13 +228,43 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn the_time_ends_when_the_app_says_that_it_is_ready() {
-        let (numbers, text) = measured("sleep 0.1; echo ready; echo 2097152");
-        let launch = numbers.launch.unwrap();
-        assert!(launch >= Duration::from_millis(100), "{launch:?}");
+    fn the_picker_and_the_speaker_have_a_time_each() {
+        let (numbers, text) =
+            measured("sleep 0.1; echo picker; sleep 0.2; echo speaker; echo 2097152");
+        let picker = numbers.picker.unwrap();
+        assert!(picker >= Duration::from_millis(100), "{picker:?}");
         assert_eq!(numbers.memory, Some(2 << 20));
         assert_eq!(text.lines().count(), TIMES, "{text}");
-        assert!(text.ends_with("then 2.0 MB in use\n"), "{text}");
+        for line in text.lines() {
+            let line = line.strip_prefix("launch: the picker after ").unwrap();
+            let (picker, line) = line.split_once(", the speaker after ").unwrap();
+            let (speaker, memory) = line.split_once(", then ").unwrap();
+            assert_ne!(picker, speaker);
+            assert_eq!(memory, "2.0 MB in use");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_slow_speaker_does_not_make_the_picker_late() {
+        let mut app = Command::new("sh")
+            .args(["-c", "echo picker; sleep 0.5; echo speaker; echo 5"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let one = follow(&mut app, Instant::now()).unwrap();
+        app.wait().unwrap();
+        // Half of it, because a busy computer can be late with the first line.
+        let between = one.speaker.saturating_sub(one.picker);
+        assert!(between >= Duration::from_millis(250), "{between:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_speaker_may_be_open_before_the_picker_is_drawn() {
+        let (numbers, _) = measured("echo speaker; sleep 0.1; echo picker; echo 5");
+        let picker = numbers.picker.unwrap();
+        assert!(picker >= Duration::from_millis(100), "{picker:?}");
     }
 
     #[cfg(unix)]
@@ -199,13 +272,15 @@ mod tests {
     fn an_app_that_shows_nothing_is_not_measured() {
         for script in [
             "exit 1",
-            "echo broken; echo 5",
-            "echo ready",
-            "echo ready; echo unknown",
+            "echo broken; echo speaker; echo 5",
+            "echo picker; echo 5",
+            "echo speaker; echo 5",
+            "echo picker; echo speaker",
+            "echo picker; echo speaker; echo unknown",
         ] {
             let (numbers, text) = measured(script);
-            assert_eq!((numbers.launch, numbers.memory), (None, None), "{script}");
-            assert!(text.contains("nothing was drawn"), "{text}");
+            assert_eq!((numbers.picker, numbers.memory), (None, None), "{script}");
+            assert!(text.contains("not measured"), "{text}");
         }
     }
 }
