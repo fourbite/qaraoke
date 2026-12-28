@@ -476,7 +476,8 @@ The font is inside the program, and on Windows the icon and the C runtime are to
   and warns people when that fails. The app ends at once and opens nothing. Before it is removed, it deletes its
   logs, so that only songs and settings stay.
 - **Tried on Windows 11:** `packaging/windows/try-setup.ps1` installs the app in CI, opens it from the start menu,
-  presses keys with a Thai layout, turns the speaker off and on, and removes the app again. Its pictures of
+  presses keys with a Thai layout, turns the speaker off and on, and removes the app again. For Thai it writes the
+  language into the closed library, and it fails when the settings look the same as in English. Its pictures of
   each screen are in the run. The machine has an ARM processor and cannot sleep, so a person tries a PC and sleep.
   ![On Windows 11: the first start, a lost speaker, a search in Thai and the settings](images/windows.png)
 - **Which SoundFont plays:** the file after `--sound-font`, then the one that worked last, then the one in the
