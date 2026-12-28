@@ -146,6 +146,12 @@ fn tag<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     Some(text.trim())
 }
 
+/// It becomes the name of a file here, and must not be the one of another.
+fn is_package_name(name: &str) -> bool {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || ".-_+".contains(c);
+    name.starts_with(ID) && name.ends_with("-full.nupkg") && name.chars().all(is_plain)
+}
+
 /// A version in the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Package {
@@ -159,15 +165,11 @@ impl Package {
     fn new(about: &Value) -> Option<Self> {
         let text = |name| about.get(name).and_then(Value::as_str);
         let is_ours = text("PackageId") == Some(ID) && text("Type") == Some("Full");
-        // It becomes the name of a file here, and must not be the one of another.
-        let is_plain = |name: &&str| {
-            let is_plain = |c: char| c.is_ascii_alphanumeric() || ".-_+".contains(c);
-            let is_package = name.starts_with(ID) && name.ends_with("-full.nupkg");
-            is_package && name.chars().all(is_plain)
-        };
         Some(Self {
             version: Version::parse(text("Version").filter(|_| is_ours)?).ok()?,
-            file: text("FileName").filter(is_plain)?.to_owned(),
+            file: text("FileName")
+                .filter(|name| is_package_name(name))?
+                .to_owned(),
             size: about.get("Size")?.as_u64()?,
             sha256: text("SHA256")?.to_owned(),
         })

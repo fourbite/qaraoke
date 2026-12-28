@@ -385,18 +385,20 @@ impl SettingsPage {
         let is_on = !self.countdown.read(cx).is_on();
         self.countdown
             .update(cx, |countdown, cx| countdown.set_on(is_on, cx));
+        self.keep_switch(COUNTDOWN, is_on, cx);
+    }
+
+    fn keep_switch(&self, name: &str, is_on: bool, cx: &mut Context<Self>) {
         let value = if is_on { "on" } else { OFF };
         self.host
-            .update(cx, |host, _| host.set_setting(COUNTDOWN, value));
+            .update(cx, |host, _| host.set_setting(name, value));
     }
 
     fn toggle_updates(&mut self, cx: &mut Context<Self>) {
         let is_on = !self.updater.read(cx).is_on();
         self.updater
             .update(cx, |updater, cx| updater.set_on(is_on, cx));
-        let value = if is_on { "on" } else { OFF };
-        self.host
-            .update(cx, |host, _| host.set_setting(UPDATES, value));
+        self.keep_switch(UPDATES, is_on, cx);
     }
 
     fn ask_for_sound_font(&mut self, cx: &mut Context<Self>) {
