@@ -15,7 +15,7 @@ use gpui::{
 use qaraoke_song::LyricLine;
 
 use crate::{
-    countdown,
+    background, countdown,
     picker::rows::hint,
     player::Place,
     theme,
@@ -137,21 +137,22 @@ impl Render for Stage {
             )
         });
 
-        let screen = div().size_full().relative().bg(theme::background());
+        let screen = background::behind(cx);
         let text_size = theme::text_size(viewport);
         let top = match (&self.trouble, &self.value) {
             (Some(trouble), _) => Some(
-                at_the_top(text_size, viewport)
-                    .text_color(theme::danger())
+                at_the_top(text_size, viewport, cx)
+                    .text_color(theme::danger(cx))
                     .child(trouble.get(cx)),
             ),
             (None, Some(value)) => Some(
-                at_the_top(text_size * VALUE_SIZE, viewport)
+                at_the_top(text_size * VALUE_SIZE, viewport, cx)
                     .debug_selector(|| "value".to_owned())
                     .child(div().truncate().child(value.get(cx))),
             ),
             (None, None) => (position < TITLE_TIME).then(|| self.render_title(viewport, cx)),
         };
+        let (text, muted) = (theme::text(cx), theme::muted(cx));
         screen.children(top).child(
             canvas(
                 |_, _, _| (),
@@ -159,10 +160,11 @@ impl Render for Stage {
                     let Some((current, rows, sung_bytes, next, dots)) = scene else {
                         return;
                     };
-                    paint_dots(dots, current.font_size, rows[0].origin.y, bounds, window);
-                    paint_line(&current, &rows, sung_bytes, theme::text(), window, cx);
+                    let top = rows[0].origin.y;
+                    paint_dots(dots, current.font_size, top, bounds, window, cx);
+                    paint_line(&current, &rows, sung_bytes, text, window, cx);
                     if let Some((next, rows)) = next {
-                        paint_line(&next, &rows, 0, theme::muted(), window, cx);
+                        paint_line(&next, &rows, 0, muted, window, cx);
                     }
                 },
             )
@@ -174,16 +176,16 @@ impl Render for Stage {
 impl Stage {
     fn render_title(&self, window: Size<Pixels>, cx: &App) -> Div {
         let artist = self.artist.clone();
-        let hint = self.hint.map(|(key, does)| hint(key, does.get(cx)));
+        let hint = self.hint.map(|(key, does)| hint(key, does.get(cx), cx));
         let singer = self.singer.as_deref().map(words::next_singer);
-        at_the_top(theme::text_size(window), window)
+        at_the_top(theme::text_size(window), window, cx)
             .children(singer.map(|singer| {
                 let singer = div().truncate().child(singer.get(cx));
-                singer.text_color(theme::accent())
+                singer.text_color(theme::accent(cx))
             }))
             .child(div().truncate().child(self.title.get(cx)))
             .children(
-                artist.map(|artist| div().truncate().text_color(theme::muted()).child(artist)),
+                artist.map(|artist| div().truncate().text_color(theme::muted(cx)).child(artist)),
             )
             .children(hint.map(|hint| div().flex().justify_center().child(hint)))
     }
@@ -220,7 +222,7 @@ impl Stage {
 }
 
 /// Where no lyrics are, in the middle between two corners.
-fn at_the_top(text_size: Pixels, window: Size<Pixels>) -> Div {
+fn at_the_top(text_size: Pixels, window: Size<Pixels>, cx: &App) -> Div {
     div()
         .absolute()
         .top_0()
@@ -231,7 +233,7 @@ fn at_the_top(text_size: Pixels, window: Size<Pixels>) -> Div {
         .font_family(theme::FONT)
         .text_size(text_size)
         .line_height(relative(theme::LINE_HEIGHT))
-        .text_color(theme::text())
+        .text_color(theme::text(cx))
 }
 
 /// Draws a line from its one shape, with the first `sung_bytes` in the sung colour.
@@ -252,7 +254,7 @@ fn paint_line(
         let colors = [
             // Each row draws the whole line and hides what is on the other rows.
             run(bytes.start, transparent_black()),
-            run(sung_end - bytes.start, theme::accent().into()),
+            run(sung_end - bytes.start, theme::accent(cx).into()),
             run(bytes.end - sung_end, not_sung.into()),
             run(line.len - bytes.end, transparent_black()),
         ];
@@ -287,12 +289,13 @@ fn paint_dots(
     line_top: Pixels,
     area: Bounds<Pixels>,
     window: &mut Window,
+    cx: &App,
 ) {
     let dot = text_size * DOT;
     let left = area.center().x - dot * (dots as f32 - 0.5);
     for index in 0..dots {
         let origin = point(left + dot * (2 * index) as f32, line_top - dot * 2.);
         let bounds = Bounds::new(origin, size(dot, dot));
-        window.paint_quad(fill(bounds, theme::accent()).corner_radii(dot / 2.));
+        window.paint_quad(fill(bounds, theme::accent(cx)).corner_radii(dot / 2.));
     }
 }

@@ -1,5 +1,6 @@
 //! The parts of the app, apart from `main.rs` so that examples can show one of them alone.
 
+pub mod background;
 mod beat;
 pub mod between_songs;
 pub mod countdown;

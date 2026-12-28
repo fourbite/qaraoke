@@ -87,7 +87,7 @@ impl Party {
         self.room.lock().unwrap().devices = names.to_vec();
     }
 
-    fn choose_file(&mut self, file: PathBuf) {
+    pub(super) fn choose_file(&mut self, file: PathBuf) {
         self.cx.platform().simulate_path_prompt_response(|options| {
             assert!(options.files && !options.directories && !options.multiple);
             Some(vec![file])
@@ -248,7 +248,7 @@ fn another_speaker_takes_over_the_song_and_is_used_the_next_time() {
     party.sing("Moon");
     party.play(ms(990));
     party.press(&command(","));
-    party.wait_until(|party| party.rows_from_speaker().len() == 14);
+    party.wait_until(|party| party.rows_from_speaker().len() == 16);
     let rows = party.rows_from_speaker();
     assert_eq!(rows[..3], ["* ตามระบบ (Laptop)", "Laptop", "TV"]);
     let before = party.speakers_opened();
@@ -635,7 +635,7 @@ fn the_selected_row_stays_and_is_bright_when_a_device_comes() {
     };
     assert_eq!(bright(&mut party, &mut screen), [false, true, false]);
     party.devices(&["Laptop", "TV"]);
-    party.wait_until(|party| party.rows_from_speaker().len() == 14);
+    party.wait_until(|party| party.rows_from_speaker().len() == 16);
     assert_eq!(party.selected_setting().as_deref(), Some("100%"));
     assert_eq!(bright(&mut party, &mut screen), [false, false, true]);
 }

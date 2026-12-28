@@ -82,17 +82,17 @@ impl Below {
 }
 
 impl Render for Below {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
             .flex()
             .items_center()
             .justify_center()
-            .bg(theme::background())
+            .bg(theme::background(cx))
             .font_family(theme::FONT)
             .text_size(window.viewport_size().height * 0.12)
             .line_height(relative(theme::LINE_HEIGHT))
-            .text_color(theme::text())
+            .text_color(theme::text(cx))
             .child(words::APP_NAME)
             .child(self.countdown.clone())
     }

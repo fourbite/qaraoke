@@ -23,6 +23,8 @@ encoding_rs = "0.8.35"
 fastrand = "2.5"
 # Finds words in Thai with a dictionary. GPUI uses it too, with the same features but without the dictionary.
 icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
+# Reads and writes pictures. GPUI uses it too, and turns more formats on than we read.
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 # The local time. GPUI uses it too.
 jiff = "1.1"
 # Without the default features it brings no thread pool along.

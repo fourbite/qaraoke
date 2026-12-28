@@ -1,8 +1,9 @@
 //! What the lists of the app have in common: a selection that is always in sight, and their rows.
 
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, ElementId, PathBuilder, Pixels, Rgba, ScrollStrategy,
-    Stateful, UniformListScrollHandle, canvas, div, point, prelude::*, relative, uniform_list,
+    AnyElement, App, ClickEvent, Context, Div, ElementId, PathBuilder, Pixels, Rgba,
+    ScrollStrategy, Stateful, UniformListScrollHandle, canvas, div, point, prelude::*, relative,
+    uniform_list,
 };
 
 use crate::theme;
@@ -151,9 +152,9 @@ impl Look {
     }
 
     /// The colour of a text that has another one on a plain row.
-    pub fn color(self, plain: Rgba) -> Rgba {
+    pub fn color(self, plain: Rgba, cx: &App) -> Rgba {
         match self {
-            Self::Selected => theme::background(),
+            Self::Selected => theme::background(cx),
             Self::Marked | Self::Plain => plain,
         }
     }
@@ -200,8 +201,8 @@ fn row_with_id<V: 'static>(
         .gap(text_size)
         .px(text_size)
         .py(text_size / 4.)
-        .when(look == Look::Selected, |row| row.bg(theme::accent()))
-        .when(look == Look::Marked, |row| row.bg(theme::surface()))
+        .when(look == Look::Selected, |row| row.bg(theme::accent(cx)))
+        .when(look == Look::Marked, |row| row.bg(theme::surface(cx)))
         .on_click(cx.listener(move |this: &mut V, event: &ClickEvent, _, cx| {
             // The rows can move between two clicks. The second one is for the row that the first one
             // selected, which may be somewhere else by now.
@@ -276,12 +277,12 @@ pub fn hints(text_size: Pixels) -> Div {
 }
 
 /// A key and what it does.
-pub fn hint(key: &'static str, does: &'static str) -> impl IntoElement {
-    hint_in(key, does, theme::muted())
+pub fn hint(key: &'static str, does: &'static str, cx: &App) -> impl IntoElement + use<> {
+    hint_in(key, does, theme::muted(cx))
 }
 
 /// The same with another colour for what it does.
-pub fn hint_in(key: &'static str, does: &'static str, color: Rgba) -> impl IntoElement {
+pub fn hint_in(key: &'static str, does: &'static str, color: Rgba) -> impl IntoElement + use<> {
     div()
         .debug_selector(|| format!("hint {key}"))
         .flex()

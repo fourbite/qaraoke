@@ -2,7 +2,9 @@
 
 use std::ops::Range;
 
-use gpui::{Pixels, Point, ShapedLine, Size, TextRun, WindowTextSystem, font, point, px};
+use gpui::{
+    Pixels, Point, ShapedLine, Size, TextRun, WindowTextSystem, font, point, px, transparent_black,
+};
 use qaraoke_song::LyricLine;
 
 use crate::theme;
@@ -113,7 +115,7 @@ fn shape(text: &str, size: Pixels, text_system: &WindowTextSystem) -> ShapedLine
     let run = TextRun {
         len: text.len(),
         font: font(theme::FONT),
-        color: theme::text().into(),
+        color: transparent_black(),
         background_color: None,
         underline: None,
         strikethrough: None,

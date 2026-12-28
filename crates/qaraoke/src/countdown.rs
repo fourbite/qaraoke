@@ -147,9 +147,9 @@ impl Render for Countdown {
         let window = window.viewport_size();
         match self.shown {
             None => div(),
-            Some(Moment::Small { seconds }) => small(seconds, window),
-            Some(Moment::Number(left)) => full_screen().child(number(left)),
-            Some(Moment::Greeting { year }) => full_screen()
+            Some(Moment::Small { seconds }) => small(seconds, window, cx),
+            Some(Moment::Number(left)) => full_screen(cx).child(number(left)),
+            Some(Moment::Greeting { year }) => full_screen(cx)
                 .child(self.fireworks.clone())
                 .child(greeting(year, window, cx)),
         }
@@ -167,7 +167,7 @@ fn small_text_size(window: Size<Pixels>) -> Pixels {
 }
 
 /// In the top right corner, because the lyrics can reach the bottom of the window.
-fn small(seconds: u32, window: Size<Pixels>) -> Div {
+fn small(seconds: u32, window: Size<Pixels>, cx: &App) -> Div {
     let text_size = small_text_size(window);
     div()
         .absolute()
@@ -175,16 +175,16 @@ fn small(seconds: u32, window: Size<Pixels>) -> Div {
         .right(text_size / 2.)
         .px(text_size / 2.)
         .rounded_full()
-        .bg(theme::background())
+        .bg(theme::background(cx))
         .font_family(theme::FONT)
         .text_size(text_size)
         .line_height(relative(theme::LINE_HEIGHT))
-        .text_color(theme::accent())
+        .text_color(theme::accent(cx))
         .child(words::time(Duration::from_secs(seconds.into())))
 }
 
 /// Hides the screen below, also from the mouse.
-fn full_screen() -> Div {
+fn full_screen(cx: &App) -> Div {
     div()
         .absolute()
         .inset_0()
@@ -192,7 +192,7 @@ fn full_screen() -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .bg(theme::background())
+        .bg(theme::background(cx))
         .font_family(theme::FONT)
 }
 
@@ -205,7 +205,7 @@ fn greeting(year: i16, window: Size<Pixels>, cx: &App) -> Div {
         .whitespace_nowrap()
         .text_size(text_size)
         .line_height(relative(theme::LINE_HEIGHT))
-        .text_color(theme::text())
+        .text_color(theme::text(cx))
         .child(words::HAPPY_NEW_YEAR.get(cx))
         .child(words::year(year).get(cx))
 }

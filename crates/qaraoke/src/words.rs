@@ -8,7 +8,7 @@ use gpui::App;
 use qaraoke_library::{News, OpenError, ScanProgress};
 use qaraoke_song::Channel;
 
-use crate::{language::Language, player::Trouble, reader};
+use crate::{background::Refusal, language::Language, player::Trouble, reader, theme::Theme};
 
 /// One text in every language. Leaving one out does not compile.
 ///
@@ -174,6 +174,9 @@ pub const ONLY_DISPLAY: Text = text(
 );
 /// For a display whose name the system does not say.
 pub const OTHER_DISPLAY: Text = text("อีกจอ", "Another display");
+pub const THEME: Text = text("ธีม", "Theme");
+pub const BACKGROUND: Text = text("ภาพพื้นหลัง", "Background picture");
+pub const YOUR_PICTURE: Text = text("ภาพของคุณ", "Your own picture");
 pub const COUNTDOWN: Text = text("นับถอยหลังปีใหม่", "New year countdown");
 pub const TRY: Text = text("ลองดูการนับถอยหลัง", "Try the countdown");
 pub const HISTORY: Text = text("ประวัติการร้อง", "What was sung");
@@ -279,6 +282,33 @@ pub fn language(language: Language) -> &'static str {
     match language {
         Language::Thai => "ไทย",
         Language::English => "English",
+    }
+}
+
+pub fn theme(theme: Theme) -> Text {
+    match theme {
+        Theme::Night => text("กลางคืน", "Night"),
+        Theme::Sea => text("ทะเล", "Sea"),
+        Theme::Forest => text("ป่า", "Forest"),
+        Theme::Rose => text("กุหลาบ", "Rose"),
+    }
+}
+
+/// Why a picture is not behind the lyrics now.
+pub fn refused_picture(refusal: Refusal) -> Text {
+    match refusal {
+        Refusal::Broken => text(
+            "เปิดภาพนี้ไม่ได้ ใช้พื้นหลังเดิมต่อ ลองไฟล์ JPEG, PNG หรือ WebP",
+            "This picture does not open. The background stays as it was. Try a JPEG, PNG or WebP file",
+        ),
+        Refusal::TooLarge => text(
+            "ภาพนี้ใหญ่เกินไป ใช้พื้นหลังเดิมต่อ ลองภาพที่ไม่เกิน 25 ล้านพิกเซล",
+            "This picture is too big. The background stays as it was. Try one with up to 25 megapixels",
+        ),
+        Refusal::NotSaved => text(
+            "บันทึกพื้นหลังไม่ได้ ใช้แบบเดิมต่อ ลองดูว่าดิสก์ยังมีที่ว่าง",
+            "Cannot save the background. It stays as it was. See if the disk still has room",
+        ),
     }
 }
 
@@ -749,6 +779,9 @@ mod tests {
             NOT_READ.into(),
             SPEAKER_AWAY.into(),
             SOUND_FONT_REFUSED.into(),
+            refused_picture(Refusal::Broken).into(),
+            refused_picture(Refusal::TooLarge).into(),
+            refused_picture(Refusal::NotSaved).into(),
             TEST_HINT.into(),
             ONLY_DISPLAY.into(),
             starts_in(8),

@@ -178,7 +178,7 @@ impl Render for SearchBox {
                     fill(Bounds::new(at, size(width, bounds.size.height)), color)
                 };
                 let selected = x(selection.end) - x(selection.start);
-                let accent = Hsla::from(theme::accent());
+                let accent = Hsla::from(theme::accent(cx));
                 if !is_resting {
                     window.paint_quad(mark(x(selection.start), selected, accent.opacity(0.35)));
                 }
@@ -221,11 +221,11 @@ impl SearchBox {
         let text = self.line.text();
         let (text, runs) = if text.is_empty() {
             let text = self.hint.get(cx);
-            let run = run(text.len(), theme::muted().into(), false);
+            let run = run(text.len(), theme::muted(cx).into(), false);
             (text.to_owned(), vec![run])
         } else {
             let composing = self.line.composing().unwrap_or_default();
-            let color = theme::text().into();
+            let color = theme::text(cx).into();
             let runs = vec![
                 run(composing.start, color, false),
                 run(composing.len(), color, true),

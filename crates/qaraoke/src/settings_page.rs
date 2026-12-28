@@ -6,13 +6,14 @@ use std::{
 };
 
 use gpui::{
-    App, ClipboardItem, ClipboardKind, Context, Entity, PathPromptOptions, Pixels, Render,
-    Subscription, Task, Window, div, prelude::*, relative,
+    App, AsyncApp, ClipboardItem, ClipboardKind, Context, Entity, PathPromptOptions, Pixels,
+    Render, Subscription, Task, Window, div, prelude::*, relative,
 };
 use qaraoke_engine::OutputDevice;
 use qaraoke_library::{Folder, News, ScanProgress};
 
 use crate::{
+    background::Background,
     beat::Flash,
     countdown::{self, Countdown},
     displays::Displays,
@@ -23,7 +24,8 @@ use crate::{
         rows::{Look, Selection, hint, hints, narrow, row, wide},
     },
     player::{Player, PlayerEvent, Trouble},
-    system, theme,
+    system,
+    theme::{self, Theme},
     words::{self, Text},
 };
 
@@ -33,6 +35,9 @@ pub const OFF: &str = "off";
 
 /// The setting with the language that somebody chose. Without one, the language is the one of the system.
 pub const LANGUAGE: &str = "language";
+
+/// The setting with the theme that somebody chose.
+pub const THEME: &str = "theme";
 
 /// How often the page looks which devices are connected.
 const LOOK: Duration = Duration::from_secs(2);
@@ -48,6 +53,7 @@ pub struct SettingsPage {
     player: Entity<Player>,
     countdown: Entity<Countdown>,
     displays: Entity<Displays>,
+    background: Entity<Background>,
     /// The folder with the licenses, when the app has one.
     licenses: Option<PathBuf>,
     selected: Selection,
@@ -63,7 +69,7 @@ pub struct SettingsPage {
     /// The version is on the clipboard.
     has_copied: bool,
     _looks: Task<()>,
-    _subscriptions: [Subscription; 6],
+    _subscriptions: [Subscription; 7],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +83,8 @@ enum Choice {
     LyricDelay,
     SoundFont,
     LyricsDisplay,
+    Theme,
+    Background,
     Countdown,
     TryCountdown,
     ClearHistory,
@@ -111,6 +119,7 @@ impl SettingsPage {
         player: Entity<Player>,
         countdown: Entity<Countdown>,
         displays: Entity<Displays>,
+        background: Entity<Background>,
         licenses: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -119,6 +128,7 @@ impl SettingsPage {
             cx.observe(&player, |_, _, cx| cx.notify()),
             cx.observe(&countdown, |_, _, cx| cx.notify()),
             cx.observe(&displays, |_, _, cx| cx.notify()),
+            cx.observe(&background, |_, _, cx| cx.notify()),
             cx.subscribe(&player, |this, _, event, cx| {
                 if let PlayerEvent::SoundFontRefused = event {
                     this.has_failed = true;
@@ -144,6 +154,7 @@ impl SettingsPage {
             player,
             countdown,
             displays,
+            background,
             licenses,
             selected: Selection::default(),
             found: None,
@@ -208,6 +219,8 @@ impl SettingsPage {
             Choice::LyricDelay,
             Choice::SoundFont,
             Choice::LyricsDisplay,
+            Choice::Theme,
+            Choice::Background,
             Choice::Countdown,
             Choice::TryCountdown,
             Choice::ClearHistory,
@@ -243,6 +256,7 @@ impl SettingsPage {
         let choice = self.selected_choice(cx);
         let was_asked = self.asks.is_some() && self.asks == choice;
         self.has_failed = false;
+        self.background.update(cx, Background::forget_refusal);
         self.go_on();
         match choice {
             Some(Choice::Folder(folder)) if was_asked => self.remove_folder(&folder, cx),
@@ -260,6 +274,7 @@ impl SettingsPage {
                 .update(cx, |host, cx| host.choose_speaker(id.as_deref(), cx)),
             Some(Choice::LyricDelay) => self.player.update(cx, Player::toggle_test),
             Some(Choice::SoundFont) => self.ask_for_sound_font(cx),
+            Some(Choice::Background) => self.ask_for_picture(cx),
             Some(Choice::Countdown) => self.toggle_countdown(cx),
             Some(Choice::TryCountdown) => self.countdown.update(cx, Countdown::toggle_try),
             Some(Choice::ClearHistory) if was_asked => {
@@ -269,7 +284,8 @@ impl SettingsPage {
                 let has_history = self.host.read(cx).has_history();
                 self.asks = has_history.then_some(Choice::ClearHistory);
             }
-            Some(Choice::Volume | Choice::LyricsDisplay | Choice::Language) | None => {}
+            Some(Choice::Volume | Choice::LyricsDisplay | Choice::Theme | Choice::Language)
+            | None => {}
         }
         cx.notify();
     }
@@ -287,12 +303,28 @@ impl SettingsPage {
                 host.set_setting(LANGUAGE, language.code());
                 language.show(cx);
             }
+            Some(Choice::Theme) => {
+                let theme = Theme::current(cx).step(steps);
+                host.set_setting(THEME, theme.code());
+                theme.show(cx);
+            }
             Some(Choice::Volume) => host.change_volume(steps * VOLUME_STEP, cx),
             Some(Choice::LyricDelay) => {
                 host.change_lyric_delay(i16::from(steps) * DELAY_STEP, cx);
             }
             _ => {}
         });
+    }
+
+    /// Takes away what the selected row has, when that is a picture.
+    pub fn remove(&mut self, cx: &mut Context<Self>) {
+        if self.can_remove(cx) {
+            self.background.update(cx, Background::remove);
+        }
+    }
+
+    fn can_remove(&self, cx: &App) -> bool {
+        self.selected_choice(cx) == Some(Choice::Background) && Background::has_picture(cx)
     }
 
     fn remove_folder(&mut self, folder: &Path, cx: &mut Context<Self>) {
@@ -345,23 +377,19 @@ impl SettingsPage {
     }
 
     fn ask_for_sound_font(&mut self, cx: &mut Context<Self>) {
-        let files = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(words::CHOOSE_FILE.get(cx).into()),
-        });
         let player = self.player.downgrade();
-        cx.spawn(async move |_, cx| {
-            if let Ok(Ok(Some(files))) = files.await
-                && let Some(file) = files.into_iter().next()
-            {
-                let _ = player.update(cx, |player, cx| {
-                    player.use_sound_font(vec![file], Trouble::BadSoundFont, cx);
-                });
-            }
-        })
-        .detach();
+        ask_for_file(cx, move |file, cx| {
+            let _ = player.update(cx, |player, cx| {
+                player.use_sound_font(vec![file], Trouble::BadSoundFont, cx);
+            });
+        });
+    }
+
+    fn ask_for_picture(&mut self, cx: &mut Context<Self>) {
+        let background = self.background.downgrade();
+        ask_for_file(cx, move |file, cx| {
+            let _ = background.update(cx, |background, cx| background.choose(file, cx));
+        });
     }
 
     fn describe(&self, choice: &Choice, cx: &App) -> Line {
@@ -402,6 +430,21 @@ impl SettingsPage {
                     None => (words::ONLY_DISPLAY.into(), ""),
                 };
                 line(words::LYRICS_ON, text.get(cx), status)
+            }
+            Choice::Theme => {
+                let theme = words::theme(Theme::current(cx)).get(cx).to_owned();
+                line(words::THEME, theme, words::ARROW_KEYS)
+            }
+            Choice::Background => {
+                let text = if self.background.read(cx).is_busy() {
+                    words::OPENING
+                } else if Background::has_picture(cx) {
+                    words::YOUR_PICTURE
+                } else {
+                    words::NO_FILE
+                };
+                let text = text.get(cx).to_owned();
+                line(words::BACKGROUND, text, words::CHOOSE_FILE.get(cx))
             }
             Choice::Countdown => {
                 let is_on = self.countdown.read(cx).is_on();
@@ -505,6 +548,27 @@ impl SettingsPage {
     }
 }
 
+/// Does something with the file that somebody chooses, also when the page is closed by then.
+fn ask_for_file(
+    cx: &mut Context<SettingsPage>,
+    then: impl FnOnce(PathBuf, &mut AsyncApp) + 'static,
+) {
+    let files = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: Some(words::CHOOSE_FILE.get(cx).into()),
+    });
+    cx.spawn(async move |_, cx| {
+        if let Ok(Ok(Some(files))) = files.await
+            && let Some(file) = files.into_iter().next()
+        {
+            then(file, cx);
+        }
+    })
+    .detach();
+}
+
 impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let text_size = theme::text_size(window.viewport_size());
@@ -522,8 +586,8 @@ impl Render for SettingsPage {
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme::background())
-            .text_color(theme::text())
+            .bg(theme::background(cx))
+            .text_color(theme::text(cx))
             .font_family(theme::FONT)
             .text_size(text_size)
             .line_height(relative(theme::LINE_HEIGHT))
@@ -546,14 +610,14 @@ fn render_head(light: Option<bool>, text_size: Pixels, cx: &App) -> gpui::Div {
         .items_center()
         .gap(text_size)
         .p(text_size)
-        .bg(theme::surface())
+        .bg(theme::surface(cx))
         .child(title.get(cx));
     // Small, so that it is no danger to anyone.
     head.children(light.map(|is_on| {
         let color = if is_on {
-            theme::accent()
+            theme::accent(cx)
         } else {
-            theme::background()
+            theme::background(cx)
         };
         div()
             .flex_none()
@@ -589,24 +653,24 @@ impl SettingsPage {
             text,
             status,
         } = self.describe(&choice, cx);
-        let muted = look.color(theme::muted());
+        let muted = look.color(theme::muted(cx), cx);
         row.child(narrow(heading.to_owned(), 0.25, muted))
-            .child(self.render_text(&choice, text, look))
+            .child(self.render_text(&choice, text, look, cx))
             .child(narrow(status, 0.25, muted))
     }
 
-    fn render_text(&self, choice: &Choice, text: String, look: Look) -> gpui::Div {
+    fn render_text(&self, choice: &Choice, text: String, look: Look, cx: &App) -> gpui::Div {
         match choice {
             Choice::Folder(path) if self.asks.as_ref() != Some(choice) => {
                 let color = if self.folder(path).is_some_and(|folder| folder.is_available) {
-                    theme::text()
+                    theme::text(cx)
                 } else {
-                    theme::muted()
+                    theme::muted(cx)
                 };
                 // The end of a path says which folder it is.
-                wide(text, look.color(color)).text_ellipsis_start()
+                wide(text, look.color(color, cx)).text_ellipsis_start()
             }
-            _ => wide(text, look.color(theme::text())),
+            _ => wide(text, look.color(theme::text(cx), cx)),
         }
     }
 
@@ -617,7 +681,9 @@ impl SettingsPage {
         let refused = self
             .has_failed
             .then(|| words::SOUND_FONT_REFUSED.get(cx).to_owned());
-        trouble.or(refused)
+        let refusal = self.background.read(cx).refusal();
+        let refusal = refusal.map(|refusal| words::refused_picture(refusal).get(cx).to_owned());
+        trouble.or(refused).or(refusal)
     }
 
     fn render_foot(&self, text_size: Pixels, cx: &App) -> impl IntoElement + use<> {
@@ -626,17 +692,21 @@ impl SettingsPage {
             Some(Choice::Folder(_)) => words::REMOVE,
             _ => words::CHOOSE,
         };
+        let remove = self
+            .can_remove(cx)
+            .then(|| hint(words::REMOVE_KEY, words::REMOVE.get(cx), cx));
         div()
             .flex_none()
             .debug_selector(|| "foot".to_owned())
             .px(text_size)
             .py(text_size / 2.)
-            .children(trouble.map(|trouble| div().text_color(theme::danger()).child(trouble)))
+            .children(trouble.map(|trouble| div().text_color(theme::danger(cx)).child(trouble)))
             .child(
                 hints(text_size)
-                    .child(hint(words::ENTER_KEY, enter.get(cx)))
-                    .child(hint(words::ARROW_KEYS, words::CHANGE.get(cx)))
-                    .child(hint(words::ESCAPE_KEY, words::BACK.get(cx))),
+                    .child(hint(words::ENTER_KEY, enter.get(cx), cx))
+                    .children(remove)
+                    .child(hint(words::ARROW_KEYS, words::CHANGE.get(cx), cx))
+                    .child(hint(words::ESCAPE_KEY, words::BACK.get(cx), cx)),
             )
     }
 }

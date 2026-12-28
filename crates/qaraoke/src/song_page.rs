@@ -127,8 +127,8 @@ impl Render for SongPage {
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme::background())
-            .text_color(theme::text())
+            .bg(theme::background(cx))
+            .text_color(theme::text(cx))
             .font_family(theme::FONT)
             .text_size(text_size)
             .line_height(relative(theme::LINE_HEIGHT))
@@ -150,11 +150,11 @@ impl SongPage {
                 .debug_selector(|| "words".to_owned())
                 .p(text_size)
                 .pr(countdown::corner(window))
-                .bg(theme::surface())
+                .bg(theme::surface(cx))
                 .child(
                     div()
                         .truncate()
-                        .text_color(theme::muted())
+                        .text_color(theme::muted(cx))
                         .child(song.title.clone()),
                 )
                 .children(
@@ -178,9 +178,9 @@ impl SongPage {
         let Some((heading, text, is_in_use)) = self.describe(place, cx) else {
             return row;
         };
-        let muted = look.color(theme::muted());
+        let muted = look.color(theme::muted(cx), cx);
         row.child(narrow(heading.to_owned(), 0.25, muted))
-            .child(wide(text, look.color(theme::text())))
+            .child(wide(text, look.color(theme::text(cx), cx)))
             .when(is_in_use, |row| {
                 row.child(narrow(words::IN_USE.get(cx).to_owned(), 0.25, muted))
             })
@@ -208,20 +208,20 @@ impl SongPage {
             .px(text_size)
             .py(text_size / 2.)
             .children(
-                trouble.map(|trouble| div().text_color(theme::danger()).child(trouble.get(cx))),
+                trouble.map(|trouble| div().text_color(theme::danger(cx)).child(trouble.get(cx))),
             )
             .when(self.has_failed, |foot| {
                 foot.child(
                     div()
-                        .text_color(theme::danger())
+                        .text_color(theme::danger(cx))
                         .child(words::NOT_READ.get(cx)),
                 )
             })
             .child(
                 hints(text_size)
-                    .child(hint(words::ENTER_KEY, words::CHOOSE.get(cx)))
-                    .child(hint(words::TAB_KEY, words::GUIDE_ON_OFF.get(cx)))
-                    .child(hint(words::ESCAPE_KEY, words::TO_STAGE.get(cx)))
+                    .child(hint(words::ENTER_KEY, words::CHOOSE.get(cx), cx))
+                    .child(hint(words::TAB_KEY, words::GUIDE_ON_OFF.get(cx), cx))
+                    .child(hint(words::ESCAPE_KEY, words::TO_STAGE.get(cx), cx))
                     .children(guide.map(|guide| div().ml_auto().child(guide))),
             )
     }
