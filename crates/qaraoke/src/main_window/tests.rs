@@ -5,6 +5,7 @@
 mod sounds;
 
 mod first_run;
+mod language;
 #[cfg(target_os = "macos")]
 mod menu;
 mod new_year;
