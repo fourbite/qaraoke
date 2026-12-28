@@ -91,6 +91,7 @@ people who want to mix: other players already serve musicians well.
 | A-6 | Everything works from the keyboard alone, with a Thai or an English layout |
 | A-7 | Messages appear inside the app and never cover the lyrics |
 | A-8 | The interface is in Thai and English. It follows the system until the user picks one, and a change shows at once. Titles, artists and lyrics are never translated |
+| A-9 | The lyrics can be on another display than the picker. The choice is remembered for each display. When it is disconnected, the lyrics come back into the first window and the song goes on |
 
 ### First run
 

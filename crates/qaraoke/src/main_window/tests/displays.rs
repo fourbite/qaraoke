@@ -161,7 +161,10 @@ fn the_settings_move_the_lyrics_to_another_display_and_back() {
 
 #[test]
 fn the_window_of_the_lyrics_fills_its_display() {
-    let mut party = Party::with_tv(two_songs());
+    let mut party = Party::new(two_songs());
+    party.cx.update(|window, _| window.activate_window());
+    party.connect(TV);
+    party.press(&move_key());
     let second = party.second().unwrap();
     let (viewport, first_is_active) = party.cx.update(|window, cx| {
         let viewport = second.update(cx, |_, window, _| window.viewport_size());
@@ -208,6 +211,8 @@ fn each_display_keeps_its_choice() {
         party.connect(TV);
         assert_eq!(party.lyrics_on(), Some(TV));
         // Another choice while both are there is one about both.
+        party.press(&move_key());
+        assert_eq!(party.second(), None);
         party.press(&move_key());
         assert_eq!(party.lyrics_on(), Some(PROJECTOR));
         party.disconnect(PROJECTOR);

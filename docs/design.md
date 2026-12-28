@@ -104,6 +104,24 @@ top, in the place of the title, and so does a song that becomes a favourite: `�
 
 ![A new key over the lyrics](images/key.png)
 
+### Two displays
+
+The stage can be on a television while the picker stays on the laptop. Its window covers that display and has no
+buttons and no frame. A break, the clock of the idle screen and the countdown to the new year show there too, in the
+same second as in the first window.
+
+The first window keeps the picker, and its bar has the song that plays or the seconds until the next one. After a
+song was chosen, the keys still are for the picker. Esc gives them to the stage and back. Then no row
+is bright, and the bottom of the picker has the keys of the stage or of the break. A letter or a click is for the
+picker again. A key does the same in both windows. The settings and the page of the song open in the first one.
+
+Cmd + Shift + F moves the lyrics to the next display, and after the last one back into the first window. Each display
+keeps its choice. Without its display, the stage comes back into the first window and the song goes on. It
+goes back by itself with the display. When two that were chosen are connected, the first one in the list of the system
+has it. The lyrics never cover the picker: when the first window is moved to their display, they come back into it.
+
+![The picker on the laptop and the stage on the television](images/two-displays.png)
+
 ### Page of the song
 
 Cmd + I on the stage opens a list of what is seldom changed: the text encoding, and the channel of the
@@ -169,11 +187,13 @@ flashes are dangerous to some people.
 
 ### Settings
 
-One page: folders, sound (device, volume, lyric timing, SoundFont), countdown, what was sung, language, and about. Cmd + , opens it
+One page: folders, sound (device, volume, lyric timing, SoundFont), the display of the lyrics, countdown, what was sung,
+language, and about. Cmd + , opens it
 on every screen and closes it again, and the song goes on. Folders and about are not there yet.
 
 Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
-by 5%, the lyric timing by 0.05 seconds, and the language between `ไทย` and `English`.
+by 5%, the lyric timing by 0.05 seconds, the display of the lyrics between `จอเดียวกัน` or
+`The same display` and the names of the others, and the language between `ไทย` and `English`.
 
 Enter on `ล้างประวัติ` or `Clear the history` asks once, and a second Enter clears what was sung. A double click does the same as Enter. Another row or
 Esc means no. The favourites stay. On this page Enter and Space act once for each press, however long they are held
@@ -228,6 +248,7 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Cmd + T | Try the new year countdown, and end that | The same |
 | Esc | Clear the search, then go to the stage | Back to the picker; the song goes on |
 | Cmd + Ctrl + F, on Windows F11 | Full screen | Full screen |
+| Cmd + Shift + F | Lyrics on the next display, and back into the first window | The same |
 | Cmd + , | Settings, once however long it is held down | The same |
 | Cmd + Q, only on macOS | End the app, without a question | The same |
 | Cmd + W, only on macOS | Close the window, which ends the app | The same |
@@ -279,6 +300,7 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Chosen speaker away | `ลำโพงที่เลือกไว้ ยังไม่ได้เชื่อมต่อ` | `The speaker you chose is not connected` |
 | Bad SoundFont | `เปิดไฟล์เสียงเครื่องดนตรีนี้ไม่ได้ ใช้ไฟล์เดิมต่อ` | `This instrument file does not open. The one from before stays` |
 | Test of the lyric timing | `กด Left/Right จนไฟกะพริบพร้อมเสียงกลอง` | `Press Left/Right until the light blinks with the drum` |
+| Only one display, in the settings | `จอเดียวกัน เพราะต่ออยู่จอเดียว` | `The same display, there is no other` |
 | Next song, on the picker | `เริ่มใน 8 วินาที` | `Starts in 8 seconds` |
 | Idle screen | `พิมพ์ชื่อเพลงเพื่อเริ่มร้อง` | `Type the name of a song to start singing` |
 | Midnight | `สวัสดีปีใหม่` | `Happy New Year` |

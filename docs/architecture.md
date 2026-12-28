@@ -188,10 +188,29 @@ again, and so does the end of the last song. Trouble with the sound takes the sc
 says what to do. `Idle` draws at most 30 times a second, from a timer and not
 from the frames of the display. The place of its clock comes from the time since it opened.
 
+## Two windows
+
+`MainWindow` is the view of the first window and also decides what the second one shows. `Displays` knows which
+displays are connected, which one the first window is on, and the settings, one for each display. `place_lyrics`
+compares where the lyrics have to be with the window that is open, and opens or closes it. It runs after every change
+of these, so nothing depends on the order in which the system tells them.
+
+- **Nothing is there twice.** Both windows draw the same `Break`, `Countdown` and `Idle`, and the one `Stage` is in
+  one window at a time. The song belongs to the player, which knows nothing about windows.
+- **Both make their keys from the same state**, with `with_keys` and `with_window_keys`. What a key does with a window,
+  such as the full screen, is done with the first one.
+- **Closing the first window closes the other**, which only has a weak reference to it, and the app ends.
+- **Frames:** GPUI draws a window without the keys at most 30 times a second. The window of the lyrics turns that off,
+  and each window follows its own display.
+- **On macOS** it is a window without a frame over the whole display, because the full screen of the system is a space
+  of its own. The Dock and the menu bar hide while it is there.
+- **Which display it is:** the UUID on macOS. On Windows, GPUI only knows the place of a display, so the path of the
+  monitor is asked from Windows, with its name.
+
 ## System
 
 `system.rs` has what the app asks of the computer apart from sound: its language, the time, whether the user wants
-less motion, and to keep the display on. Tests hand in their own. GPUI does not read the setting for motion, and
+less motion, what a display is called, and to keep the display on. Tests hand in their own. GPUI does not read the setting for motion, and
 what it has against sleep keeps the computer awake but not the display. The setting is read whenever the
 countdown changes. The display stays on while a song plays, a break counts or the countdown shows, and may sleep
 otherwise, also behind the idle screen.

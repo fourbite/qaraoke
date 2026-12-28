@@ -653,6 +653,7 @@ mod tests {
             SPEAKER_AWAY.into(),
             SOUND_FONT_REFUSED.into(),
             TEST_HINT.into(),
+            ONLY_DISPLAY.into(),
             starts_in(8),
             INVITATION.into(),
             HAPPY_NEW_YEAR.into(),

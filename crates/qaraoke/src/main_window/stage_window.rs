@@ -180,6 +180,8 @@ fn lyrics_screen(
         }
         // The first window shows the picker from now on.
         main.show(Screen::Picker, cx);
+        // This window is drawn before anybody hears of the change.
+        main.follow_itself(cx);
     });
     let closes = first.clone();
     window.on_window_should_close(cx, move |_, cx| {
