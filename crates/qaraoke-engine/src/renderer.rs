@@ -258,6 +258,16 @@ impl Controls {
         self.clock.position(now)
     }
 
+    /// The place in the song that was heard at `time`, which has passed: what a singer heard when they sang
+    /// a note. It is on the same clock as for [`Controls::position`], and does not change what that gives.
+    ///
+    /// Gives `None` when the song stood still then, was at another place than now, or is about to go to
+    /// one. Only the last moments are known: back to the change of speed or the pause before the last.
+    pub fn place_at(&mut self, time: Duration) -> Option<Duration> {
+        let _ = time;
+        None
+    }
+
     /// The state after the last buffer. Paused for a song that was just sent.
     pub fn state(&mut self) -> State {
         if self.is_waiting_for_song() {

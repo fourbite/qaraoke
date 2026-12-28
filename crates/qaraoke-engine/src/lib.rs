@@ -6,6 +6,7 @@
 mod clock;
 mod dropouts;
 mod guide;
+mod note_finder;
 mod output;
 mod player;
 mod renderer;
@@ -14,6 +15,7 @@ mod volume;
 
 pub use dropouts::{DropoutCount, Dropouts};
 pub use guide::guess_melody;
+pub use note_finder::{NoteFinder, SungNote};
 pub use output::{Output, OutputDevice, OutputError, output_devices};
 pub use player::{Command, Key, Speed, State};
 pub use renderer::{Busy, Controls, Renderer, connect};
