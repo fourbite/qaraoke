@@ -194,6 +194,7 @@ pub const ONLY_DISPLAY: Text = text(
 pub const OTHER_DISPLAY: Text = text("อีกจอ", "Another display");
 pub const THEME: Text = text("ธีม", "Theme");
 pub const BACKGROUND: Text = text("ภาพพื้นหลัง", "Background picture");
+pub const MOVING_PICTURE: Text = text("ขยับตามเพลง", "Moves with the music");
 pub const YOUR_PICTURE: Text = text("ภาพของคุณ", "Your own picture");
 pub const COUNTDOWN: Text = text("นับถอยหลังปีใหม่", "New year countdown");
 pub const TRY: Text = text("ลองดูการนับถอยหลัง", "Try the countdown");

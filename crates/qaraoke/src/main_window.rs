@@ -37,7 +37,8 @@ use crate::{
     report_page::ReportPage,
     search_box::{Edited, Move, SearchBox, take_typing},
     settings_page::{
-        AboutApp, COUNTDOWN, LANGUAGE, OFF, ReportWanted, SettingsPage, THEME, UPDATES,
+        AboutApp, BACKGROUND, COUNTDOWN, LANGUAGE, MOVING, OFF, ReportWanted, SettingsPage, THEME,
+        UPDATES,
     },
     song_page::SongPage,
     speakers::Speakers,
@@ -336,7 +337,7 @@ pub struct MainWindow {
     logs: Option<PathBuf>,
     /// Keeps the display on while there is something to see without touching the computer.
     display: Option<Box<dyn Any>>,
-    _subscriptions: [Subscription; 14],
+    _subscriptions: [Subscription; 15],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -445,9 +446,13 @@ impl MainWindow {
             // Before the key does anything, and whether it does or not.
             cx.intercept_keystrokes(move |_, _, cx| _ = this.update(cx, Self::touched)),
             cx.observe(&countdown, |this, _, cx| this.follow_countdown(cx)),
+            // A picture can be ready when the settings are closed.
+            cx.observe(&background, |this, _, cx| this.keep_background(cx)),
             // Somebody may come back from copying songs.
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
+                    // Or from the settings of the system.
+                    this.follow_motion(cx);
                     this.host.update(cx, |host, cx| host.look_everywhere(cx));
                 }
             }),
@@ -503,11 +508,35 @@ impl MainWindow {
     }
 
     fn follow_countdown(&mut self, cx: &mut Context<Self>) {
-        // GPUI does not ask the system itself.
-        cx.set_reduce_motion((self.system.reduces_motion)());
+        self.follow_motion(cx);
         let holds = self.countdown.read(cx).holds_song();
         self.player.update(cx, |player, cx| player.hold(holds, cx));
         self.keep_display_on(cx);
+    }
+
+    /// GPUI does not ask the system itself.
+    fn follow_motion(&self, cx: &mut Context<Self>) {
+        cx.set_reduce_motion((self.system.reduces_motion)());
+    }
+
+    fn restore_background(&self, cx: &mut Context<Self>) {
+        if self.host.read(cx).setting(BACKGROUND) == Some(MOVING) {
+            self.background
+                .update(cx, |background, cx| background.set_moving(true, cx));
+        }
+    }
+
+    fn keep_background(&self, cx: &mut Context<Self>) {
+        let value = if Background::moves(cx) {
+            MOVING
+        } else {
+            "still"
+        };
+        let host = self.host.read(cx);
+        if host.setting(BACKGROUND).unwrap_or("still") != value {
+            self.host
+                .update(cx, |host, _| host.set_setting(BACKGROUND, value));
+        }
     }
 
     fn keep_display_on(&mut self, cx: &mut Context<Self>) {
@@ -582,6 +611,7 @@ impl MainWindow {
                 if let Some(theme) = chosen.and_then(Theme::from_code) {
                     theme.show(cx);
                 }
+                self.restore_background(cx);
                 if self.host.read(cx).setting(COUNTDOWN) == Some(OFF) {
                     self.countdown
                         .update(cx, |countdown, cx| countdown.set_on(false, cx));
@@ -678,8 +708,11 @@ impl MainWindow {
         let player = self.player.clone();
         let singer = self.host.read(cx).singer_on().map(str::to_owned);
         let place = move |cx: &mut App| player.update(cx, |player, _| player.lyric_place());
+        let player = self.player.clone();
+        let strengths = move |cx: &mut App| player.update(cx, |player, _| player.strengths());
         self.stage = Some(cx.new(|_| {
             Stage::new(song.title, song.artist, song.lyrics, place)
+                .with_strengths(strengths)
                 .with_singer(singer)
                 .with_hint(words::SONG_SETTINGS_KEY, words::SONG_SETTINGS)
         }));

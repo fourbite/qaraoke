@@ -43,6 +43,10 @@ pub const LANGUAGE: &str = "language";
 /// The setting with the theme that somebody chose.
 pub const THEME: &str = "theme";
 
+/// The setting that says which background is on, and its value for the one that moves with the instruments.
+pub const BACKGROUND: &str = "background";
+pub const MOVING: &str = "moving";
+
 /// How often the page looks which devices are connected.
 const LOOK: Duration = Duration::from_secs(2);
 
@@ -331,6 +335,12 @@ impl SettingsPage {
             let displays = self.displays.clone();
             return displays.update(cx, |displays, cx| displays.move_lyrics(steps, cx));
         }
+        if choice == Some(Choice::Background) {
+            let moves = !Background::moves(cx);
+            return self
+                .background
+                .update(cx, |background, cx| background.set_moving(moves, cx));
+        }
         self.host.update(cx, |host, cx| match choice {
             Some(Choice::Language) => {
                 let language = Language::toward(steps);
@@ -544,6 +554,8 @@ impl SettingsPage {
     fn background_text(&self, cx: &App) -> Text {
         if self.background.read(cx).is_busy() {
             words::OPENING
+        } else if Background::moves(cx) {
+            words::MOVING_PICTURE
         } else if Background::has_picture(cx) {
             words::YOUR_PICTURE
         } else {

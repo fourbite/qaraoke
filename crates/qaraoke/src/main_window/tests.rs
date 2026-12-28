@@ -12,6 +12,7 @@ mod language;
 mod lyrics;
 #[cfg(target_os = "macos")]
 mod menu;
+mod moving;
 mod new_year;
 mod offers;
 mod pauses;
