@@ -77,17 +77,23 @@ pub struct Remote {
 impl Remote {
     /// Lets phones in, with a new code. `ask` is called from other threads and must not wait: it hands the
     /// [`Ask`] to the thread that has the party.
+    // untested: depends on the network of the computer that runs the test. The example `party` does it
     pub fn start(ask: impl Fn(Ask) + Send + Sync + 'static) -> Result<Self, StartError> {
-        // untested: depends on the network of the computer that runs the test
-        let home = Home::find()?.ok_or(StartError::NoHomeNetwork)?;
-        // untested: as above
-        Self::start_on(listen(home.address, PORT)?, home, PATIENCE, ask)
+        Self::start_in(Home::find()?, PORT, ask)
     }
 
     /// Lets only this computer in, to try the page without a network.
     pub fn start_alone(ask: impl Fn(Ask) + Send + Sync + 'static) -> Result<Self, StartError> {
-        let listener = listen(Home::ALONE.address, 0)?;
-        Self::start_on(listener, Home::ALONE, PATIENCE, ask)
+        Self::start_in(Some(Home::ALONE), 0, ask)
+    }
+
+    pub(crate) fn start_in(
+        home: Option<Home>,
+        port: u16,
+        ask: impl Fn(Ask) + Send + Sync + 'static,
+    ) -> Result<Self, StartError> {
+        let home = home.ok_or(StartError::NoHomeNetwork)?;
+        Self::start_on(listen(home.address, port)?, home, PATIENCE, ask)
     }
 
     pub(crate) fn start_on(
@@ -111,10 +117,11 @@ impl Remote {
             ask: Box::new(ask),
         });
         let thread = thread::Builder::new().name("remote".to_owned());
-        let listener = thread.spawn({
+        let run = {
             let is_over = is_over.clone();
             move || server.listen(&listener, &is_over)
-        })?;
+        };
+        let listener = thread.spawn(run)?;
         Ok(Self {
             address,
             code,
@@ -141,10 +148,8 @@ impl Drop for Remote {
         // From here on, no request changes anything, also one that waits for the app already.
         *lock(&self.open) = None;
         self.is_over.store(true, Ordering::Relaxed);
-        if let Some(listener) = self.listener.take() {
-            // It never waits for a phone or for the app.
-            let _ = listener.join();
-        }
+        // It never waits for a phone or for the app.
+        let _ = self.listener.take().map(JoinHandle::join);
     }
 }
 

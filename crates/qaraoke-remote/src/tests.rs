@@ -324,8 +324,9 @@ fn a_port_that_is_taken_is_no_problem() {
 
 #[test]
 fn an_error_says_what_is_wrong() {
-    let none = StartError::NoHomeNetwork.to_string();
-    assert_eq!(none, "this computer is in no home network");
+    let none = Remote::start_in(None, 0, drop).err().unwrap();
+    assert!(matches!(none, StartError::NoHomeNetwork));
+    assert_eq!(none.to_string(), "this computer is in no home network");
     let system = StartError::from(std::io::Error::other("no room"));
     assert_eq!(system.to_string(), "no room");
 }

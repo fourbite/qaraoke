@@ -44,9 +44,8 @@ impl Connections {
 impl Drop for Connection {
     fn drop(&mut self) {
         let mut counts = lock(&self.all.0);
-        if let Some(count) = counts.get_mut(&self.address) {
-            *count -= 1;
-        }
+        let count = counts.entry(self.address).or_default();
+        *count = count.saturating_sub(1);
         counts.retain(|_, count| *count > 0);
     }
 }
@@ -100,10 +99,32 @@ impl Write for Timed {
 
 #[cfg(test)]
 mod tests {
+    use std::net::TcpListener;
+
     use super::*;
 
     fn address(number: usize) -> Ipv4Addr {
         Ipv4Addr::new(10, 0, 0, number.try_into().unwrap())
+    }
+
+    #[test]
+    fn nothing_goes_through_when_the_time_is_over() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let mut other = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        other.write_all(b"ab").unwrap();
+        let mut timed = Timed::new(listener.accept().unwrap().0, Duration::ZERO);
+        let is_over = |error: io::Error| error.kind() == ErrorKind::TimedOut;
+        assert!(timed.read(&mut [0; 2]).is_err_and(is_over));
+        assert!(timed.write(b"c").is_err_and(is_over));
+
+        timed.renew(Duration::from_secs(20));
+        assert_eq!(timed.read(&mut [0; 2]).unwrap(), 2);
+        timed.write_all(b"cd").unwrap();
+        timed.flush().unwrap();
+        drop(timed);
+        let mut text = String::new();
+        other.read_to_string(&mut text).unwrap();
+        assert_eq!(text, "cd");
     }
 
     #[test]

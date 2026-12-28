@@ -247,6 +247,22 @@ mod tests {
     }
 
     #[test]
+    fn each_refusal_has_its_reason() {
+        for (refusal, status, reason) in [
+            (Refusal::NotFound, "404", "not found"),
+            (Refusal::Broken, "400", "broken"),
+            (Refusal::Songs, "409", "songs"),
+            (Refusal::Often, "429", "often"),
+            (Refusal::Phones, "503", "phones"),
+            (Refusal::Busy, "503", "busy"),
+        ] {
+            let response = Response::from(refusal);
+            assert!(response.status.starts_with(status), "{refusal:?}");
+            assert_eq!(response.body, format!(r#"{{"error":"{reason}"}}"#));
+        }
+    }
+
+    #[test]
     fn an_answer_is_never_kept_or_guessed() {
         let mut bytes = Vec::new();
         let response = Response::new(&json!({ "title": "ที่นี่" }));

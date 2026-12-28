@@ -92,12 +92,14 @@ impl Guests {
         party: &mut dyn Party,
     ) -> Result<(), Refusal> {
         let path = self.shown.get(song).ok_or(Refusal::NotFound)?;
-        let waiting = party.queue().waiting;
+        let queue = party.queue();
         // Songs that were sung, or that somebody removed at the computer.
-        self.added.retain(|it| is_in(&waiting, it.id));
+        self.added
+            .retain(|it| is_in(queue.on.iter().chain(&queue.waiting), it.id));
+        let waiting = || self.added.iter().filter(|it| is_in(&queue.waiting, it.id));
         // A phone with a new address or a new key is still the same phone.
         let is_same = |it: &&Added| it.guest.key == guest.key || it.guest.address == guest.address;
-        if self.added.iter().filter(is_same).count() >= FOR_EACH || self.added.len() >= FOR_ALL {
+        if waiting().filter(is_same).count() >= FOR_EACH || waiting().count() >= FOR_ALL {
             return Err(Refusal::Songs);
         }
         let id = party.add(path, singer).ok_or(Refusal::NotFound)?;
@@ -135,8 +137,8 @@ impl Guests {
     }
 }
 
-fn is_in(places: &[Place], id: u64) -> bool {
-    places.iter().any(|place| place.id == id)
+fn is_in<'a>(places: impl IntoIterator<Item = &'a Place>, id: u64) -> bool {
+    places.into_iter().any(|place| place.id == id)
 }
 
 fn short(text: &str) -> &str {
@@ -243,6 +245,20 @@ mod tests {
             ],
         });
         assert_eq!(queue, expected);
+    }
+
+    #[test]
+    fn a_song_on_the_stage_stays_theirs_when_they_add_another() {
+        let (mut guests, mut party) = shown(2);
+        answer(&mut guests, &add(0), guest(1), &mut party);
+        party.start_next();
+        let queue = answer(&mut guests, &add(1), guest(1), &mut party);
+        assert_eq!(queue["on"]["mine"], true);
+        assert_eq!(queue["waiting"][0]["mine"], true);
+        // It is forgotten when it was sung.
+        party.start_next();
+        answer(&mut guests, &add(1), guest(1), &mut party);
+        assert_eq!(guests.added.len(), 2);
     }
 
     #[test]
