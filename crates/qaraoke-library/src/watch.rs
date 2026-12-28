@@ -1,0 +1,380 @@
+//! Looks at folders again and again, to see when songs come, change or go.
+//!
+//! It only says that a scan is needed. A system can tell about changes by itself, but not for every
+//! drive, and each system in its own way.
+
+use std::{
+    collections::{HashMap, HashSet},
+    fs::DirEntry,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        mpsc::{self, Sender},
+    },
+    thread,
+    time::{Duration, Instant, SystemTime},
+};
+
+use crate::scan::list;
+
+/// A file that did not change for this long is not being copied any more.
+const SETTLED: Duration = Duration::from_secs(2);
+
+/// A folder is left alone for this many times as long as the last look at it took, so that a slow drive
+/// is not busy with us all the time.
+const REST: u32 = 4;
+
+/// Hears what a look found, on another thread.
+type Tell = Arc<dyn Fn(Looked) + Send + Sync>;
+
+/// The folders that are looked at. Each has a thread of its own, because a network drive can hold one
+/// for minutes.
+pub(crate) struct Watches {
+    folders: HashMap<PathBuf, Watched>,
+    tell: Tell,
+}
+
+struct Watched {
+    looks: Sender<Look>,
+    is_looking: bool,
+    /// The next look is for a folder that rests too.
+    ends_rest: bool,
+    unsettled: HashSet<PathBuf>,
+}
+
+struct Look {
+    now: Instant,
+    ends_rest: bool,
+    /// Every folder of the library. The ones inside this one are looked at by themselves.
+    folders: Vec<PathBuf>,
+}
+
+pub(crate) struct Looked {
+    folder: PathBuf,
+    needs_scan: bool,
+    /// Files that may still be written to.
+    unsettled: HashSet<PathBuf>,
+}
+
+impl Watches {
+    pub fn new(tell: impl Fn(Looked) + Send + Sync + 'static) -> Self {
+        Self {
+            folders: HashMap::new(),
+            tell: Arc::new(tell),
+        }
+    }
+
+    /// Starts a look at each folder, unless the one before still goes on.
+    pub fn look(&mut self, folders: &[PathBuf], now: Instant, ends_rest: bool) {
+        for folder in folders {
+            let watched = self.folders.entry(folder.clone());
+            let watched = watched.or_insert_with(|| Watched::new(folder, &self.tell));
+            watched.ends_rest |= ends_rest;
+            if !watched.is_looking {
+                let ends_rest = std::mem::take(&mut watched.ends_rest);
+                let folders = folders.to_vec();
+                let look = Look {
+                    now,
+                    ends_rest,
+                    folders,
+                };
+                watched.is_looking = watched.looks.send(look).is_ok();
+            }
+        }
+    }
+
+    /// Gives the folder when it has to be scanned.
+    pub fn take(&mut self, looked: Looked) -> Option<PathBuf> {
+        let watched = self.folders.get_mut(&looked.folder)?;
+        watched.is_looking = false;
+        watched.unsettled = looked.unsettled;
+        looked.needs_scan.then_some(looked.folder)
+    }
+
+    /// Its thread ends after the look that it may be at.
+    pub fn forget(&mut self, folder: &Path) {
+        self.folders.remove(folder);
+    }
+
+    pub fn is_looking(&self) -> bool {
+        self.folders.values().any(|watched| watched.is_looking)
+    }
+
+    /// The files in a folder that may still be written to.
+    pub fn unsettled(&self, folder: &Path) -> HashSet<PathBuf> {
+        let watched = self.folders.get(folder);
+        watched.map_or_else(HashSet::new, |watched| watched.unsettled.clone())
+    }
+}
+
+impl Watched {
+    fn new(folder: &Path, tell: &Tell) -> Self {
+        let (looks, look_list) = mpsc::channel::<Look>();
+        let mut watch = Watch::new(folder.to_owned());
+        let tell = tell.clone();
+        thread::spawn(move || {
+            for look in look_list {
+                tell(watch.look(&look));
+            }
+        });
+        Self {
+            looks,
+            is_looking: false,
+            ends_rest: false,
+            unsettled: HashSet::new(),
+        }
+    }
+}
+
+/// What is known about one folder from the looks at it.
+struct Watch {
+    folder: PathBuf,
+    /// `None` until it could be listed once.
+    picture: Option<Picture>,
+    rests_until: Option<Instant>,
+}
+
+#[derive(Default)]
+struct Picture {
+    files: HashMap<PathBuf, Seen>,
+    /// Folders that could not be listed. What was in them before is still in the files.
+    unlisted: HashSet<PathBuf>,
+}
+
+/// The size of a file and when it was changed, if the drive says so.
+type Stamp = Option<(u64, Option<SystemTime>)>;
+
+struct Seen {
+    stamp: Stamp,
+    since: Instant,
+    /// It is new or changed, and no scan was asked for since.
+    is_unsettled: bool,
+}
+
+impl Watch {
+    fn new(folder: PathBuf) -> Self {
+        Self {
+            folder,
+            picture: None,
+            rests_until: None,
+        }
+    }
+
+    fn look(&mut self, look: &Look) -> Looked {
+        let rests = self.rests_until.is_some_and(|until| look.now < until);
+        let needs_scan = (look.ends_rest || !rests) && self.list(look);
+        let unsettled = self.unsettled();
+        if !unsettled.is_empty() {
+            self.rests_until = None;
+        }
+        Looked {
+            folder: self.folder.clone(),
+            needs_scan,
+            unsettled,
+        }
+    }
+
+    fn unsettled(&self) -> HashSet<PathBuf> {
+        let files = self.picture.iter().flat_map(|picture| &picture.files);
+        let unsettled = files.filter(|(_, seen)| seen.is_unsettled);
+        unsettled.map(|(path, _)| path.clone()).collect()
+    }
+
+    /// Gives whether something is not as it was the last time.
+    fn list(&mut self, look: &Look) -> bool {
+        let start = Instant::now();
+        let (files, unlisted) = files_in(&self.folder, &look.folders);
+        let took = start.elapsed();
+        self.rests_until = Some(look.now + took * REST);
+        if let Some(picture) = &mut self.picture {
+            return picture.change(files, unlisted, look.now, took);
+        }
+        // The songs of a folder that is away are known from the last time the app ran, so its files are
+        // not new when it comes back.
+        if unlisted.contains(&self.folder) {
+            return false;
+        }
+        let since = look.now + took;
+        let seen = |stamp| Seen {
+            stamp,
+            since,
+            is_unsettled: false,
+        };
+        let files = files.into_iter().map(|(path, stamp)| (path, seen(stamp)));
+        self.picture = Some(Picture {
+            files: files.collect(),
+            unlisted,
+        });
+        // A scan before this may have missed a file or caught it half copied.
+        true
+    }
+}
+
+impl Picture {
+    /// Takes in what a look found that began at this time. Gives whether a scan would find something.
+    fn change(
+        &mut self,
+        files: HashMap<PathBuf, Stamp>,
+        unlisted: HashSet<PathBuf>,
+        now: Instant,
+        took: Duration,
+    ) -> bool {
+        let mut needs_scan = unlisted != self.unlisted;
+        let mut before = std::mem::take(&mut self.files);
+        for (path, stamp) in files {
+            let same = before.remove(&path).filter(|seen| seen.stamp == stamp);
+            let mut seen = same.unwrap_or(Seen {
+                stamp,
+                // It was seen between the start and the end of the look.
+                since: now + took,
+                is_unsettled: true,
+            });
+            if seen.is_unsettled && now.saturating_duration_since(seen.since) >= SETTLED {
+                seen.is_unsettled = false;
+                needs_scan = true;
+            }
+            self.files.insert(path, seen);
+        }
+        for (path, seen) in before {
+            if unlisted.iter().any(|folder| path.starts_with(folder)) {
+                self.files.insert(path, seen);
+            } else {
+                needs_scan = true;
+            }
+        }
+        self.unlisted = unlisted;
+        needs_scan
+    }
+}
+
+/// Every file in a folder and the folders in it, without the other folders of the library, and the
+/// folders that could not be listed.
+fn files_in(folder: &Path, others: &[PathBuf]) -> (HashMap<PathBuf, Stamp>, HashSet<PathBuf>) {
+    let mut files = HashMap::new();
+    let mut unlisted = HashSet::new();
+    let mut folders = vec![folder.to_owned()];
+    while let Some(folder) = folders.pop() {
+        match list(&folder, stamp) {
+            Ok(entries) => {
+                for (path, is_folder, stamp) in entries {
+                    if !is_folder {
+                        files.insert(path, stamp);
+                    } else if !others.contains(&path) {
+                        folders.push(path);
+                    }
+                }
+            }
+            Err(_) => {
+                unlisted.insert(folder);
+            }
+        }
+    }
+    (files, unlisted)
+}
+
+fn stamp(entry: &DirEntry) -> Stamp {
+    let file = entry.metadata().ok()?;
+    Some((file.len(), file.modified().ok()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    fn look(now: Instant, ends_rest: bool) -> Look {
+        Look {
+            now,
+            ends_rest,
+            folders: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_folder_rests_after_a_look_that_took_long() {
+        let name = format!("qaraoke-watch-{}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        fs::create_dir_all(&folder).unwrap();
+        let mut watch = Watch::new(folder.clone());
+        let now = Instant::now();
+        assert!(watch.look(&look(now, false)).needs_scan);
+        let rest = watch.rests_until.unwrap() - now;
+        assert!(rest > Duration::ZERO && rest < Duration::from_secs(60));
+
+        let minute = Duration::from_secs(60);
+        watch.rests_until = Some(now + minute);
+        fs::write(folder.join("1"), "").unwrap();
+        assert!(
+            watch
+                .look(&look(now + minute / 2, false))
+                .unsettled
+                .is_empty()
+        );
+        // Somebody came back to the window.
+        assert_eq!(watch.look(&look(now + minute / 2, true)).unsettled.len(), 1);
+        // A new file does not have to wait for the rest.
+        assert_eq!(watch.rests_until, None);
+        assert!(watch.look(&look(now + minute, false)).needs_scan);
+
+        watch.rests_until = Some(now + 2 * minute);
+        fs::remove_file(folder.join("1")).unwrap();
+        assert!(
+            !watch
+                .look(&look(now + 2 * minute - SETTLED, false))
+                .needs_scan
+        );
+        assert!(watch.look(&look(now + 2 * minute, false)).needs_scan);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_file_settles_two_seconds_after_the_look_that_saw_it() {
+        let start = Instant::now();
+        let second = Duration::from_secs(1);
+        let mut picture = Picture::default();
+        let mut see = |size, at, took| {
+            let files = HashMap::from([(PathBuf::from("1"), Some((size, None)))]);
+            picture.change(files, HashSet::new(), start + at, took)
+        };
+        // The first look was slow, so it may have seen the file only at its end.
+        assert!(!see(1, Duration::ZERO, 3 * second));
+        assert!(!see(1, 4 * second, second));
+        assert!(see(1, 5 * second, second));
+        assert!(!see(1, 9 * second, second));
+        assert!(!see(2, 10 * second, second));
+        assert!(!see(3, 14 * second, Duration::ZERO));
+        assert!(see(3, 16 * second, Duration::ZERO));
+    }
+
+    #[test]
+    fn a_look_that_is_asked_for_during_another_is_not_lost() {
+        let (sender, looks) = mpsc::channel();
+        let folder = PathBuf::from("/songs");
+        let mut watches = Watches::new(|_| {});
+        let watched = Watched {
+            looks: sender,
+            is_looking: false,
+            ends_rest: false,
+            unsettled: HashSet::new(),
+        };
+        watches.folders.insert(folder.clone(), watched);
+        let folders = [folder.clone()];
+        let now = Instant::now();
+        watches.look(&folders, now, false);
+        watches.look(&folders, now, true);
+        watches.look(&folders, now, false);
+        assert!(watches.is_looking());
+        assert_eq!(looks.try_iter().count(), 1);
+
+        let looked = Looked {
+            folder,
+            needs_scan: false,
+            unsettled: HashSet::new(),
+        };
+        assert_eq!(watches.take(looked), None);
+        assert!(!watches.is_looking());
+        watches.look(&folders, now, false);
+        assert!(looks.try_recv().unwrap().ends_rest);
+    }
+}

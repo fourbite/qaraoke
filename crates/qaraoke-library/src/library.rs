@@ -8,6 +8,7 @@ use std::{
         mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
+    time::Instant,
 };
 
 use crate::{
@@ -17,6 +18,7 @@ use crate::{
     scan,
     song::{News, ScanProgress, Song, SongReader, SongSettings},
     store::{Change, OpenError, Saved, Store},
+    watch::Watches,
 };
 
 /// The songs, the queue and what the user chose.
@@ -54,7 +56,12 @@ impl Library {
             notify();
         }
 
-        let keeper = Keeper::new(store, saved.folders.clone(), tasks, updates, notify);
+        let looks = jobs.clone();
+        let watches = Watches::new(move |looked| {
+            let _ = looks.send(Job::Looked(looked));
+        });
+        let folders = saved.folders.clone();
+        let keeper = Keeper::new(store, folders, tasks, updates, watches, notify);
         let keeper = thread::spawn(move || keeper.run(job_list));
         let findings = jobs.clone();
         // It ends by itself when the storage thread does. Nobody waits for it, because a network
@@ -155,7 +162,34 @@ impl Library {
         self.send(Job::Scan);
     }
 
-    /// `None` when no scan runs.
+    /// Looks whether songs came, changed or went, and takes them in without a word. Call it every few
+    /// seconds: a new song is there after the second look that finds its files as they were, when at
+    /// least 2 seconds lie between the two.
+    ///
+    /// A folder on a slow drive is left out for a while after each look.
+    pub fn look(&self, now: Instant) {
+        self.send(Job::Look {
+            now,
+            ends_rest: false,
+        });
+    }
+
+    /// The same for every folder, also on a slow drive. For somebody who comes back to the app.
+    pub fn look_everywhere(&self, now: Instant) {
+        self.send(Job::Look {
+            now,
+            ends_rest: true,
+        });
+    }
+
+    /// Waits until no look and no scan goes on. Only for tests: a network drive can make this take
+    /// minutes.
+    #[doc(hidden)]
+    pub fn wait_for_looks(&self) {
+        self.wait(Job::WaitForLooks);
+    }
+
+    /// `None` when no scan runs that somebody asked for.
     pub fn scan_progress(&self) -> Option<ScanProgress> {
         self.scan_progress
     }
@@ -201,8 +235,12 @@ impl Library {
 
     /// Waits until every change made here is saved. What a scan found may still be waiting. For the moment before the app ends.
     pub fn flush(&self) {
+        self.wait(Job::Flush);
+    }
+
+    fn wait(&self, job: impl FnOnce(Sender<()>) -> Job) {
         let (done, wait) = mpsc::channel();
-        self.send(Job::Flush(done));
+        self.send(job(done));
         // An error means that the thread ended, and then there is nothing to wait for.
         let _ = wait.recv();
     }
