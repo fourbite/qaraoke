@@ -9,6 +9,7 @@ use std::{
 use crate::{
     song::Song,
     store::{Content, Scanned},
+    taste::{SongList, Taste},
 };
 
 const NIKHAHIT: char = '\u{0E4D}';
@@ -107,13 +108,17 @@ impl Index {
         skipped.map(|(path, reason)| (path.as_path(), reason.as_str()))
     }
 
-    /// The songs that have every word of the text. The one with this code goes first, then titles
-    /// that start with it, then the rest, each by title.
-    pub fn search(&self, text: &str) -> Vec<Arc<Song>> {
+    /// The songs of a list that have every word of the text. The one with this code goes first, then
+    /// titles that start with it, then the rest, each in the order of the list.
+    pub fn search(&self, list: SongList, taste: &Taste, text: &str) -> Vec<Arc<Song>> {
+        let listed = self.listed(list, taste);
         let text = fold(text);
+        if text.is_empty() {
+            return listed.into_iter().map(|entry| entry.song.clone()).collect();
+        }
         let words: Vec<_> = text.split(' ').collect();
         let mut ranks = [const { Vec::new() }; 3];
-        for entry in &self.order {
+        for entry in listed {
             if words.iter().all(|word| entry.has(word)) {
                 let rank = if entry.code == text {
                     0
@@ -126,6 +131,22 @@ impl Index {
             }
         }
         ranks.concat()
+    }
+
+    fn listed(&self, list: SongList, taste: &Taste) -> Vec<&Entry> {
+        let by_title = self.order.iter().map(Arc::as_ref);
+        let known = |paths: Vec<&Path>| {
+            let entries = paths.into_iter().filter_map(|path| self.songs.get(path));
+            entries.map(Arc::as_ref).collect()
+        };
+        match list {
+            SongList::All => by_title.collect(),
+            SongList::Favourites => by_title
+                .filter(|entry| taste.favourites.contains(&entry.song.path))
+                .collect(),
+            SongList::Lately => known(taste.lately()),
+            SongList::Most => known(taste.most()),
+        }
     }
 }
 
@@ -205,7 +226,7 @@ mod tests {
     }
 
     fn titles(index: &Index, text: &str) -> Vec<String> {
-        let songs = index.search(text);
+        let songs = index.search(SongList::All, &Taste::default(), text);
         songs.iter().map(|song| song.title.clone()).collect()
     }
 
@@ -257,8 +278,46 @@ mod tests {
             index.put(scanned(path, "Same", "", ""));
         }
         index.sort();
-        let paths: Vec<_> = index.search("").iter().map(|s| s.path.clone()).collect();
+        let songs = index.search(SongList::All, &Taste::default(), "");
+        let paths: Vec<_> = songs.iter().map(|s| s.path.clone()).collect();
         assert_eq!(paths, ["a", "b", "c"].map(PathBuf::from));
+    }
+
+    #[test]
+    fn without_a_text_a_code_changes_nothing() {
+        let index = index(&[("B", "", ""), ("A", "", "7"), ("C", "", "")]);
+        assert_eq!(titles(&index, ""), ["A", "B", "C"]);
+    }
+
+    #[test]
+    fn a_list_has_its_own_order_and_is_searched_like_all_songs() {
+        let index = index(&[
+            ("Sun One", "", ""),
+            ("Moon", "Sun", ""),
+            ("Sun Two", "", ""),
+            ("Star", "", ""),
+        ]);
+        let mut taste = Taste::default();
+        for path in ["3", "0", "not in the library"] {
+            taste.toggle_favourite(Path::new(path));
+        }
+        for path in ["0", "2", "1", "2", "not in the library", "0", "1"] {
+            taste.add(Path::new(path));
+        }
+        let listed = |list, text| {
+            let songs = index.search(list, &taste, text);
+            songs.iter().map(|s| s.title.clone()).collect::<Vec<_>>()
+        };
+        use SongList::{All, Favourites, Lately, Most};
+        assert_eq!(listed(All, ""), ["Moon", "Star", "Sun One", "Sun Two"]);
+        assert_eq!(listed(Favourites, ""), ["Star", "Sun One"]);
+        assert_eq!(listed(Lately, ""), ["Moon", "Sun One", "Sun Two"]);
+        // Each was sung twice, so the last one goes first.
+        assert_eq!(listed(Most, ""), ["Moon", "Sun One", "Sun Two"]);
+        assert_eq!(listed(Favourites, "sun"), ["Sun One"]);
+        // A title that starts with the text still goes before a singer.
+        assert_eq!(listed(Lately, "sun"), ["Sun One", "Sun Two", "Moon"]);
+        assert!(listed(Favourites, "moon").is_empty());
     }
 
     #[test]
@@ -334,16 +393,25 @@ mod tests {
                 &n.to_string(),
             ));
         }
+        // The most work there can be: each of them was sung, and is a favourite.
+        let mut taste = Taste::default();
+        for n in 0..10_000 {
+            let path = PathBuf::from(format!("/songs/{}.kar", n * 7 % 10_000));
+            taste.toggle_favourite(&path);
+            taste.add(&path);
+        }
         let start = Instant::now();
         index.sort();
         println!("sort: {:?}", start.elapsed());
         for text in ["", "ร", "m", "รัก", "น้ำตา moon", "ไม่มีเพลงนี้", "9999"]
         {
-            let start = Instant::now();
-            let count = index.search(text).len();
-            let time = start.elapsed();
-            println!("{text:?}: {count} songs in {time:?}");
-            assert!(time < Duration::from_millis(50));
+            for list in SongList::ALL {
+                let start = Instant::now();
+                let count = index.search(list, &taste, text).len();
+                let time = start.elapsed();
+                println!("{text:?} in {list:?}: {count} songs in {time:?}");
+                assert!(time < Duration::from_millis(50));
+            }
         }
     }
 }

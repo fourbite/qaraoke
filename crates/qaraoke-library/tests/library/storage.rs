@@ -223,7 +223,7 @@ fn a_database_with_an_error_that_is_no_damage_stays() {
     let error = TestLibrary::try_open(&folder.data(), &TestReader::default()).err();
     assert!(matches!(error, Some(OpenError::Database(_))), "{error:?}");
     assert!(!folder.data().join("library-damaged-1.db").exists());
-    set_version(1);
+    set_version(2);
     check_things(&TestLibrary::open(&folder, &TestReader::default()).library);
 }
 

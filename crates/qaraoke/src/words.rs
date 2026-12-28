@@ -82,6 +82,20 @@ pub const SING_NOW: Text = text("ร้องเลย", "Sing now");
 pub const CLEAR_SEARCH: Text = text("ล้างคำค้น", "Clear search");
 pub const TO_STAGE: Text = text("กลับไปร้อง", "Back to the song");
 pub const TO_SONGS: Text = text("กลับไปที่เพลง", "Back to the songs");
+pub const ALL: Text = text("ทั้งหมด", "All");
+pub const FAVOURITES: Text = text("เพลงโปรด", "Favourites");
+pub const SUNG_LATELY: Text = text("เพิ่งร้อง", "Sung lately");
+pub const SUNG_MOST: Text = text("ร้องบ่อย", "Sung most");
+pub const NOTHING_SUNG: Text = text(
+    "ยังไม่มีเพลงที่ร้อง ร้องจบแล้วเพลงจะมาอยู่ที่นี่",
+    "Nothing sung yet. The songs you sing will be here",
+);
+/// For a list that has songs, but none of them is in the library now.
+pub const SONGS_GONE: Text = text(
+    "เพลงในรายการนี้ไม่ได้อยู่ในคลังแล้ว เพิ่มโฟลเดอร์ของเพลงอีกครั้ง",
+    "The songs of this list are not here now. Add their folder again",
+);
+pub const LISTS: Text = text("รายการเพลง", "Lists");
 pub const SONGS: Text = text("เพลง", "Songs");
 pub const QUEUE: Text = text("คิว", "Queue");
 pub const EMPTY_QUEUE: Text = text("ยังไม่มีเพลงในคิว", "No songs in the queue yet");
@@ -127,6 +141,14 @@ pub const SOUND_FONT_REFUSED: Text = text(
 );
 pub const COUNTDOWN: Text = text("นับถอยหลังปีใหม่", "New year countdown");
 pub const TRY: Text = text("ลองดูการนับถอยหลัง", "Try the countdown");
+pub const HISTORY: Text = text("ประวัติการร้อง", "What was sung");
+pub const CLEAR_HISTORY: Text = text("ล้างประวัติ", "Clear the history");
+pub const CLEAR_HISTORY_QUESTION: Text = text(
+    "ล้างทั้งหมดไหม เพลงโปรดยังอยู่",
+    "Clear all of it? Favourites stay",
+);
+pub const CLEAR: Text = text("Enter ล้างเลย", "Enter to clear");
+pub const NO_HISTORY: Text = text("ยังไม่มีประวัติ", "Nothing yet");
 /// In both at once, for somebody who cannot read the one that is on.
 pub const LANGUAGE: &str = "ภาษา / Language";
 pub const CHANGE: Text = text("ปรับ", "Change");
@@ -168,7 +190,19 @@ macro_rules! with_command {
             concat!("Ctrl+", $key)
         }
     };
+    ($before:literal, $key:literal, $after:literal) => {
+        if cfg!(target_os = "macos") {
+            concat!($before, "Cmd+", $key, $after)
+        } else {
+            concat!($before, "Ctrl+", $key, $after)
+        }
+    };
 }
+
+pub const NO_FAVOURITES: Text = text(
+    with_command!("ยังไม่มีเพลงโปรด กด ", "D", " ที่เพลงที่ชอบ"),
+    with_command!("No favourites yet. ", "D", " on a song you like"),
+);
 
 pub const ENTER_KEY: &str = "Enter";
 pub const SPACE_KEY: &str = "Space";
@@ -180,6 +214,9 @@ pub const NEXT_KEY: &str = with_command!("Right");
 pub const MOVE_KEYS: &str = with_command!("Up/Down");
 pub const REMOVE_KEY: &str = with_command!("Backspace");
 pub const SKIPPED_KEY: &str = with_command!("E");
+pub const FAVOURITE_KEY: &str = with_command!("D");
+pub const ALL_KEY: &str = with_command!("1");
+pub const LIST_KEYS: &str = with_command!("1-4");
 pub const SONG_SETTINGS_KEY: &str = with_command!("I");
 pub const SETTINGS_KEY: &str = with_command!(",");
 pub const TRY_KEY: &str = with_command!("T");
@@ -283,6 +320,15 @@ pub fn guide(is_on: bool) -> Text<String> {
     Text {
         thai: format!("{} {}", GUIDE.thai, value.thai),
         english: format!("{} {}", GUIDE.english, value.english.to_lowercase()),
+    }
+}
+
+/// After the song that is on became a favourite, or is none any more.
+pub fn favourite(is_favourite: bool) -> Text<String> {
+    if is_favourite {
+        text("เพิ่มในเพลงโปรดแล้ว", "Added to the favourites").into()
+    } else {
+        text("เอาออกจากเพลงโปรดแล้ว", "No longer a favourite").into()
     }
 }
 
@@ -575,6 +621,12 @@ mod tests {
             NO_SONGS.into(),
             TRY_DEMO.into(),
             NOTHING_FOUND.into(),
+            NO_FAVOURITES.into(),
+            NOTHING_SUNG.into(),
+            SONGS_GONE.into(),
+            favourite(true),
+            favourite(false),
+            CLEAR_HISTORY_QUESTION.into(),
             news(&News::ScanFinished(progress)),
             opening("Moon"),
             trouble(Trouble::OutputLost),

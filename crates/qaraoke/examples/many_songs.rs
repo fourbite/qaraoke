@@ -29,7 +29,7 @@ use qaraoke::{
     system::System,
 };
 use qaraoke_engine::{OutputDevice, OutputError, SoundFont};
-use qaraoke_library::{Library, News};
+use qaraoke_library::{Library, News, SongList};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let count = std::env::args().nth(1).map_or(Ok(10_000), |n| n.parse())?;
@@ -67,17 +67,43 @@ fn measure(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
     println!("both again: {:.2?}", start.elapsed());
     times.report();
 
-    let searches = ["", "เ", "เพลง 99", "no such song"].map(|text| {
-        let start = Instant::now();
-        let found = library.search(text).len();
-        println!(
-            "search for {text:?}: {found} songs in {:.2?}",
-            start.elapsed()
-        );
-        start.elapsed()
-    });
-    report("a search takes", searches.to_vec());
+    report_searches(&library);
+    drop(library);
+    let library = open_again(folder)?;
+
+    println!("with {count} favourites and {count} entries in the history:");
+    add_history(library);
+    report_searches(&open_again(folder)?);
     Ok(())
+}
+
+/// What the start of the app waits for. It is shorter without the scan, which the app starts by itself.
+fn open_again(folder: &Path) -> Result<Library, Box<dyn Error>> {
+    let start = Instant::now();
+    let library = Library::open(&folder.join("data"), Reader::default(), || {})?;
+    println!("the library opens in {:.2?}", start.elapsed());
+    Ok(library)
+}
+
+/// Every song is a favourite and was sung once, which is the most work for a list.
+fn add_history(mut library: Library) {
+    for (song, at) in library.search("").iter().zip(0..) {
+        library.toggle_favourite(&song.path);
+        library.add_sung(&song.path, at);
+    }
+}
+
+fn report_searches(library: &Library) {
+    for list in SongList::ALL {
+        let searches = ["", "เ", "เพลง 99", "no such song"].map(|text| {
+            let start = Instant::now();
+            let found = library.search_in(list, text).len();
+            let time = start.elapsed();
+            println!("search for {text:?} in {list:?}: {found} songs in {time:.2?}");
+            time
+        });
+        report("a search takes", searches.to_vec());
+    }
 }
 
 /// How long the keys are held down in the window.

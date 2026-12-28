@@ -149,7 +149,7 @@ impl Keeper {
 
     fn add_folder(&mut self, folder: PathBuf) {
         if !self.folders.contains(&folder) {
-            self.save(&[Change::AddFolder(folder.clone())]);
+            self.save(&[Change::Folder(folder.clone(), true)]);
             self.folders.push(folder.clone());
             self.tell(Update::Folders(self.folders.clone()));
         }
@@ -168,7 +168,7 @@ impl Keeper {
         let scanned = self.scanned().into_iter().map(|scanned| scanned.path);
         let gone: Vec<_> = scanned.filter(|path| self.owner(path).is_none()).collect();
         self.save(&[
-            Change::RemoveFolder(folder.to_owned()),
+            Change::Folder(folder.to_owned(), false),
             Change::Gone(gone.clone()),
         ]);
         self.tell(Update::Gone(gone));

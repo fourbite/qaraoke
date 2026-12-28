@@ -44,6 +44,8 @@ pub struct SettingsPage {
     flash: Flash,
     /// The SoundFont that was chosen last does not work.
     has_failed: bool,
+    /// The next Enter clears the history.
+    asks_to_clear: bool,
     _looks: Task<()>,
     _subscriptions: [Subscription; 4],
 }
@@ -57,6 +59,7 @@ enum Choice {
     SoundFont,
     Countdown,
     TryCountdown,
+    ClearHistory,
     Language,
 }
 
@@ -106,6 +109,7 @@ impl SettingsPage {
             devices: Vec::new(),
             flash: Flash::default(),
             has_failed: false,
+            asks_to_clear: false,
             _looks: looks,
             _subscriptions: subscriptions,
         }
@@ -139,6 +143,7 @@ impl SettingsPage {
             Choice::SoundFont,
             Choice::Countdown,
             Choice::TryCountdown,
+            Choice::ClearHistory,
             Choice::Language,
         ];
         speakers.chain(others).collect()
@@ -150,6 +155,7 @@ impl SettingsPage {
 
     /// Moves the selection by some places, down when positive, and stops at both ends.
     pub fn move_selection(&mut self, by: isize, cx: &mut Context<Self>) {
+        self.asks_to_clear = false;
         self.selected.move_by(by, self.choices(cx).len());
         cx.notify();
     }
@@ -157,6 +163,7 @@ impl SettingsPage {
     /// Does what the selected row is for.
     pub fn choose(&mut self, cx: &mut Context<Self>) {
         self.has_failed = false;
+        let was_asked = std::mem::take(&mut self.asks_to_clear);
         match self.selected_choice(cx) {
             Some(Choice::Speaker(id)) => self
                 .host
@@ -165,6 +172,10 @@ impl SettingsPage {
             Some(Choice::SoundFont) => self.ask_for_sound_font(cx),
             Some(Choice::Countdown) => self.toggle_countdown(cx),
             Some(Choice::TryCountdown) => self.countdown.update(cx, Countdown::toggle_try),
+            Some(Choice::ClearHistory) if was_asked => {
+                self.host.update(cx, Host::clear_history);
+            }
+            Some(Choice::ClearHistory) => self.asks_to_clear = self.host.read(cx).has_history(),
             Some(Choice::Volume | Choice::Language) | None => {}
         }
         cx.notify();
@@ -257,6 +268,16 @@ impl SettingsPage {
                 text: words::TRY.get(cx).to_owned(),
                 status: words::TRY_KEY,
             },
+            Choice::ClearHistory => {
+                let (text, status) = if !self.host.read(cx).has_history() {
+                    (words::NO_HISTORY, "")
+                } else if self.asks_to_clear {
+                    (words::CLEAR_HISTORY_QUESTION, words::CLEAR.get(cx))
+                } else {
+                    (words::CLEAR_HISTORY, "")
+                };
+                line(words::HISTORY, text.get(cx).to_owned(), status)
+            }
             Choice::Language => Line {
                 heading: words::LANGUAGE,
                 text: words::language(Language::current(cx)).to_owned(),
@@ -360,6 +381,8 @@ impl SettingsPage {
     ) -> gpui::Stateful<gpui::Div> {
         let look = Look::new(place == self.selected.place(), true);
         let click = |this: &mut Self, place, cx: &mut Context<Self>| {
+            // A double click starts with this, and may be the answer.
+            this.asks_to_clear &= place == this.selected.place();
             this.selected.select(place);
             cx.notify();
         };

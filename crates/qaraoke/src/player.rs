@@ -1,6 +1,7 @@
 //! The song that is on, and the output it plays through.
 
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -52,6 +53,8 @@ pub enum PlayerEvent {
     SpeakerLost,
     /// A song has started. It is the one that [`Player::song`] gives.
     Started,
+    /// The song that is on counts as sung now. It comes once for a song, and before its end.
+    Sung,
     /// The song is over, or was ended by the user.
     Ended,
     /// What was asked for last did not work. A song from before may still be on.
@@ -73,6 +76,9 @@ pub struct SongOn {
     /// The place where it waits, while the speaker does not have it: there is none, or it plays the
     /// beats. What the user does in that time counts when the speaker gets the song.
     waits_at: Option<Duration>,
+    /// The seconds of it that were heard, however often. A jump leaves out the ones in between.
+    heard: HashSet<u64>,
+    is_sung: bool,
 }
 
 impl SongOn {
@@ -88,9 +94,22 @@ impl SongOn {
             tuning: Tuning::default(),
             music: Arc::new(song.music),
             waits_at: Some(Duration::ZERO),
+            heard: HashSet::new(),
+            is_sung: false,
         };
         song_on.set_tuning(settings);
         song_on
+    }
+
+    /// Takes in what is heard now. Gives whether the song counts as sung from this moment on: when more
+    /// than half of it was heard, or at its end. Whatever ends it later, this does not get lost.
+    fn hear(&mut self, place: Place, has_ended: bool) -> bool {
+        if place.is_moving {
+            self.heard.insert(place.position.as_secs());
+        }
+        let heard = Duration::from_secs(self.heard.len() as u64);
+        let counts = has_ended || heard * 2 > self.length;
+        counts && !std::mem::replace(&mut self.is_sung, true)
     }
 
     /// Gives the tuning from before. The colour of the lyrics follows the guide melody, also while that
@@ -776,19 +795,22 @@ impl Player {
         if matches!(&self.sound, Sound::Ready(speaker) if speaker.device.is_lost()) {
             self.lose_speaker(cx);
         }
-        let Place {
-            position,
-            is_moving,
-        } = self.place();
-        let has_ended = |song: &SongOn| song.waits_at.is_none() && position >= song.length;
-        if self.song.as_ref().is_some_and(has_ended) {
+        let place = self.place();
+        let has_ended = |song: &SongOn| song.waits_at.is_none() && place.position >= song.length;
+        let has_ended = self.song.as_ref().is_some_and(has_ended);
+        if let Some(song) = &mut self.song
+            && song.hear(place, has_ended)
+        {
+            cx.emit(PlayerEvent::Sung);
+        }
+        if has_ended {
             self.end(cx);
         }
         // A paused song needs no new picture.
-        if was_moving || is_moving {
+        if was_moving || place.is_moving {
             cx.notify();
         }
         let has_speaker = matches!(self.sound, Sound::Ready(_));
-        (has_speaker || self.needs_speaker()).then_some(is_moving)
+        (has_speaker || self.needs_speaker()).then_some(place.is_moving)
     }
 }

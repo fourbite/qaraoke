@@ -1,8 +1,8 @@
 //! What the lists of the app have in common: a selection that is always in sight, and their rows.
 
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, Pixels, Rgba, ScrollStrategy, Stateful,
-    UniformListScrollHandle, div, prelude::*, relative, uniform_list,
+    AnyElement, ClickEvent, Context, Div, PathBuilder, Pixels, Rgba, ScrollStrategy, Stateful,
+    UniformListScrollHandle, canvas, div, point, prelude::*, relative, uniform_list,
 };
 
 use crate::theme;
@@ -142,6 +142,43 @@ pub fn narrow(text: String, part: f32, color: Rgba) -> Div {
         .truncate()
         .text_color(color)
         .child(text)
+}
+
+/// The place at the end of a row for the star of a favourite. It is a shape, because the font has no star.
+pub fn star(text_size: Pixels, color: Option<Rgba>) -> Div {
+    let shape = color.map(|color| {
+        canvas(
+            |_, _, _| (),
+            move |bounds, _, window, _| {
+                let radius = bounds.size.width / 2.;
+                let mut shape = PathBuilder::fill();
+                for corner in 0..10 {
+                    // The first one is at the top, and every second one is closer to the middle.
+                    let (sin, cos) = (std::f32::consts::PI / 5. * corner as f32).sin_cos();
+                    let far = if corner % 2 == 0 {
+                        radius
+                    } else {
+                        radius * 0.4
+                    };
+                    let to = bounds.center() + point(far * sin, far * -cos);
+                    match corner {
+                        0 => shape.move_to(to),
+                        _ => shape.line_to(to),
+                    }
+                }
+                shape.close();
+                if let Ok(shape) = shape.build() {
+                    window.paint_path(shape, color);
+                }
+            },
+        )
+        .size_full()
+    });
+    div()
+        .flex_none()
+        .self_center()
+        .size(text_size * 0.8)
+        .children(shape)
 }
 
 /// The row of keys at the bottom of a screen. When they are too many for one line, they take two.

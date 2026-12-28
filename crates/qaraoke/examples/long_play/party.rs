@@ -89,7 +89,10 @@ pub struct Party {
 impl Party {
     pub fn new(setup: Setup, report: Rc<RefCell<Report>>, cx: &mut Context<Self>) -> Self {
         let player = cx.new(|_| Player::new(setup.speakers.clone()));
-        let host = cx.new(|cx| Host::new(setup.data_folder.clone(), player.clone(), cx));
+        let host = cx.new(|cx| {
+            let clock = Rc::new(jiff::Timestamp::now);
+            Host::new(setup.data_folder.clone(), player.clone(), clock, cx)
+        });
         let subscriptions = [
             cx.subscribe(&player, |this, _, event, cx| this.on_player(event, cx)),
             cx.subscribe(&host, |this, _, event, cx| this.on_host(event, cx)),

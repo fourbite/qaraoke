@@ -18,6 +18,7 @@ use crate::{
     scan,
     song::{News, ScanProgress, Song, SongReader, SongSettings},
     store::{Change, OpenError, Saved, Store},
+    taste::{SongList, Taste, TasteChange},
     watch::Watches,
 };
 
@@ -32,6 +33,7 @@ pub struct Library {
     song_settings: HashMap<PathBuf, SongSettings>,
     settings: HashMap<String, String>,
     queue: Queue,
+    taste: Taste,
     jobs: Sender<Job>,
     updates: Receiver<Update>,
     keeper: Option<JoinHandle<()>>,
@@ -94,6 +96,7 @@ impl Library {
             song_settings: saved.song_settings,
             settings: saved.settings,
             queue: Queue::new(saved.queue),
+            taste: saved.taste,
             jobs,
             updates,
             keeper: Some(keeper),
@@ -131,7 +134,12 @@ impl Library {
     /// The songs that have every word of the text in their title, artist or code, the best first.
     /// Without a word, all songs.
     pub fn search(&self, text: &str) -> Vec<Arc<Song>> {
-        self.index.search(text)
+        self.search_in(SongList::All, text)
+    }
+
+    /// The same in one of the lists. Without a word, all of its songs in its order.
+    pub fn search_in(&self, list: SongList, text: &str) -> Vec<Arc<Song>> {
+        self.index.search(list, &self.taste, text)
     }
 
     pub fn song(&self, path: &Path) -> Option<&Arc<Song>> {
@@ -209,6 +217,44 @@ impl Library {
         self.settings.insert(name.to_owned(), value.to_owned());
         let change = Change::Setting(name.to_owned(), value.to_owned());
         self.send(Job::Save(change));
+    }
+
+    pub fn is_favourite(&self, path: &Path) -> bool {
+        self.taste.favourites.contains(path)
+    }
+
+    /// Makes a song a favourite, or takes that away again. Gives whether it is one now.
+    pub fn toggle_favourite(&mut self, path: &Path) -> bool {
+        let is_favourite = self.taste.toggle_favourite(path);
+        self.save_taste(TasteChange::Favourite(path.to_owned(), is_favourite));
+        is_favourite
+    }
+
+    /// Adds a song that was sung to the history, with the time in seconds since 1970.
+    pub fn add_sung(&mut self, path: &Path, at: i64) {
+        let id = self.taste.add(path);
+        let path = path.to_owned();
+        self.save_taste(TasteChange::Sung { id, path, at });
+    }
+
+    /// Whether there is one, also when its song is not in the library now.
+    pub fn has_favourites(&self) -> bool {
+        !self.taste.favourites.is_empty()
+    }
+
+    /// The same for what was sung.
+    pub fn has_history(&self) -> bool {
+        !self.taste.sung.is_empty()
+    }
+
+    /// Forgets what was sung. The favourites stay.
+    pub fn clear_history(&mut self) {
+        self.taste.sung.clear();
+        self.save_taste(TasteChange::ClearHistory);
+    }
+
+    fn save_taste(&self, change: TasteChange) {
+        self.send(Job::Save(Change::Taste(change)));
     }
 
     pub fn queue(&self) -> &Queue {

@@ -10,11 +10,15 @@ use std::{
 
 use rusqlite::{Connection, ErrorCode, Row, ToSql, config::DbConfig, params};
 
-use crate::song::{SongDetails, SongSettings};
+use crate::{
+    song::{SongDetails, SongSettings},
+    taste::{Sung, Taste, TasteChange},
+};
 
 /// Each step brings the database from the version of its place to the next. Never change one that was
 /// released. When a new reader understands more, add a step that empties the fingerprints.
-const STEPS: &[&str] = &["
+const STEPS: &[&str] = &[
+    "
     CREATE TABLE folders (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE) STRICT;
     CREATE TABLE scanned (
         path TEXT PRIMARY KEY,
@@ -37,7 +41,17 @@ const STEPS: &[&str] = &["
     ) STRICT;
     CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
     CREATE TABLE queue (place INTEGER PRIMARY KEY, path TEXT NOT NULL) STRICT;
-"];
+",
+    // The time is in seconds since 1970.
+    "
+    CREATE TABLE favourites (path TEXT PRIMARY KEY) STRICT;
+    CREATE TABLE history (
+        id INTEGER PRIMARY KEY,
+        path TEXT NOT NULL,
+        sung_at INTEGER NOT NULL
+    ) STRICT;
+",
+];
 
 /// What a scan found at a path.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,14 +72,15 @@ pub(crate) enum Content {
 
 /// One thing to save. Saving it twice is the same as once.
 pub(crate) enum Change {
-    AddFolder(PathBuf),
-    RemoveFolder(PathBuf),
+    /// Whether the folder is in the library now.
+    Folder(PathBuf, bool),
     Scanned(Scanned),
     Available(PathBuf, bool),
     Gone(Vec<PathBuf>),
     SongSettings(PathBuf, SongSettings),
     Setting(String, String),
     Queue(Vec<PathBuf>),
+    Taste(TasteChange),
 }
 
 /// Everything in the database.
@@ -76,6 +91,7 @@ pub(crate) struct Saved {
     pub song_settings: HashMap<PathBuf, SongSettings>,
     pub settings: HashMap<String, String>,
     pub queue: Vec<PathBuf>,
+    pub taste: Taste,
 }
 
 /// Why the library cannot be opened. The database stays as it is.
@@ -157,7 +173,18 @@ impl Store {
                 Ok((row.get(0)?, row.get(1)?))
             })?,
             queue: self.rows("SELECT path FROM queue ORDER BY place", path)?,
+            taste: self.taste()?,
         })
+    }
+
+    fn taste(&self) -> rusqlite::Result<Taste> {
+        let history = "SELECT path, COUNT(*), MAX(id) FROM history GROUP BY path";
+        let favourites = self.rows("SELECT path FROM favourites", path)?;
+        let sung = self.rows(history, |row| {
+            let (times, last) = (row.get(1)?, row.get(2)?);
+            Ok((path(row)?, Sung { times, last }))
+        })?;
+        Ok(Taste::new(favourites, sung))
     }
 
     pub fn scanned(&self) -> rusqlite::Result<Vec<Scanned>> {
@@ -219,35 +246,44 @@ fn connect(path: &Path) -> Result<Connection, Fault> {
 
 fn save(db: &Connection, change: &Change) -> rusqlite::Result<()> {
     match change {
-        Change::AddFolder(path) => {
-            let sql = "INSERT OR IGNORE INTO folders (path) VALUES (?)";
-            run(db, sql, params![text(path)])
-        }
-        Change::RemoveFolder(path) => {
-            let sql = "DELETE FROM folders WHERE path = ?";
-            run(db, sql, params![text(path)])
+        Change::Folder(path, is_in) => {
+            let add = "INSERT OR IGNORE INTO folders (path) VALUES (?)";
+            let remove = "DELETE FROM folders WHERE path = ?";
+            add_or_remove(db, path, *is_in, [add, remove])
         }
         Change::Scanned(scanned) => save_scanned(db, scanned),
         Change::Available(path, is_available) => {
             let sql = "UPDATE scanned SET is_available = ? WHERE path = ?";
             run(db, sql, params![is_available, text(path)])
         }
-        Change::Gone(paths) => {
-            let sql = "DELETE FROM scanned WHERE path = ?";
-            let mut paths = paths.iter();
-            paths.try_for_each(|path| run(db, sql, params![text(path)]))
-        }
+        Change::Gone(paths) => run_each(db, "DELETE FROM scanned WHERE path = ?", paths),
         Change::SongSettings(path, settings) => save_song_settings(db, path, settings),
         Change::Setting(name, value) => {
             let sql = "INSERT OR REPLACE INTO settings VALUES (?, ?)";
             run(db, sql, params![name, value])
         }
         Change::Queue(paths) => save_queue(db, paths),
+        Change::Taste(change) => save_taste(db, change),
     }
 }
 
 fn run(db: &Connection, sql: &str, values: &[&dyn ToSql]) -> rusqlite::Result<()> {
     db.execute(sql, values).map(|_| ())
+}
+
+fn add_or_remove(
+    db: &Connection,
+    path: &Path,
+    is_in: bool,
+    [add, remove]: [&str; 2],
+) -> rusqlite::Result<()> {
+    run(db, if is_in { add } else { remove }, params![text(path)])
+}
+
+/// Runs it once for each path.
+fn run_each(db: &Connection, sql: &str, paths: &[PathBuf]) -> rusqlite::Result<()> {
+    let mut paths = paths.iter();
+    paths.try_for_each(|path| run(db, sql, params![text(path)]))
 }
 
 fn save_scanned(db: &Connection, scanned: &Scanned) -> rusqlite::Result<()> {
@@ -292,9 +328,22 @@ fn save_song_settings(
 
 fn save_queue(db: &Connection, paths: &[PathBuf]) -> rusqlite::Result<()> {
     run(db, "DELETE FROM queue", params![])?;
-    let sql = "INSERT INTO queue (path) VALUES (?)";
-    let mut paths = paths.iter();
-    paths.try_for_each(|path| run(db, sql, params![text(path)]))
+    run_each(db, "INSERT INTO queue (path) VALUES (?)", paths)
+}
+
+fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
+    match change {
+        TasteChange::Favourite(path, is_favourite) => {
+            let add = "INSERT OR IGNORE INTO favourites VALUES (?)";
+            let remove = "DELETE FROM favourites WHERE path = ?";
+            add_or_remove(db, path, *is_favourite, [add, remove])
+        }
+        TasteChange::Sung { id, path, at } => {
+            let sql = "INSERT OR REPLACE INTO history VALUES (?, ?, ?)";
+            run(db, sql, params![id, text(path), at])
+        }
+        TasteChange::ClearHistory => run(db, "DELETE FROM history", params![]),
+    }
 }
 
 /// A scan skips names that are not Unicode, so nothing is lost here for a song.

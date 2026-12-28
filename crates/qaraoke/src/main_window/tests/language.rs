@@ -195,6 +195,7 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
         let ends = party.cx.read(|cx| settings.read(cx).ends_of_rows(cx));
         let ends = ends.into_iter().flatten().chain([
             *words::END_TEST.of(language),
+            *words::CLEAR.of(language),
             *words::ENCODING.of(language),
             *words::GUIDE.of(language),
         ]);
@@ -202,7 +203,14 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
             ends.map(|text| (text.to_owned(), 1., row * 0.25)).collect();
         // Between the two ends of a row, with a gap on each side.
         let middle = row * 0.5 - 2. * text_size;
-        for text in [words::SPEAKER_AWAY, words::TRY, words::NO_FILE] {
+        for text in [
+            words::SPEAKER_AWAY,
+            words::TRY,
+            words::NO_FILE,
+            words::CLEAR_HISTORY,
+            words::CLEAR_HISTORY_QUESTION,
+            words::NO_HISTORY,
+        ] {
             texts.push(((*text.of(language)).to_owned(), 1., middle));
         }
         let codes = codes.map(|code| *words::reason(code).of(language));
@@ -237,6 +245,8 @@ fn hints_in_sight(party: &mut Party, screen: &mut OffScreenApp) -> usize {
         words::MOVE_KEYS,
         words::REMOVE_KEY,
         words::SKIPPED_KEY,
+        words::FAVOURITE_KEY,
+        words::LIST_KEYS,
         words::SONG_SETTINGS_KEY,
         words::SETTINGS_KEY,
         words::ARROW_KEYS,
@@ -264,8 +274,8 @@ fn no_key_at_the_bottom_is_cut_off_in_the_smallest_window() {
         let (mut party, mut screen) = drawn_party_in(folder, room(language));
         party.use_sound_font();
         party.add_folder();
-        // Enter, a folder, the settings and the skipped files.
-        assert_eq!(hints_in_sight(&mut party, &mut screen), 4);
+        // Enter, favourites, the lists, a folder, the settings and the skipped files.
+        assert_eq!(hints_in_sight(&mut party, &mut screen), 6);
         party.end_song_before(&["Star", "Rain"]);
         assert!(party.sees_break());
         assert_eq!(hints_in_sight(&mut party, &mut screen), 2);
