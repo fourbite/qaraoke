@@ -423,11 +423,12 @@ fn the_updater_starts_at_the_end_and_only_with_something_to_install() {
 fn an_open_app_keeps_every_other_one_and_the_updater_away() {
     let home = Home::new();
     let app = home.open_folder();
-    assert!(Installed::new(home.app(), Source::default()).is_none());
+    let second = Installed::new(home.app(), Source::default());
+    assert_eq!(second.err(), Some(NoUpdates::Second));
     // That is another Qaraoke and no updater, so nobody waits for it.
     assert!(!home.app().wait_for_updater());
     drop(app);
-    assert!(Installed::new(home.app(), Source::default()).is_some());
+    assert!(Installed::new(home.app(), Source::default()).is_ok());
 }
 
 #[test]
@@ -465,16 +466,27 @@ fn an_app_in_a_folder_that_cannot_be_written_does_not_ask() {
     };
     // The updater moves the whole app on macOS, and what is inside its folder on other systems.
     let locked = if cfg!(target_os = "macos") {
-        place
+        &place
     } else {
-        root
+        &root
     };
-    let set = |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).unwrap();
+    let set = |mode| fs::set_permissions(locked, fs::Permissions::from_mode(mode)).unwrap();
     set(0o555);
-    let is_open = Installed::new(app.clone(), Source::default()).is_some();
+    let opened = Installed::new(app.clone(), Source::default());
+    let obstacles = [&home.0, &place].map(|applications| app.obstacle(applications));
     set(0o755);
-    assert!(!is_open);
-    assert!(Installed::new(app, Source::default()).is_some());
+    assert!(matches!(
+        opened.err(),
+        Some(NoUpdates::Misplaced | NoUpdates::Fixed)
+    ));
+    // Applications is only worth a word where it helps, and never when the app is there already.
+    let elsewhere = if cfg!(target_os = "macos") {
+        NoUpdates::Misplaced
+    } else {
+        NoUpdates::Fixed
+    };
+    assert_eq!(obstacles, [Some(elsewhere), Some(NoUpdates::Fixed)]);
+    assert!(Installed::new(app, Source::default()).is_ok());
 }
 
 #[test]

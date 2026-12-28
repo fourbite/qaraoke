@@ -9,7 +9,10 @@ use jiff::civil::Date;
 use qaraoke_library::{News, OpenError, ScanProgress};
 use qaraoke_song::Channel;
 
-use crate::{background::Refusal, language::Language, player::Trouble, reader, theme::Theme};
+use crate::{
+    background::Refusal, language::Language, player::Trouble, reader, theme::Theme,
+    updates::NoUpdates,
+};
 
 /// One text in every language. Leaving one out does not compile.
 ///
@@ -167,6 +170,27 @@ pub const UPDATES_ON: Text = text(
     "On. Asks only GitHub for the list of versions",
 );
 pub const UPDATES_OFF: Text = text("ปิด ไม่ใช้เน็ตเลย", "Off. Nothing goes over the network");
+/// Why the app does not update itself, and what to do. The setting changes nothing about it.
+pub fn no_updates(why: NoUpdates) -> Text {
+    match why {
+        NoUpdates::Built => text(
+            "อัปเดตเองไม่ได้ เพราะแอปนี้สร้างเอง",
+            "It cannot. Somebody built this app",
+        ),
+        NoUpdates::Second => text(
+            "ตั้งค่าใน Qaraoke ที่เปิดไว้ก่อน",
+            "Set in the Qaraoke that was opened first",
+        ),
+        NoUpdates::Misplaced => text(
+            "อัปเดตเองไม่ได้ ย้ายแอปไปที่ Applications ก่อน",
+            "Not here. Move the app to Applications first",
+        ),
+        NoUpdates::Fixed => text(
+            "อัปเดตเองไม่ได้ ดูรุ่นใหม่ที่ GitHub",
+            "It cannot. Look for new versions on GitHub",
+        ),
+    }
+}
 pub const WHAT_IS_NEW: Text = text("มีอะไรใหม่", "What is new");
 pub const VOLUME: Text = text("ความดัง", "Volume");
 pub const LYRIC_DELAY: Text = text("จังหวะเนื้อเพลง", "Lyric timing");

@@ -29,6 +29,19 @@ pub trait Updates: Send + Sync {
     fn install(&self);
 }
 
+/// Why this app never looks for a newer version, whatever the setting says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoUpdates {
+    /// Nobody installed it. It was just built.
+    Built,
+    /// Another Qaraoke was open first, and that one looks.
+    Second,
+    /// Nothing can take its place where it is, and in Applications something could.
+    Misplaced,
+    /// Nothing can take its place, and no other place is known to be better.
+    Fixed,
+}
+
 /// Why there is no update. It only goes into the log, and the next look tries again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpdateTrouble {
@@ -57,8 +70,7 @@ impl fmt::Display for UpdateTrouble {
 }
 
 pub struct Updater {
-    /// `None` for an app that cannot be replaced, such as one that was just built.
-    updates: Option<Arc<dyn Updates>>,
+    updates: Result<Arc<dyn Updates>, NoUpdates>,
     is_on: bool,
     log: Rc<dyn Fn(Event)>,
     looks: Option<Task<()>>,
@@ -67,11 +79,11 @@ pub struct Updater {
 impl Updater {
     /// It does nothing until it is turned on, because only the library knows whether it may.
     pub fn new(
-        updates: Option<Arc<dyn Updates>>,
+        updates: Result<Arc<dyn Updates>, NoUpdates>,
         log: Rc<dyn Fn(Event)>,
         cx: &mut Context<Self>,
     ) -> Self {
-        if let Some(updates) = updates.clone() {
+        if let Ok(updates) = updates.clone() {
             // The window and all that belongs to it may be gone before the app ends.
             App::on_app_quit(cx, move |_| {
                 updates.install();
@@ -87,13 +99,17 @@ impl Updater {
         }
     }
 
-    pub fn is_on(&self) -> bool {
-        self.is_on
+    /// Whether it is turned on, or why that changes nothing.
+    pub fn is_on(&self) -> Result<bool, NoUpdates> {
+        self.updates
+            .as_ref()
+            .map(|_| self.is_on)
+            .map_err(|why| *why)
     }
 
     pub fn set_on(&mut self, is_on: bool, cx: &mut Context<Self>) {
         self.is_on = is_on;
-        if let Some(updates) = &self.updates {
+        if let Ok(updates) = &self.updates {
             updates.set_on(is_on);
             self.looks = is_on.then(|| Self::keep_looking(updates.clone(), self.log.clone(), cx));
         }

@@ -45,7 +45,7 @@ use crate::{
     summary::Summary,
     system::{System, VERSION, is_comma},
     theme::{self, Theme},
-    updates::{Updater, Updates},
+    updates::{NoUpdates, Updater, Updates},
     words::{self, Text},
 };
 use stage_window::StageWindow;
@@ -361,7 +361,7 @@ pub struct Start {
     pub unfinished: Option<Unfinished>,
     pub speakers: Arc<dyn Speakers>,
     /// `None` for an app that cannot be replaced.
-    pub updates: Option<Arc<dyn Updates>>,
+    pub updates: Result<Arc<dyn Updates>, NoUpdates>,
     pub system: System,
 }
 

@@ -26,7 +26,8 @@ When the party is over, press Cmd + Q. The queue is there again the next time.
 From 0.2 on, Qaraoke updates itself. It looks for a new version when it starts and once a day, and installs it when you
 close the app, never during a song. The next start says what is new, and Cmd + U shows the rest. The app only asks GitHub for the list of versions
 and gets a new one from there. To turn it off, press Cmd + , and go down to `Update by itself`, then press Enter. Nothing goes
-over the network then.
+over the network then. An app that is not in Applications may not be able to update itself. That row says so, and what to do:
+`Not here. Move the app to Applications first`.
 
 ## Add your songs
 
