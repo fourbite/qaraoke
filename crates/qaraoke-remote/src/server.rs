@@ -16,7 +16,7 @@ use crate::{
     ask::{Ask, Open, lock},
     code::Code,
     connections::{Connection, Connections, Timed},
-    door::Door,
+    door::{Door, Visit},
     guests::{Guest, Guests},
     home::Home,
     http::{Refusal, Request, Response},
@@ -210,7 +210,11 @@ impl Server {
 
     /// Everybody without the code gets the same answer, and uses up nothing of what is for the guests.
     fn respond(&self, request: &Request, address: Ipv4Addr) -> Result<Response, Refusal> {
-        let rest = self.door.let_in(request).ok_or(Refusal::NotFound)?;
+        let rest = match self.door.let_in(request).ok_or(Refusal::NotFound)? {
+            // It costs the app nothing, and it can say why nothing else works.
+            Visit::Page => return Ok(Response::page()),
+            Visit::Party(rest) => rest,
+        };
         let wish = Wish::read(request, rest);
         let cost = wish.as_ref().map_or(1, Wish::cost);
         lock(&self.visitors).ask(address, cost, Instant::now())?;

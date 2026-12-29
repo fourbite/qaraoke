@@ -1,0 +1,203 @@
+import AxeBuilder from "@axe-core/playwright"
+import { expect } from "@playwright/test"
+import type { Page } from "@playwright/test"
+import { test } from "./server"
+
+const search = (page: Page) => page.getByRole("searchbox")
+/** Its name goes on with the artist and what a tap does. */
+const song = (page: Page, number: number) =>
+  page.getByRole("button", { name: new RegExp(`^เพลงที่ ${number}(?!\\d)`) })
+const status = (page: Page) => page.getByRole("status").last()
+
+/** As long as a name can be, without a place to break it. */
+const longName = "ชื่อที่ยาวมากและไม่มีช่องว่างเลยสักที่เดียว".slice(0, 40)
+
+async function open(page: Page, address: string, name?: string) {
+  if (name) {
+    await page.addInitScript((it) => {
+      localStorage.setItem("qaraoke-name", it)
+    }, name)
+  }
+  await page.goto(address)
+  await expect(song(page, 1)).toBeVisible()
+}
+
+test("a guest who has never seen it finds and adds a song", async ({
+  page,
+  party,
+  context,
+}) => {
+  const asked: Array<string> = []
+  const wrong: Array<string> = []
+  page.on("request", (request) => asked.push(request.url()))
+  page.on("pageerror", (error) => wrong.push(String(error)))
+  page.on("console", (message) => {
+    if (message.type() !== "log") wrong.push(message.text())
+  })
+  await open(page, party.address)
+  await expect(page.locator("html")).toHaveAttribute("lang", "en")
+
+  await test.step("the search is the first thing", async () => {
+    const first = page.locator("input, button, a").first()
+    await expect(first).toHaveRole("searchbox")
+    await search(page).pressSequentially("ที่ 12")
+    await expect(song(page, 1)).toHaveCount(0)
+    await expect(song(page, 12)).toBeVisible()
+  })
+
+  await test.step("the name is asked once", async () => {
+    await song(page, 12).tap()
+    await expect(page.getByRole("textbox", { name: "Name" })).toBeFocused()
+    const { violations } = await new AxeBuilder({ page }).analyze()
+    expect.soft(violations.map(({ id }) => id)).toEqual([])
+    await page.getByRole("textbox", { name: "Name" }).fill(" พี่เอ ")
+    await page.keyboard.press("Enter")
+    await expect(song(page, 12)).toHaveAccessibleName(/On stage$/)
+    await expect(status(page)).toHaveText("It is your turn")
+    await song(page, 120).tap()
+    await expect(song(page, 120)).toHaveAccessibleName(/No\. 1$/)
+    await expect(page.getByRole("dialog")).toHaveCount(0)
+  })
+
+  await test.step("the page opened again knows the name", async () => {
+    await page.reload()
+    await song(page, 5).tap()
+    await expect(song(page, 5)).toHaveAccessibleName(/No\. 2$/)
+    await page.getByRole("tab", { name: "Queue 2" }).tap()
+    await expect(page.getByText("You sing as พี่เอ")).toBeVisible()
+    await expect(page.getByRole("listitem")).toHaveCount(3)
+  })
+
+  // Only one page, and what it asks.
+  const { origin } = new URL(party.address)
+  expect(asked.filter((url) => !/^(data|blob):/.test(url))).toEqual(
+    expect.arrayContaining([party.address])
+  )
+  for (const url of asked) expect(url).toMatch(new RegExp(`^(${origin}|data:)`))
+  expect(await context.cookies()).toEqual([])
+  expect(wrong).toEqual([])
+})
+
+test("two phones: the place, almost, next, and taking back", async ({
+  page: first,
+  party,
+  browser,
+}) => {
+  const other = await browser.newContext({ locale: "th-TH" })
+  const second = await other.newPage()
+  await open(first, party.address, "Aek")
+  await open(second, party.address, "บี")
+  for (const [number, name] of [
+    [1, /On stage$/],
+    [2, /No\. 1$/],
+  ] as const) {
+    await song(first, number).tap()
+    await expect(song(first, number)).toHaveAccessibleName(name)
+  }
+  await song(second, 3).click()
+  await expect(status(second)).toHaveText("เพลงของคุณอยู่คิวที่ 2")
+  // A second tap does not add it again.
+  await song(second, 3).click({ force: true })
+  await expect(song(second, 3)).toHaveAccessibleName(/คิวที่ 2$/)
+  party.endSong()
+  await expect(status(second)).toHaveText("ใกล้ถึงคิวคุณแล้ว")
+
+  await second.getByRole("tab", { name: "คิว 1" }).click()
+  await expect(second.getByRole("listitem")).toHaveCount(2)
+  const remove = second.getByRole("button", { name: /^เอาออก เพลง/ })
+  await expect(remove).toHaveCount(1)
+  await remove.click()
+  await expect(second.getByRole("listitem")).toHaveCount(1)
+  await expect(second.getByRole("tabpanel")).toBeFocused()
+  await expect(status(second)).toHaveText("")
+
+  await second.getByRole("button", { name: "เปลี่ยน" }).click()
+  await second.getByRole("textbox", { name: "ชื่อ" }).fill("ซี")
+  await second.getByRole("button", { name: "ใช้ชื่อนี้" }).click()
+  await expect(second.getByText("ร้องในชื่อ ซี")).toBeVisible()
+  await other.close()
+})
+
+test("a phone has three songs, and hears why not more", async ({
+  page,
+  party,
+}) => {
+  await open(page, party.address, "Aek")
+  for (const [number, name] of [
+    [1, /On stage$/],
+    [2, /No\. 1$/],
+    [3, /No\. 2$/],
+    [4, /No\. 3$/],
+  ] as const) {
+    await song(page, number).tap()
+    await expect(song(page, number)).toHaveAccessibleName(name)
+  }
+  await song(page, 5).tap()
+  await expect(page.getByRole("alert")).toHaveText(/Enough songs/, {
+    timeout: 20_000,
+  })
+})
+
+test("the computer sleeps, wakes up and goes away", async ({ page, party }) => {
+  await page.clock.install()
+  await open(page, party.address, "Aek")
+  const later = async () => {
+    for (let second = 0; second < 10; second++) await page.clock.runFor(1000)
+  }
+  party.sleep()
+  await search(page).fill("ที่ 200")
+  await later()
+  await expect(page.getByRole("alert")).toHaveText(/Cannot reach/)
+  party.wake()
+  await expect(async () => {
+    await page.clock.runFor(1000)
+    await expect(page.getByRole("listitem")).toHaveCount(1, { timeout: 100 })
+  }).toPass()
+  await expect(song(page, 200)).toBeVisible()
+  await expect(page.getByRole("alert")).toHaveCount(0)
+  party.close()
+  await later()
+  await expect(page.getByRole("alert")).toHaveText(/Cannot reach/)
+})
+
+for (const [locale, text] of [
+  ["th-TH", 100],
+  ["en-US", 200],
+] as const) {
+  test(`${locale} with text of ${text}% fits and is right for a screen reader`, async ({
+    browser,
+    party,
+  }) => {
+    const context = await browser.newContext({ locale })
+    const page = await context.newPage()
+    await open(page, party.address, longName)
+    for (const number of [1, 2]) {
+      await song(page, number).click()
+      await expect(song(page, number)).toHaveAccessibleName(
+        /(On stage|กำลังร้อง|No\. 1|คิวที่ 1)$/
+      )
+    }
+    // As a phone does it with a larger text in its settings.
+    await page.addStyleTag({ content: `html { font-size: ${text}% }` })
+    await search(page).focus()
+    for (const tab of [0, 1]) {
+      await page.getByRole("tab").nth(tab).click()
+      const { violations } = await new AxeBuilder({ page }).analyze()
+      expect.soft(violations.map(({ id }) => id)).toEqual([])
+      const wider = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      )
+      expect.soft(wider).toBeLessThanOrEqual(0)
+      await page.screenshot({
+        path: `test-results/${locale}-${text}-${tab}.png`,
+      })
+    }
+    await page.getByRole("button", { name: /Change|เปลี่ยน/ }).click()
+    await expect(page.getByRole("dialog")).toBeInViewport({ ratio: 0.99 })
+    const save = page.getByRole("button", { name: /Use this|ใช้ชื่อนี้/ })
+    await save.scrollIntoViewIfNeeded()
+    await expect(save).toBeInViewport({ ratio: 0.99 })
+    await page.screenshot({ path: `test-results/${locale}-${text}-name.png` })
+    await context.close()
+  })
+}

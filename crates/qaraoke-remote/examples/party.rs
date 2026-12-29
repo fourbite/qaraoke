@@ -1,8 +1,8 @@
 //! A party without the app, to try a page or a phone with: `cargo run -p qaraoke-remote --example party`.
 //!
-//! The songs are made up. With `-- --alone` only this computer can join.
+//! The songs are made up. With `-- --alone` only this computer can join. Enter ends the song on the stage.
 
-use std::{env, error::Error, path::Path, sync::mpsc};
+use std::{env, error::Error, io, path::Path, sync::mpsc, thread};
 
 use qaraoke_remote::{Party, Place, Queue, Remote, Song};
 
@@ -13,14 +13,22 @@ struct MadeUp {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let (sender, asks) = mpsc::channel();
-    let ask = move |ask| _ = sender.send(ask);
+    let (sender, events) = mpsc::channel();
+    let ask = {
+        let sender = sender.clone();
+        move |ask| _ = sender.send(Some(ask))
+    };
     let remote = if env::args().any(|argument| argument == "--alone") {
         Remote::start_alone(ask)?
     } else {
         Remote::start(ask)?
     };
-    println!("{}api/queue", remote.address());
+    println!("{}", remote.address());
+    thread::spawn(move || {
+        for _ in io::stdin().lines() {
+            let _ = sender.send(None);
+        }
+    });
 
     let song = |number| Song {
         path: format!("{number}.kar").into(),
@@ -32,11 +40,21 @@ fn main() -> Result<(), Box<dyn Error>> {
         queue: Queue::default(),
         next_id: 0,
     };
-    for ask in asks {
-        ask.answer(&mut party);
+    for event in events {
+        match event {
+            Some(ask) => ask.answer(&mut party),
+            None => party.end_song(),
+        }
         println!("{} phones, {:?}", remote.phones(), party.queue);
     }
     Ok(())
+}
+
+impl MadeUp {
+    fn end_song(&mut self) {
+        let waiting = &mut self.queue.waiting;
+        self.queue.on = (!waiting.is_empty()).then(|| waiting.remove(0));
+    }
 }
 
 impl Party for MadeUp {

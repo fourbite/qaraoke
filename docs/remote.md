@@ -2,16 +2,17 @@
 
 `qaraoke-remote` is a small server that lets phones in the same room ask for songs. It is the first part of Qaraoke
 that listens on a network, so this page says who could do harm with it and what stops them. The app does not start it
-yet: the [page](https://github.com/fourbite/qaraoke/issues/75) and the [switch](https://github.com/fourbite/qaraoke/issues/76)
-come after it.
+yet: the [switch](https://github.com/fourbite/qaraoke/issues/76) comes after it.
 
 ## What a phone can do
 
 Search, see the queue, add a song with a name, and take back a song of its own that still waits. There is no code for
 anything else.
 
-Everything is under `http://<address>:<port>/<code>/`. Each request has the header `Qaraoke-Phone`, with 32 hex digits
-that the page makes up once with `crypto.getRandomValues` and keeps on the phone.
+Everything is under `http://<address>:<port>/<code>/`. That address itself gives the [page](../phone/README.md), as one
+packed file with the font, the styles and the script inside. It is the same for everybody, knows nothing of the party, and
+the app is not asked for it. What the page asks then has the header `Qaraoke-Phone`, with 32 hex digits
+that the page makes up once with `crypto.getRandomValues` and keeps on the phone, next to the name of the guest.
 
 | Request | Answer |
 |---|---|
@@ -39,7 +40,9 @@ When something is refused, the answer is `{"error": "…"}`:
 |---|---|---|
 | Somebody on the internet | Reach the server through the router | It listens only on the address of this computer in the home network. Who is not in the same network, by its mask, does not get a single byte. A VPN is never taken for the home network |
 | Somebody in the same Wi-Fi without the code | Look around, or guess the code | Whatever is wrong with a request, the answer is the same `not found`. The code is new each time the server starts and has 8 letters out of 32: at 10,000 tries a second, half of all codes take almost two years |
-| Another website, open in a browser at home | Send requests from there, also with a name that leads to our address | `Host` has to be our address and not a name. `Origin` and `Sec-Fetch-Site`, when they are there, have to be of our page, and a change needs an `Origin`. No answer allows another website to read it |
+| Another website, open in a browser at home | Send requests from there, also with a name that leads to our address | `Host` has to be our address and not a name. `Origin` and `Sec-Fetch-Site`, when they are there, have to be of our page, and a change needs an `Origin`. No answer allows another website to read it. Only the page itself opens from anywhere, because people send the link in a chat |
+| Another website that has the code | Put the page into its own, and lead somebody to tap on it | The page opens only as a window of its own: `Sec-Fetch-Dest`, when it is there, has to be `document`, and `frame-ancestors` forbids the rest |
+| A song or a name with code in it | Run in the page of other guests | The page shows texts only as texts. It runs no script but its own, which it names by its hash, and it can only reach its own server |
 | A guest who wants more | Read files or settings, remove songs of others | A song is a number that the server made up, and a path never comes in or goes out. Taking back needs the key of the phone that added the song, and no answer has a key |
 | A guest who disturbs | Fill the queue, or ask without an end | The limits below. A name has no signs that turn the text around it. Turning the server off stops everything at once, and the songs can be removed like all others |
 | A broken or hostile request | Crash the app, or take its memory or time | Everything has a limit before it is read. The threads of the server never touch the library or the sound. A test sends random and damaged requests in each run of the CI |
@@ -53,12 +56,15 @@ When something is refused, the answer is `{"error": "…"}`:
 | Requests of a phone | 5 units a second, and 40 at once after a pause. The queue costs 1, a search 4, adding or taking back 10 |
 | Requests of all phones | 40 units a second, and 200 at once |
 | Connections | 8 of each address, 128 in all |
-| Time | 5 seconds for a request, and 5 for the answer |
+| Time | 5 seconds for a request, and 5 for the answer. The page itself waits 6 seconds for one |
 | Size | 8 KB and 64 headers before the body, 1 KB of body |
 | Texts | 100 characters to search for, of which the first 8 words count, and 40 for a name |
 
 A phone is its address in these limits, because it could make up a new key for each request. Behind some routers and
 repeaters, several phones have one address and share its limits. Their songs stay apart, because these go by the key.
+
+The page asks for the queue every 3 seconds while somebody sees it, and for songs 0.3 seconds after the last letter. When
+it hears `often`, it waits a second or two and tries again, at most four times. Nothing else is sent twice by itself.
 
 The limit for all is there for the lyrics: a search runs on the thread that draws them.
 
@@ -74,5 +80,7 @@ The limit for all is there for the lyrics: a search runs on the thread that draw
 
 ## What it keeps
 
-Nothing. The code, the keys, and whose songs are whose are forgotten when the server stops. The songs stay in the
+The server keeps nothing. The code, the keys, and whose songs are whose are forgotten when the server stops. The songs stay in the
 queue, with their names.
+
+A phone keeps its key and the name of its guest, in the storage of its browser for this address and port.

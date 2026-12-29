@@ -10,11 +10,11 @@ use fastrand::Rng;
 
 use crate::{
     code::Code,
-    door::Door,
+    door::{Door, Visit},
     guests::{Guest, Guests},
     http::{Refusal, Request, Response},
     test_party::TestParty,
-    tests::{ask, connect, open, parts, read},
+    tests::{ask, connect, open, parts, read_bytes},
     wish::{Key, Wish},
 };
 
@@ -48,7 +48,7 @@ fn random_requests_leave_the_server_running() {
         // The server may close it before it has everything.
         let _ = stream.write_all(&request);
         let _ = stream.shutdown(Shutdown::Write);
-        read(&mut stream);
+        read_bytes(&mut stream);
     }
     assert!(party.lock().unwrap().titles().len() <= 3);
     // Some of them may have been good enough to use up what this address may ask.
@@ -71,7 +71,9 @@ fn run_case(case: u64) -> u64 {
             continue;
         };
         granted += 1;
-        assert!(!response.json().to_string().contains("secret"));
+        if response != Response::page() {
+            assert!(!response.json().to_string().contains("secret"));
+        }
         assert!(party.titles().len() <= 6);
     }
     granted
@@ -84,7 +86,9 @@ fn answer(
     party: &mut TestParty,
 ) -> Result<Response, Refusal> {
     let request = Request::read(&mut &*bytes).ok_or(Refusal::NotFound)?;
-    let rest = door.let_in(&request).ok_or(Refusal::NotFound)?;
+    let Visit::Party(rest) = door.let_in(&request).ok_or(Refusal::NotFound)? else {
+        return Ok(Response::page());
+    };
     let guest = Guest {
         key: Key::read(&request)?,
         address: Ipv4Addr::new(192, 168, 1, request.body.len() as u8 % 2),

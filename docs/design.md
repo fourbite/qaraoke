@@ -376,6 +376,25 @@ speaker for 2 seconds.
 
 ![The stage without a speaker](images/speaker-lost.png)
 
+## Phone
+
+What a phone shows after it scans the code. It has the colours of Night and the type of the app, on parts of shadcn/ui, and is
+made for one hand and for somebody who has never seen Qaraoke.
+
+- **Two views and no menu:** songs and queue. The search is above both, and typing always leads to the songs. The first 50
+  are there before somebody types.
+- **One tap on a song adds it.** Its row then has its place, `คิวที่ 3`, in `accent`, and a second tap does nothing. The first
+  time, a drawer asks for the name and adds the song after that. The queue has the name and a button to change it.
+- **The line at the bottom** says what a guest wants to know most: `เพลงของคุณอยู่คิวที่ 3`, `ใกล้ถึงคิวคุณแล้ว` when one song is
+  before theirs, `เพลงต่อไปเป็นของคุณ`, and `ถึงคิวคุณแล้ว`. A screen reader says it when it changes.
+- **When something is wrong,** a line above that says what to do, in `danger`. When the computer is away, the page goes on by
+  itself once it is back.
+- **Thai on a phone in Thai**, and English on every other. The text grows with the one of the phone, and fits at 320 pixels.
+
+![The songs, the drawer for the name, and the queue](images/phone.png)
+
+![The same in English, while the computer is away](images/phone-english.png)
+
 ## Web page
 
 [qaraoke.fourbite.dev](https://qaraoke.fourbite.dev) has the colours and the type of the app, on parts of shadcn/ui. Its
