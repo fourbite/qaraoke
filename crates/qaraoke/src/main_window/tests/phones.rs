@@ -474,6 +474,41 @@ fn the_settings_have_the_code_and_the_address() {
 }
 
 #[test]
+fn the_code_does_not_push_the_row_out_of_sight() {
+    let (mut party, mut screen) = drawn_party(two_songs());
+    party.select_phones();
+    let page = party.settings().unwrap();
+    let ends = party.cx.read(|cx| page.read(cx).ends_of_rows(cx));
+    let place = ends.iter().position(|row| row[0] == words::PHONES.thai);
+    let row: &str = format!("setting {}", place.unwrap()).leak();
+    // It is the last one in sight, so the code would push it out below.
+    picture(&mut party, &mut screen);
+    assert!(party.cx.debug_bounds(row).is_some());
+    party.press("enter enter");
+    party.wait_until(|party| party.address().is_some());
+    let shown = picture(&mut party, &mut screen);
+    let part = |party: &mut Party, name| party.cx.debug_bounds(name).unwrap();
+    let (panel, foot) = (part(&mut party, "phones"), part(&mut party, "foot"));
+    let after = party.cx.debug_bounds(row).expect("the row is in sight");
+    assert!(after.top() >= panel.bottom() && after.bottom() <= foot.top());
+    assert!(shown.count(after, ACCENT) > 0);
+}
+
+#[test]
+fn what_to_check_is_there_until_a_phone_is() {
+    let mut party = Party::new(two_songs());
+    let address = party.let_phones_in();
+    party.select_phones();
+    let has_hint = |party: &mut Party| {
+        party.cx.run_until_parked_with_frame();
+        party.cx.debug_bounds("what to check").is_some()
+    };
+    assert!(has_hint(&mut party));
+    party.ask(&address, 1, "GET queue", "");
+    assert!(!has_hint(&mut party));
+}
+
+#[test]
 fn the_clock_and_the_break_have_the_code_and_the_stage_has_none() {
     let (mut party, mut screen, address) = drawn_with_phones();
     let codes = |party: &mut Party, screen: &mut OffScreenApp| read_codes(&picture(party, screen));

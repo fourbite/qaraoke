@@ -883,7 +883,8 @@ impl SettingsPage {
         let address = phones.address()?;
         let (before, code) = address.trim_end_matches('/').rsplit_once('/')?;
         let muted = |text: Text| div().text_color(theme::muted(cx)).child(text.get(cx));
-        let nobody = (phones.count() == Some(0)).then(|| muted(words::NO_PHONE_YET));
+        let nobody = (phones.count() == Some(0))
+            .then(|| muted(words::NO_PHONE_YET).debug_selector(|| "what to check".to_owned()));
         let accent = theme::accent(cx);
         let address = div()
             .debug_selector(|| "address".to_owned())
