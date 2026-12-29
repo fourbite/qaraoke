@@ -1,0 +1,6 @@
+node_modules
+dist
+# Made by build/font.ts
+/src/made/
+/test-results/
+/playwright-report/
