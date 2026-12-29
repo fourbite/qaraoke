@@ -91,6 +91,27 @@ fn it_is_off_until_somebody_turns_it_on_and_is_kept() {
     });
 }
 
+/// Enter opens a file and the arrow keys do something else, so the row names both, whatever is on.
+#[test]
+fn its_row_says_that_the_arrow_keys_change_it_and_that_a_file_can_be_chosen() {
+    let mut party = Party::new(two_songs());
+    party.turn_moving_on();
+    for key in ["left", "right"] {
+        party.press(key);
+        for (language, hint) in [
+            (Language::Thai, "Left/Right, เลือกไฟล์"),
+            (Language::English, "Left/Right, choose a file"),
+        ] {
+            party.cx.update(|_, cx| language.show(cx));
+            let page = party.settings().unwrap();
+            let ends = party.cx.read(|cx| page.read(cx).ends_of_rows(cx));
+            let heading = *words::BACKGROUND.of(language);
+            let row = ends.iter().find(|[start, _]| start == heading);
+            assert_eq!(row.unwrap()[1], hint);
+        }
+    }
+}
+
 #[test]
 fn the_picture_of_ones_own_waits_behind_it() {
     let folder = two_songs();
