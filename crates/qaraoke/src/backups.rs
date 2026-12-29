@@ -72,7 +72,9 @@ impl Backups {
         Self {
             _host: cx.subscribe(&host, |this, _, event, cx| {
                 if let HostEvent::BroughtBack(result) = event {
-                    let failure = result.as_ref().err().map(on_the_way_back);
+                    let failure = result.as_ref().err();
+                    let failure =
+                        failure.map(|error| on_the_way_in(error, Failure::NotBroughtBack));
                     this.step = failure.map_or(Step::Done, Step::Failed);
                     cx.notify();
                 }
@@ -189,7 +191,7 @@ impl Backups {
             };
             let read = cx.background_spawn(async move { Backup::open(&file, goes_along) });
             read.await.map_or_else(
-                |error| Step::Failed(on_the_way_in(&error)),
+                |error| Step::Failed(on_the_way_in(&error, Failure::Unreadable)),
                 |backup| Step::Asking(Box::new(backup)),
             )
         };
@@ -265,21 +267,14 @@ fn on_the_way_out(error: &BackupError) -> Failure {
     }
 }
 
-fn on_the_way_in(error: &BackupError) -> Failure {
+/// `otherwise` is for a file or a library that cannot be used just now.
+fn on_the_way_in(error: &BackupError, otherwise: Failure) -> Failure {
     match error {
         BackupError::Newer => Failure::Newer,
         BackupError::TooLarge => Failure::TooLarge,
-        BackupError::Io(_) => Failure::Unreadable,
-        _ => Failure::Broken,
-    }
-}
-
-fn on_the_way_back(error: &BackupError) -> Failure {
-    match error {
-        // A song in the file is no song.
+        // It is no backup, or a song in it is no song.
         BackupError::Broken => Failure::Broken,
-        BackupError::TooLarge => Failure::TooLarge,
-        _ => Failure::NotBroughtBack,
+        _ => otherwise,
     }
 }
 
@@ -310,7 +305,7 @@ mod tests {
             (library(), Failure::NotBroughtBack),
         ];
         for (error, failure) in back {
-            assert_eq!(on_the_way_back(&error), failure);
+            assert_eq!(on_the_way_in(&error, Failure::NotBroughtBack), failure);
         }
     }
 }

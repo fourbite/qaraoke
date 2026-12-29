@@ -149,6 +149,7 @@ fn changes_that_were_not_saved_are_saved_later() {
     drop(library);
     let library = TestLibrary::open(&folder, &TestReader::default());
     assert_eq!(library.library.setting("volume"), Some("80"));
+    assert_eq!(library.library.settings().len(), 2);
 }
 
 /// Damages the database of a library with a song, and checks that it is moved and replaced.

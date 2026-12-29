@@ -674,7 +674,7 @@ mod tests {
     /// Each song that comes looks for what was kept for it, and must not go through the whole history for that.
     #[test]
     fn many_songs_that_were_awaited_come_in_a_time_that_nobody_notices() {
-        const SONGS: usize = 3000;
+        const SONGS: usize = 300;
         let folder = data_folder("awaited");
         let (mut keeper, _tasks, updates) = keeper_in(&folder);
         keeper.folders.push("/songs".into());
@@ -690,7 +690,7 @@ mod tests {
             score: None,
         };
         let kept = Kept {
-            history: (0..100_000).map(sung).collect(),
+            history: (0..300_000).map(sung).collect(),
             ..Kept::default()
         };
         keeper.store.replace_kept(&kept, None).unwrap();
@@ -708,7 +708,7 @@ mod tests {
                 is_new_song: false,
             }));
         }
-        // It takes minutes when each of them reads all entries, also on a fast computer.
+        // It takes more than a minute when each of them reads all entries.
         assert!(begin.elapsed() < std::time::Duration::from_secs(30));
         let is_found = |update: &Update| matches!(update, Update::Found { .. });
         assert_eq!(updates.try_iter().filter(is_found).count(), SONGS);

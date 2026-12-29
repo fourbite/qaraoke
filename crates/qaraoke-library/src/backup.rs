@@ -275,30 +275,28 @@ impl Backup {
         let (here, files) = (store.kept()?, store.files()?);
         let known = files.here.iter().map(|path| files.identity(path));
         let known: HashSet<_> = known.collect();
-        let kept = here.put_together(self.kept, &files);
-        let mut next = Self::new(kept.clone(), files, goes_along);
-        let made_here = next.made.len();
-        // Their files are not written yet, so nobody could read them just now.
-        let coming = self.made.iter();
-        let coming = coming.map(|made| Digest::of_bytes(&made.bytes).waiting_path());
-        next.kept.made_here.extend(coming);
-        next.made.extend(self.made);
-        next.to_bytes(Vec::new())?;
         let is_new =
-            |made: &&MadeSong| !known.contains(&Digest::of_bytes(&made.bytes).waiting_path());
-        let new: Vec<_> = next.made[made_here..].iter().filter(is_new).collect();
+            |made: &MadeSong| !known.contains(&Digest::of_bytes(&made.bytes).waiting_path());
+        let new: Vec<_> = self.made.into_iter().filter(is_new).collect();
         let folder = (!new.is_empty()).then(|| crate::library::tidy(songs));
 
-        let mut written = NewFiles::default();
-        if !new.is_empty() {
-            written.begin(songs)?;
-        }
-        for made in new {
-            written.add(made, songs)?;
-        }
+        let kept = here.put_together(self.kept, &files);
+        let new = Self::new(kept.clone(), files, goes_along).takes_in(new)?;
+        let written = NewFiles::write(&new, songs)?;
         store.replace_kept(&kept, folder.as_deref())?;
         written.stay();
         Ok(())
+    }
+
+    /// Gives the songs back when they fit into this backup. Their files are not written yet, so nobody could read them.
+    fn takes_in(mut self, new: Vec<MadeSong>) -> Result<Vec<MadeSong>, BackupError> {
+        let songs = new.iter();
+        let songs = songs.map(|made| Digest::of_bytes(&made.bytes).waiting_path());
+        self.kept.made_here.extend(songs);
+        let own = self.made.len();
+        self.made.extend(new);
+        self.to_bytes(Vec::new())?;
+        Ok(self.made.split_off(own))
     }
 }
 
@@ -416,6 +414,17 @@ struct NewFiles {
 }
 
 impl NewFiles {
+    fn write(songs: &[MadeSong], folder: &Path) -> Result<Self, BackupError> {
+        let mut written = Self::default();
+        if !songs.is_empty() {
+            written.begin(folder)?;
+        }
+        for made in songs {
+            written.add(made, folder)?;
+        }
+        Ok(written)
+    }
+
     fn begin(&mut self, folder: &Path) -> io::Result<()> {
         fs::create_dir_all(folder)?;
         for (path, ..) in scan::list(folder, |_| ())? {
