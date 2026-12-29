@@ -45,6 +45,8 @@ struct State {
     /// One for each piece of each line.
     times: Vec<Rc<Vec<Option<Tap>>>>,
     next: Place,
+    /// Somebody went to the line of the next piece, and did not come there by tapping.
+    is_chosen: bool,
 }
 
 impl TappedLyrics {
@@ -124,13 +126,15 @@ impl TappedLyrics {
     pub fn go_to_line(&mut self, line: usize) {
         self.held = None;
         self.now.next = (line.min(self.now.times.len().saturating_sub(1)), 0);
+        self.now.is_chosen = true;
     }
 
-    /// Goes back to the start of the line, or from there to the one before, and takes the times of that line away.
+    /// Goes back to the start of the line, or from there to the one before, and takes the times of that line away. A
+    /// line from [`go_to_line`](Self::go_to_line) is the one that is meant itself, until something of it is tapped.
     /// Gives where the song has to start for it, or `None` when there is nothing to go back to.
     pub fn go_back(&mut self) -> Option<Duration> {
         let (line, piece) = self.now.next;
-        let line = if piece == 0 {
+        let line = if piece == 0 && !self.now.is_chosen {
             line.saturating_sub(1)
         } else {
             line
@@ -222,6 +226,7 @@ impl State {
             times: times.collect(),
             words: Rc::new(words),
             next: (0, 0),
+            is_chosen: false,
         }
     }
 
@@ -304,6 +309,7 @@ impl State {
         }
         self.set(place, Some(Tap { start, end: None }));
         self.next = self.after(place);
+        self.is_chosen = false;
         while let Some((late, tap)) = self.first_from(self.next)
             && tap.start < start + APART
         {
@@ -342,6 +348,7 @@ impl State {
         }
         self.words = Rc::new(words);
         self.next = self.first_open();
+        self.is_chosen = false;
     }
 }
 

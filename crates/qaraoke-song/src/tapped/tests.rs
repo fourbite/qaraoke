@@ -156,6 +156,47 @@ fn going_back_takes_the_times_of_a_line() {
     );
 }
 
+/// Whoever chose a line sees that one, and must not lose the one before it.
+#[test]
+fn going_back_on_a_line_that_was_chosen_takes_that_line() {
+    let all = tapped(&[1000, 1500, 2000, 9000, 9500]);
+    let mut song = all.clone();
+    song.go_to_line(1);
+    assert_eq!(song.go_back(), Some(ms(6000)), "before its own time");
+    assert_eq!(shown(&song), "1000 1500 2000 / _ _");
+    assert_eq!(song.next(), Some((1, 0)));
+    // It is still the one that was chosen, and has nothing left.
+    assert_eq!(song.go_back(), None);
+    assert!(song.undo());
+    assert_eq!((shown(&song), song.next()), (shown(&all), Some((1, 0))));
+    song.go_back();
+    assert_eq!(shown(&song), "1000 1500 2000 / _ _");
+
+    // From the first tap on, it is a line like any other.
+    song.tap(ms(9000));
+    assert_eq!(song.go_back(), Some(ms(6000)));
+    assert_eq!(shown(&song), "1000 1500 2000 / _ _");
+    assert!(song.go_back().is_some());
+    assert_eq!(shown(&song), "_ _ _ / _ _");
+
+    // So is the one after it, which nobody chose.
+    let mut song = all.clone();
+    song.go_to_line(0);
+    for time in [1000, 1500, 2000] {
+        song.tap(ms(time));
+    }
+    song.go_back();
+    assert_eq!(shown(&song), "_ _ _ / 9000 9500");
+
+    // Another split goes on at the first piece without a time.
+    let mut song = tapped(&[1000, 1500, 2000]);
+    song.go_to_line(0);
+    song.toggle_split(1, 1);
+    assert_eq!(song.next(), Some((1, 0)));
+    song.go_back();
+    assert_eq!(shown(&song), "_ _ _ / _ _ _");
+}
+
 #[test]
 fn the_song_starts_a_little_before_the_next_piece() {
     let mut song = song();
