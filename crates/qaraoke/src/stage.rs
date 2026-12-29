@@ -20,7 +20,7 @@ use crate::{
     background, countdown,
     picker::rows::hint,
     player::Place,
-    theme,
+    theme, title_bar,
     words::{self, Text},
 };
 use layout::PlacedRow;
@@ -131,7 +131,7 @@ impl Render for Stage {
         if is_moving {
             window.request_animation_frame();
         }
-        let viewport = window.viewport_size();
+        let viewport = title_bar::room(window);
         let layout = match self.layout.take() {
             // untested: without this, the same words are only shaped once more
             Some(layout) if layout.window == viewport => layout,

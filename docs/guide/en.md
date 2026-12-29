@@ -19,6 +19,11 @@ It needs no administrator. Windows warns about it, and the page of the release s
 this guide says Cmd, F11 for full screen, and Alt + F4 to end the app. When you remove the app, your songs and settings
 stay.
 
+From 1.0 on, there is also a file for Linux, for Ubuntu 24.04, Fedora 40 and later. Download the one that ends in
+`linux-x64.AppImage` and put it where it can stay. Allow it to run, in its properties or with `chmod +x`, and open it. It is
+the whole app, so there is nothing to install, and you remove it by deleting the file. The keys are the
+ones of Windows. The lyrics can go to a television of their own when the desktop uses Wayland, as Ubuntu and Fedora do.
+
 ![The first start](../images/released/first-run.png)
 
 When the party is over, press Cmd + Q. The queue is there again the next time.
@@ -27,7 +32,8 @@ From 0.2 on, Qaraoke updates itself. It looks for a new version when it starts a
 close the app, never during a song. The next start says what is new, and Cmd + U shows the rest. The app only asks GitHub for the list of versions
 and gets a new one from there. To turn it off, press Cmd + , and go down to `Update by itself`, then press Enter. Nothing goes
 over the internet then. An app that is not in Applications may not be able to update itself. That row says so, and what to do:
-`Not here. Move the app to Applications first`.
+`Not here. Move the app to Applications first`. On Linux, the file has to be on the same drive as your home folder, in a folder
+that you can change.
 
 ## Add your songs
 
@@ -153,7 +159,7 @@ computer.
 - **Somebody plays tricks?** Press Cmd + Shift + P on any screen. All phones are out at once, and only who scans the new code comes back.
 - **A phone cannot open it?** Look whether it is in the same Wi-Fi, and not in one for guests that keeps devices apart. When the
   computer asks whether Qaraoke may take connections, allow it. On a Mac you find that later in System Settings, Network, Firewall, and on
-  Windows in Windows Security, Firewall. A VPN on the phone or the computer can be in the way too.
+  Windows in Windows Security, Firewall. Fedora and other Linux systems may need the port opened in their firewall. A VPN on the phone or the computer can be in the way too.
 - **Nothing starts in the night.** When nobody touched the computer and no song was on for 15 minutes, a song from a phone waits. The
   clock says who wants to sing what, and Enter starts it.
 - **It is not clear which network is yours?** On Windows, Qaraoke lets phones in only through the Wi-Fi or the cable of the computer

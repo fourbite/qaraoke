@@ -5,8 +5,8 @@ packaging=$(cd "$(dirname "$0")" && pwd)
 folder=$1 notes=$2
 
 sums=("$folder"/*.sha256)
-[ "${#sums[@]}" = 2 ] || {
-  echo "there are not the files of two systems" >&2
+[ "${#sums[@]}" = 3 ] || {
+  echo "there are not the files of three systems" >&2
   exit 1
 }
 (cd "$folder" && "$packaging/sha256.sh" --check ./*.sha256)
@@ -15,6 +15,8 @@ sums=("$folder"/*.sha256)
   cat "$packaging/macos/unsigned.md"
   echo
   cat "$packaging/windows/unsigned.md"
+  echo
+  cat "$packaging/linux/unsigned.md"
   printf '\n## SHA-256\n\n```\n'
   cat "${sums[@]}"
   printf '```\n'

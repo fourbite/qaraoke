@@ -20,7 +20,7 @@ use crate::{
     host::{Host, HostEvent},
     player::{Player, SongOn, Trouble},
     search_box::{Edited, SearchBox},
-    system, theme,
+    system, theme, title_bar,
     words::{self, Text},
 };
 pub use naming::NameFieldChanged;
@@ -505,7 +505,7 @@ fn in_folder(path: &Path, folders: &[PathBuf]) -> String {
 
 impl Render for Picker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let viewport = window.viewport_size();
+        let viewport = title_bar::room(window);
         let text_size = theme::text_size(viewport);
         let songs = match self.list {
             List::Skipped => self.render_skipped(text_size, cx),

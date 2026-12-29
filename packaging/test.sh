@@ -54,12 +54,17 @@ for file in "$id-$channel-Portable.zip" "$id-$channel-Setup.exe" "$id-$version-$
   "releases.$channel.json" "assets.$channel.json"; do
   echo "$file" >"$out/$file"
 done
-if [ "$channel" = win ]; then
-  rm "$out/$id-$channel-Portable.zip"
-  mv "$out/$id-$version-$channel-full.nupkg" "$out/$id-$version-full.nupkg"
-else
-  rm "$out/$id-$channel-Setup.exe"
-fi
+case $channel in
+  win)
+    rm "$out/$id-$channel-Portable.zip"
+    mv "$out/$id-$version-$channel-full.nupkg" "$out/$id-$version-full.nupkg"
+    ;;
+  linux)
+    rm "$out/$id-$channel-Setup.exe"
+    mv "$out/$id-$channel-Portable.zip" "$out/$id.AppImage"
+    ;;
+  *) rm "$out/$id-$channel-Setup.exe" ;;
+esac
 TOOL
 chmod +x "$work/bin/"*
 export CALLS=$work/calls VPK=$work/bin/vpk
@@ -121,15 +126,33 @@ if grep -q -- "--packId Qaraoke " "$CALLS"; then
   fail "removing the app would remove the library"
 fi
 
-echo "a draft needs the whole files of both systems"
+echo "for Linux there is one file to download, and it can update itself"
+linux/pack.sh Qaraoke.AppDir 1.2.3 "$work/linux" >/dev/null
+expected="Qaraoke-1.2.3-linux-x64.AppImage
+Qaraoke-1.2.3-linux-x64.sha256
+dev.fourbite.qaraoke-1.2.3-linux-full.nupkg
+releases.linux.json"
+[ "$(LC_ALL=C ls "$work/linux")" = "$expected" ] || fail "the files were: $(ls "$work/linux")"
+
+echo "a desktop finds the icon by the name that the windows have"
+name=$(sed -n 's/^pub(crate) const APP_ID: &str = "\(.*\)";$/\1/p' ../crates/qaraoke/src/main_window.rs)
+for key in Icon StartupWMClass; do
+  grep -qx "$key=$name" "linux/$name.desktop" || fail "$key is not $name"
+done
+
+echo "a draft needs the whole files of all systems"
 pack_macos
 if ./draft.sh "$out" "$work/notes.md" 2>/dev/null; then
-  fail "it took one system for two"
+  fail "it took one system for three"
 fi
 cp "$work/windows/"* "$out/"
+if ./draft.sh "$out" "$work/notes.md" 2>/dev/null; then
+  fail "it took two systems for three"
+fi
+cp "$work/linux/"* "$out/"
 ./draft.sh "$out" "$work/notes.md" >/dev/null
 grep -q "Qaraoke-1.2.3-windows-x64-setup.exe" "$work/notes.md" || fail "the notes have no SHA-256"
-for way in "Open Anyway" "Run anyway"; do
+for way in "Open Anyway" "Run anyway" "chmod +x"; do
   grep -q "$way" "$work/notes.md" || fail "the notes do not say how to open an app without a signature: $way"
 done
 echo "changed" >>"$out/Qaraoke-1.2.3-windows-x64-setup.exe"

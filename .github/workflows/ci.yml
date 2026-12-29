@@ -48,14 +48,14 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: |
-          systems='["macos-15", "windows-2022"]'
+          systems='["macos-15", "windows-2022", "ubuntu-24.04"]'
           if [ "$GITHUB_EVENT_NAME" = push ] && git fetch -q --depth=1 origin "$BEFORE" &&
             git diff --quiet "$BEFORE" HEAD -- Cargo.lock '*Cargo.toml' rust-toolchain.toml .cargo .github/workflows/ci.yml
           then
-            systems='["windows-2022"]'
+            systems='["windows-2022", "ubuntu-24.04"]'
           fi
           echo "systems=$systems" | tee -a "$GITHUB_OUTPUT"
-      - run: shellcheck packaging/*.sh packaging/*/*.sh
+      - run: shellcheck packaging/*.sh packaging/*/*.sh packaging/linux/AppRun
       - run: packaging/test.sh
       - run: rustup toolchain install
       - run: cargo fmt --all --check
@@ -82,6 +82,8 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      - uses: ./.github/actions/linux-packages
+        if: startsWith(matrix.os, 'ubuntu')
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}

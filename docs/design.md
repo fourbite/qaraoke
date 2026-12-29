@@ -29,7 +29,7 @@ Night is the one at the start. In Thai they are `กลางคืน`, `ทะ
 ![A song in the four themes](images/themes.png)
 
 - **The icon** is an orange cat that sings, in `accent` on `background`. Its face, open mouth and tail also make the
-  letter Q. It is never a microphone. `packaging/macos/icon.svg` is the only drawing: the app on both systems and the web
+  letter Q. It is never a microphone. `packaging/macos/icon.svg` is the only drawing: the app on every system and the web
   page take theirs from it.
 - **Drawings are flat and our own:** plain shapes with sharp edges, and things from a Thai home, a street or a fair. No glow, no
   gradients, no glass, and nothing from a library. What moves has a reason, such as the music. This holds for our plugins and
@@ -402,7 +402,7 @@ An app that cannot update itself says so there instead, and Enter does nothing o
 | The app | Thai | English |
 |---|---|---|
 | Is on the disk image, or in another place where nothing can replace it | `อัปเดตเองไม่ได้ ย้ายแอปไปที่ Applications ก่อน` | `Not here. Move the app to Applications first` |
-| Would not be replaced in Applications either, or is on Windows | `อัปเดตเองไม่ได้ ดูรุ่นใหม่ที่ GitHub` | `It cannot. Look for new versions on GitHub` |
+| Would not be replaced in Applications either, or is on Windows or Linux | `อัปเดตเองไม่ได้ ดูรุ่นใหม่ที่ GitHub` | `It cannot. Look for new versions on GitHub` |
 | Is a second Qaraoke | `ตั้งค่าใน Qaraoke ที่เปิดไว้ก่อน` | `Set in the Qaraoke that was opened first` |
 | Was built by somebody | `อัปเดตเองไม่ได้ เพราะแอปนี้สร้างเอง` | `It cannot. Somebody built this app` |
 
@@ -536,7 +536,7 @@ is read.
 
 ## Keys
 
-Keys do not use plain letters, so they work the same with a Thai or an English layout. On Windows,
+Keys do not use plain letters, so they work the same with a Thai or an English layout. On Windows and Linux,
 Ctrl takes the place of Cmd, also in the texts. The comma is the key that has it in English.
 
 In a break, Enter starts the next song, Space waits or counts on, and Esc goes to the picker and back.
@@ -566,7 +566,7 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Cmd + U | What is new in this version, in the browser, once however long it is held down | |
 | Cmd + T | Try the new year countdown, and end that | The same |
 | Esc | Clear the search, then go to the stage | Back to the picker; the song goes on |
-| Cmd + Ctrl + F, on Windows F11 | Full screen | Full screen |
+| Cmd + Ctrl + F, on Windows and Linux F11 | Full screen | Full screen |
 | Cmd + Shift + S | Summary of the night, and back, once however long it is held down. There, Enter saves it as a picture | |
 | Cmd + Shift + F | Lyrics on the next display, and back into the first window | The same |
 | Cmd + K | Words on a MIDI file, and back, once however long it is held down. [The page](#words-on-a-midi-file) has its own keys | |
@@ -580,7 +580,7 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Option + Cmd + H, only on macOS | Hide the other apps | The same |
 
 These keys work on every screen. The queue is there again after the next start, so nobody is asked before the
-app ends. Windows has Alt + F4 for this.
+app ends. Windows and most Linux desktops have Alt + F4 for this.
 
 macOS has these menus, in the language of the app:
 
@@ -592,6 +592,13 @@ macOS has these menus, in the language of the app:
 | `วิธีใช้` `Help` | `ปัญหาที่รู้แล้ว` `Known Problems`, `แจ้งปัญหา…` `Report a Problem…` Cmd + R, `ขอความช่วยเหลือ` `Get Help` |
 
 ![The first three of these menus on macOS](images/menus.png)
+
+## Title bar
+
+The system draws it, dark on macOS and Windows. GNOME on Wayland leaves it to the app, so there the app has its own: 36 pixels
+of `surface` with the name in `muted`, and on the right minimize, maximize and close in `text`. It moves the window, two
+clicks make it as large as the display, and the right button opens the menu of the desktop. The edges can be pulled. In full
+screen it is not there. All screens are laid out in what is left below it.
 
 ## Words
 

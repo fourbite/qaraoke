@@ -17,7 +17,7 @@ use qaraoke::{
     microphones::SystemMicrophones,
     phones::HomeNetwork,
     speakers::SystemSpeakers,
-    system::System,
+    system::{System, xdg_folder},
     updates::{Found, Installed, NoUpdates, Source, Updates},
 };
 
@@ -31,11 +31,13 @@ fn main() -> Result<(), &'static str> {
         return Ok(());
     }
     let options = Options::new(env::args_os()).ok_or(USAGE)?;
+    // untested: only an installed app is found, and `packaging/try-update.sh` runs that
     let app = env::current_exe()
         .ok()
-        .and_then(|program| Found::new(&program));
-    if app.as_ref().is_some_and(Found::wait_for_updater) {
-        return start_again();
+        .and_then(|program| Found::new(&program, |name| env::var_os(name)));
+    // untested: `packaging/try-update.sh` opens an app again while it is replaced
+    if let Some(app) = app.as_ref().filter(|app| app.wait_for_updater()) {
+        return start_again(app.program());
     }
     // untested: only the whole app gets here, and `packaging/try-update.sh` runs that
     let updates = app
@@ -51,9 +53,10 @@ fn main() -> Result<(), &'static str> {
 }
 
 /// Ends this program for the one that has its place now.
-fn start_again() -> Result<(), &'static str> {
+// untested: `packaging/try-update.sh` opens an app again while it is replaced
+fn start_again(program: &Path) -> Result<(), &'static str> {
     const FAILED: &str = "the new version does not start";
-    let mut app = Command::new(env::current_exe().map_err(|_| FAILED)?);
+    let mut app = Command::new(program);
     app.args(env::args_os().skip(1));
     // On macOS the Dock knows the app by its process, which stays the same like this.
     #[cfg(unix)]
@@ -196,7 +199,7 @@ fn data_folder() -> Option<PathBuf> {
     } else if cfg!(windows) {
         env::var_os("LOCALAPPDATA").map(PathBuf::from)
     } else {
-        in_home(".local/share")
+        xdg_folder("XDG_DATA_HOME", ".local/share")
     };
     folder
         .as_deref()
@@ -210,7 +213,7 @@ fn log_folder() -> Option<PathBuf> {
     } else if cfg!(windows) {
         Some(data_folder()?.join("logs"))
     } else {
-        Some(env::home_dir()?.join(".local/state/Qaraoke"))
+        Some(xdg_folder("XDG_STATE_HOME", ".local/state")?.join("Qaraoke"))
     }
 }
 

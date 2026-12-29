@@ -2,6 +2,7 @@
 
 use std::{
     fmt,
+    sync::mpsc::Sender,
     time::{Duration, Instant},
 };
 
@@ -13,7 +14,7 @@ use qaraoke_song::{Catcher, catch};
 use rustysynth::SynthesizerError;
 
 use crate::{
-    device::{Signs, SoundDevice, since_start},
+    device::{Signs, SoundDevice, host, since_start, stream_config},
     dropouts::Dropouts,
     renderer::{Controls, Renderer, connect},
     sound_font::SoundFont,
@@ -24,19 +25,22 @@ pub struct Output {
     stream: Stream,
     device: SoundDevice,
     signs: Signs,
+    _watch: Option<Sender<()>>,
 }
 
 /// The devices that are connected now. This asks each of them, so it can take a moment.
 // untested: the computers of the tests may have none
 pub fn output_devices() -> Vec<SoundDevice> {
-    SoundDevice::all(cpal::default_host().output_devices())
+    let mut devices = SoundDevice::all(host().output_devices());
+    devices.retain(|device| !device.is_nothing());
+    devices
 }
 
 impl Output {
     /// Opens the device with this id. When it is away or does not work, or without an id, the one that
     /// the system uses.
     pub fn open(id: Option<&str>, sound_font: &SoundFont) -> Result<(Self, Controls), OutputError> {
-        let host = cpal::default_host();
+        let host = host(); // untested: on a computer with a speaker, a test would open it
         let chosen = id.and_then(|id| host.device_by_id(&id.parse().ok()?));
         if let Some(Ok(opened)) = chosen.map(|device| Self::open_device(&device, sound_font)) {
             return Ok(opened);
@@ -77,13 +81,17 @@ impl Output {
         device: &Device,
         sound_font: &SoundFont,
     ) -> Result<(Self, Controls), OutputError> {
+        let about = SoundDevice::new(device).map_err(OutputError::from);
+        let about = about.and_then(a_speaker)?;
         let config = device.default_output_config()?;
         let (renderer, controls) = connect(sound_font, config.sample_rate())?;
+        let config = stream_config(device, config.into());
         let signs = Signs::default();
         let dropouts = controls.dropouts().clone();
         let output = Self {
-            stream: build_stream(device, config.into(), renderer, &signs, dropouts)?,
-            device: SoundDevice::new(device)?,
+            stream: build_stream(device, config, renderer, &signs, dropouts)?,
+            _watch: about.watch(&signs, is_there),
+            device: about,
             signs,
         };
         output.signs.had_sound(output.now());
@@ -108,6 +116,20 @@ impl Output {
     pub fn is_lost(&self) -> bool {
         self.signs.is_lost(self.now())
     }
+}
+
+fn a_speaker(device: SoundDevice) -> Result<SoundDevice, OutputError> {
+    if device.is_nothing() {
+        Err(OutputError::NoDevice)
+    } else {
+        Ok(device)
+    }
+}
+
+// untested: the computers of the tests may have none
+fn is_there(id: &str) -> bool {
+    let id = id.parse().ok();
+    id.is_some_and(|id| host().device_by_id(&id).is_some())
 }
 
 // untested: only a real speaker calls these
@@ -246,6 +268,17 @@ mod tests {
         hear_error(ErrorKind::Xrun, &signs, &dropouts);
         assert_eq!(dropouts.count().reported, 2);
         assert_eq!(dropouts.count().total(), 2);
+    }
+
+    #[test]
+    fn the_server_without_a_speaker_has_no_device() {
+        let open = |id: &str| {
+            let (id, name) = (id.to_owned(), String::new());
+            a_speaker(SoundDevice { id, name })
+        };
+        assert!(open("pulseaudio:speaker").is_ok());
+        let nothing = open("pulseaudio:auto_null");
+        assert!(matches!(nothing, Err(OutputError::NoDevice)));
     }
 
     #[test]
