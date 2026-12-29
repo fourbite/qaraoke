@@ -11,11 +11,12 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// Holds up the end of the app until this work is done. The work must not need the thread of the interface, which
 /// waits here. GPUI itself gives a future only 200 ms then, which can be too short to make a picture.
 pub fn wait_for(work: impl Future<Output = ()> + 'static, cx: &App) -> Subscription {
-    let mut work = Some(work);
+    let mut work = Box::pin(work);
+    // The app ends only once, so finished work is never asked again.
     cx.on_app_quit(move |cx| {
-        if let Some(work) = work.take() {
-            let _ = cx.foreground_executor().block_with_timeout(PATIENCE, work);
-        }
+        let _ = cx
+            .foreground_executor()
+            .block_with_timeout(PATIENCE, work.as_mut());
         async {}
     })
 }
