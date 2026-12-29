@@ -23,6 +23,7 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$resources"
 cp "target/$target/release/qaraoke" "$app/Contents/MacOS/qaraoke"
 cp packaging/macos/Qaraoke.icns "$sound_font" "$resources/"
+cp -R packaging/macos/en.lproj packaging/macos/th.lproj "$resources/"
 packaging/licenses.sh "$target" "$resources/Licenses"
 
 version=$(cargo pkgid --locked -p qaraoke)

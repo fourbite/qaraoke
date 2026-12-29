@@ -7,9 +7,9 @@ use std::{
 
 use gpui::{
     App, AsyncApp, ClipboardItem, ClipboardKind, Context, Entity, EventEmitter, PathPromptOptions,
-    Pixels, Render, Subscription, Task, Window, div, prelude::*, relative,
+    Pixels, Render, Rgba, Subscription, Task, Window, div, prelude::*, relative,
 };
-use qaraoke_engine::OutputDevice;
+use qaraoke_engine::SoundDevice;
 use qaraoke_library::{Folder, News, ScanProgress};
 
 use crate::{
@@ -19,6 +19,7 @@ use crate::{
     displays::Displays,
     host::{Host, HostEvent},
     language::Language,
+    microphone::Microphone,
     picker::{
         choose_folders,
         rows::{Look, Selection, hint, hints, narrow, row, wide},
@@ -59,6 +60,15 @@ const VOLUME_STEP: i8 = 5;
 /// For one press of a key, in milliseconds. Nobody sees less.
 const DELAY_STEP: i16 = 50;
 
+/// How often the level of the microphone moves.
+const LEVEL: Duration = Duration::from_millis(100);
+
+/// What the rows about the sound need.
+pub struct Sound {
+    pub player: Entity<Player>,
+    pub microphone: Entity<Microphone>,
+}
+
 /// What the last rows, which are about the app itself, need.
 #[derive(Clone)]
 pub struct AboutApp {
@@ -78,6 +88,7 @@ impl EventEmitter<ReportWanted> for SettingsPage {}
 pub struct SettingsPage {
     host: Entity<Host>,
     player: Entity<Player>,
+    microphone: Entity<Microphone>,
     countdown: Entity<Countdown>,
     displays: Entity<Displays>,
     background: Entity<Background>,
@@ -86,7 +97,9 @@ pub struct SettingsPage {
     folders: Vec<Folder>,
     /// What the last scan found, until somebody goes on.
     found: Option<ScanProgress>,
-    devices: Vec<OutputDevice>,
+    devices: Vec<SoundDevice>,
+    /// The microphones that are connected.
+    inputs: Vec<SoundDevice>,
     flash: Flash,
     /// The SoundFont that was chosen last does not work.
     has_failed: bool,
@@ -97,7 +110,8 @@ pub struct SettingsPage {
     /// Whether the log is gone, after somebody deleted it.
     is_log_gone: Option<bool>,
     _looks: Task<()>,
-    _subscriptions: [Subscription; 8],
+    _levels: Task<()>,
+    _subscriptions: [Subscription; 9],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,8 +119,8 @@ enum Choice {
     Folder(PathBuf),
     AddFolder,
     LookAgain,
-    /// The device with this id, or the one of the system.
-    Speaker(Option<String>),
+    /// The one with this id. Without an id: the speaker of the system, or no microphone.
+    Device(Kind, Option<String>),
     Volume,
     LyricDelay,
     SoundFont,
@@ -125,6 +139,12 @@ enum Choice {
     OpenLog,
     DeleteLog,
     Licenses,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Speaker,
+    Microphone,
 }
 
 /// What a row says.
@@ -149,16 +169,18 @@ impl Line {
 impl SettingsPage {
     pub fn new(
         host: Entity<Host>,
-        player: Entity<Player>,
+        sound: Sound,
         countdown: Entity<Countdown>,
         displays: Entity<Displays>,
         background: Entity<Background>,
         about: AboutApp,
         cx: &mut Context<Self>,
     ) -> Self {
+        let Sound { player, microphone } = sound;
         let subscriptions = [
             cx.observe(&host, |_, _, cx| cx.notify()),
             cx.observe(&player, |_, _, cx| cx.notify()),
+            cx.observe(&microphone, |_, _, cx| cx.notify()),
             cx.observe(&countdown, |_, _, cx| cx.notify()),
             cx.observe(&displays, |_, _, cx| cx.notify()),
             cx.observe(&background, |_, _, cx| cx.notify()),
@@ -172,20 +194,34 @@ impl SettingsPage {
             cx.subscribe(&host, |this, _, event, cx| this.on_host(event, cx)),
         ];
         let speakers = player.read(cx).speakers();
+        let microphones = microphone.read(cx).microphones();
         let looks = cx.spawn(async move |this, cx| {
             loop {
-                let speakers = speakers.clone();
-                let devices = cx.background_spawn(async move { speakers.list() }).await;
-                if this.update(cx, |this, cx| this.found(devices, cx)).is_err() {
+                let (speakers, microphones) = (speakers.clone(), microphones.clone());
+                let both = async move { (speakers.list(), microphones.list()) };
+                let (devices, inputs) = cx.background_spawn(both).await;
+                let found = this.update(cx, |this, cx| this.found(devices, inputs, cx));
+                if found.is_err() {
                     return;
                 }
                 cx.background_executor().timer(LOOK).await;
+            }
+        });
+        let levels = cx.spawn(async move |this, cx| {
+            let show = |this: &mut Self, cx: &mut Context<Self>| {
+                if this.microphone.read(cx).is_listening() {
+                    cx.notify();
+                }
+            };
+            while this.update(cx, show).is_ok() {
+                cx.background_executor().timer(LEVEL).await;
             }
         });
         Self {
             folders: host.read(cx).folder_states(),
             host,
             player,
+            microphone,
             countdown,
             displays,
             background,
@@ -193,19 +229,26 @@ impl SettingsPage {
             selected: Selection::default(),
             found: None,
             devices: Vec::new(),
+            inputs: Vec::new(),
             flash: Flash::default(),
             has_failed: false,
             asks: None,
             has_copied: false,
             is_log_gone: None,
             _looks: looks,
+            _levels: levels,
             _subscriptions: subscriptions,
         }
     }
 
-    fn found(&mut self, devices: Vec<OutputDevice>, cx: &mut Context<Self>) {
-        if self.devices != devices {
-            self.change_rows(|this| this.devices = devices, cx);
+    fn found(
+        &mut self,
+        devices: Vec<SoundDevice>,
+        inputs: Vec<SoundDevice>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.devices != devices || self.inputs != inputs {
+            self.change_rows(|this| (this.devices, this.inputs) = (devices, inputs), cx);
         }
     }
 
@@ -244,11 +287,13 @@ impl SettingsPage {
             .chain(has_library.then_some(Choice::AddFolder))
             .chain(look);
         let chosen = self.host.read(cx).chosen_speaker();
-        let is_away = |id: &&str| self.devices.iter().all(|device| device.id != *id);
-        let away = chosen.filter(is_away).map(str::to_owned);
-        let devices = self.devices.iter().map(|device| device.id.clone());
-        let speakers = devices.chain(away).map(Some);
-        let speakers = std::iter::once(None).chain(speakers).map(Choice::Speaker);
+        let speakers = ids(&self.devices, chosen)
+            .into_iter()
+            .map(|id| Choice::Device(Kind::Speaker, id));
+        let chosen = self.microphone.read(cx).chosen();
+        let microphones = ids(&self.inputs, chosen)
+            .into_iter()
+            .map(|id| Choice::Device(Kind::Microphone, id));
         let others = [
             Choice::Volume,
             Choice::LyricDelay,
@@ -269,7 +314,7 @@ impl SettingsPage {
         let log = [Choice::OpenLog, Choice::DeleteLog];
         let log = log.into_iter().filter(|_| self.about.logs.is_some());
         let licenses = self.about.licenses.is_some().then_some(Choice::Licenses);
-        let rows = folders.chain(speakers).chain(others);
+        let rows = folders.chain(speakers).chain(microphones).chain(others);
         let rows = rows.chain(log).chain(licenses);
         rows.collect()
     }
@@ -311,9 +356,7 @@ impl SettingsPage {
             Some(Choice::DeleteLog) if was_asked => self.delete_log(cx),
             Some(Choice::DeleteLog) => self.asks = Some(Choice::DeleteLog),
             Some(Choice::Licenses) => open_folder(self.about.licenses.as_deref(), cx),
-            Some(Choice::Speaker(id)) => self
-                .host
-                .update(cx, |host, cx| host.choose_speaker(id.as_deref(), cx)),
+            Some(Choice::Device(kind, id)) => self.use_device(kind, id, cx),
             Some(Choice::LyricDelay) => self.player.update(cx, Player::toggle_test),
             Some(Choice::SoundFont) => self.ask_for_sound_font(cx),
             Some(Choice::Background) => self.ask_for_picture(cx),
@@ -374,6 +417,17 @@ impl SettingsPage {
 
     fn can_remove(&self, cx: &App) -> bool {
         self.selected_choice(cx) == Some(Choice::Background) && Background::has_picture(cx)
+    }
+
+    fn use_device(&self, kind: Kind, id: Option<String>, cx: &mut Context<Self>) {
+        match kind {
+            Kind::Speaker => self
+                .host
+                .update(cx, |host, cx| host.choose_speaker(id.as_deref(), cx)),
+            Kind::Microphone => self
+                .microphone
+                .update(cx, |microphone, cx| microphone.choose(id, cx)),
+        }
     }
 
     fn remove_folder(&mut self, folder: &Path, cx: &mut Context<Self>) {
@@ -495,7 +549,7 @@ impl SettingsPage {
                 words::OPEN.get(cx),
             ),
             Choice::DeleteLog => self.describe_delete_log(cx),
-            Choice::Speaker(id) => self.describe_speaker(id.as_deref(), cx),
+            Choice::Device(kind, id) => self.describe_device(*kind, id.as_deref(), cx),
             Choice::Volume => {
                 let volume = words::percent(player.volume().percent());
                 line(words::VOLUME, volume, words::ARROW_KEYS)
@@ -643,15 +697,30 @@ impl SettingsPage {
         Line::new("", words::DELETE_LOG.get(cx), status.get(cx))
     }
 
-    fn describe_speaker(&self, id: Option<&str>, cx: &App) -> Line {
-        let is_chosen = self.host.read(cx).chosen_speaker() == id;
-        let heading = if id.is_none() {
-            words::SPEAKER.get(cx)
+    fn describe_device(&self, kind: Kind, id: Option<&str>, cx: &App) -> Line {
+        let (heading, chosen, text) = match kind {
+            Kind::Speaker => {
+                let chosen = self.host.read(cx).chosen_speaker();
+                (words::SPEAKER, chosen, self.speaker_text(id, cx))
+            }
+            Kind::Microphone => {
+                let chosen = self.microphone.read(cx).chosen();
+                (words::MICROPHONE, chosen, self.microphone_text(id, cx))
+            }
+        };
+        // The first row is the one without a device.
+        let heading = if id.is_none() { heading.get(cx) } else { "" };
+        let status = if chosen == id {
+            words::IN_USE.get(cx)
         } else {
             ""
         };
-        let status = if is_chosen { words::IN_USE.get(cx) } else { "" };
-        Line::new(heading, self.speaker_text(id, cx), status)
+        Line::new(heading, text, status)
+    }
+
+    fn microphone_text(&self, id: Option<&str>, cx: &App) -> String {
+        let name = id.map(|id| name_of(&self.inputs, id).unwrap_or(words::MICROPHONE_AWAY.get(cx)));
+        name.unwrap_or(words::NO_MICROPHONE.get(cx)).to_owned()
     }
 
     fn speaker_text(&self, id: Option<&str>, cx: &App) -> String {
@@ -662,10 +731,23 @@ impl SettingsPage {
             let playing = playing.filter(|playing| chosen != Some(&playing.id));
             return words::system_speaker(playing.map(|playing| playing.name.as_str())).get(cx);
         };
-        let device = self.devices.iter().find(|device| device.id == id);
-        let away = || words::SPEAKER_AWAY.get(cx).to_owned();
-        device.map_or_else(away, |device| device.name.clone())
+        let name = name_of(&self.devices, id);
+        name.unwrap_or(words::SPEAKER_AWAY.get(cx)).to_owned()
     }
+}
+
+/// The ids for the rows of the speakers or the microphones: the one that is no device, the ones that are
+/// connected, and the chosen one also while it is away.
+fn ids(devices: &[SoundDevice], chosen: Option<&str>) -> Vec<Option<String>> {
+    let away = chosen.filter(|id| name_of(devices, id).is_none());
+    let connected = devices.iter().map(|device| device.id.as_str());
+    let all = connected.chain(away).map(str::to_owned).map(Some);
+    std::iter::once(None).chain(all).collect()
+}
+
+fn name_of<'a>(devices: &'a [SoundDevice], id: &str) -> Option<&'a str> {
+    let device = devices.iter().find(|device| device.id == id);
+    device.map(|device| device.name.as_str())
 }
 
 /// Does something with the file that somebody chooses, also when the page is closed by then.
@@ -715,6 +797,16 @@ impl Render for SettingsPage {
             .child(div().flex_1().min_h_0().py(text_size / 2.).child(list))
             .child(self.render_foot(text_size, cx))
     }
+}
+
+/// A bar that is as long as the sound is loud.
+fn render_level(level: f32, color: Rgba) -> gpui::Div {
+    let bar = div().h_full().w(relative(level)).bg(color);
+    div()
+        .flex_none()
+        .w(relative(0.3))
+        .h(relative(0.25))
+        .child(bar.debug_selector(|| "level".to_owned()))
 }
 
 fn open_folder(folder: Option<&Path>, cx: &App) {
@@ -796,6 +888,18 @@ impl SettingsPage {
                 // The end of a path says which folder it is.
                 wide(text, look.color(color, cx)).text_ellipsis_start()
             }
+            Choice::Device(Kind::Microphone, Some(id))
+                if self.microphone.read(cx).chosen() == Some(id) =>
+            {
+                let level = self.microphone.read(cx).level();
+                let color = look.color(theme::accent(cx), cx);
+                let level = level.map(|level| render_level(level, color));
+                wide(text, look.color(theme::text(cx), cx))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .children(level)
+            }
             _ => wide(text, look.color(theme::text(cx), cx)),
         }
     }
@@ -809,11 +913,21 @@ impl SettingsPage {
             .then(|| words::SOUND_FONT_REFUSED.get(cx).to_owned());
         let refusal = self.background.read(cx).refusal();
         let refusal = refusal.map(|refusal| words::refused_picture(refusal).get(cx).to_owned());
-        trouble.or(refused).or(refusal)
+        let deaf = self.microphone.read(cx).deaf().map(words::deaf);
+        let deaf = deaf.map(|deaf| deaf.get(cx).to_owned());
+        trouble.or(refused).or(refusal).or(deaf)
+    }
+
+    /// For whoever is about to choose a microphone.
+    fn when_it_listens(&self, cx: &App) -> Option<&'static str> {
+        let choice = self.selected_choice(cx);
+        let is_about = matches!(choice, Some(Choice::Device(Kind::Microphone, _)));
+        is_about.then(|| words::WHEN_IT_LISTENS.get(cx))
     }
 
     fn render_foot(&self, text_size: Pixels, cx: &App) -> impl IntoElement + use<> {
         let trouble = self.trouble(cx);
+        let about = self.when_it_listens(cx).filter(|_| trouble.is_none());
         let enter = match self.selected_choice(cx) {
             Some(Choice::Folder(_)) => words::REMOVE,
             _ => words::CHOOSE,
@@ -827,6 +941,7 @@ impl SettingsPage {
             .px(text_size)
             .py(text_size / 2.)
             .children(trouble.map(|trouble| div().text_color(theme::danger(cx)).child(trouble)))
+            .children(about.map(|about| div().text_color(theme::muted(cx)).child(about)))
             .child(
                 hints(text_size)
                     .child(hint(words::ENTER_KEY, enter.get(cx), cx))
@@ -865,6 +980,10 @@ impl SettingsPage {
 
     pub fn selected_row(&self, cx: &App) -> Option<String> {
         self.rows(cx).into_iter().nth(self.selected.place())
+    }
+
+    pub fn about_microphones(&self, cx: &App) -> Option<&'static str> {
+        self.when_it_listens(cx)
     }
 
     pub fn trouble_text(&self, cx: &App) -> Option<String> {

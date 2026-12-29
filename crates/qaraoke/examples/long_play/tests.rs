@@ -7,8 +7,13 @@ mod sounds;
 use std::sync::{Mutex, atomic::AtomicU32};
 
 use gpui::{Entity, TestAppContext, TestBackgroundExecutorExt};
-use qaraoke::speakers::{Device, Speaker, Speakers};
-use qaraoke_engine::{OutputDevice, OutputError, Renderer, SoundFont, connect};
+use qaraoke::{
+    microphones::{Listener, Microphones, Permission},
+    speakers::{Device, Speaker, Speakers},
+};
+use qaraoke_engine::{
+    Heard, InputError, OutputError, Renderer, SoundDevice, SoundFont, connect, listen,
+};
 use qaraoke_library::SongSettings;
 use qaraoke_song::Channel;
 
@@ -35,7 +40,7 @@ struct Room {
 #[derive(Clone, Default)]
 struct MemorySpeakers(Arc<Mutex<Room>>);
 
-struct MemoryDevice(Arc<Mutex<Room>>, OutputDevice);
+struct MemoryDevice(Arc<Mutex<Room>>, SoundDevice);
 
 impl Speakers for MemorySpeakers {
     fn open(&self, _: Option<&str>, sound_font: &SoundFont) -> Result<Speaker, OutputError> {
@@ -45,7 +50,7 @@ impl Speakers for MemorySpeakers {
             return Err(OutputError::NoDevice);
         }
         (room.renderer, room.is_lost) = (Some(renderer), false);
-        let about = OutputDevice {
+        let about = SoundDevice {
             id: "memory".to_owned(),
             name: "Memory".to_owned(),
         };
@@ -55,7 +60,7 @@ impl Speakers for MemorySpeakers {
         })
     }
 
-    fn list(&self) -> Vec<OutputDevice> {
+    fn list(&self) -> Vec<SoundDevice> {
         Vec::new()
     }
 }
@@ -69,9 +74,51 @@ impl Device for MemoryDevice {
         self.0.lock().unwrap().is_lost
     }
 
-    fn about(&self) -> &OutputDevice {
+    fn about(&self) -> &SoundDevice {
         &self.1
     }
+}
+
+/// It is always there, and hears nothing.
+struct OneMicrophone;
+
+struct Silence;
+
+impl Listener for Silence {
+    fn start(&self) -> Result<(), InputError> {
+        Ok(())
+    }
+
+    fn is_lost(&self) -> bool {
+        false
+    }
+}
+
+impl Microphones for OneMicrophone {
+    fn list(&self) -> Vec<SoundDevice> {
+        let (id, name) = ("one".to_owned(), "The one".to_owned());
+        vec![SoundDevice { id, name }]
+    }
+
+    fn permission(&self) -> Permission {
+        Permission::Given
+    }
+
+    fn ask(&self) -> async_channel::Receiver<bool> {
+        unreachable!("the permission is there")
+    }
+
+    fn open(&self, _: &str) -> Result<(Box<dyn Listener>, Heard), InputError> {
+        Ok((Box::new(Silence), listen(RATE).1))
+    }
+}
+
+#[test]
+fn a_microphone_is_found_by_its_name() {
+    let find = |name| find(&OneMicrophone, name);
+    assert_eq!(find(None), Ok(None));
+    assert_eq!(find(Some("The one")), Ok(Some("one".to_owned())));
+    assert!(find(Some("one")).unwrap_err().ends_with("called one"));
 }
 
 /// A folder for one test, gone at the end.
@@ -127,6 +174,8 @@ impl Run {
             seed,
             length,
             speakers: Arc::new(Removable::new(room.clone())),
+            microphones: Arc::new(OneMicrophone),
+            microphone: Some("one".to_owned()),
             memory: || Some(100 << 20),
             panics: || 0,
         };
@@ -306,6 +355,7 @@ fn two_minutes_of_a_party_go_well() {
     );
     assert!(text.contains("0:00:00  song 1 starts"), "{text}");
     assert!(text.contains("memory 100.0 MB"), "{text}");
+    assert!(text.contains("yes  Microphone: "), "{text}");
     assert!(text.ends_with("Result: YES, for 0:02:00\n"), "{text}");
 }
 
@@ -492,6 +542,8 @@ fn without_a_speaker_the_run_ends_with_an_error() {
         seed: 1,
         length: LENGTH,
         speakers: Arc::new(Removable::new(MemorySpeakers::default())),
+        microphones: Arc::new(OneMicrophone),
+        microphone: None,
         memory: || None,
         panics: || 0,
     };
@@ -540,6 +592,8 @@ fn the_options_have_good_defaults_and_wrong_ones_are_refused() {
     assert_eq!(parse(&["--songs", "0"]).unwrap().songs, 1);
     let options = parse(&["--minutes", "10", "--volume", "0", "--seed", "7"]).unwrap();
     assert_eq!((options.minutes, options.volume, options.seed), (10, 0, 7));
+    let options = parse(&["--microphone", "The one"]).unwrap();
+    assert_eq!(options.microphone.as_deref(), Some("The one"));
     assert_eq!(
         parse(&["--minutes"]).err().unwrap(),
         "--minutes needs a value"

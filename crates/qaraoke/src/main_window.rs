@@ -32,13 +32,15 @@ use crate::{
     idle::Idle,
     language::Language,
     log::{Event, Unfinished},
+    microphone::Microphone,
+    microphones::Microphones,
     picker::{NameFieldChanged, Picker, SongChosen},
     player::{Place, Player, PlayerEvent, Trouble},
     report_page::ReportPage,
     search_box::{Edited, Move, SearchBox, take_typing},
     settings_page::{
-        AboutApp, BACKGROUND, COUNTDOWN, LANGUAGE, MOVING, OFF, ReportWanted, SettingsPage, THEME,
-        UPDATES,
+        AboutApp, BACKGROUND, COUNTDOWN, LANGUAGE, MOVING, OFF, ReportWanted, SettingsPage, Sound,
+        THEME, UPDATES,
     },
     song_page::SongPage,
     speakers::Speakers,
@@ -301,6 +303,7 @@ pub struct MainWindow {
     host: Entity<Host>,
     picker: Entity<Picker>,
     player: Entity<Player>,
+    microphone: Entity<Microphone>,
     /// The stage of the song that is on, or of the next one while it opens.
     stage: Option<Entity<Stage>>,
     /// Made again each time it opens, and gone with its song.
@@ -340,7 +343,7 @@ pub struct MainWindow {
     logs: Option<PathBuf>,
     /// Keeps the display on while there is something to see without touching the computer.
     display: Option<Box<dyn Any>>,
-    _subscriptions: [Subscription; 15],
+    _subscriptions: [Subscription; 16],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -364,6 +367,7 @@ pub struct Start {
     /// How the last run ended, when that was not normal.
     pub unfinished: Option<Unfinished>,
     pub speakers: Arc<dyn Speakers>,
+    pub microphones: Arc<dyn Microphones>,
     /// Why not, for an app that cannot be replaced.
     pub updates: Result<Arc<dyn Updates>, NoUpdates>,
     pub system: System,
@@ -389,7 +393,12 @@ impl MainWindow {
         };
         let background = cx.new(|cx| Background::new(&start.data_folder, cx));
         let host = cx.new(|cx| Host::new(start.data_folder, player.clone(), Rc::new(now), cx));
-        let picker = cx.new(|cx| Picker::new(host.clone(), search.clone(), player.clone(), cx));
+        let microphone =
+            cx.new(|cx| Microphone::new(start.microphones, host.clone(), player.clone(), cx));
+        let picker = cx.new(|cx| {
+            let (host, search) = (host.clone(), search.clone());
+            Picker::new(host, search, player.clone(), microphone.clone(), cx)
+        });
 
         let display = window.display(cx).map(|display| display.id());
         let displays = cx.new(|cx| Displays::new(host.clone(), system.about_display, display, cx));
@@ -438,6 +447,7 @@ impl MainWindow {
             cx.subscribe(&picker, |_, _, _: &NameFieldChanged, cx| cx.notify()),
             cx.observe(&host, |this, _, cx| this.follow_host(cx)),
             cx.observe(&displays, |this, _, cx| this.place_lyrics(cx)),
+            cx.observe(&microphone, |this, _, cx| this.tell_stage(cx)),
             cx.observe_window_display(window, |this, window, cx| {
                 let display = window.display(cx).map(|display| display.id());
                 this.displays.update(cx, |displays, cx| {
@@ -461,7 +471,7 @@ impl MainWindow {
             }),
             cx.observe(&player, |this, _, cx| {
                 this.keep_display_on(cx);
-                this.tell_trouble(cx);
+                this.tell_stage(cx);
                 // The picker says what to do. The clock would hide that.
                 if this.player.read(cx).trouble().is_some() {
                     this.leave_idle(cx);
@@ -474,6 +484,7 @@ impl MainWindow {
             host,
             picker,
             player,
+            microphone,
             stage: None,
             song_page: None,
             between_songs: None,
@@ -721,15 +732,16 @@ impl MainWindow {
                 .with_singer(singer)
                 .with_hint(words::SONG_SETTINGS_KEY, words::SONG_SETTINGS)
         }));
-        self.tell_trouble(cx);
+        self.tell_stage(cx);
         cx.notify();
     }
 
-    /// Says on the stage why the song does not go on.
-    fn tell_trouble(&self, cx: &mut Context<Self>) {
+    /// Says on the stage why the song does not go on, and whether the microphone listens.
+    fn tell_stage(&self, cx: &mut Context<Self>) {
         let trouble = self.player.read(cx).trouble().map(words::trouble);
+        let is_listening = self.microphone.read(cx).is_listening();
         if let Some(stage) = &self.stage {
-            stage.update(cx, |stage, cx| stage.set_trouble(trouble, cx));
+            stage.update(cx, |stage, cx| stage.set_state(trouble, is_listening, cx));
         }
     }
 
@@ -1126,7 +1138,11 @@ impl MainWindow {
         if self.settings.is_some() {
             return self.close_settings(cx);
         }
-        let (host, player) = (self.host.clone(), self.player.clone());
+        let host = self.host.clone();
+        let sound = Sound {
+            player: self.player.clone(),
+            microphone: self.microphone.clone(),
+        };
         let (countdown, displays) = (self.countdown.clone(), self.displays.clone());
         let background = self.background.clone();
         let about = AboutApp {
@@ -1136,7 +1152,7 @@ impl MainWindow {
             delete_log: self.system.delete_log.clone(),
         };
         let new = |cx: &mut Context<_>| {
-            SettingsPage::new(host, player, countdown, displays, background, about, cx)
+            SettingsPage::new(host, sound, countdown, displays, background, about, cx)
         };
         let settings = cx.new(new);
         cx.subscribe(&settings, |this, _, _: &ReportWanted, cx| {

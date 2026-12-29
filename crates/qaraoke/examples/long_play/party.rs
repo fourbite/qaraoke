@@ -13,6 +13,8 @@ use fastrand::Rng;
 use gpui::{AppContext, Context, Entity, Subscription, Task};
 use qaraoke::{
     host::{Host, HostEvent},
+    microphone::Microphone,
+    microphones::Microphones,
     player::{Player, PlayerEvent, Trouble},
 };
 use qaraoke_library::{News, SongSettings};
@@ -54,6 +56,9 @@ pub struct Setup {
     pub seed: u64,
     pub length: Duration,
     pub speakers: Arc<Removable>,
+    pub microphones: Arc<dyn Microphones>,
+    /// The id of the one that listens during the songs.
+    pub microphone: Option<String>,
     /// How much memory is in use, if that is known.
     pub memory: fn() -> Option<u64>,
     /// How many panics there were so far.
@@ -65,6 +70,7 @@ pub struct Party {
     report: Rc<RefCell<Report>>,
     pub host: Entity<Host>,
     pub player: Entity<Player>,
+    microphone: Entity<Microphone>,
     songs: Vec<PathBuf>,
     has_new_songs: bool,
     /// Copies songs or takes them away.
@@ -94,6 +100,8 @@ impl Party {
             let clock = Rc::new(clock);
             Host::new(setup.data_folder.clone(), player.clone(), clock, cx)
         });
+        let microphone = cx
+            .new(|cx| Microphone::new(setup.microphones.clone(), host.clone(), player.clone(), cx));
         let subscriptions = [
             cx.subscribe(&player, |this, _, event, cx| this.on_player(event, cx)),
             cx.subscribe(&host, |this, _, event, cx| this.on_host(event, cx)),
@@ -114,6 +122,7 @@ impl Party {
             report,
             host,
             player,
+            microphone,
             songs: Vec::new(),
             has_new_songs: false,
             changing: None,
@@ -200,6 +209,10 @@ impl Party {
         let louder = self.setup.volume.min(100) as i8 - 100;
         self.host
             .update(cx, |host, cx| host.change_volume(louder, cx));
+        if let Some(id) = self.setup.microphone.clone() {
+            self.microphone
+                .update(cx, |microphone, cx| microphone.choose(Some(id), cx));
+        }
         let files = vec![self.setup.sound_font.clone()];
         self.player.update(cx, |player, cx| {
             player.use_sound_font(files, Trouble::BadSoundFont, cx);
@@ -347,6 +360,7 @@ impl Party {
         }
         self.look_at_song(cx);
         self.look_for_new_songs(cx);
+        self.look_at_microphone(cx);
         let mut report = self.report.borrow_mut();
         report.count(time, self.setup.speakers.dropouts());
         let panics = (self.setup.panics)();
@@ -361,6 +375,13 @@ impl Party {
         }
         // The folder is removed at the end, and nobody may still write to it.
         self.is_over = time >= self.setup.length && self.changing.is_none();
+    }
+
+    fn look_at_microphone(&self, cx: &Context<Self>) {
+        if self.setup.microphone.is_some() && self.player.read(cx).wants_voice() {
+            let is_listening = self.microphone.read(cx).is_listening();
+            self.report.borrow_mut().listened(is_listening);
+        }
     }
 
     fn look_at_song(&mut self, cx: &mut Context<Self>) {

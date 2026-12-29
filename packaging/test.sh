@@ -103,6 +103,17 @@ if pack_macos "${signed[@]}" REFUSED=1; then
 fi
 [ -z "$(ls "$out")" ] || fail "there are files after vpk failed"
 
+echo "macOS lets the app listen, with a reason in both languages, and nothing more"
+grep -q "NSMicrophoneUsageDescription" macos/Info.plist || fail "macOS ends an app that listens without a reason"
+for language in en th; do
+  grep -q '^NSMicrophoneUsageDescription = ".*";$' "macos/$language.lproj/InfoPlist.strings" || fail "no reason in $language"
+done
+grep -qF "$(sed -n 's/^NSMicrophoneUsageDescription = "\(.*\)";$/\1/p' macos/en.lproj/InfoPlist.strings)" macos/Info.plist ||
+  fail "the two reasons in English differ"
+grep -q -- "--signEntitlements packaging/macos/qaraoke.entitlements " "$CALLS" || fail "it is signed without them"
+[ "$(grep -o "<key>.*</key>" macos/qaraoke.entitlements)" = "<key>com.apple.security.device.audio-input</key>" ] ||
+  fail "the entitlements are not the one for the microphone"
+
 echo "on Windows the app is not installed over the library"
 windows/pack.sh Qaraoke 1.2.3 "$work/windows" >/dev/null
 [ -f "$work/windows/Qaraoke-1.2.3-windows-x64-setup.exe" ] || fail "there is no setup"

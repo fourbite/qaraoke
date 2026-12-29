@@ -32,7 +32,7 @@ mkdir -p "$out"
 # An app that Apple refuses ends this.
 "${VPK:-packaging/vpk.sh}" pack --packId "$id" --packTitle Qaraoke --packVersion "$version" --packDir "$app" \
   --mainExe qaraoke --runtime osx-arm64 --channel "$channel" --outputDir "$out" --noInst --delta None \
-  --signEntitlements packaging/macos/none.entitlements "${signature[@]}"
+  --signEntitlements packaging/macos/qaraoke.entitlements "${signature[@]}"
 
 cd "$out"
 mv "$id-$channel-Portable.zip" "$name.zip"

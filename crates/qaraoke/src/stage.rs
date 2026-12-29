@@ -17,7 +17,7 @@ use qaraoke_song::LyricLine;
 
 use crate::{
     background, countdown,
-    picker::rows::hint,
+    picker::rows::{hint, listening},
     player::Place,
     theme,
     words::{self, Text},
@@ -52,6 +52,8 @@ pub struct Stage {
     hiding_value: Option<Task<()>>,
     /// What keeps the song from going on.
     trouble: Option<Text<String>>,
+    /// The microphone is open.
+    is_listening: bool,
 }
 
 impl Stage {
@@ -75,6 +77,7 @@ impl Stage {
             value: None,
             hiding_value: None,
             trouble: None,
+            is_listening: false,
         }
     }
 
@@ -108,10 +111,16 @@ impl Stage {
         cx.notify();
     }
 
-    /// Says why the song waits, in the place of the title, until this is called with `None`.
-    pub fn set_trouble(&mut self, trouble: Option<Text<String>>, cx: &mut Context<Self>) {
-        if self.trouble != trouble {
-            self.trouble = trouble;
+    /// Says why the song waits, in the place of the title, and shows a small sign while the microphone listens.
+    /// Both stay until this is called again.
+    pub fn set_state(
+        &mut self,
+        trouble: Option<Text<String>>,
+        is_listening: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.trouble != trouble || self.is_listening != is_listening {
+            (self.trouble, self.is_listening) = (trouble, is_listening);
             cx.notify();
         }
     }
@@ -161,8 +170,13 @@ impl Render for Stage {
             ),
             (None, None) => (position < TITLE_TIME).then(|| self.render_title(viewport, cx)),
         };
+        // In the corner that is free on this side, as the small time of the new year is on the other.
+        let sign = self.is_listening.then(|| {
+            let sign = listening(text_size, cx);
+            sign.absolute().top(text_size).left(text_size)
+        });
         let (text, muted) = (theme::text(cx), theme::muted(cx));
-        screen.children(top).child(
+        screen.children(top).children(sign).child(
             canvas(
                 |_, _, _| (),
                 move |bounds, _, window, cx| {

@@ -148,6 +148,11 @@ top, in the place of the title, and so does a song that becomes a favourite: `�
 
 ![A new key over the lyrics](images/key.png)
 
+While the microphone listens, a small one stands in the top left corner, in `muted`. The lyrics and the title never reach that
+corner. On the picker it is in the bar of the song.
+
+![The sign on the stage and on the picker](images/listening.png)
+
 ### Two displays
 
 The stage can be on a television while the picker stays on the laptop. Its window covers that display and has no
@@ -282,7 +287,7 @@ flashes are dangerous to some people.
 
 ### Settings
 
-One page: folders, sound (device, volume, lyric timing, SoundFont), the display of the lyrics, theme, background
+One page: folders, sound (device, microphone, volume, lyric timing, SoundFont), the display of the lyrics, theme, background
 picture, countdown, the song to guess, what was sung, language, updates, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
 
 Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
@@ -297,6 +302,12 @@ folders, `เพิ่มโฟลเดอร์` or `Add a folder` asks for on
 removed files in all of them. That row says how many songs it has seen so far, and then what it found.
 
 ![The question before a folder is taken out, and a folder that is away](images/settings-folders.png)
+
+Below the speakers are the microphones, and `ไม่ใช้` or `Not used` until somebody chooses one. On these rows the bottom of the page
+says when it listens. While a song plays, the chosen one has a bar in `accent` that is as long as the voice is loud. Only
+the choice makes macOS ask. After a no, the choice stays as it was and the page says where to change it.
+
+![The microphone in the settings while somebody sings, and after a no](images/settings-microphone.png)
 
 Left and right on `ธีม` or `Theme` go through the four themes, and round again. Enter on `ภาพพื้นหลัง` or
 `Background picture` asks for a picture, and Cmd + Backspace takes it away. Left and right on that row change between that
@@ -497,6 +508,11 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | No guide melody found | `ไม่พบเสียงนำ กด Cmd+I เพื่อเลือกเอง` | `No guide melody found. Cmd+I to pick one` |
 | Wrong encoding | `อ่านเนื้อเพลงแบบนี้ไม่ได้ ใช้แบบเดิมต่อ` | `The lyrics cannot be read this way. They stay as they were` |
 | Chosen speaker away | `ลำโพงที่เลือกไว้ ยังไม่ได้เชื่อมต่อ` | `The speaker you chose is not connected` |
+| Chosen microphone away | `ไมโครโฟนที่เลือกไว้ ยังไม่ได้เชื่อมต่อ` | `The microphone you chose is not connected` |
+| On the rows of the microphones | `ฟังเฉพาะตอนเพลงเล่น และไม่บันทึกเสียง` | `Listens only while a song plays, and never saves the sound` |
+| The microphone is not allowed, on macOS | `Qaraoke ใช้ไมโครโฟนไม่ได้ เปิดได้ที่ การตั้งค่าระบบ > ความเป็นส่วนตัวและความปลอดภัย > ไมโครโฟน` | `Qaraoke may not use the microphone. Allow it in System Settings > Privacy & Security > Microphone` |
+| The same on Windows | `Qaraoke ใช้ไมโครโฟนไม่ได้ เปิดได้ที่ การตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > ไมโครโฟน` | `Qaraoke may not use the microphone. Allow it in Settings > Privacy & security > Microphone` |
+| The system forgot what was allowed | `เลือกไมโครโฟนอีกครั้งเพื่ออนุญาต` | `Choose the microphone again to allow it` |
 | Bad SoundFont | `เปิดไฟล์เสียงเครื่องดนตรีนี้ไม่ได้ ใช้ไฟล์เดิมต่อ` | `This instrument file does not open. The one from before stays` |
 | Not a picture | `เปิดภาพนี้ไม่ได้ ใช้พื้นหลังเดิมต่อ ลองไฟล์ JPEG, PNG หรือ WebP` | `This picture does not open. The background stays as it was. Try a JPEG, PNG or WebP file` |
 | A picture that is too big | `ภาพนี้ใหญ่เกินไป ใช้พื้นหลังเดิมต่อ ลองภาพที่ไม่เกิน 25 ล้านพิกเซล` | `This picture is too big. The background stays as it was. Try one with up to 25 megapixels` |
