@@ -137,6 +137,22 @@ fn report_searches(library: &Library) {
         });
         report("a search takes", searches.to_vec());
     }
+    report_phones(library);
+}
+
+/// What a phone searches for. Only the copy is made on the thread that draws the lyrics.
+fn report_phones(library: &Library) {
+    let (mut copies, mut searches) = (Vec::new(), Vec::new());
+    for text in ["", "เพลง 99", "ด้วยกัน", "sing น้ำ ด้วย กัน เพลง 9 a e"].repeat(20)
+    {
+        let start = Instant::now();
+        let songs = library.songs();
+        copies.push(start.elapsed());
+        songs.search(text, 50);
+        searches.push(start.elapsed());
+    }
+    report("a copy for a phone takes", copies);
+    report("a search of a phone, in the background, takes", searches);
 }
 
 /// How long the keys are held down in the window.
