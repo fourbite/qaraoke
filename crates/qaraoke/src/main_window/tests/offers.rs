@@ -3,7 +3,7 @@
 use super::{new_year::eve, *};
 
 impl Party {
-    fn offered(&mut self) -> Option<String> {
+    pub(super) fn offered(&mut self) -> Option<String> {
         let window = self.window.clone();
         self.cx.read(|cx| {
             let idle = window.read(cx).idle.clone()?;
@@ -23,7 +23,7 @@ impl Party {
     }
 }
 
-fn at(folder: Folder, clock: &str) -> Party {
+pub(super) fn at(folder: Folder, clock: &str) -> Party {
     let room = Arc::new(Mutex::new(Room {
         time: Some(eve(clock)),
         ..Room::default()
@@ -34,7 +34,7 @@ fn at(folder: Folder, clock: &str) -> Party {
     party
 }
 
-fn idle_at(folder: Folder, clock: &str) -> Party {
+pub(super) fn idle_at(folder: Folder, clock: &str) -> Party {
     let mut party = at(folder, clock);
     party.press("up");
     party.leave_alone(ms(60_000));
