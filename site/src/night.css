@@ -1,0 +1,919 @@
+/*
+ * One night in front of the television: a living room that stays while the steps scroll by. Its colours are those of
+ * docs/design.md. Only transform and opacity move, so that an old phone can follow. Every animation has only a start,
+ * and ends in what is written here. So somebody who wants no motion sees the end at once.
+ */
+
+:root {
+  --beat: calc(60s / 92);
+  --settle: cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+
+:lang(en) {
+  --beat: calc(60s / 96);
+}
+
+[data-light="amber"] {
+  --light: #ffb224;
+}
+[data-light="red"] {
+  --light: #ff6369;
+}
+[data-light="blue"] {
+  --light: #5cc8ff;
+}
+[data-light="violet"] {
+  --light: #b58cff;
+}
+
+/* ---- Where things are ---- */
+
+.night {
+  --seat: 0.6rem;
+  position: relative;
+  display: grid;
+  margin-top: calc(-1 * var(--top-bar));
+}
+
+.room {
+  /* What a browser on a phone gives back when it hides its bars. The sofa goes on down there. */
+  --below: calc(100lvh - 100svh);
+  position: relative;
+  grid-area: 1 / 1;
+  align-self: start;
+  height: 100vh;
+  height: 100svh;
+  overflow: hidden;
+  background: linear-gradient(#0f0d1c, #07070d 80%);
+  container-type: inline-size;
+}
+
+.part {
+  position: relative;
+}
+
+#first {
+  grid-area: 1 / 1;
+  height: 100vh;
+  height: 100svh;
+}
+
+.night > ol {
+  grid-area: 2 / 1;
+}
+
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.view h2 {
+  font-weight: 700;
+}
+
+.on-sofa {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 3;
+  align-items: center;
+  padding: 0 0.75rem var(--seat);
+  text-align: center;
+}
+
+.at-side {
+  align-items: flex-start;
+}
+
+/* Without the script, the steps are a list below the room. */
+html:not([data-system]) {
+  .room {
+    --below: 0px;
+  }
+  .night > ol {
+    display: grid;
+    gap: 3rem;
+    padding: 4rem 1.25rem 0;
+    margin-inline: auto;
+    width: 100%;
+    max-width: 46rem;
+  }
+  li .view {
+    position: static;
+    align-items: flex-start;
+    padding: 0;
+    text-align: start;
+  }
+}
+
+html[data-system] {
+  .room {
+    position: sticky;
+    top: 0;
+    grid-row: 1 / span 2;
+    height: 100lvh;
+  }
+  .night > ol > .part {
+    height: 100vh;
+    height: 100svh;
+  }
+  .track {
+    position: absolute;
+    right: 0;
+    left: 0;
+    pointer-events: none;
+  }
+  .view {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    height: 100svh;
+  }
+  .on-sofa {
+    justify-content: flex-end;
+  }
+  .at-side {
+    justify-content: center;
+    width: 33vw;
+    padding-left: clamp(1.25rem, 5vw, 6rem);
+  }
+}
+
+/* A step stays in its place for as long as it is on the television, and the others are not there for the eye. */
+html[data-system] {
+  .track {
+    top: -60svh;
+    bottom: -40svh;
+  }
+  #first .track {
+    top: 0;
+  }
+  #midnight .track {
+    bottom: 0;
+  }
+  .part .view {
+    opacity: 0;
+  }
+  /* Only in, so that nobody sees two at once. */
+  .part[data-on="true"] .view {
+    opacity: 1;
+    transition: opacity 0.35s;
+  }
+  .part[data-on="true"] .view > * {
+    pointer-events: auto;
+  }
+}
+
+.clock {
+  color: var(--light);
+  font-size: clamp(3rem, 7vw, 7.5rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+html[data-system] #midnight .clock {
+  @apply sr-only;
+}
+
+.sentence {
+  color: #c9c6da;
+}
+
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.scroll-hint {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--muted-foreground);
+}
+
+.scroll-hint svg {
+  width: 1rem;
+}
+
+/* ---- The room ---- */
+
+.lights {
+  position: absolute;
+  top: calc(var(--top-bar) - 0.4rem);
+  width: 100%;
+  height: clamp(3rem, 9svh, 6rem);
+  overflow: visible;
+}
+
+.wire {
+  fill: none;
+  stroke: #2c2940;
+  stroke-width: 2;
+}
+
+.bulb {
+  fill: var(--light);
+}
+
+.television {
+  --width: min(56cqw, 104svh);
+  position: absolute;
+  top: calc(var(--top-bar) + 7svh);
+  left: calc(66cqw - var(--width) / 2);
+  z-index: 1;
+  width: var(--width);
+  aspect-ratio: 16 / 10;
+  padding: clamp(4px, 0.7cqw, 12px);
+  border-radius: 20px;
+  background: linear-gradient(#23212f, #0e0d16);
+  box-shadow: 0 0 0 1px #34314a;
+  transition: transform 0.9s var(--settle);
+}
+
+.room[data-view="room"] .television {
+  transform: translateX(-16cqw) scale(1.05);
+}
+
+/* One light for each colour, so that a change is only a fade. */
+.glow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  box-shadow:
+    0 0 90px 10px color-mix(in oklab, var(--light) 42%, transparent),
+    0 0 260px 60px color-mix(in oklab, var(--light) 26%, transparent);
+  opacity: 0;
+  transition: opacity 0.9s;
+}
+
+.glow::after {
+  position: absolute;
+  inset: -60%;
+  z-index: -1;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--light) 34%, transparent),
+    transparent
+  );
+  content: "";
+}
+
+.room[data-light="amber"] .glow[data-light="amber"],
+.room[data-light="red"] .glow[data-light="red"],
+.room[data-light="blue"] .glow[data-light="blue"],
+.room[data-light="violet"] .glow[data-light="violet"] {
+  opacity: 1;
+}
+
+.glass {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--background);
+  container-type: inline-size;
+}
+
+.people {
+  position: absolute;
+  bottom: var(--below);
+  z-index: 2;
+  width: 100%;
+  height: min(46.7svh, 29.2cqw);
+  overflow: visible;
+  transition: transform 0.9s var(--settle);
+}
+
+.room[data-view="screen"] .people {
+  transform: translateY(58%);
+}
+
+.halo,
+.edge,
+.solid {
+  --line: 0px;
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-linejoin: round;
+}
+
+.halo :is(path, ellipse, circle, rect),
+.edge :is(path, ellipse, circle, rect) {
+  stroke-width: var(--line);
+}
+
+.halo {
+  --line: 16px;
+  color: color-mix(in oklab, var(--light) 9%, transparent);
+  transform: translateY(-3px);
+}
+
+.edge {
+  --line: 3px;
+  color: color-mix(in oklab, var(--light) 85%, white);
+  transform: translateY(-1.5px);
+}
+
+.solid {
+  color: #06060b;
+}
+
+.solid :is(path, ellipse, circle, rect) {
+  stroke-width: 0;
+}
+
+.sofa .solid {
+  color: #0a0911;
+}
+
+:is(.halo, .edge, .solid) .arm {
+  fill: none;
+  stroke-linecap: round;
+  stroke-width: calc(34px + var(--line));
+}
+
+:is(.halo, .edge, .solid) .tail {
+  fill: none;
+  stroke-linecap: round;
+  stroke-width: calc(9px + var(--line));
+}
+
+.person {
+  transform-box: fill-box;
+  transform-origin: 50% 330px;
+}
+
+.fireworks {
+  --size: 1.8;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+}
+
+.firework {
+  fill: none;
+  opacity: 0;
+  stroke: var(--light);
+  stroke-linecap: round;
+  stroke-width: 2.5;
+  transform: scale(var(--size));
+}
+
+.firework[data-stays="true"] {
+  opacity: 0.85;
+}
+
+/* ---- The screens of the app, in parts of the width of the television ---- */
+
+.screen {
+  position: absolute;
+  inset: 0;
+  font-size: 2.6cqw;
+  line-height: 1.5;
+}
+
+.screen .quiet {
+  color: var(--muted-foreground);
+}
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.room[data-view="room"] .stage {
+  padding-bottom: 13cqw;
+}
+
+.large {
+  font-size: 11.2cqw;
+  font-weight: 800;
+}
+
+:lang(en) .large {
+  font-size: 10cqw;
+}
+
+.now {
+  font-size: 6.8cqw;
+  font-weight: 700;
+}
+
+.next {
+  color: var(--muted-foreground);
+  font-size: 5.4cqw;
+  font-weight: 500;
+}
+
+.song .now {
+  font-size: 7.6cqw;
+}
+
+.song .next {
+  font-size: 4.8cqw;
+  min-height: 1.5em;
+}
+
+:lang(en) .song .now {
+  font-size: 5.6cqw;
+}
+
+:lang(en) .song .next {
+  font-size: 4.2cqw;
+}
+
+.line {
+  position: relative;
+  display: inline-block;
+}
+
+.sung-box,
+.sung-line {
+  position: absolute;
+  inset: 0;
+}
+
+.sung-box {
+  overflow: hidden;
+  color: var(--primary);
+}
+
+.sung-line::after {
+  content: attr(data-text);
+}
+
+.dots {
+  display: flex;
+  gap: 2.2cqw;
+  height: 2.2cqw;
+  margin-bottom: 1.4cqw;
+}
+
+.dots i {
+  width: 1.9cqw;
+  height: 1.9cqw;
+  border-radius: 50%;
+  background: var(--primary);
+  opacity: 0;
+}
+
+.dots[data-count="1"] i:nth-child(-n + 1),
+.dots[data-count="2"] i:nth-child(-n + 2),
+.dots[data-count="3"] i {
+  opacity: 1;
+}
+
+.top {
+  position: absolute;
+  top: 3cqw;
+  font-size: 3.2cqw;
+}
+
+.corner {
+  position: absolute;
+  top: 2cqw;
+  right: 2.4cqw;
+  color: var(--primary);
+  font-size: 3.2cqw;
+  font-variant-numeric: tabular-nums;
+}
+
+.hints {
+  font-size: 2.6cqw;
+}
+
+.number {
+  color: var(--primary);
+  font-size: 15cqw;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.huge {
+  color: var(--primary);
+  font-size: 46cqw;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  white-space: nowrap;
+}
+
+.search {
+  overflow: hidden;
+  padding: 1.9cqw 2.2cqw;
+  background: var(--card);
+  font-size: 3.5cqw;
+}
+
+.caret {
+  display: inline-block;
+  width: 0.35cqw;
+  height: 1.15em;
+  margin-inline: 0.3cqw;
+  background: var(--primary);
+  vertical-align: -0.2em;
+}
+
+.columns {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 68% 1fr;
+  overflow: hidden;
+}
+
+.invitation {
+  padding-inline: 1cqw;
+  text-align: center;
+  white-space: normal;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2.4cqw;
+}
+
+.demo {
+  padding: 0.7cqw 2.6cqw;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.songs {
+  padding-top: 0.8cqw;
+}
+
+.songs li {
+  display: grid;
+  grid-template-columns: 62% 1fr;
+  padding: 0.7cqw 2.2cqw;
+}
+
+.songs [data-chosen="true"],
+.songs [data-chosen="true"] .quiet {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.queue {
+  overflow: hidden;
+  padding: 0.8cqw 1.8cqw;
+  border-left: 1px solid var(--border);
+}
+
+.queue li {
+  overflow: hidden;
+  padding-block: 0.7cqw;
+  text-overflow: ellipsis;
+}
+
+.bar {
+  position: relative;
+  padding: 1cqw 2.2cqw;
+  background: var(--card);
+}
+
+.bar[data-plays]::before {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 32%;
+  height: 0.5cqw;
+  background: var(--primary);
+  content: "";
+}
+
+/* ---- Upright, as a phone is held: the words are below the television ---- */
+
+@media (orientation: portrait), (max-width: 820px) and (min-height: 30rem) {
+  .night {
+    --seat: 1.2rem;
+    --above: 5svh;
+    --screen: min(84vw, 40svh);
+  }
+  .television {
+    --width: 94cqw;
+    top: calc(var(--top-bar) + var(--above));
+    left: 3cqw;
+    height: var(--screen);
+    aspect-ratio: auto;
+    border-radius: 16px;
+  }
+  .room[data-view="room"] .television {
+    transform: none;
+  }
+  html[data-system] .at-side {
+    justify-content: flex-start;
+    width: auto;
+    padding: calc(var(--top-bar) + var(--above) + var(--screen) + 0.9rem)
+      1.25rem 0;
+  }
+  .clock {
+    font-size: clamp(2.4rem, 8svh, 5rem);
+    line-height: 1;
+  }
+  .screen {
+    font-size: 3.5cqw;
+  }
+  .search {
+    font-size: 4.6cqw;
+  }
+  .columns {
+    grid-template-columns: 64% 1fr;
+  }
+  .songs li {
+    grid-template-columns: 1fr;
+  }
+  .songs .quiet {
+    display: none;
+  }
+  .top,
+  .corner {
+    font-size: 4.4cqw;
+  }
+  .huge {
+    font-size: 38cqw;
+  }
+  .room[data-view="room"] .stage {
+    padding-bottom: 4cqw;
+  }
+  /* Only the sofa has room, and the two who stand are beside of the screen. */
+  .people {
+    left: -54cqw;
+    width: 209.3cqw;
+    height: 61cqw;
+  }
+  .room[data-view="room"] .people {
+    bottom: calc(var(--below) + 13.5rem - 29cqw);
+  }
+  .fireworks {
+    --size: 1;
+  }
+}
+
+/* Smaller phones, and those where the browser takes some of the height. */
+@media (orientation: portrait) and (max-height: 45rem) {
+  .night {
+    --seat: 0.4rem;
+    --above: 2svh;
+    --screen: 34svh;
+  }
+  .at-side {
+    gap: 0.2rem;
+    line-height: 1.4;
+  }
+  .keys {
+    gap: 0.35rem;
+    margin-top: 0.2rem;
+  }
+}
+
+@media (orientation: portrait) and (max-height: 37.5rem) {
+  .night {
+    --screen: 25svh;
+  }
+  .clock {
+    font-size: 2rem;
+  }
+  .scroll-hint {
+    display: none;
+  }
+}
+
+/* A phone that lies on its side has no height to give away. */
+@media (max-height: 30rem) and (orientation: landscape) {
+  html {
+    --top-bar: 3rem;
+  }
+  .top-bar {
+    position: relative;
+  }
+  .night {
+    --seat: 0.2rem;
+  }
+  .television {
+    --width: min(50cqw, 116svh);
+    top: 12svh;
+    left: calc(98cqw - var(--width));
+  }
+  .room[data-view="room"] .television {
+    transform: translateX(calc(var(--width) / 2 - 48cqw)) translateY(-8svh)
+      scale(0.86);
+  }
+  .lights,
+  .scroll-hint {
+    display: none;
+  }
+  html[data-system] .at-side {
+    width: 46vw;
+    padding-left: 1.25rem;
+  }
+  .view {
+    gap: 0.1rem;
+    font-size: 0.9rem;
+    line-height: 1.35;
+  }
+  .keys {
+    gap: 0.25rem;
+    margin-top: 0.1rem;
+  }
+  .clock {
+    font-size: 1.9rem;
+    line-height: 1;
+  }
+  .fireworks {
+    --size: 0.8;
+  }
+}
+
+/* ---- What moves ---- */
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The first screen: three dots, and two lines that fill. All of it takes under five seconds. */
+  .title:not([data-still="true"]) {
+    .dots i {
+      animation: go-out 0.15s backwards;
+    }
+    .dots i:nth-child(3) {
+      animation-delay: 0.4s;
+    }
+    .dots i:nth-child(2) {
+      animation-delay: 0.8s;
+    }
+    .dots i:nth-child(1) {
+      animation-delay: 1.2s;
+    }
+    .large .sung-box,
+    .large .sung-line {
+      --length: 1.6s;
+      --wait: 1.3s;
+    }
+    .next .sung-box,
+    .next .sung-line {
+      --length: 1.4s;
+      --wait: 3.1s;
+    }
+  }
+  .sweeps {
+    --length: 4s;
+    --wait: 0.6s;
+  }
+  .title:not([data-still="true"]) .sung-box,
+  .sweeps .sung-box {
+    animation: fill-box var(--length) linear var(--wait) backwards;
+  }
+  .title:not([data-still="true"]) .sung-line,
+  .sweeps .sung-line {
+    animation: fill-line var(--length) linear var(--wait) backwards;
+  }
+
+  .song > .now,
+  .top {
+    animation: rise 0.35s var(--settle) backwards;
+  }
+  .arrives {
+    animation: arrive 0.4s var(--settle) backwards;
+  }
+  .demo {
+    animation: press 0.5s 1.2s;
+  }
+  .number,
+  .huge {
+    animation: pop 0.35s var(--settle) backwards;
+  }
+  .firework {
+    animation: burst 2s cubic-bezier(0.1, 0.7, 0.3, 1);
+  }
+  .firework[data-stays="true"] {
+    animation-name: burst-and-stay;
+  }
+
+  /* The keys beside of the television are pressed in the time of the letters on it. */
+  .part[data-on="true"] p.keys [data-slot="kbd-group"] {
+    animation: press 0.4s backwards;
+  }
+  .part[data-on="true"] p.keys {
+    :nth-child(1) {
+      animation-delay: 0.42s;
+    }
+    :nth-child(2) {
+      animation-delay: 0.84s;
+    }
+    :nth-child(3) {
+      animation-delay: 1.26s;
+    }
+    :nth-child(4) {
+      animation-delay: 1.68s;
+    }
+    :nth-child(5) {
+      animation-delay: 2.52s;
+    }
+  }
+
+  /* The room moves only with the song. */
+  .room[data-singing="true"] {
+    .person {
+      animation: sway var(--beat) ease-in-out infinite alternate;
+    }
+    .bulb {
+      animation: twinkle calc(var(--beat) * 2) ease-in-out infinite;
+    }
+    .bulb:nth-of-type(even) {
+      animation-delay: calc(var(--beat) * -1);
+    }
+  }
+}
+
+@keyframes go-out {
+  from {
+    opacity: 1;
+  }
+}
+
+@keyframes fill-box {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes fill-line {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.6em);
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateX(1.2em);
+  }
+}
+
+@keyframes press {
+  50% {
+    transform: scale(0.88);
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+@keyframes burst {
+  from {
+    opacity: 0;
+    transform: scale(0.1);
+  }
+  15%,
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes burst-and-stay {
+  from {
+    opacity: 0;
+    transform: scale(0.1);
+  }
+  15% {
+    opacity: 1;
+  }
+}
+
+@keyframes sway {
+  from {
+    transform: translateY(-9px) rotate(-1.6deg);
+  }
+  to {
+    transform: translateY(5px) rotate(1.6deg);
+  }
+}
+
+@keyframes twinkle {
+  50% {
+    opacity: 0.38;
+  }
+}

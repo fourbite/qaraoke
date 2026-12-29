@@ -1,9 +1,10 @@
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { links, paths, site } from "@/links"
 import type { Download as File, Release } from "@/release"
-import { sendLink } from "@/share"
+import type { SingVariant } from "@/components/sing-button"
+import { copyText, sendLink } from "@/share"
 import type { Sent } from "@/share"
 import type { System } from "@/system"
 import { words } from "@/words"
@@ -18,7 +19,15 @@ function For({
   children: React.ReactNode
 }) {
   return (
-    <div data-for={system} className="flex flex-col items-center gap-4">
+    <div data-for={system} className="flex flex-col items-center gap-2">
+      {children}
+    </div>
+  )
+}
+
+function Buttons({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-3">
       {children}
     </div>
   )
@@ -42,7 +51,7 @@ function Details({
   needs: string
 }) {
   return (
-    <p className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+    <p className="flex flex-wrap items-center justify-center gap-x-3 text-muted-foreground">
       {version && <Badge variant="secondary">{version}</Badge>}
       {file && <span>{Math.round(file.size / 1_000_000)} MB</span>}
       <span>{needs}</span>
@@ -50,11 +59,17 @@ function Details({
   )
 }
 
+type Sing = (variant: SingVariant) => React.ReactNode
+
 function Share({
   language,
+  sing,
+  linkFirst,
   children,
 }: {
   language: Language
+  sing?: Sing
+  linkFirst: boolean
   children: React.ReactNode
 }) {
   const text = words[language]
@@ -64,11 +79,12 @@ function Share({
       title: text.home.title,
       url: site + paths.home[language],
     }
+    // Not every browser has a share sheet, whatever the types say.
+    const canShare = typeof navigator.share === "function"
     setSent(
       await sendLink(link, {
-        // Old browsers have no share sheet, whatever the types say.
-        share: "share" in navigator ? (it) => navigator.share(it) : undefined,
-        copy: (it) => navigator.clipboard.writeText(it),
+        share: canShare ? (it) => navigator.share(it) : undefined,
+        copy: copyText,
       })
     )
   }
@@ -77,15 +93,26 @@ function Share({
     copied: text.download.copied,
     failed: text.download.notCopied,
   }
+  const isFirst = linkFirst || !sing
+  const buttons = [
+    <Button
+      key="send"
+      size="lg"
+      variant={isFirst ? "default" : "secondary"}
+      onClick={send}
+    >
+      {text.download.share}
+    </Button>,
+    <Fragment key="sing">{sing?.(isFirst ? "secondary" : "default")}</Fragment>,
+  ]
   return (
     <>
-      <Button size="lg" onClick={send}>
-        {text.download.share}
-      </Button>
+      {/* One below the other, so that nothing moves away under a finger when a word gets shorter. */}
+      <div className="flex flex-col items-center gap-3">
+        {isFirst ? buttons : buttons.reverse()}
+      </div>
       {children}
-      <p role="status" className="text-sm">
-        {messages[sent]}
-      </p>
+      <p role="status">{messages[sent]}</p>
     </>
   )
 }
@@ -93,49 +120,75 @@ function Share({
 export function Download({
   language,
   release,
+  sing,
+  linkFirst = true,
+  isShort = false,
 }: {
   language: Language
   release: Release | null
+  /** The button for the song, which comes second on a computer. */
+  sing?: Sing
+  /** On a phone, the song comes first until it was sung. */
+  linkFirst?: boolean
+  /** Without the version, the size and what it needs. */
+  isShort?: boolean
 }) {
   const text = words[language].download
-  const forMac = (
+  const forMac = isShort ? null : (
     <Details
       version={release?.version}
       file={release?.mac}
       needs={text.macNeeds}
     />
   )
+  const second = sing?.("secondary")
   return (
     <>
       <For system="mac">
-        <Main href={release?.mac.url ?? links.roadmap}>
-          {release ? text.mac : text.firstVersion}
-        </Main>
+        <Buttons>
+          <Main href={release?.mac.url ?? links.roadmap}>
+            {release ? text.mac : text.firstVersion}
+          </Main>
+          {second}
+        </Buttons>
         {forMac}
       </For>
       <For system="windows">
         {release?.windows ? (
           <>
-            <Main href={release.windows.url}>{text.windows}</Main>
-            <Details
-              version={release.version}
-              file={release.windows}
-              needs={text.windowsNeeds}
-            />
+            <Buttons>
+              <Main href={release.windows.url}>{text.windows}</Main>
+              {second}
+            </Buttons>
+            {!isShort && (
+              <Details
+                version={release.version}
+                file={release.windows}
+                needs={text.windowsNeeds}
+              />
+            )}
           </>
         ) : (
           <>
-            <Main href={links.roadmap}>{text.windowsLater}</Main>
+            <Buttons>
+              <Main href={links.roadmap}>{text.windowsLater}</Main>
+              {second}
+            </Buttons>
             {forMac}
           </>
         )}
       </For>
       <For system="linux">
-        <Main href={links.roadmap}>{text.linuxLater}</Main>
+        <Buttons>
+          <Main href={links.roadmap}>{text.linuxLater}</Main>
+          {second}
+        </Buttons>
         {forMac}
       </For>
       <For system="phone">
-        <Share language={language}>{forMac}</Share>
+        <Share language={language} sing={sing} linkFirst={linkFirst}>
+          {forMac}
+        </Share>
       </For>
     </>
   )

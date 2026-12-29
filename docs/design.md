@@ -540,3 +540,26 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | It cannot be saved | `บันทึกภาพไม่ได้ ลองเก็บไว้ที่อื่น หรือดูว่าดิสก์ยังมีที่ว่าง` | `Cannot save the picture. Try another place, or see if the disk still has room` |
 | Midnight | `สวัสดีปีใหม่` | `Happy New Year` |
 | The year at midnight | `2570` | `2027` |
+
+## Web page
+
+The first page shows how to use the app as one evening in front of the television, from 19:00 to midnight. It has the
+colours of Night and the type of the app in two sizes: very large for what is sung and for the clock, and normal for what
+is read.
+
+- **The room stays while the page scrolls:** a television, three people and a cat on a sofa seen from behind, two people
+  standing where there is room, and a string of lights. The scroll is never held. Each step has a clock, one sentence and its
+  keys, next to the television or below it, and leads to its part of the guide.
+- **The first screen** counts in with three dots and fills its two lines once, in under five seconds. Then the room stands
+  still until somebody plays the song. Its people and lights then move with the beat.
+- **A computer gets the download first** and the song second. A phone gets the song first, because the app does not run
+  there, and then sends the link to a computer. After the song, the link comes first.
+- **The screens are text,** made like the ones above, with made-up songs. Each plays once and stops in its last state. The
+  keys at 20:00 work as buttons, and the ones of the keyboard still scroll the page.
+- **Each step has one of the four colours** of the fireworks as its light. The light on the people is a line in the
+  drawing. Only `transform` and `opacity` move.
+- **Fireworks** are as in the app: 15 seconds, no more than two in a second, and the last ones stay as a still picture.
+- **With "reduce motion"** each step is there in its last state and nobody moves. The words of the song still fill.
+- **Without JavaScript,** the steps are a list below the room.
+
+![The first screen on a computer, a step, and midnight](images/web-page.png)

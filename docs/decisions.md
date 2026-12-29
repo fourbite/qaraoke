@@ -29,7 +29,9 @@ touching the app.
 2026-12-26. Qaraoke ships only songs that anyone may share: old enough to be free of copyright, and
 arranged by us. It never bundles, links to or downloads other songs, and issues and pull requests with
 such songs are removed. The first demo song is "Auld Lang Syne", a traditional tune with words by
-Robert Burns (1788). Thai words for it are added only after their rights are checked.
+Robert Burns (1788). Thai words for it are added only after their rights are checked. Since 2026-12-29 the web page plays
+"สามัคคีชุมนุม" to the same tune. Its words are by M.R. Pia Malakul, who died in 1917, so they are free of copyright. The app
+does not have them.
 
 ## 5. No update feature in 0.1
 

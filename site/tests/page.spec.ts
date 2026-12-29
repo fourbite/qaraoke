@@ -124,35 +124,42 @@ for (const [system, userAgent, button, target] of [
       await expect(mainButtons(page, midnight)).toHaveText([button])
       const key = system === "a Mac" ? "Cmd" : "Ctrl"
       const keys = page.locator("#songs kbd kbd").filter({ visible: true })
-      await expect(keys).toHaveText([key, "O"])
+      await expect(keys).toHaveText([key, "O"], { useInnerText: true })
     })
   })
 }
 
-test.describe("without JavaScript", () => {
-  test.use({ userAgent: windows, javaScriptEnabled: false })
+for (const [name, hasScript] of [
+  ["without JavaScript", false],
+  ["when the script does not come", true],
+] as const) {
+  test.describe(name, () => {
+    test.use({ userAgent: windows, javaScriptEnabled: hasScript })
 
-  test("the link for the Mac is there, and the steps are a list", async ({
-    page,
-  }) => {
-    await page.goto("/en/")
-    await expect(mainButtons(page)).toHaveText(["Download for Mac"])
-    const steps = page.locator("ol > li").filter({ has: page.locator("h2") })
-    await expect(steps).toHaveCount(7)
-    let above = 0
-    for (const step of await steps.all()) {
-      const heading = step.getByRole("heading", { level: 2 })
-      await expect(heading).toBeVisible()
-      const box = await step.boundingBox()
-      const text = await heading.boundingBox()
-      // One below the other, with nothing over it and no empty screens in between.
-      expect(box!.y).toBeGreaterThanOrEqual(above)
-      expect(text!.y).toBeGreaterThanOrEqual(box!.y)
-      expect(box!.height).toBeLessThan(500)
-      above = box!.y + box!.height
-    }
+    test("the link for the Mac is there, and the steps are a list", async ({
+      page,
+    }) => {
+      await page.route("**/*.js", (route) => route.abort())
+      await page.goto("/en/")
+      await expect(mainButtons(page)).toHaveText(["Download for Mac"])
+      const steps = page.locator("ol > li").filter({ has: page.locator("h2") })
+      await expect(steps).toHaveCount(7)
+      let above = 0
+      for (const step of await steps.all()) {
+        const heading = step.getByRole("heading", { level: 2 })
+        await expect(heading).toBeVisible()
+        await expect(step.locator(".view")).toHaveCSS("opacity", "1")
+        const box = await step.boundingBox()
+        const text = await heading.boundingBox()
+        // One below the other, with nothing over it and no empty screens in between.
+        expect(box!.y).toBeGreaterThanOrEqual(above)
+        expect(text!.y).toBeGreaterThanOrEqual(box!.y)
+        expect(box!.height).toBeLessThan(500)
+        above = box!.y + box!.height
+      }
+    })
   })
-})
+}
 
 test.describe("a phone", () => {
   test.use(phone)
@@ -238,7 +245,7 @@ test.describe("the song", () => {
     expect(asked.filter(isSound)).toEqual([])
     await expect.poll(() => moving(page), { timeout: 6000 }).toBe(0)
 
-    const arrived = page.waitForResponse(({ url }) => isSound(url()))
+    const arrived = page.waitForResponse((answer) => isSound(answer.url()))
     await page.getByRole("button", { name: "ลองร้องตรงนี้เลย" }).click()
     const { length } = await (await arrived).body()
     expect(length).toBeLessThan(300_000)
@@ -265,8 +272,9 @@ test.describe("the song", () => {
 
     await page.getByRole("button", { name: "หยุด" }).click()
     await expect(television(page)).toContainText("คาราโอเกะที่บ้าน")
-    expect(await page.evaluate(() => document.querySelector("audio")!.paused))
-      .toBe(true)
+    expect(
+      await page.evaluate(() => document.querySelector("audio")!.paused)
+    ).toBe(true)
     await expect.poll(() => moving(page)).toBe(0)
   })
 
@@ -291,9 +299,13 @@ test.describe("the song", () => {
 const lastStates: Array<[string, Array<string | RegExp>, string]> = [
   ["start", ["Enter", "Try singing Auld Lang Syne"], "the-first-start"],
   ["songs", ["Added 320 songs"], "add-your-songs"],
-  ["find", [/^moon/, /3\s*Moon on the Balcony/], "find-a-song-and-queue-the-next"],
+  [
+    "find",
+    [/^moon/, /3\s*Moon on the Balcony/],
+    "find-a-song-and-queue-the-next",
+  ],
   ["sing", ["Rice is ready"], "sing"],
-  ["break", ["Next song", /1$/], "at-a-party"],
+  ["break", ["Next song", /1\s*Enter/], "at-a-party"],
   ["count", ["1"], "at-a-party"],
   ["midnight", ["Happy New Year", "2028"], "at-a-party"],
 ]
@@ -326,7 +338,12 @@ for (const size of [
         .toHaveAttribute("href", `/en/guide/#${anchor}`)
       expect.soft(await moving(page), name).toBe(0)
       const { violations } = await new AxeBuilder({ page }).analyze()
-      expect.soft(violations.map(({ id }) => id), name).toEqual([])
+      expect
+        .soft(
+          violations.map(({ id }) => id),
+          name
+        )
+        .toEqual([])
     }
     await expect(page.locator("[data-firework]")).toHaveCount(4)
     expect(wrong).toEqual([])
@@ -349,7 +366,10 @@ test("the television follows the steps, and stands still after each", async ({
     ["Slower", "Speed 95%"],
     ["Guide melody", "Guide melody off"],
   ]) {
-    await page.locator("#sing").getByRole("button", { name: key }).click()
+    await page
+      .locator("#sing")
+      .getByRole("button", { name: key, exact: true })
+      .click()
     await expect(television(page)).toContainText(answer)
     // The television is a drawing, so a screen reader hears it here.
     await expect(page.locator("#sing").getByRole("status")).toHaveText(answer)
@@ -364,6 +384,25 @@ test("the television follows the steps, and stands still after each", async ({
   ] as const) {
     await scrollTo(page, "count", along)
     await expect(television(page)).toHaveText(number)
+  }
+})
+
+test("nothing changes its place when the script arrives", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { shifted: 0 })
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        const { value } = entry as PerformanceEntry & { value: number }
+        ;(window as unknown as { shifted: number }).shifted += value
+      }
+    }).observe({ type: "layout-shift", buffered: true })
+  })
+  for (const path of ["/", "/en/"]) {
+    await page.goto(path, { waitUntil: "networkidle" })
+    const shifted = await page.evaluate(
+      () => (window as unknown as { shifted: number }).shifted
+    )
+    expect(shifted, path).toBeLessThan(0.05)
   }
 })
 

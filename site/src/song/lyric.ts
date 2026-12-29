@@ -12,7 +12,7 @@ export function startOf(line: Line) {
   return line[0][0]
 }
 
-function endOf(line: Line) {
+export function endOf(line: Line) {
   return line[line.length - 1][0] + LAST
 }
 

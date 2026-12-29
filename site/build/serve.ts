@@ -15,6 +15,7 @@ const types: Partial<Record<string, string>> = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".woff2": "font/woff2",
+  ".m4a": "audio/mp4",
 }
 
 createServer((request, response) => {
@@ -35,7 +36,18 @@ createServer((request, response) => {
     response
       .writeHead(found ? 200 : 404, { ...headers, "content-encoding": "gzip" })
       .end(gzipSync(body))
-  } else {
-    response.writeHead(200, headers).end(body)
+    return
   }
+  // Safari plays only a sound that it can ask for in parts.
+  const part = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? "")
+  if (!part) {
+    response.writeHead(200, { ...headers, "accept-ranges": "bytes" }).end(body)
+    return
+  }
+  const from = Number(part[1])
+  const to = Math.min(Number(part[2] || Infinity), body.length - 1)
+  const range = `bytes ${from}-${to}/${body.length}`
+  response
+    .writeHead(206, { ...headers, "content-range": range })
+    .end(body.subarray(from, to + 1))
 }).listen(4186, () => console.log("http://localhost:4186"))

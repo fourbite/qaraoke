@@ -29,3 +29,22 @@ export async function sendLink(link: Link, ways: Ways): Promise<Sent> {
     return "failed"
   }
 }
+
+/** Browsers inside of other apps often have no clipboard, or refuse it. The old way needs a text that is selected. */
+export async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    const field = document.createElement("textarea")
+    field.value = text
+    field.readOnly = true
+    field.className = "sr-only"
+    const before = document.activeElement
+    document.body.append(field)
+    field.select()
+    const isCopied = document.execCommand("copy")
+    field.remove()
+    if (before instanceof HTMLElement) before.focus({ preventScroll: true })
+    if (!isCopied) throw new Error("Not copied")
+  }
+}

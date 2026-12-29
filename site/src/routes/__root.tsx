@@ -4,7 +4,7 @@ import {
   createRootRoute,
   useLocation,
 } from "@tanstack/react-router"
-import font from "../made/NotoSansThai-Regular.woff2"
+import font from "../fonts/NotoSansThai.woff2"
 import styles from "../styles.css?url"
 import { NotFound } from "@/components/not-found"
 import { systemOf } from "@/system"
@@ -33,6 +33,9 @@ export const Route = createRootRoute({
 
 const writeSystem = `document.documentElement.dataset.system=(${systemOf.toString()})(navigator.userAgent,navigator.maxTouchPoints)`
 
+/** When a script does not come, the page is the one without JavaScript, where everything can be read. */
+const watchScripts = `addEventListener("error",e=>{if(e.target.matches?.("script,link[rel=modulepreload]"))delete document.documentElement.dataset.system},true)`
+
 function Document({ children }: { children: React.ReactNode }) {
   const path = useLocation({ select: ({ pathname }) => pathname })
   const english = /^\/en(\/|$)/.test(path)
@@ -47,7 +50,7 @@ function Document({ children }: { children: React.ReactNode }) {
     >
       <head>
         <script
-          dangerouslySetInnerHTML={{ __html: writeSystem }}
+          dangerouslySetInnerHTML={{ __html: `${writeSystem};${watchScripts}` }}
           suppressHydrationWarning
         />
         <HeadContent />

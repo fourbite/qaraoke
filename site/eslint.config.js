@@ -36,6 +36,8 @@ export default [
               pattern: "^ItemDescription$",
               allow: ["layout", "line-clamp-none"],
             },
+            // The keys are what a step is about, and as large as its words.
+            { pattern: "^Kbd$", allow: ["layout", "px-2.5", "text-base"] },
             { pattern: "^TableCell$", allow: ["layout", "whitespace-normal"] },
           ],
         },
