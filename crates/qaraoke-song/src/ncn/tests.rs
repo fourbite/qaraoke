@@ -103,46 +103,90 @@ fn the_last_number_is_used_again_when_there_are_too_few() {
 }
 
 #[test]
-fn the_end_mark_can_be_one_or_two_bytes() {
+fn the_end_mark_can_be_missing_or_have_one_or_two_bytes() {
     let lyr = windows_874(&format!("{HEADER}abc"));
-    let read = |cur: &[u8]| read(music(QUARTER), &lyr, cur, None, "");
     let too_few = [0, 0, 24, 0, 48, 0];
-    assert_eq!(read(&too_few), Err(Problem::CutOff(Part::Times)));
-    assert!(read(&[&too_few[..], b"\xFF"].concat()).is_ok());
-    let marked = read(&[&too_few[..], b"\xFF\xFF\x99\x99"].concat()).unwrap();
-    assert_eq!(lines(&marked), [[("a", 500), ("b", 1000), ("c", 1000)]]);
-    // Without the mark, but with a number for every letter.
-    assert!(read(&[0, 0, 24, 0, 48, 0, 72, 0]).is_ok());
+    for end in [&b""[..], b"\xFF", b"\xFF\xFF\x99\x99"] {
+        let cur = [&too_few[..], end].concat();
+        let song = read(music(QUARTER), &lyr, &cur, None, "").unwrap();
+        let expected = [[("a", 500), ("b", 1000), ("c", 1000)]];
+        assert_eq!(lines(&song), expected, "{end:?}");
+    }
+}
+
+#[test]
+fn a_song_can_lack_the_end_mark_and_the_numbers_of_its_last_line() {
+    // The music is ten seconds long. Two lines of nine letters, and who wrote the song.
+    let words = "aaaaaaaaa\r\nbbbbbbbbb\r\nabc";
+    let numbers = (0..20).map(|n| n * 24).flat_map(u16::to_le_bytes);
+    let lyr = windows_874(&format!("{HEADER}{words}"));
+    let cur: Vec<u8> = numbers.collect();
+    let song = read(music(QUARTER), &lyr, &cur, None, "").unwrap();
+    let lines = lines(&song);
+    assert_eq!((lines[0][0], lines[1][8]), (("a", 500), ("b", 9500)));
+    assert_eq!(lines[2], [("a", 9500), ("b", 9500), ("c", 9500)]);
 }
 
 #[test]
 fn times_that_are_cut_off_are_refused() {
-    let lyr = windows_874(&format!("{HEADER}abcd"));
-    let whole = cur(&[0, 24, 48, 72, 96]);
-    for end in 0..whole.len() - 1 {
-        let error = read(music(QUARTER), &lyr, &whole[..end], None, "").unwrap_err();
-        assert_eq!(error, Problem::CutOff(Part::Times), "{end} bytes");
+    // Twelve are needed, so three may be missing, with an end mark or without one.
+    let lyr = windows_874(&format!("{HEADER}{}", "a".repeat(11)));
+    let whole: Vec<u8> = (0..12).map(|n| n * 40).flat_map(u16::to_le_bytes).collect();
+    for end in 0..=whole.len() {
+        for mark in [&b""[..], b"\xFF"] {
+            let cur = [&whole[..end], mark].concat();
+            let result = read(music(QUARTER), &lyr, &cur, None, "");
+            // The mark makes half a number whole.
+            let numbers = cur.len() / 2;
+            let expected = (numbers < 9).then_some(Problem::CutOff(Part::Times));
+            assert_eq!(result.err(), expected, "{end} bytes and {mark:?}");
+        }
     }
-    // No number at all to use again.
-    assert_eq!(
-        read(music(QUARTER), &lyr, b"\xFF", None, ""),
-        Err(Problem::CutOff(Part::Times))
-    );
 }
 
 #[test]
-fn times_that_are_far_too_few_are_refused_with_their_end_mark() {
-    let cut_off = Err(Problem::CutOff(Part::Times));
-    assert_eq!(read_words(&"la\r\n".repeat(100), &[0, 24]), cut_off);
-    // Twelve are needed, so a quarter is three.
-    let numbers: Vec<u16> = (0..12).collect();
-    let missing = |missing: usize| read_words(&"a".repeat(11), &numbers[missing..]);
-    assert!(missing(3).is_ok());
-    assert_eq!(missing(4), cut_off);
+fn times_that_stop_halfway_are_refused_wherever_the_last_one_is() {
+    for last in [240, 480] {
+        let numbers = [0, 24, 48, 72, 96, last];
+        let song = read_words(&"a".repeat(11), &numbers);
+        assert_eq!(song, Err(Problem::CutOff(Part::Times)), "{last}");
+    }
 }
 
 #[test]
-fn words_that_are_cut_off_are_refused() {
+fn numbers_left_over_do_no_harm_when_the_words_go_on_to_the_end_of_the_music() {
+    // Ten seconds of music, and as many numbers again behind it.
+    let numbers: Vec<u16> = (0..20).map(|n| n * 48).collect();
+    let song = read_words("aaaaaaaaa", &numbers).unwrap();
+    assert_eq!(lines(&song)[0][8], ("a", 9000));
+}
+
+#[test]
+fn words_that_stop_halfway_are_refused() {
+    let numbers: Vec<u16> = (0..20).map(|n| n * 24).collect();
+    let song = read_words("aaaaaaaaa", &numbers);
+    assert_eq!(song, Err(Problem::CutOff(Part::Words)));
+}
+
+#[test]
+fn spaces_near_the_end_do_not_make_words_whole_that_stop_halfway() {
+    let letters = (0..10).map(|n| n * 24);
+    let numbers: Vec<u16> = letters.chain([432; 4]).chain([900; 10]).collect();
+    let song = read_words("aaaaaaaaa\r\n   ", &numbers);
+    assert_eq!(song, Err(Problem::CutOff(Part::Words)));
+}
+
+#[test]
+fn the_last_letter_is_sung_in_the_last_fifth_or_a_tenth_behind_the_music() {
+    // Ten seconds of music, so from 8 to 11 seconds.
+    for (last, is_whole) in [(383, false), (384, true), (528, true), (529, false)] {
+        let song = read_words("a\r\n\r\n", &[0, last, 900, 900, 900]);
+        assert_eq!(song.is_ok(), is_whole, "{last}");
+    }
+}
+
+#[test]
+fn a_few_numbers_can_be_left_over() {
     let numbers: Vec<u16> = (0..12).collect();
     let unused = |unused: usize| read_words(&"a".repeat(11 - unused), &numbers);
     assert!(unused(3).is_ok());
