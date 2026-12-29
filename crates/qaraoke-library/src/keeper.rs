@@ -681,16 +681,19 @@ mod tests {
         let digests: Vec<_> = (0..SONGS)
             .map(|number| Digest::of_bytes(&number.to_le_bytes()))
             .collect();
+        // One entry for each of them, and a long history of another song.
         let sung = |at: usize| SungSong {
             id: 0,
-            path: digests[at % SONGS].waiting_path(),
+            path: digests
+                .get(at)
+                .map_or("/songs/a.kar".into(), Digest::waiting_path),
             singer: None,
             at: at as i64,
             seconds: 0,
             score: None,
         };
         let kept = Kept {
-            history: (0..300_000).map(sung).collect(),
+            history: (0..200_000).map(sung).collect(),
             ..Kept::default()
         };
         keeper.store.replace_kept(&kept, None).unwrap();
@@ -708,8 +711,9 @@ mod tests {
                 is_new_song: false,
             }));
         }
-        // It takes more than a minute when each of them reads all entries.
-        assert!(begin.elapsed() < std::time::Duration::from_secs(30));
+        // It takes most of a minute when each of them reads all entries, and less than a second otherwise.
+        let took = begin.elapsed();
+        assert!(took < std::time::Duration::from_secs(20), "{took:?}");
         let is_found = |update: &Update| matches!(update, Update::Found { .. });
         assert_eq!(updates.try_iter().filter(is_found).count(), SONGS);
         let history = keeper.store.kept().unwrap().history;
