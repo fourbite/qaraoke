@@ -181,9 +181,9 @@ pub const FULL: Style = Style {
     ..SOFT
 };
 
-pub const INTRO: Section = Section::played(&SOFT, VERSE_CHORDS.split_at(6).1, &[("", CLOSE)]);
+pub const INTRO: Section = Section(&SOFT, VERSE_CHORDS.split_at(6).1, &[("", CLOSE)]);
 /// Between two verses.
-pub const WITHOUT_WORDS: Section = Section::played(
+pub const WITHOUT_WORDS: Section = Section(
     &SOFT,
     VERSE_CHORDS.split_at(4).1,
     &[("", FALL), ("", CLOSE)],
@@ -202,13 +202,13 @@ pub const AULD_LANG_SYNE: Song = Song {
     bells: 10,
     sections: &[
         INTRO,
-        Section::sung(&SOFT, VERSE_CHORDS, VERSE_1),
-        Section::sung(&FULL, CHORUS_CHORDS, CHORUS),
-        Section::sung(&SOFT, VERSE_CHORDS, VERSE_2),
-        Section::sung(&FULL, CHORUS_CHORDS, CHORUS),
+        Section(&SOFT, VERSE_CHORDS, VERSE_1),
+        Section(&FULL, CHORUS_CHORDS, CHORUS),
+        Section(&SOFT, VERSE_CHORDS, VERSE_2),
+        Section(&FULL, CHORUS_CHORDS, CHORUS),
         WITHOUT_WORDS,
-        Section::sung(&SOFT, VERSE_CHORDS, VERSE_3),
-        Section::sung(&FULL, CHORUS_CHORDS, CHORUS),
+        Section(&SOFT, VERSE_CHORDS, VERSE_3),
+        Section(&FULL, CHORUS_CHORDS, CHORUS),
     ],
     last_chord: F,
     last_hits: &[(KICK, 84), (CRASH, 80)],

@@ -179,12 +179,12 @@ pub const DECK_THE_HALLS: Song = Song {
     guitar: 26,
     bells: 10,
     sections: &[
-        Section::played(&QUIET, CHORDS.split_at(12).1, &[("", LINE), ("", LAST_LA)]),
-        Section::sung(&QUIET, CHORDS, VERSE_1),
-        Section::sung(&FULL, CHORDS, VERSE_2),
+        Section(&QUIET, CHORDS.split_at(12).1, &[("", LINE), ("", LAST_LA)]),
+        Section(&QUIET, CHORDS, VERSE_1),
+        Section(&FULL, CHORDS, VERSE_2),
         // A breath before the verse about the new year.
-        Section::played(&QUIET, CHORDS.split_at(14).1, &[("", LAST_LA)]),
-        Section::sung(&FULL, CHORDS, VERSE_3),
+        Section(&QUIET, CHORDS.split_at(14).1, &[("", LAST_LA)]),
+        Section(&FULL, CHORDS, VERSE_3),
     ],
     last_chord: D,
     last_hits: &[(KICK, 84), (CRASH, 80)],

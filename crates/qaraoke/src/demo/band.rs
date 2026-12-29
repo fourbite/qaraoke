@@ -66,31 +66,8 @@ pub struct Style {
     pub fill: Beat,
 }
 
-pub struct Section {
-    style: &'static Style,
-    chords: Chords,
-    phrases: &'static [Phrase],
-    is_sung: bool,
-}
-
-impl Section {
-    pub const fn sung(style: &'static Style, chords: Chords, phrases: &'static [Phrase]) -> Self {
-        Self {
-            style,
-            chords,
-            phrases,
-            is_sung: true,
-        }
-    }
-
-    /// Bells play the tune, and nobody sings.
-    pub const fn played(style: &'static Style, chords: Chords, phrases: &'static [Phrase]) -> Self {
-        Self {
-            is_sung: false,
-            ..Self::sung(style, chords, phrases)
-        }
-    }
-}
+/// A part of the song: how the band plays, its chords, and its tune. Bells play a phrase without words.
+pub struct Section(pub &'static Style, pub Chords, pub &'static [Phrase]);
 
 pub struct Song {
     pub file_name: &'static str,
@@ -144,7 +121,7 @@ impl Song {
         let mut at = self.pickup;
         for section in self.sections {
             band.play(self, section, at);
-            at += section.chords.len() as u32 * self.bar();
+            at += section.1.len() as u32 * self.bar();
         }
         band.end(self, at);
 
@@ -179,21 +156,21 @@ struct Band {
 
 impl Band {
     fn play(&mut self, song: &Song, section: &Section, start: u32) {
+        let Section(style, chords, phrases) = section;
         let mut at = start - song.pickup;
-        for (words, tune) in section.phrases {
-            if section.is_sung {
+        for (words, tune) in *phrases {
+            if words.is_empty() {
+                play_tune(&mut self.bells, tune, song.step, at);
+            } else {
                 sing(&mut self.words, words, tune, song.step, at);
                 play_tune(&mut self.guide, tune, song.step, at);
-            } else {
-                play_tune(&mut self.bells, tune, song.step, at);
             }
             at += tune.iter().map(|(_, steps)| steps * song.step).sum::<u32>();
         }
 
-        let style = section.style;
-        let last = section.chords.len() - 1;
+        let last = chords.len() - 1;
         let bars = (start..).step_by(song.bar() as usize);
-        for ((number, chords), at) in section.chords.iter().enumerate().zip(bars) {
+        for ((number, chords), at) in chords.iter().enumerate().zip(bars) {
             self.play_chords(style, chords, at, song.bar());
             let is_last = number == last;
             self.drum(if is_last { style.fill } else { style.beat }, at);
@@ -286,16 +263,16 @@ mod tests {
     #[test]
     fn every_note_has_its_syllable_and_every_part_its_bars() {
         for song in OTHERS.iter().chain([&FIRST]) {
-            for section in song.sections {
+            for Section(_, chords, phrases) in song.sections {
                 let mut length = 0;
-                for (words, tune) in section.phrases {
+                for (words, tune) in *phrases {
                     length += tune.iter().map(|(_, steps)| steps * song.step).sum::<u32>();
-                    if section.is_sung {
+                    if !words.is_empty() {
                         let notes = tune.iter().filter(|(key, _)| *key != REST).count();
                         assert_eq!(words.split('|').count(), notes, "{words}");
                     }
                 }
-                let bars = section.chords.len() as u32;
+                let bars = chords.len() as u32;
                 assert_eq!(length, bars * song.bar(), "{}", song.file_name);
             }
         }
@@ -305,7 +282,7 @@ mod tests {
     #[test]
     fn every_pattern_fills_its_bar() {
         for song in OTHERS.iter().chain([&FIRST]) {
-            for Section { style, .. } in song.sections {
+            for Section(style, ..) in song.sections {
                 assert_eq!(style.guitar.len() as u32 * EIGHTH, song.bar());
                 for (_, hits) in style.beat.iter().chain(style.fill) {
                     assert_eq!(hits.len() as u32 * SIXTEENTH, song.bar());

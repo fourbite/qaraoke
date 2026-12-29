@@ -30,11 +30,11 @@ pub const SAMAKKHI_CHUMNUM: Song = Song {
     about: "@IWords by M.R. Pia Malakul, traditional tune, arranged for Qaraoke",
     sections: &[
         INTRO,
-        Section::sung(&SOFT, VERSE_CHORDS, VERSE),
-        Section::sung(&FULL, CHORUS_CHORDS, CHORUS),
+        Section(&SOFT, VERSE_CHORDS, VERSE),
+        Section(&FULL, CHORUS_CHORDS, CHORUS),
         WITHOUT_WORDS,
-        Section::sung(&SOFT, VERSE_CHORDS, VERSE),
-        Section::sung(&FULL, CHORUS_CHORDS, CHORUS),
+        Section(&SOFT, VERSE_CHORDS, VERSE),
+        Section(&FULL, CHORUS_CHORDS, CHORUS),
     ],
     ..AULD_LANG_SYNE
 };
