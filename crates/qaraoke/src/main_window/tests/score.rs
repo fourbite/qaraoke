@@ -429,6 +429,7 @@ fn the_lyric_timing_is_taken_off() {
     let heard = place(&mut party, 0).unwrap();
     assert_eq!(place(&mut party, 500), Some(heard - ms(500)));
     // While the speaker has the beats of the timing test, and during a pause, there is none.
+    place(&mut party, 0);
     party.select_setting("ตามเสียง");
     party.press("enter");
     party.play(ms(300));
