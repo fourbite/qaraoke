@@ -17,7 +17,7 @@ use crate::{
     kept::{Files, Kept},
     scan::{Finding, Known, Target, Task},
     song::{News, ScanProgress},
-    store::{Change, Content, Scanned, Store},
+    store::{Change, Content, InFiles, Scanned, Store},
     watch::{Looked, Watches},
 };
 
@@ -336,12 +336,14 @@ impl Keeper {
         if self.owner(&scanned.path).is_some() {
             let is_song = matches!(scanned.content, Content::Song(_));
             let path = scanned.path.clone();
-            let waited = digest
-                .clone()
-                .filter(|digest| self.waiting.contains(digest));
-            let change = Change::Scanned(scanned.clone(), digest);
+            let awaited = digest.clone().filter(|one| self.waiting.contains(one));
+            let files = digest.map(|digest| InFiles {
+                digest,
+                was_awaited: awaited.is_some(),
+            });
+            let change = Change::Scanned(scanned.clone(), files);
             // Before the song itself, so that nobody sees it without what was kept for it.
-            match waited {
+            match awaited {
                 Some(digest) => self.found(path, digest, change),
                 None => _ = self.save_found(&[change]),
             }
@@ -350,13 +352,11 @@ impl Keeper {
         }
     }
 
-    /// Something was kept for this song before it was here. Both are saved together: the next scan does not look at a
-    /// song again that is saved, and what was kept for it would wait for good.
+    /// Something was kept for this song before it was here. When it cannot be saved, it waits for the next scan.
     fn found(&mut self, path: PathBuf, digest: Digest, scanned: Change) {
         let twice = self.store.sung_twice(&path, &digest);
         let twice = self.or_report(twice);
-        let found = Change::Found(path.clone(), digest.clone());
-        if !self.save_found(&[scanned, found]) {
+        if !self.save_found(&[scanned]) {
             return;
         }
         self.waiting.remove(&digest);

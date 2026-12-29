@@ -108,6 +108,14 @@ pub(crate) struct Scanned {
     pub content: Content,
 }
 
+/// What is in the files of a song.
+pub(crate) struct InFiles {
+    pub digest: Digest,
+    /// Something was kept for it before it was here, and belongs to its path now. It is saved together with the song:
+    /// the next scan does not look at a song again that is saved, and the rest would wait for good.
+    pub was_awaited: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Content {
     Song(SongDetails),
@@ -120,11 +128,9 @@ pub(crate) enum Change {
     /// Whether the folder is in the library now.
     Folder(PathBuf, bool),
     /// What a scan found, with what is in the files when they could be read.
-    Scanned(Scanned, Option<Digest>),
+    Scanned(Scanned, Option<InFiles>),
     Available(PathBuf, bool),
     Gone(Vec<PathBuf>),
-    /// What was kept for a song that was not here belongs to this path now.
-    Found(PathBuf, Digest),
     SongSettings(PathBuf, SongSettings),
     Setting(String, String),
     Queue(Queue),
@@ -423,13 +429,12 @@ fn save(db: &Connection, change: &Change) -> rusqlite::Result<()> {
             let remove = "DELETE FROM folders WHERE path = ?";
             add_or_remove(db, path, *is_in, [add, remove])
         }
-        Change::Scanned(scanned, digest) => save_scanned(db, scanned, digest.as_ref()),
+        Change::Scanned(scanned, files) => save_scanned(db, scanned, files.as_ref()),
         Change::Available(path, is_available) => {
             let sql = "UPDATE scanned SET is_available = ? WHERE path = ?";
             run(db, sql, params![is_available, text(path)])
         }
         Change::Gone(paths) => save_gone(db, paths),
-        Change::Found(path, digest) => save_found(db, path, &digest.waiting_path()),
         Change::SongSettings(path, settings) => save_song_settings(db, path, settings),
         Change::Setting(name, value) => save_setting(db, name, Some(value)),
         Change::Queue(queue) => save_queue(db, queue),
@@ -511,11 +516,18 @@ fn changes(kept: &Kept) -> impl Iterator<Item = Change> {
 fn save_scanned(
     db: &Connection,
     scanned: &Scanned,
-    digest: Option<&Digest>,
+    files: Option<&InFiles>,
 ) -> rusqlite::Result<()> {
-    if let Some(digest) = digest {
+    if let Some(InFiles {
+        digest,
+        was_awaited,
+    }) = files
+    {
         let sql = "INSERT OR REPLACE INTO digests VALUES (?, ?)";
         run(db, sql, params![text(&scanned.path), digest.as_str()])?;
+        if *was_awaited {
+            save_found(db, &scanned.path, &digest.waiting_path())?;
+        }
     }
     let (details, reason) = match &scanned.content {
         Content::Song(details) => (Some(details), None),
