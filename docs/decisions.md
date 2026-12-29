@@ -225,6 +225,8 @@ listening to one that nobody chose would be wrong. So there is no default, and t
 - **A script language** can be closed in as well, but then everybody has to write that language.
 - **`wasmi` runs them.** It interprets, so the app needs no right to make code while it runs. It counts steps, limits the memory
   and was audited twice. `wasmtime` is faster, but brings a compiler, and most song files are small.
+- **It goes from step to step in a loop** (`portable-dispatch`). Its other way is up to three times as fast, but needs the
+  compiler to turn calls into jumps. Where that fails, a plugin overflows the stack and ends the app.
 - **They give back `.kar` or NCN,** no form of their own. Nothing behind the reader changes, and there is no second way into
   the player.
 - **No store and no list.** Somebody would have to look after it, and the app would need the network for one more thing.

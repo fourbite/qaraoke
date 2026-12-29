@@ -27,7 +27,7 @@ const MAX_ANSWER: usize = 5 * 1024 * 1024;
 /// In characters.
 const MAX_REASON: usize = 200;
 /// docs/plugins.md says how this was found.
-const MAX_STEPS: u64 = 500_000_000;
+const MAX_STEPS: u64 = 300_000_000;
 
 /// Why a file is not taken as a plugin.
 #[derive(Clone, Debug, PartialEq, Eq)]

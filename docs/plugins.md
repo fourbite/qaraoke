@@ -6,8 +6,8 @@
 A plugin teaches Qaraoke to read another kind of song file. Anyone can make one, in every language that becomes
 WebAssembly.
 
-**This is the plan for 0.5.** Nothing of it is in the app yet. Where the app turns out different, the same pull request
-changes this page.
+**This is the plan for 0.5.** The closed box is there, in the crate `qaraoke-plugins`, but nothing in the app uses it yet.
+Where the app turns out different, the same pull request changes this page.
 
 ## What it can do
 
@@ -24,7 +24,7 @@ Other kinds, such as backgrounds, can come when somebody needs them.
 | Files | It sees the bytes it is given and the endings of their names. Not the names, not the folder, no other file |
 | Network, clock, screen, sound | None of them |
 | Memory | 64 MB |
-| Work | About a second for one file. Steps are counted, not time, so a slow computer gives the same answer |
+| Work | 300 million steps for one file, about a second or less. Steps are counted, not time, so a slow computer gives the same answer. [How this was found](#how-many-steps) |
 | Its answer | The [limits](formats.md#limits) of the files it gives back, or up to 200 characters that say why it cannot read this one |
 
 It runs in the background, where songs are read, and never where the sound is made. A file on which it stops or takes too
@@ -42,14 +42,23 @@ A plugin is one `.wasm` file, up to 16 MB, with
   | `name`, `version`, `by` | What it is called, and who makes it |
   | `page` | Where to read more. The app shows it as text |
   | `opens` | The endings it reads, such as `["lrc"]` |
-  | `with` | The endings of files with the same name that it needs too, such as `["mid"]` |
+  | `with` | The endings of files with the same name that it needs too, such as `["mid"]`, or `[]` |
+
+  Every field has to be there. An ending has up to 16 small letters and digits, without a dot.
 
 - **`memory`**, exported
 - **`qaraoke_space(length: i32) -> i32`:** a free place for so many bytes
 - **`qaraoke_read(place: i32, length: i32) -> i64`:** reads what the app has put there. The upper half of the number is the
   place of the answer, the lower half its length
 
-It imports nothing: a file that does is refused. So is one that opens `kar`, `mid`, `lyr` or `cur`, which are ours.
+It imports nothing: a file that does is refused. So is one that
+
+- opens `kar`, `mid`, `lyr` or `cur`, which are ours
+- has a start function. What has to be done first belongs in `qaraoke_space`
+- has more than one memory, more than one table or one with over 100,000 places, over 10,000 functions, or over 1,000 globals
+  or pieces of data. No reader needs that many, and such files can take long to load
+
+Places and lengths are numbers without a sign. All of an answer together has up to 5 MB.
 
 In both directions the bytes are a list of parts. Each is one byte with the length of a name, the name, four bytes with the
 length of the content (the lowest first), and the content.
@@ -60,6 +69,25 @@ length of the content (the lowest first), and the content.
 | Back | `kar`, or `mid`, `lyr` and `cur`, or `error` with a text |
 
 Each file gets a fresh start. Nothing stays from one song to the next.
+
+### How many steps
+
+`cargo run --release -p qaraoke-plugins --example steps -- steps` measures it. On 2026-12-29:
+
+| | Steps | Apple M-series | GitHub's Windows machine |
+|---|---|---|---|
+| **A reader of 4 MB**, the largest song: takes each byte, changes it, adds it to a checksum, writes it, and copies all of it once more | 155 million | 0.20 s | 0.36 s |
+| **All steps**, spent on numbers, calls or copies | 300 million | 0.2 to 0.9 s | 0.2 to 1.4 s |
+| **All steps**, spent on a call through a table | 300 million | 1.3 s | 2.4 s |
+| **All steps**, spent on what is slowest: reading all over the 64 MB, or rounding fractions | 300 million | 2.8 s | 3.6 s |
+
+The times of Windows are worked out from the time for each step in a longer run.
+
+So such a reader can go through the largest song about twice, and most songs are far smaller. Only a plugin that is made to be
+slow takes longer than about a second, and it takes that in the background.
+
+Adding a plugin has no steps to count, because it is only translated then. `-- files` measures that with files made to be slow:
+16 MB took up to half a second.
 
 ## In the app
 
