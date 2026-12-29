@@ -114,7 +114,7 @@ people who want to mix: other players already serve musicians well.
 
 | Id | Requirement |
 |---|---|
-| F-1 | On first launch the user can sing the demo song at once, or add a folder |
+| F-1 | On first launch the user can sing the demo song at once, or add a folder. From 0.3 on, four more songs come with it, two of them in Thai |
 | F-2 | No question is asked that has a good default |
 
 ### Updates, from 0.2 on

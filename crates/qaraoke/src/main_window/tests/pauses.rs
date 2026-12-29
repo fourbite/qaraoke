@@ -1,6 +1,10 @@
 //! The break between two songs, and the screen for when nobody sings.
 
-use super::{first_run::first_run, new_year::eve, *};
+use super::{
+    first_run::{SONGS, first_run},
+    new_year::eve,
+    *,
+};
 
 impl Party {
     /// The seconds that are left of the break.
@@ -523,9 +527,9 @@ fn the_offer_of_the_demo_song_stays_however_long_nobody_presses_a_key() {
     assert!(party.cx.debug_bounds("sing demo").is_some());
     party.press("enter");
     party.wait_until(Party::is_on_stage);
-    // From then on there is a song, and an invitation to sing makes sense.
+    // From then on there are songs, and an invitation to sing makes sense.
     party.press(&command("right"));
-    party.wait_until(|party| party.titles().len() == 1);
+    party.wait_until(|party| party.titles() == SONGS);
     party.press("up");
     party.leave_alone(seconds(60));
     assert!(party.is_idle());

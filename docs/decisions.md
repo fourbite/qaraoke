@@ -31,7 +31,7 @@ arranged by us. It never bundles, links to or downloads other songs, and issues 
 such songs are removed. The first demo song is "Auld Lang Syne", a traditional tune with words by
 Robert Burns (1788). Thai words for it are added only after their rights are checked. Since 2026-12-29 the web page plays
 "สามัคคีชุมนุม" to the same tune. Its words are by M.R. Pia Malakul, who died in 1917, so they are free of copyright. The app
-does not have them.
+does not have them. [Decision 19](#19-five-songs-come-with-the-app) changes that.
 
 ## 5. No update feature in 0.1
 
@@ -228,3 +228,16 @@ listening to one that nobody chose would be wrong. So there is no default, and t
 - **They give back `.kar` or NCN,** no form of their own. Nothing behind the reader changes, and there is no second way into
   the player.
 - **No store and no list.** Somebody would have to look after it, and the app would need the network for one more thing.
+
+## 19. Five songs come with the app
+
+2026-12-29. A party can begin with "Auld Lang Syne" alone, but not for long. So the app also makes "ลาวดวงเดือน",
+"สามัคคีชุมนุม", "Happy Birthday to You" and "Deck the Halls", under the rules of decision 4: `THIRD_PARTY.md` has who wrote
+each of them, when they died, and why anyone may share it.
+
+- **Two in Thai, one for a birthday and one for the end of the year.** The tune of "Deck the Halls" is an old Welsh one for
+  the last evening of the year, and its last verse is about the new one.
+- **Only from the first start.** They come together with "Auld Lang Syne", when somebody without songs chooses it. Who
+  already has songs does not get them: the app never puts a file into a library by itself, and one that was deleted
+  must not come back.
+- **"สามัคคีชุมนุม" has its first verse and the chorus,** which are what people sing. The other verses are left out.

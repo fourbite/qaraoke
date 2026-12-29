@@ -14,6 +14,9 @@ You need a Mac with Apple silicon and macOS 12 or later. There is no account, an
 3. Open Qaraoke. The first time, macOS asks whether to open an app that you downloaded. Click Open.
 4. Press Enter to sing Auld Lang Syne, which comes with the app.
 
+From 0.3 on, four more songs come with it: ลาวดวงเดือน, สามัคคีชุมนุม, Happy Birthday to You and Deck the Halls. They are in the
+list after that first Enter. If you already have songs in Qaraoke, they do not come by themselves.
+
 From 0.2 on, Qaraoke is also there for Windows 11. Download the file that ends in `windows-x64-setup.exe` and open it.
 It needs no administrator. Windows warns about it, and the page of the release says how to go on. Press Ctrl wherever
 this guide says Cmd, F11 for full screen, and Alt + F4 to end the app. When you remove the app, your songs and settings
