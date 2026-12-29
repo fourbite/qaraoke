@@ -17,7 +17,7 @@
 
 | หาเพลง / Find a song | ร้อง / Sing | ปีใหม่ / New year |
 |---|---|---|
-| ![The songs on the left, the queue on the right, and the search at the top](docs/images/released/picker.png) | ![The line that is sung fills with colour, and the next one waits below it](docs/images/released/key.png) | ![The last ten seconds, the greeting and the fireworks](docs/images/released/new-year.png) |
+| <img src="docs/images/released/picker.png" width="280" alt="The songs on the left, the queue on the right, and the search at the top"> | <img src="docs/images/released/key.png" width="280" alt="The line that is sung fills with colour, and the next one waits below it"> | <img src="docs/images/readme-new-year.png" width="280" alt="Happy New Year 2570 in Thai, with fireworks"> |
 
 ## What it does
 
