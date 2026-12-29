@@ -24,6 +24,9 @@
 	<!-- As in .cargo/config.toml. -->
 	<key>LSMinimumSystemVersion</key>
 	<string>12.0</string>
+	<!-- What macOS says when it asks for the microphone. The folders *.lproj have it in each language. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Qaraoke listens to the singer only while a song plays. The sound is never saved or sent.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

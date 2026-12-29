@@ -3,7 +3,7 @@
 //! `packaging/sound-font.sh` once, and then `cargo run --release -p qaraoke --example long_play`. It plays
 //! for two hours through the speaker of the system, and changes the songs, the queue and the speaker on a
 //! schedule. `-- --volume 0` for silence, `--minutes 10` for a shorter run, `--seed 2` for another
-//! schedule. The end of the report says yes or no, and so does the exit code.
+//! schedule. `--microphone NAME` listens to that one as well, and the system may ask first. The end of the report says yes or no, and so does the exit code.
 //! In a run of only a few minutes it can be that no song comes to its end, and then it is a no.
 //!
 //! The songs play without a window, so the screen may be locked once they do. Before that, the app is
@@ -39,6 +39,7 @@ use std::{
 
 use gpui::AppContext;
 use qaraoke::{
+    microphones::{Microphones, SystemMicrophones},
     reader::Reader,
     speakers::SystemSpeakers,
     system::{self, System},
@@ -71,6 +72,8 @@ struct Options {
     songs: usize,
     new_songs: usize,
     volume: u8,
+    /// What the system calls it.
+    microphone: Option<String>,
     sound_font: PathBuf,
     report: PathBuf,
 }
@@ -83,6 +86,7 @@ impl Default for Options {
             songs: 10_000,
             new_songs: 1000,
             volume: 100,
+            microphone: None,
             sound_font: "target/packaging/GeneralUser-GS.sf2".into(),
             report: "target/long-play.txt".into(),
         }
@@ -96,6 +100,7 @@ impl Options {
             let value = args.next().ok_or(format!("{name} needs a value"))?;
             match name.as_str() {
                 "--sound-font" => options.sound_font = value.into(),
+                "--microphone" => options.microphone = Some(value),
                 "--report" => options.report = value.into(),
                 _ => options.set_number(&name, &value)?,
             }
@@ -185,6 +190,8 @@ fn run(options: Options, folder: &Path, computer: &Computer) -> Result<bool, Box
     let mut numbers = (computer.measure_app)(&data_folder, &options.sound_font, &mut report)?;
     numbers.search = Some(search);
 
+    let microphones = Arc::new(SystemMicrophones);
+    let microphone = find(&*microphones, options.microphone.as_deref())?;
     count_panics();
     let length = Duration::from_secs(options.minutes * 60);
     let setup = Setup {
@@ -196,6 +203,8 @@ fn run(options: Options, folder: &Path, computer: &Computer) -> Result<bool, Box
         seed: options.seed,
         length,
         speakers: Arc::new(Removable::new(SystemSpeakers)),
+        microphones,
+        microphone,
         memory: memory::used,
         panics: || PANICS.load(Ordering::Relaxed),
     };
@@ -205,6 +214,17 @@ fn run(options: Options, folder: &Path, computer: &Computer) -> Result<bool, Box
     let mut report = report.borrow_mut();
     look_for_sleep(clocks.0.elapsed()?, clocks.1.elapsed(), &mut report);
     Ok(report.finish(length, numbers))
+}
+
+/// The id of the microphone with this name, when one is asked for.
+fn find(microphones: &dyn Microphones, name: Option<&str>) -> Result<Option<String>, String> {
+    let Some(name) = name else {
+        return Ok(None);
+    };
+    let mut all = microphones.list().into_iter();
+    let found = all.find(|device| device.name == name);
+    let found = found.ok_or(format!("there is no microphone called {name}"))?;
+    Ok(Some(found.id))
 }
 
 /// The clock of the sound stands still while the computer sleeps, so only the time of day can tell.

@@ -24,13 +24,14 @@ use std::{
 use gpui::{AppContext, Keystroke, QuitMode, Window};
 use qaraoke::{
     main_window::{self, MainWindow, Start},
+    microphones::SystemMicrophones,
     phones::HomeNetwork,
     reader::Reader,
     speakers::{Speaker, Speakers},
     system::System,
     updates::NoUpdates,
 };
-use qaraoke_engine::{OutputDevice, OutputError, SoundFont};
+use qaraoke_engine::{OutputError, SoundDevice, SoundFont};
 use qaraoke_library::{Library, News, Now, SongList};
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -165,7 +166,7 @@ impl Speakers for NoSpeakers {
         Err(OutputError::NoDevice)
     }
 
-    fn list(&self) -> Vec<OutputDevice> {
+    fn list(&self) -> Vec<SoundDevice> {
         Vec::new()
     }
 }
@@ -184,6 +185,7 @@ fn show(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
         logs: None,
         unfinished: None,
         speakers: Arc::new(NoSpeakers),
+        microphones: Arc::new(SystemMicrophones),
         updates: Err(NoUpdates::Built),
         network: Arc::new(HomeNetwork),
         system: System::default(),

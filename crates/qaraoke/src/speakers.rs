@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use qaraoke_engine::{Controls, Output, OutputDevice, OutputError, SoundFont, output_devices};
+use qaraoke_engine::{Controls, Output, OutputError, SoundDevice, SoundFont, output_devices};
 
 /// An open output with the player behind it.
 pub struct Speaker {
@@ -14,7 +14,7 @@ pub trait Device: Send {
     /// The time on the clock of the device.
     fn now(&self) -> Duration;
     fn is_lost(&self) -> bool;
-    fn about(&self) -> &OutputDevice;
+    fn about(&self) -> &SoundDevice;
 }
 
 impl Device for Output {
@@ -26,7 +26,8 @@ impl Device for Output {
         Output::is_lost(self)
     }
 
-    fn about(&self) -> &OutputDevice {
+    // untested: only a real speaker has a name
+    fn about(&self) -> &SoundDevice {
         self.device()
     }
 }
@@ -36,7 +37,7 @@ pub trait Speakers: Send + Sync {
     /// Opens the device with this id, or the one of the system when it does not work.
     fn open(&self, id: Option<&str>, sound_font: &SoundFont) -> Result<Speaker, OutputError>;
     /// The devices that are connected now.
-    fn list(&self) -> Vec<OutputDevice>;
+    fn list(&self) -> Vec<SoundDevice>;
 }
 
 /// The devices of the computer the app runs on.
@@ -51,7 +52,13 @@ impl Speakers for SystemSpeakers {
         })
     }
 
-    fn list(&self) -> Vec<OutputDevice> {
+    fn list(&self) -> Vec<SoundDevice> {
         output_devices()
     }
+}
+
+#[test]
+fn every_speaker_of_the_computer_has_an_id() {
+    let speakers = SystemSpeakers.list();
+    assert!(speakers.iter().all(|speaker| !speaker.id.is_empty()));
 }

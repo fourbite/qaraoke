@@ -271,6 +271,27 @@ pub fn star(text_size: Pixels, color: Option<Rgba>) -> Div {
         .children(shape)
 }
 
+/// Says that the microphone listens. A shape, for the same reason.
+pub fn listening(text_size: Pixels, cx: &App) -> Div {
+    let color = theme::muted(cx);
+    let part = |left, top, width, height| {
+        let part = div().absolute().left(relative(left)).top(relative(top));
+        part.w(relative(width)).h(relative(height))
+    };
+    // The holder goes around the lower half.
+    let holder = part(0.18, 0.35, 0.64, 0.45).border_color(color);
+    let holder = holder.border_b_2().border_l_2().border_r_2();
+    div()
+        .flex_none()
+        .self_center()
+        .relative()
+        .size(text_size)
+        .debug_selector(|| "listening".to_owned())
+        .child(part(0.34, 0., 0.32, 0.62).rounded_full().bg(color))
+        .child(holder.rounded_b_full())
+        .child(part(0.44, 0.8, 0.12, 0.2).bg(color))
+}
+
 /// The row of keys at the bottom of a screen. When they are too many for one line, they take two.
 pub fn hints(text_size: Pixels) -> Div {
     div().flex().flex_wrap().gap_x(text_size)

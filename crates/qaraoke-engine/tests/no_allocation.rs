@@ -10,7 +10,7 @@ use std::{
 };
 
 use common::{RATE, midi, sound_font_bytes};
-use qaraoke_engine::{Command, Key, SoundFont, Speed, State, Volume, connect};
+use qaraoke_engine::{Command, Key, SoundFont, Speed, State, Volume, connect, listen};
 use qaraoke_song::{Channel, Music};
 
 /// The memory of the system, with a count of what each thread asks of it.
@@ -115,4 +115,20 @@ fn the_callback_neither_allocates_nor_frees() {
     // To the end of the song and past it.
     render(300);
     assert_eq!(controls.state(), State::Ended);
+}
+
+#[test]
+fn the_callback_of_a_microphone_neither_allocates_nor_frees() {
+    let (mut ear, mut heard) = listen(RATE);
+    let samples = [0.1; 2 * 512];
+    // More than there is room for, while nobody takes it.
+    let calls = calls(|| {
+        for buffer in 0..1000 {
+            ear.take(&samples, 2, Duration::from_millis(10 * buffer));
+        }
+    });
+    assert_eq!(calls, 0);
+    let mut count = 0;
+    heard.take(|samples, _| count += samples.len());
+    assert!(count > RATE as usize, "{count}");
 }

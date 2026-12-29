@@ -8,7 +8,7 @@ user of it appears.
 | Crate | Holds | Depends on |
 |---|---|---|
 | `qaraoke-song` | The song model, readers for `.kar` and NCN, a writer for `.kar`, text decoding, lyric lines | nothing of ours |
-| `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output, the note of a voice | `qaraoke-song` |
+| `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output, the microphone, the note of a voice | `qaraoke-song` |
 | `qaraoke-library` | Folder scan, search, favourites, history, queue, singers, per-song settings, storage | `qaraoke-song` |
 | `qaraoke-remote` | The server for phones on the home network: who may ask, for what, and how much | nothing of ours |
 | `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above |
@@ -114,7 +114,7 @@ another place before a jump, or it is too long ago.
 ## Voice
 
 `NoteFinder` turns the sound of a microphone into notes, 50 times a second: which note, how sure it is from 0 to 1,
-and when it was sung. It opens no device and keeps less than a tenth of a second of the sound.
+and when it was sung. Nothing in the app uses it yet: the score will. It opens no device and keeps less than a tenth of a second of the sound.
 
 - **How:** the sound is compared with itself a little earlier. The step back at which the two are most alike is one
   round of the wave. With 40 ms of sound, a voice from 80 to 1,000 Hz is found.
@@ -128,6 +128,35 @@ and when it was sung. It opens no device and keeps less than a tenth of a second
   again.
 - **Place in the song:** `Controls::place_at` with the time of the note, on the same clock as the speaker. To compare
   it with the lyrics, take the user's setting off, as for the lyrics.
+
+## Microphone
+
+`Input` in the engine opens a microphone. `Microphone` in the app decides when. The player knows nothing about it, so
+nothing that happens to a microphone can stop a song.
+
+- **The way of the sound:** the callback mixes all channels to one and puts them into a bounded lock-free queue, in pieces of
+  at most 256 samples. It allocates nothing. Each piece has the time at which it reached the microphone, on the
+  clock of the speaker. So a piece that found no room in the queue moves no other one, and `NoteFinder` can take them as
+  they are.
+- **What happens to it:** `take_in` in `microphone.rs` empties the queue every 50 ms, in the background, and keeps how
+  loud it was. That is the only place in the app that sees the sound, so it is the one to look at for the promise that it
+  is never saved, sent or played. A test looks for the samples in every file of the app, and compares which files there
+  are and the sound of the speaker with and without a microphone.
+- **When it listens:** while `Player::wants_voice` says so. The song is on, and is not paused, held by the
+  countdown, or behind the timing test. It is opened in the background, and starts only after the interface thread has looked
+  again whether it is still wanted and has put up the sign. The thread for the sound looks once more before it starts. The
+  sign goes after the device is closed. `with_window_keys` draws it over every screen, so a new page cannot hide it.
+- **The one that was chosen, or none.** Nobody chose another one, so there is no default. A speaker is refused, because
+  the audio library would record what it plays.
+- **Away:** the signs of a lost device are the ones of the speaker. The app tries again every 2 seconds.
+- **Without a speaker** it goes on for 5 seconds. The microphone of a wireless headset turns the speaker of that headset into
+  another one, so the speaker is lost for a moment. Closing the microphone then would turn it back, and so on.
+- **Permission:** on macOS, `AVCaptureDevice` says what the user allowed. Only a choice in the settings asks. A later
+  choice drops the question, so a late yes means nothing. When macOS forgot the answer, nothing opens, because opening
+  would ask. Windows asks nobody about a desktop app. There, a no is an error with the number `0x80070005` when the microphone
+  opens.
+
+`cargo run --release -p qaraoke-engine --example listen` prints the notes of a real voice.
 
 ## Speaker
 
@@ -601,6 +630,7 @@ speaker. It changes key, speed and guide melody, jumps, skips, pauses, and takes
 back. It also copies 1,000 songs into the folder and takes them away again, and each time they have to be
 found or gone within 10 seconds. A seed decides when, so that a run can be done again. The report is
 `target/long-play.txt` and ends with yes or no. A report without its last line is from a run that crashed.
+With `--microphone NAME` it listens to that one too, and the report says for how much of the songs it was open.
 
 - **A dropout is counted in the audio callback**, where the sound is made: a buffer that is heard more than half
   a buffer after the end of the one before, one that took longer to make than it lasts, one that is silent
@@ -647,7 +677,8 @@ The font is inside the program, and on Windows the icon and the C runtime are to
   app. When the one from last time does not open, the one in the app takes its place, and the choice is
   kept for the next start. A bad file after `--sound-font` is told and not replaced. The path in the app is
   never remembered, because people move apps.
-- **Signing:** the hardened runtime is always on, with no entitlement. Without a certificate the app
+- **Signing:** the hardened runtime is always on, with one entitlement: the sound of a microphone. The question of macOS
+  has its reason from `Info.plist`, and from `InfoPlist.strings` in Thai and English. Without a certificate the app
   gets an ad hoc signature, because macOS calls a downloaded app without any signature damaged. `pack.sh` signs,
   because the updater of Velopack goes in first. There is no certificate for Windows yet.
 - **Licenses:** `cargo-about` collects the text for each Rust package in the app. It stops the build when a

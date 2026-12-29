@@ -13,6 +13,7 @@ mod language;
 mod lyrics;
 #[cfg(target_os = "macos")]
 mod menu;
+mod microphone;
 mod moving;
 mod new_year;
 mod offers;
@@ -41,7 +42,7 @@ use gpui::{
     VisualTestContext,
 };
 use jiff::{SignedDuration, ZonedDateTime};
-use qaraoke_engine::{OutputDevice, OutputError, Renderer, SoundFont, connect};
+use qaraoke_engine::{OutputError, Renderer, SoundDevice, SoundFont, connect};
 use qaraoke_library::{News, OpenError, ScanProgress};
 
 use super::*;
@@ -136,6 +137,7 @@ struct Room {
     /// How many times something keeps the display on.
     display_holds: usize,
     renderer: Option<Renderer>,
+    microphones: microphone::Desk,
     now: Duration,
     is_lost: bool,
     /// The names of the speakers that are connected, which are their ids too. The system uses the first.
@@ -165,6 +167,7 @@ impl Default for Room {
             time: None,
             display_holds: 0,
             renderer: None,
+            microphones: microphone::Desk::default(),
             now: Duration::ZERO,
             is_lost: false,
             devices: vec!["Laptop"],
@@ -184,7 +187,7 @@ impl Default for Room {
 
 struct TestSpeaker {
     room: Arc<Mutex<Room>>,
-    about: OutputDevice,
+    about: SoundDevice,
 }
 
 struct DisplayHold(Arc<Mutex<Room>>);
@@ -234,13 +237,13 @@ impl Device for TestSpeaker {
         self.room.lock().unwrap().is_lost
     }
 
-    fn about(&self) -> &OutputDevice {
+    fn about(&self) -> &SoundDevice {
         &self.about
     }
 }
 
-fn device(name: &str) -> OutputDevice {
-    OutputDevice {
+fn device(name: &str) -> SoundDevice {
+    SoundDevice {
         id: name.to_owned(),
         name: name.to_owned(),
     }
@@ -268,7 +271,7 @@ impl Speakers for TestSpeakers {
         })
     }
 
-    fn list(&self) -> Vec<OutputDevice> {
+    fn list(&self) -> Vec<SoundDevice> {
         let room = self.0.lock().unwrap();
         room.devices.iter().map(|name| device(name)).collect()
     }
@@ -342,6 +345,7 @@ impl Party {
             logs: Some(folder.logs()),
             unfinished,
             speakers: Arc::new(TestSpeakers(room.clone())),
+            microphones: Arc::new(microphone::TestMicrophones(room.clone())),
             updates,
             network: Arc::new(network),
             system: system(&room),
@@ -529,6 +533,7 @@ impl Party {
             if let Some(renderer) = room.renderer.as_mut().filter(|_| !is_lost) {
                 renderer.render(&mut samples, 2, now);
             }
+            room.microphones.speak(now);
             room.now += ms(10);
             let time = room.time.take();
             room.time = time.map(|time| time.checked_add(SignedDuration::from_millis(10)).unwrap());

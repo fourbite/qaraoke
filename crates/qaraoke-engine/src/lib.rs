@@ -1,11 +1,13 @@
 //! The player: clock, key, speed, seek, guide melody, the strength of the instruments, synthesizer and audio output.
 //!
 //! [`Output::open`] plays through a device, and [`connect`] renders to memory. Both give
-//! [`Controls`] for the interface thread.
+//! [`Controls`] for the interface thread. [`Input::open`] listens to a microphone, and [`listen`] to memory.
 
 mod clock;
+mod device;
 mod dropouts;
 mod guide;
+mod input;
 mod instruments;
 mod note_finder;
 mod output;
@@ -14,11 +16,13 @@ mod renderer;
 mod sound_font;
 mod volume;
 
+pub use device::SoundDevice;
 pub use dropouts::{DropoutCount, Dropouts};
 pub use guide::guess_melody;
+pub use input::{Ear, Heard, Input, InputError, input_devices, listen};
 pub use instruments::{Instruments, Strengths};
 pub use note_finder::{NoteFinder, SungNote};
-pub use output::{Output, OutputDevice, OutputError, output_devices};
+pub use output::{Output, OutputError, output_devices};
 pub use player::{Command, Key, Speed, State};
 pub use renderer::{Busy, Controls, Renderer, connect};
 pub use sound_font::{SoundFont, SoundFontError};

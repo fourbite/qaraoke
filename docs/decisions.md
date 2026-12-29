@@ -199,3 +199,15 @@ finished page is in Git, 162 KB packed, and CI builds it again and compares.
   The two have only copies of the same components.
 - **Browsers of the end of 2020.** Tailwind needs those of 2023, so `phone/build/styles.ts` rewrites its styles. In Safari 14.0
   things stand closer together, because it knows no space between the parts of a row.
+
+## 17. The microphone is chosen by name, and apart from the speaker
+
+2026-12-29. Speakers follow the system until somebody chooses another one. A microphone does not: a computer has several, and
+listening to one that nobody chose would be wrong. So there is no default, and the first row is `Not used`.
+
+- **A part of its own.** Adding it to `Speakers` and `Player` would be less code, but then a microphone that hangs could hold a
+  song. The two share only what a device is called and how it is seen that it is gone.
+- **`AVFoundation` without a package of its own.** The app calls two methods of `AVCaptureDevice`. `objc2` can do that, and `block2`
+  came with it already. `AVAudioApplication` would be newer, but it needs macOS 14.
+- **The level moves only while a song plays.** Trying the microphone before that would be nice, but the promise that it
+  listens only during a song is easier to believe with as few exceptions as possible. There is one: 5 seconds without a speaker.

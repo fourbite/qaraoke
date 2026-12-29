@@ -9,7 +9,7 @@ use std::{
 };
 
 use qaraoke::speakers::{Device, Speaker, Speakers};
-use qaraoke_engine::{DropoutCount, Dropouts, OutputDevice, OutputError, SoundFont};
+use qaraoke_engine::{DropoutCount, Dropouts, OutputError, SoundDevice, SoundFont};
 
 /// While it is taken away, an open speaker says that it is lost and no other one opens.
 pub struct Removable {
@@ -62,7 +62,7 @@ impl Speakers for Removable {
         })
     }
 
-    fn list(&self) -> Vec<OutputDevice> {
+    fn list(&self) -> Vec<SoundDevice> {
         self.speakers.list()
     }
 }
@@ -81,7 +81,7 @@ impl Device for RemovableDevice {
         self.is_away.load(Ordering::Relaxed) || self.device.is_lost()
     }
 
-    fn about(&self) -> &OutputDevice {
+    fn about(&self) -> &SoundDevice {
         self.device.about()
     }
 }

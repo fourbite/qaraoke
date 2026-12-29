@@ -35,7 +35,7 @@ struct LyricsScreen {
 }
 
 impl Render for LyricsScreen {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let first = self.first.upgrade();
         div().size_full().children(first.map(|first| {
             first.update(cx, |first, cx| {
@@ -43,7 +43,7 @@ impl Render for LyricsScreen {
                     .with_keys(first.keys(), cx)
                     .children(first.lyrics_view())
                     .child(take_typing(&first.typed_text(cx)));
-                first.with_window_keys(screen, cx)
+                first.with_window_keys(screen, window, cx)
             })
         }))
     }
