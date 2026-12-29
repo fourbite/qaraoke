@@ -189,14 +189,18 @@ impl Store {
             Ok((store, saved)) => Ok((store, saved, None)),
             Err(Fault::Damaged) => {
                 let moved = move_aside(folder, &path)?;
-                match Self::open_file(&path) {
-                    Ok((store, saved)) => Ok((store, saved, Some(moved))),
-                    Err(Fault::Damaged) => Err(OpenError::Database("a new one is damaged".into())),
-                    Err(Fault::Other(error)) => Err(error),
-                }
+                let (store, saved) = Self::open_file(&path)?;
+                Ok((store, saved, Some(moved)))
             }
             Err(Fault::Other(error)) => Err(error),
         }
+    }
+
+    /// The same, but a damaged one stays where it is and is an error, for whoever cannot tell the user about it.
+    pub fn open_sound(folder: &Path) -> Result<Self, OpenError> {
+        fs::create_dir_all(folder)?;
+        let (store, _) = Self::open_file(&folder.join("library.db"))?;
+        Ok(store)
     }
 
     fn open_file(path: &Path) -> Result<(Self, Saved), Fault> {
@@ -341,6 +345,7 @@ impl Store {
         Ok(Files {
             digests: digests.collect(),
             here: self.rows("SELECT path FROM scanned", path)?,
+            away: self.rows("SELECT path FROM scanned WHERE NOT is_available", path)?,
         })
     }
 
@@ -367,7 +372,10 @@ impl Store {
     }
 
     /// Saves all of the changes or none.
-    pub fn save(&mut self, changes: &[Change]) -> rusqlite::Result<()> {
+    pub fn save<'a>(
+        &mut self,
+        changes: impl IntoIterator<Item = &'a Change>,
+    ) -> rusqlite::Result<()> {
         let transaction = self.connection.transaction()?;
         for change in changes {
             save(&transaction, change)?;
@@ -579,18 +587,18 @@ fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
             add_or_remove(db, path, *is_favourite, [add, remove])
         }
         TasteChange::Sung(song) => {
-            let sql = "INSERT OR REPLACE INTO history (id, path, singer, sung_at, seconds)
-                VALUES (?, ?, ?, ?, ?)";
+            let sql = "INSERT OR REPLACE INTO history (id, path, singer, sung_at, seconds, score)
+                VALUES (?, ?, ?, ?, ?, ?)";
             let SungSong {
                 id,
                 path,
                 singer,
                 at,
                 seconds,
-                // It comes later.
-                score: _,
+                score,
             } = song;
-            run(db, sql, params![id, text(path), singer, at, seconds])
+            let entry = params![id, text(path), singer, at, seconds, score];
+            run(db, sql, entry)
         }
         // An entry that was cleared in the meantime does not come back.
         TasteChange::Heard(id, seconds) => {
@@ -696,6 +704,15 @@ enum Fault {
     /// It will never open again.
     Damaged,
     Other(OpenError),
+}
+
+impl From<Fault> for OpenError {
+    fn from(fault: Fault) -> Self {
+        match fault {
+            Fault::Damaged => Self::Database("it is damaged".into()),
+            Fault::Other(error) => error,
+        }
+    }
 }
 
 impl From<rusqlite::Error> for Fault {

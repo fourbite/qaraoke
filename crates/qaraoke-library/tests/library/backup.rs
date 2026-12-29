@@ -1,13 +1,15 @@
 //! One file for another computer: what is in it, and how it comes together with what is there.
 
 use std::{
+    fmt::Write,
     fs,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 use qaraoke_library::{
-    Backup, BackupContents, BackupError, Library, Now, OpenError, ReadError, SongDetails, SongList,
-    SongReader, SongSettings,
+    Backup, BackupContents, BackupError, Library, News, Now, OpenError, ReadError, SongDetails,
+    SongList, SongReader, SongSettings,
 };
 use qaraoke_song::SongFiles;
 
@@ -410,6 +412,89 @@ fn a_broken_or_newer_file_says_so() {
     assert!(matches!(error, BackupError::TooLarge));
 }
 
+/// Writes this to a file and opens it.
+fn open_text(folder: &TestFolder, text: &str) -> Result<Backup, BackupError> {
+    let file = folder.path().join("text.json");
+    fs::write(&file, text).unwrap();
+    Backup::open(&file, goes_along)
+}
+
+#[test]
+fn a_small_file_cannot_ask_for_all_memory() {
+    let folder = TestFolder::new();
+    let sung_often = |path: &str, times: usize| {
+        let sung = vec![r#"{"song":0,"at":0,"singer":null,"seconds":0}"#; times].join(",");
+        let text = format!(
+            r#"{{"format": 1, "settings": {{}}, "names": {{}}, "history": [{sung}],
+            "songs": [{{"song": "{path}", "favourite": true, "settings": null, "made_here": null}}]}}"#
+        );
+        assert!(text.len() < 2_000_000);
+        open_text(&folder, &text)
+    };
+    let longest = "a".repeat(4096);
+    assert_eq!(sung_often(&longest, 1).unwrap().contents().sung, 1);
+    // Each entry has the path of its song, so all of them together have a limit too.
+    let path = "a".repeat(4000);
+    assert_eq!(sung_often(&path, 25_000).unwrap().contents().sung, 25_000);
+    for (path, times) in [(format!("{longest}a"), 1), (path, 25_001)] {
+        let is_broken = matches!(sung_often(&path, times), Err(BackupError::Broken));
+        assert!(is_broken, "{times}");
+    }
+}
+
+#[test]
+fn a_setting_or_an_encoding_has_a_sensible_length() {
+    let folder = TestFolder::new();
+    let with = |theme: usize, encoding: usize, speaker: usize| {
+        let [theme, encoding, speaker] = [theme, encoding, speaker].map(|long| "a".repeat(long));
+        let text = format!(
+            r#"{{"format": 1, "settings": {{"theme": "{theme}", "speaker": "{speaker}"}}, "names": {{}},
+            "songs": [{{"song": "/a.song", "favourite": false, "made_here": null, "settings": {{"key": 0,
+            "speed": 100, "has_guide_melody": true, "guide_channel": null, "lyric_offset_ms": 0,
+            "encoding": "{encoding}"}}}}], "history": []}}"#
+        );
+        open_text(&folder, &text)
+    };
+    // A setting that stays outside may be as long as it likes.
+    assert!(with(4096, 4096, 5000).is_ok());
+    for (theme, encoding) in [(4097, 1), (1, 4097)] {
+        let is_broken = matches!(with(theme, encoding, 1), Err(BackupError::Broken));
+        assert!(is_broken, "{theme} {encoding}");
+    }
+}
+
+#[test]
+fn many_names_take_no_time_that_anybody_notices() {
+    const MANY: usize = 100_000;
+    let folder = TestFolder::new();
+    let (mut names, mut sung) = (String::new(), String::new());
+    for number in 0..MANY {
+        let comma = if number == 0 { "" } else { "," };
+        write!(names, r#"{comma}"Name {number}":{number}"#).unwrap();
+        write!(
+            sung,
+            r#"{comma}{{"song":0,"at":{number},"singer":"name {number}","seconds":1}}"#
+        )
+        .unwrap();
+    }
+    let text = format!(
+        r#"{{"format": 1, "settings": {{}}, "names": {{{names}}}, "history": [{sung}],
+        "songs": [{{"song": "/a.song", "favourite": false, "settings": null, "made_here": null}}]}}"#
+    );
+    let begin = Instant::now();
+    let backup = open_text(&folder, &text).unwrap();
+    bring_back(backup, &folder);
+    // Looking through all names for each of them would take many minutes, also on a fast computer.
+    assert!(begin.elapsed() < Duration::from_secs(60));
+    let library = TestLibrary::open(&folder, &TestReader::default());
+    assert_eq!(names_of(&library, "name 99999"), ["Name 99999"]);
+    assert_eq!(library.library.night().top_singer(), Some(("Name 0", 1)));
+}
+
+fn names_of<'a>(library: &'a TestLibrary, text: &str) -> Vec<&'a str> {
+    library.library.singers(text, NOW.seconds)
+}
+
 #[test]
 fn a_library_in_use_or_of_a_newer_version_stays_as_it_is() {
     let (folder, library) = first();
@@ -545,11 +630,20 @@ fn a_song_that_cannot_be_written_or_read_changes_nothing() {
     fs::remove_file(&songs).unwrap();
     assert!(!open_with_kar(&folder).has_favourites());
 
-    // The bytes are the ones it says, but they are no song.
+    // It opened once, and does not now. Then the rest is still good.
     let mine = from.songs().join("mine.kar");
     fs::write(&mine, "no song").unwrap();
     let library = open_with_kar(&from);
-    let broken = library.back_up().wait(goes_along).unwrap();
+    let without = library.back_up().wait(goes_along).unwrap().contents();
+    assert_eq!((without.made, without.unread), (0, 2));
+
+    // The bytes are the ones it says, but they are no song.
+    let sum = "4f8b42c22dd3729b519ba6f68d2da7cc5b2d606d05daed5ad5128cc03e6c6358";
+    let text = format!(
+        r#"{{"format": 1, "settings": {{}}, "names": {{}}, "history": [], "songs": [{{"song": "digest:{sum}",
+        "favourite": true, "settings": null, "made_here": {{"name": "x", "base64": "YWJj"}}}}]}}"#
+    );
+    let broken = open_text(&folder, &text).unwrap();
     let error = broken.bring_back(&folder.data(), &songs);
     assert!(matches!(error, Err(BackupError::Broken)));
     assert_eq!(files_in(&songs), Vec::<String>::new());
@@ -659,4 +753,157 @@ fn a_queue_goes_on_with_its_ids_after_the_library_was_closed() {
     assert!(of(&library).0 != known.0 && of(&library).1 == known.1);
     library.library.go_on_with_queue(queue);
     assert_eq!(of(&library), known);
+}
+
+#[test]
+fn what_waits_for_a_song_comes_to_it_also_when_that_was_refused_once() {
+    let (_from, first) = first();
+    let backup = back_up(&first);
+    let folder = second();
+    bring_back(backup, &folder);
+    let run = |sql: &str| {
+        let database = rusqlite::Connection::open(folder.data().join("library.db")).unwrap();
+        database.execute_batch(sql).unwrap();
+    };
+    run("CREATE TRIGGER full BEFORE UPDATE ON favourites BEGIN SELECT RAISE(FAIL, 'full'); END");
+    let mut library = TestLibrary::open(&folder, &TestReader::default());
+    library.library.add_folder(&folder.songs());
+    assert!(matches!(library.wait_for_news(), News::NotSaved(_)));
+    library.wait_for_scan();
+    drop(library);
+
+    run("DROP TRIGGER full");
+    let mut library = TestLibrary::open(&folder, &TestReader::default());
+    library.scan();
+    check_first(&library, &folder);
+    drop(library);
+    check_first(&TestLibrary::open(&folder, &TestReader::default()), &folder);
+}
+
+#[test]
+fn a_damaged_library_is_left_for_the_one_who_tells_about_it() {
+    let (_from, first) = first();
+    let backup = back_up(&first);
+    let folder = second();
+    drop(TestLibrary::with_songs(&folder, &TestReader::default()));
+    fs::write(folder.data().join("library.db"), "no database").unwrap();
+    let error = backup.bring_back(&folder.data(), &made_songs(&folder));
+    let is_told = matches!(error, Err(BackupError::Library(OpenError::Database(_))));
+    assert!(is_told, "{error:?}");
+    let mut library = TestLibrary::open(&folder, &TestReader::default());
+    assert!(matches!(library.wait_for_news(), News::DatabaseReplaced(_)));
+}
+
+#[test]
+fn a_score_goes_along_with_the_name_next_to_it() {
+    let (from, mut library) = first();
+    let id = library
+        .library
+        .add_sung(&song(&from, "b"), Some("Malee"), 400);
+    library.library.set_score(id, 80);
+    let backup = carry(&back_up(&library), &from);
+    let scores = |folder: &TestFolder| {
+        let library = TestLibrary::open(folder, &TestReader::default());
+        let best = library.library.night().best_scores().into_iter();
+        let best = best.map(|(name, score)| (name.to_owned(), score));
+        best.collect::<Vec<_>>()
+    };
+    // Who sang it here in the same second, and with which score.
+    let here = [
+        (None, None, ("Malee", 80)),
+        (Some("Malee"), None, ("Malee", 80)),
+        (Some("Malee"), Some(70), ("Malee", 70)),
+        (Some("Somchai"), Some(60), ("Somchai", 60)),
+    ];
+    for (singer, score, best) in here {
+        let folder = second();
+        let mut library = TestLibrary::with_songs(&folder, &TestReader::default());
+        let b = song(&folder, "other/bb");
+        let id = library.library.add_sung(&b, singer, 400);
+        if let Some(score) = score {
+            library.library.set_score(id, score);
+        }
+        drop(library);
+        bring_back(backup.clone(), &folder);
+        assert_eq!(scores(&folder), [(best.0.to_owned(), best.1)]);
+    }
+    // The score of another one is no score of this name.
+    let folder = second();
+    let mut library = TestLibrary::with_songs(&folder, &TestReader::default());
+    let b = song(&folder, "other/bb");
+    library.library.add_sung(&b, Some("Somchai"), 400);
+    drop(library);
+    bring_back(backup, &folder);
+    assert_eq!(scores(&folder), []);
+}
+
+#[test]
+fn a_made_up_score_or_name_does_no_harm() {
+    let sung = |singer: &str, score: &str| {
+        let folder = TestFolder::new();
+        let text = format!(
+            r#"{{"format": 1, "settings": {{}}, "names": {{}}, "history": [
+            {{"song": 0, "at": 5, "singer": "{singer}", "seconds": 5, "score": {score}}}],
+            "songs": [{{"song": "/a.song", "favourite": false, "settings": null, "made_here": null}}]}}"#
+        );
+        bring_back(open_text(&folder, &text).unwrap(), &folder);
+        let database = rusqlite::Connection::open(folder.data().join("library.db")).unwrap();
+        let sql = "SELECT singer, score FROM history";
+        let read = |row: &rusqlite::Row| Ok((row.get(0)?, row.get(1)?));
+        database.query_row(sql, [], read).unwrap()
+    };
+    let is = |name: &str, score: Option<u8>| (Some(name.to_owned()), score);
+    assert_eq!(sung("Aek", "1"), is("Aek", Some(1)));
+    assert_eq!(sung("Aek", "100"), is("Aek", Some(100)));
+    assert_eq!(sung("Aek", "0"), is("Aek", None));
+    assert_eq!(sung("Aek", "101"), is("Aek", None));
+    assert_eq!(sung(" ", "50"), (None, None));
+    // Nobody sees what makes this name another one.
+    assert_eq!(sung(r"A\u0007e\tk", "50"), is("Ae k", Some(50)));
+}
+
+#[test]
+fn of_two_copies_the_one_that_can_be_sung_gets_what_comes() {
+    let (_from, first) = first();
+    let backup = back_up(&first);
+    let folder = TestFolder::new();
+    let away = folder.path().join("a drive");
+    fs::create_dir_all(&away).unwrap();
+    let here = folder.write_song("z", "B");
+    for ending in ["song", "words"] {
+        let copy = away.join("b").with_extension(ending);
+        fs::copy(here.with_extension(ending), copy).unwrap();
+    }
+    let mut library = TestLibrary::with_songs(&folder, &TestReader::default());
+    library.library.add_folder(&away);
+    library.wait_for_scan();
+    fs::rename(&away, folder.path().join("unplugged")).unwrap();
+    library.scan();
+    assert_eq!(library.unavailable(), ["B"]);
+    drop(library);
+    bring_back(backup, &folder);
+    let library = TestLibrary::open(&folder, &TestReader::default());
+    assert!(library.library.is_favourite(&here));
+}
+
+#[test]
+fn many_songs_that_were_made_with_one_name_all_come_back() {
+    let from = TestFolder::new();
+    let library = open_with_kar(&from);
+    for number in 0..3 {
+        let made = from.songs().join(number.to_string()).join("mine.kar");
+        fs::create_dir_all(made.parent().unwrap()).unwrap();
+        fs::write(&made, kar(&number.to_string())).unwrap();
+        library.mark_made_here(&made);
+    }
+    let backup = library.back_up().wait(goes_along).unwrap();
+    let folder = TestFolder::new();
+    let songs = made_songs(&folder);
+    fs::create_dir_all(&songs).unwrap();
+    // One of them is there under another name.
+    fs::write(songs.join("yours.kar"), kar("1")).unwrap();
+    for _ in 0..2 {
+        bring_back(backup.clone(), &folder);
+        assert_eq!(files_in(&songs), ["mine 2.kar", "mine.kar", "yours.kar"]);
+    }
 }

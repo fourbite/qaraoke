@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{digest::Digest, night::SungSong, singers::Singers, song::SongSettings};
+use crate::{digest::Digest, night::SungSong, singers::Spellings, song::SongSettings};
 
 /// Everything that a scan cannot find again, without the queue and the folders. A song that is not here is under
 /// [`Digest::waiting_path`].
@@ -30,6 +30,8 @@ pub(crate) struct Files {
     pub digests: HashMap<PathBuf, Digest>,
     /// The songs in the folders of the library.
     pub here: BTreeSet<PathBuf>,
+    /// The ones of these that are out of reach now.
+    pub away: HashSet<PathBuf>,
 }
 
 impl Files {
@@ -39,10 +41,12 @@ impl Files {
         digest.map_or_else(|| path.to_owned(), Digest::waiting_path)
     }
 
-    /// The copies in the library of each song, by its identity.
+    /// The copies in the library of each song, by its identity. The ones that can be sung now go first.
     fn copies(&self) -> HashMap<PathBuf, Vec<&PathBuf>> {
         let mut copies: HashMap<_, Vec<_>> = HashMap::new();
-        for path in &self.here {
+        let here = self.here.iter();
+        let (away, near): (Vec<_>, Vec<_>) = here.partition(|path| self.away.contains(*path));
+        for path in near.into_iter().chain(away) {
             copies.entry(self.identity(path)).or_default().push(path);
         }
         copies
@@ -149,23 +153,24 @@ impl Kept {
 
     /// Takes in the names, and gives the history with the names as they are written here.
     fn take_names(&mut self, names: HashMap<String, i64>, sung: Vec<SungSong>) -> Vec<SungSong> {
-        let mut singers = Singers::new(std::mem::take(&mut self.singers));
+        let mut spellings = Spellings::new(self.singers.keys());
         // In one order, so that of two ways to write a new name always the same one stays.
         for (name, at) in names.into_iter().collect::<BTreeMap<_, _>>() {
-            if let Some(name) = singers.spell(&name, std::iter::empty()) {
-                let at = singers.used_at(&name).map_or(at, |used| used.max(at));
-                singers.use_name(&name, at);
+            if let Some(name) = spellings.spell(&name) {
+                let used = self.singers.entry(name).or_insert(at);
+                *used = at.max(*used);
             }
         }
-        let spelled = sung.into_iter().map(|song| SungSong {
-            singer: song
-                .singer
-                .and_then(|name| singers.spell(&name, std::iter::empty())),
-            ..song
+        let spelled = sung.into_iter().map(|song| {
+            let singer = song.singer.and_then(|name| spellings.spell(&name));
+            SungSong {
+                // Only somebody with a name has a score.
+                score: song.score.filter(|_| singer.is_some()),
+                singer,
+                ..song
+            }
         });
-        let sung = spelled.collect();
-        self.singers = singers.into_names();
-        sung
+        spelled.collect()
     }
 
     /// Two entries for the same song in the same second are one. The others go in by their time. Both histories keep
@@ -180,9 +185,7 @@ impl Kept {
             let next = old + new.len();
             let place_of = *known.entry(key(&song)).or_insert(next);
             if place_of < old {
-                let here = &mut self.history[place_of];
-                here.seconds = here.seconds.max(song.seconds);
-                here.singer = here.singer.take().or(song.singer);
+                fill_in(&mut self.history[place_of], song);
             } else if place_of == next {
                 new.push(SungSong {
                     path: copies.place(&song.path),
@@ -200,5 +203,17 @@ impl Kept {
         }
         all.extend(new);
         self.history = all;
+    }
+}
+
+/// Adds what another copy of the same entry knows.
+fn fill_in(here: &mut SungSong, other: SungSong) {
+    here.seconds = here.seconds.max(other.seconds);
+    if here.singer.is_none() {
+        here.singer.clone_from(&other.singer);
+    }
+    // The score of somebody else does not belong to the name that is here.
+    if here.singer == other.singer {
+        here.score = here.score.or(other.score);
     }
 }

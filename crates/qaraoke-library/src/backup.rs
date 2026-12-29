@@ -1,7 +1,7 @@
 //! Everything that somebody chose, sang and made here, in one file for another computer.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -9,13 +9,14 @@ use std::{
 };
 
 use base64::{Engine, prelude::BASE64_STANDARD};
-use qaraoke_song::SongFiles;
+use qaraoke_song::{Catcher, SongFiles, catch};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     digest::Digest,
     kept::{Files, Kept},
     night::SungSong,
+    scan,
     song::SongSettings,
     store::{OpenError, Store},
 };
@@ -31,6 +32,9 @@ const LAST_TIME: i64 = 253_402_300_799;
 
 /// The most letters in the name of a singer.
 const LONGEST_NAME: usize = 100;
+
+/// The most bytes in a path, in the value of a setting and in the name of an encoding.
+const LONGEST_TEXT: usize = 4096;
 
 /// In bytes. Linux takes 255 with a number and the ending, and a Thai letter has three.
 const LONGEST_FILE_NAME: usize = 200;
@@ -76,7 +80,7 @@ pub struct BackupContents {
     pub names: usize,
     /// Songs that were made here, with their files.
     pub made: usize,
-    /// Songs that were made here and whose files could not be read.
+    /// Songs that were made here and that could not be read.
     pub unread: usize,
     /// Songs that nobody could look into. Another computer cannot find them.
     pub unknown: usize,
@@ -133,6 +137,8 @@ struct WrittenSung {
     at: i64,
     singer: Option<String>,
     seconds: u32,
+    /// From 1 to 100, when there is one.
+    score: Option<u8>,
 }
 
 /// All that is read of a file from another version.
@@ -158,7 +164,8 @@ impl Backup {
         let mut made = Vec::new();
         let mut unread = 0;
         for path in std::mem::take(&mut kept.made_here) {
-            let Ok(bytes) = read(&path) else {
+            // One that does not open would make the whole backup useless on the other computer.
+            let Some(bytes) = read(&path).ok().filter(|_| is_song(&path)) else {
                 unread += 1;
                 continue;
             };
@@ -214,6 +221,7 @@ impl Backup {
             at: song.at,
             singer: song.singer.clone(),
             seconds: song.seconds,
+            score: song.score,
         };
         let names = self.kept.singers.iter();
         let written = Written {
@@ -252,15 +260,19 @@ impl Backup {
     /// Puts it together with the library in the data folder of the app, which must be closed. The songs go into the
     /// folder `songs`. When something fails, everything is as before.
     pub fn bring_back(self, data: &Path, songs: &Path) -> Result<(), BackupError> {
-        let (mut store, ..) = Store::open(data)?;
+        let mut store = Store::open_sound(data)?;
         let (here, files) = (store.kept()?, store.files()?);
-        let known: Vec<_> = files.here.iter().map(|path| files.identity(path)).collect();
+        let known = files.here.iter().map(|path| files.identity(path));
+        let known: HashSet<_> = known.collect();
         let is_new =
             |made: &&MadeSong| !known.contains(&Digest::of_bytes(&made.bytes).waiting_path());
         let new: Vec<_> = self.made.iter().filter(is_new).collect();
         let folder = (!new.is_empty()).then(|| crate::library::tidy(songs));
 
         let mut written = NewFiles::default();
+        if !new.is_empty() {
+            written.begin(songs)?;
+        }
         for made in new {
             written.add(made, songs)?;
         }
@@ -278,6 +290,9 @@ impl Written {
             ..Kept::default()
         };
         kept.settings.retain(|name, _| goes_along(name));
+        if !are_short(&kept.settings, &self.songs) || !fits(&self.songs, &self.history) {
+            return None;
+        }
         let names = self.names.into_iter();
         kept.singers = names.map(|(name, at)| (short(&name), time(at))).collect();
         let paths: Vec<_> = self.songs.iter().map(|song| song.song.clone()).collect();
@@ -306,7 +321,7 @@ impl Written {
                 singer: sung.singer.as_deref().map(short),
                 at: time(sung.at),
                 seconds: sung.seconds,
-                score: None,
+                score: sung.score.filter(|score| (1..=100).contains(score)),
             });
         }
         Some(Backup {
@@ -317,8 +332,28 @@ impl Written {
     }
 }
 
+/// Whether no text is longer than anybody needs.
+fn are_short(settings: &BTreeMap<String, String>, songs: &[WrittenSong]) -> bool {
+    let paths = songs.iter().map(|song| song.song.as_os_str().len());
+    let encodings = songs
+        .iter()
+        .filter_map(|song| song.settings.as_ref()?.encoding.as_ref());
+    let texts = settings.values().chain(encodings).map(String::len);
+    paths.chain(texts).all(|length| length <= LONGEST_TEXT)
+}
+
+/// Whether every entry of the history can have the path of its song. The file has each path only once, so a small
+/// one could ask for any amount of memory. `false` also when a song is not there.
+fn fits(songs: &[WrittenSong], history: &[WrittenSung]) -> bool {
+    let length = |sung: &WrittenSung| Some(songs.get(sung.song)?.song.as_os_str().len() as u64);
+    let lengths: Option<u64> = history.iter().map(length).sum();
+    lengths.is_some_and(|all| all <= LONGEST)
+}
+
+/// Without signs that nobody sees. Spaces of every kind are for [`Spellings`](crate::singers::Spellings).
 fn short(name: &str) -> String {
-    name.chars().take(LONGEST_NAME).collect()
+    let is_seen = |c: &char| !c.is_control() || c.is_whitespace();
+    name.chars().filter(is_seen).take(LONGEST_NAME).collect()
 }
 
 fn time(at: i64) -> i64 {
@@ -337,53 +372,67 @@ fn read(path: &Path) -> Result<Vec<u8>, BackupError> {
     Ok(bytes)
 }
 
+/// Whether this file opens as a song. A mistake in the reader must not end the app, and least of all while the library
+/// is closed.
+fn is_song(path: &Path) -> bool {
+    let song = SongFiles::Kar(path.to_owned());
+    catch(Catcher::Background, || song.read(None)).is_some_and(|song| song.is_ok())
+}
+
 /// The songs of a backup that are written so far. They go away again unless everything worked.
 #[derive(Default)]
-struct NewFiles(Vec<PathBuf>);
+struct NewFiles {
+    paths: Vec<PathBuf>,
+    /// What is in the songs of the folder, also in the ones from a time before, when no scan came in between.
+    there: HashSet<Digest>,
+    /// The last one that was put behind a name. It only goes up, so many songs with one name do not try the same
+    /// names again and again.
+    number: usize,
+}
 
 impl NewFiles {
-    fn add(&mut self, made: &MadeSong, folder: &Path) -> Result<(), BackupError> {
+    fn begin(&mut self, folder: &Path) -> io::Result<()> {
         fs::create_dir_all(folder)?;
-        let Some((path, mut file)) = create(made, folder)? else {
+        for (path, ..) in scan::list(folder, |_| ())? {
+            self.there.extend(Digest::of_files(&[path]));
+        }
+        self.number = 1;
+        Ok(())
+    }
+
+    fn add(&mut self, made: &MadeSong, folder: &Path) -> Result<(), BackupError> {
+        if !self.there.insert(Digest::of_bytes(&made.bytes)) {
             return Ok(());
-        };
-        self.0.push(path.clone());
+        }
+        let (path, mut file) = self.create(&file_name(&made.name), folder)?;
+        self.paths.push(path.clone());
         file.write_all(&made.bytes)?;
-        let song = SongFiles::Kar(path).read(None);
-        song.map(|_| ()).map_err(|_| BackupError::Broken)
+        is_song(&path).then_some(()).ok_or(BackupError::Broken)
+    }
+
+    /// Makes a file with a name that is free.
+    fn create(&mut self, name: &str, folder: &Path) -> io::Result<(PathBuf, File)> {
+        let mut path = folder.join(format!("{name}.kar"));
+        loop {
+            match File::create_new(&path) {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                made => return made.map(|file| (path, file)),
+            }
+            self.number += 1;
+            path = folder.join(format!("{name} {}.kar", self.number));
+        }
     }
 
     fn stay(mut self) {
-        self.0.clear();
+        self.paths.clear();
     }
 }
 
 impl Drop for NewFiles {
     fn drop(&mut self) {
-        for path in &self.0 {
+        for path in &self.paths {
             let _ = fs::remove_file(path);
         }
-    }
-}
-
-/// Makes a file with a name that is free. `None` when the song is there already, from a time before, when no scan came
-/// in between.
-fn create(made: &MadeSong, folder: &Path) -> io::Result<Option<(PathBuf, File)>> {
-    let name = file_name(&made.name);
-    let digest = Digest::of_bytes(&made.bytes);
-    let mut path = folder.join(format!("{name}.kar"));
-    let mut number = 1;
-    loop {
-        match File::create_new(&path) {
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                if Digest::of_files(std::slice::from_ref(&path)).is_ok_and(|it| it == digest) {
-                    return Ok(None);
-                }
-            }
-            made => return made.map(|file| Some((path, file))),
-        }
-        number += 1;
-        path = folder.join(format!("{name} {number}.kar"));
     }
 }
 

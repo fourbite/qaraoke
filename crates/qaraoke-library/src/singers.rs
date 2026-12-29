@@ -43,16 +43,7 @@ impl Singers {
         }
         let mut known = self.0.keys().map(String::as_str).chain(others);
         let known = known.find(|name| fold(name) == folded).map(str::to_owned);
-        let tidy = || text.split_whitespace().collect::<Vec<_>>().join(" ");
-        Some(known.unwrap_or_else(tidy))
-    }
-
-    pub fn used_at(&self, name: &str) -> Option<i64> {
-        self.0.get(name).copied()
-    }
-
-    pub fn into_names(self) -> HashMap<String, i64> {
-        self.0
+        Some(known.unwrap_or_else(|| tidy(text)))
     }
 
     pub fn use_name(&mut self, name: &str, at: i64) {
@@ -61,5 +52,29 @@ impl Singers {
 
     pub fn forget(&mut self, name: &str) {
         self.0.remove(name);
+    }
+}
+
+/// Without needless spaces.
+fn tidy(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// How names are written, for many of them at once. [`Singers::spell`] goes through all names for each one.
+pub(crate) struct Spellings(HashMap<String, String>);
+
+impl Spellings {
+    pub fn new<'a>(names: impl Iterator<Item = &'a String>) -> Self {
+        Self(names.map(|name| (fold(name), name.clone())).collect())
+    }
+
+    /// The name in this text as it was written first. `None` when the text has no name in it.
+    pub fn spell(&mut self, text: &str) -> Option<String> {
+        let folded = fold(text);
+        if folded.is_empty() {
+            return None;
+        }
+        let name = self.0.entry(folded).or_insert_with(|| tidy(text));
+        Some(name.clone())
     }
 }
