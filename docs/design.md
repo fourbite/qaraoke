@@ -586,8 +586,8 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | A folder that cannot be reached | `เข้าไม่ถึง 320 เพลง` | `Away, 320 songs` |
 | Looked again, nothing new | `ไม่มีเพลงใหม่` | `No new songs` |
 | Scan finished | `เพิ่มแล้ว 320 เพลง ข้าม 4 ไฟล์` | `Added 320 songs, skipped 4 files` |
-| First start of 0.2.0, once | `Qaraoke รุ่น 0.2.0 ให้เนื้อเพลงขึ้นทีวีได้ เก็บเพลงโปรดได้ และมีภาษาอังกฤษ` | `New in Qaraoke 0.2.0: lyrics on the television, favourites, and Thai or English` |
-| First start of a version with only fixes, once | `ตอนนี้เป็น Qaraoke รุ่น 0.2.1 แล้ว` | `This is Qaraoke 0.2.1 now` |
+| First start of 0.3.0, once | `Qaraoke รุ่น 0.3.0 จองเพลงจากมือถือได้ และมีคะแนนให้คนที่ร้องกับไมค์` | `New in Qaraoke 0.3.0: songs from your guests' phones, and a score for who sings with a microphone` |
+| First start of a version with only fixes, once | `ตอนนี้เป็น Qaraoke รุ่น 0.3.1 แล้ว` | `This is Qaraoke 0.3.1 now` |
 | Song opens | `กำลังเปิด Moon` | `Opening Moon` |
 | Output lost | `ลำโพงหลุดการเชื่อมต่อ เพลงจะเล่นต่อเองเมื่อมีลำโพง` | `Lost the speaker. The song goes on when there is one` |
 | Another speaker | `ร้องต่อที่ TV` | `Now on TV` |
