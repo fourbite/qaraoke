@@ -60,7 +60,8 @@ impl Device {
 
     fn play(&mut self, frames: usize) {
         let heard_at = self.now + self.delay;
-        self.ends.render(&mut vec![0.0; frames * 2], 2, heard_at);
+        self.ends
+            .render(&mut vec![0.0; frames * 2], 2, self.now, heard_at);
         self.now += Duration::from_secs_f64(seconds(frames as u64));
     }
 }
@@ -363,7 +364,7 @@ fn sound_goes_to_the_first_two_speakers() {
     let render = |channels: u16, samples: usize| {
         let (mut ends, _controls) = connect_synth(Notes::default(), RATE);
         let mut buffer = vec![9.0; samples];
-        ends.render(&mut buffer, channels, Duration::ZERO);
+        ends.render(&mut buffer, channels, Duration::ZERO, Duration::ZERO);
         buffer
     };
     assert_eq!(render(1, 2), [0.75, 0.75]);
@@ -382,11 +383,12 @@ fn a_buffer_that_comes_too_late_is_counted_and_the_others_are_not() {
     // Buffers of 10 ms and of 5 ms, for two speakers and for one.
     let mut at = ms(100);
     for (frames, channels) in [(480, 2), (240, 2), (480, 1), (240, 1)] {
-        ends.render(&mut vec![0.0; frames * channels], channels as u16, at);
+        ends.render(&mut vec![0.0; frames * channels], channels as u16, at, at);
         at += ms(frames as u64 / 48);
     }
     assert_eq!(controls.dropouts().count().late, 0);
-    ends.render(&mut [0.0; 480 * 2], 2, at + ms(10));
+    let late = at + ms(10);
+    ends.render(&mut [0.0; 480 * 2], 2, late, late);
     assert_eq!(controls.dropouts().count().late, 1);
 }
 

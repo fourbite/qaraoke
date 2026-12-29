@@ -37,7 +37,19 @@ impl Renderer {
     /// Fills `samples`, which holds `channels` samples for each frame. `heard_at` is when its first
     /// frame is heard.
     pub fn render(&mut self, samples: &mut [f32], channels: u16, heard_at: Duration) {
-        self.0.render(samples, channels, heard_at);
+        self.render_asked(samples, channels, heard_at, heard_at);
+    }
+
+    /// The same for a device whose sound is heard later than it is asked for. `asked_at` may be of another
+    /// clock, one that never moves to and fro as the one of a wireless speaker can.
+    pub fn render_asked(
+        &mut self,
+        samples: &mut [f32],
+        channels: u16,
+        asked_at: Duration,
+        heard_at: Duration,
+    ) {
+        self.0.render(samples, channels, asked_at, heard_at);
     }
 }
 
@@ -110,7 +122,13 @@ struct Ends<S> {
 }
 
 impl<S: Synth> Ends<S> {
-    fn render(&mut self, samples: &mut [f32], channels: u16, heard_at: Duration) {
+    fn render(
+        &mut self,
+        samples: &mut [f32],
+        channels: u16,
+        asked_at: Duration,
+        heard_at: Duration,
+    ) {
         if self.loads == 0 {
             // Nothing has sounded yet.
             self.fader.jump();
@@ -140,7 +158,7 @@ impl<S: Synth> Ends<S> {
         }
         let channels = usize::from(channels.max(1));
         let frames = samples.len().div_ceil(channels) as u64;
-        self.watch.asked(heard_at, self.length_of(frames));
+        self.watch.asked(asked_at, heard_at, self.length_of(frames));
         // The song starts to move with a buffer, so these are always the first frames.
         let mut moved: u64 = 0;
         let mut done: u64 = 0;
