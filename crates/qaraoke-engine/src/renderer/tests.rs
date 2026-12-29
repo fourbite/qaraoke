@@ -101,6 +101,7 @@ fn lyrics_stay_with_the_music_for_five_minutes() {
             break;
         }
         device.play(size);
+        assert!(device.now < ms(301_000), "nothing is played");
         let heard = device.now.saturating_sub(start).as_secs_f64() * 0.8;
         let shown = controls.position(device.now).as_secs_f64();
         worst = worst.max((heard - shown).abs());
@@ -334,6 +335,7 @@ fn the_place_after_the_end_is_the_length_of_the_song() {
             while controls.state() != State::Ended {
                 device.play(frames);
                 assert!(controls.position(device.now) <= length);
+                assert!(device.now < ms(1000), "it does not end");
             }
             let place = controls.position(device.now);
             assert_eq!(place, length, "{speed}% in buffers of {frames}");
