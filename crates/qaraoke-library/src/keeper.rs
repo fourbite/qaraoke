@@ -18,7 +18,6 @@ use crate::{
     scan::{Finding, Known, Target, Task},
     song::{News, ScanProgress},
     store::{Change, Content, Scanned, Store},
-    taste::TasteChange,
     watch::{Looked, Watches},
 };
 
@@ -356,7 +355,7 @@ impl Keeper {
     fn found(&mut self, path: PathBuf, digest: Digest, scanned: Change) {
         let twice = self.store.sung_twice(&path, &digest);
         let twice = self.or_report(twice);
-        let found = Change::Taste(TasteChange::Found(path.clone(), digest.clone()));
+        let found = Change::Found(path.clone(), digest.clone());
         if !self.save_found(&[scanned, found]) {
             return;
         }
@@ -477,7 +476,7 @@ mod tests {
     use std::{fs, sync::mpsc};
 
     use super::*;
-    use crate::night::SungSong;
+    use crate::{night::SungSong, taste::TasteChange};
 
     fn not_saved(updates: &Receiver<Update>) -> usize {
         let is_not_saved = |update: &Update| matches!(update, Update::News(News::NotSaved(_)));

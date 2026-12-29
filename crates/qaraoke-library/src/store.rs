@@ -123,6 +123,8 @@ pub(crate) enum Change {
     Scanned(Scanned, Option<Digest>),
     Available(PathBuf, bool),
     Gone(Vec<PathBuf>),
+    /// What was kept for a song that was not here belongs to this path now.
+    Found(PathBuf, Digest),
     SongSettings(PathBuf, SongSettings),
     Setting(String, String),
     Queue(Queue),
@@ -427,6 +429,7 @@ fn save(db: &Connection, change: &Change) -> rusqlite::Result<()> {
             run(db, sql, params![is_available, text(path)])
         }
         Change::Gone(paths) => save_gone(db, paths),
+        Change::Found(path, digest) => save_found(db, path, &digest.waiting_path()),
         Change::SongSettings(path, settings) => save_song_settings(db, path, settings),
         Change::Setting(name, value) => save_setting(db, name, Some(value)),
         Change::Queue(queue) => save_queue(db, queue),
@@ -620,7 +623,6 @@ fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
             let sql = "INSERT OR IGNORE INTO made_here VALUES (?)";
             run(db, sql, params![text(path)])
         }
-        TasteChange::Found(path, digest) => save_found(db, path, &digest.waiting_path()),
     }
 }
 

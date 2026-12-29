@@ -290,12 +290,12 @@ impl Written {
             ..Kept::default()
         };
         kept.settings.retain(|name, _| goes_along(name));
-        if !are_short(&kept.settings, &self.songs) || !fits(&self.songs, &self.history) {
+        if !are_short(&kept.settings, &self.songs) {
             return None;
         }
+        kept.history = history(self.history, &self.songs)?;
         let names = self.names.into_iter();
         kept.singers = names.map(|(name, at)| (short(&name), time(at))).collect();
-        let paths: Vec<_> = self.songs.iter().map(|song| song.song.clone()).collect();
         let mut made = Vec::new();
         for song in self.songs {
             if song.favourite {
@@ -313,16 +313,6 @@ impl Written {
                 })?);
                 kept.made_here.insert(song.song);
             }
-        }
-        for sung in self.history {
-            kept.history.push(SungSong {
-                id: 0,
-                path: paths.get(sung.song)?.clone(),
-                singer: sung.singer.as_deref().map(short),
-                at: time(sung.at),
-                seconds: sung.seconds,
-                score: sung.score.filter(|score| (1..=100).contains(score)),
-            });
         }
         Some(Backup {
             kept,
@@ -342,12 +332,24 @@ fn are_short(settings: &BTreeMap<String, String>, songs: &[WrittenSong]) -> bool
     paths.chain(texts).all(|length| length <= LONGEST_TEXT)
 }
 
-/// Whether every entry of the history can have the path of its song. The file has each path only once, so a small
-/// one could ask for any amount of memory. `false` also when a song is not there.
-fn fits(songs: &[WrittenSong], history: &[WrittenSung]) -> bool {
-    let length = |sung: &WrittenSung| Some(songs.get(sung.song)?.song.as_os_str().len() as u64);
+/// The history with the path of its song in each entry. The file has each path only once, so a small one could ask for
+/// any amount of memory. `None` when it does, and when a song is not there.
+fn history(history: Vec<WrittenSung>, songs: &[WrittenSong]) -> Option<Vec<SungSong>> {
+    let path = |sung: &WrittenSung| Some(&songs.get(sung.song)?.song);
+    let length = |sung| Some(path(sung)?.as_os_str().len() as u64);
     let lengths: Option<u64> = history.iter().map(length).sum();
-    lengths.is_some_and(|all| all <= LONGEST)
+    lengths.filter(|all| *all <= LONGEST)?;
+    let entry = |sung: WrittenSung| {
+        Some(SungSong {
+            id: 0,
+            path: path(&sung)?.clone(),
+            singer: sung.singer.as_deref().map(short),
+            at: time(sung.at),
+            seconds: sung.seconds,
+            score: sung.score.filter(|score| (1..=100).contains(score)),
+        })
+    };
+    history.into_iter().map(entry).collect()
 }
 
 /// Without signs that nobody sees. Spaces of every kind are for [`Spellings`](crate::singers::Spellings).

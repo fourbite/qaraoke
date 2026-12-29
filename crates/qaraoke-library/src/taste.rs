@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{digest::Digest, night::SungSong, queue::Queue};
+use crate::{night::SungSong, queue::Queue};
 
 /// Which songs to look through.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -96,8 +96,6 @@ pub(crate) enum TasteChange {
     ForgetSinger(String, Queue),
     /// Somebody made this song here.
     MadeHere(PathBuf),
-    /// What was kept for a song that was not here belongs to this path now.
-    Found(PathBuf, Digest),
 }
 
 impl Taste {
