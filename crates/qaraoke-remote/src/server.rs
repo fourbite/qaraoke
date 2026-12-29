@@ -43,6 +43,8 @@ const APP_PATIENCE: Duration = Duration::from_secs(3);
 pub enum StartError {
     /// This computer is in no network, or only in one that is no home network, such as a VPN.
     NoHomeNetwork,
+    /// It is in one, but nothing says that this is the one at home. It may be a VPN that looks like a cable.
+    UnknownNetwork,
     System(io::Error),
 }
 
@@ -50,6 +52,7 @@ impl Display for StartError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoHomeNetwork => f.write_str("this computer is in no home network"),
+            Self::UnknownNetwork => f.write_str("no network is known to be the one at home"),
             Self::System(error) => error.fmt(f),
         }
     }
@@ -108,15 +111,14 @@ impl Remote {
 
     /// Lets only this computer in, to try the page without a network.
     pub fn start_alone(ask: impl Fn(Ask) + Send + Sync + 'static) -> Result<Self, StartError> {
-        Self::start_in(Some(Home::ALONE), 0, ask)
+        Self::start_in(Home::ALONE, 0, ask)
     }
 
     pub(crate) fn start_in(
-        home: Option<Home>,
+        home: Home,
         port: u16,
         ask: impl Fn(Ask) + Send + Sync + 'static,
     ) -> Result<Self, StartError> {
-        let home = home.ok_or(StartError::NoHomeNetwork)?;
         Self::start_on(listen(home.address, port)?, home, PATIENCE, ask)
     }
 

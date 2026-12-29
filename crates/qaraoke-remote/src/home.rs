@@ -1,11 +1,10 @@
 //! The home network: which one this computer is in, and who else is.
 
-use std::{
-    io,
-    net::{IpAddr, Ipv4Addr, UdpSocket},
-};
+use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 
 use if_addrs::{IfAddr, Interface};
+
+use crate::server::StartError;
 
 /// The place of this computer in its network.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,10 +25,10 @@ impl Home {
         Self { address, mask }
     }
 
-    /// The network that phones are in. `None` when there is none, as without Wi-Fi.
-    pub(crate) fn find() -> io::Result<Option<Self>> {
+    /// The network that phones are in.
+    pub(crate) fn find() -> Result<Self, StartError> {
         // untested: depends on the networks of the computer that runs the test
-        Ok(choose(&if_addrs::get_if_addrs()?, way_out()))
+        choose(&if_addrs::get_if_addrs()?, way_out(), is_real)
     }
 
     /// Whether somebody is in the same network. A router can let others in from outside, and they
@@ -72,11 +71,55 @@ fn is_private(address: Ipv4Addr) -> bool {
 }
 
 /// The network with the way out, or else the first one: virtual machines have networks as well, and the
-/// system names these last.
-fn choose(interfaces: &[Interface], way_out: Option<IpAddr>) -> Option<Home> {
-    let homes = || interfaces.iter().filter_map(Home::of);
-    let mut with_way_out = homes().filter(|home| Some(IpAddr::V4(home.address)) == way_out);
-    with_way_out.next().or_else(|| homes().next())
+/// system names these last. Only a real adapter counts, also when the way out is another one: that may be a VPN.
+fn choose(
+    interfaces: &[Interface],
+    way_out: Option<IpAddr>,
+    is_real: impl Fn(&Interface) -> bool,
+) -> Result<Home, StartError> {
+    let homes = |is_real: &dyn Fn(&Interface) -> bool| -> Vec<Home> {
+        let interfaces = interfaces.iter().filter(|interface| is_real(interface));
+        interfaces.filter_map(Home::of).collect()
+    };
+    let real = homes(&is_real);
+    let with_way_out = |home: &&Home| Some(IpAddr::V4(home.address)) == way_out;
+    match real.iter().find(with_way_out).or(real.first()) {
+        Some(home) => Ok(*home),
+        None if homes(&|_| true).is_empty() => Err(StartError::NoHomeNetwork),
+        None => Err(StartError::UnknownNetwork),
+    }
+}
+
+/// Whether an interface is an adapter for Wi-Fi or a cable, and not one that a program made. Most VPNs on Windows
+/// look like a cable, with a private address and the way out, and only the system knows that there is none.
+#[cfg(windows)]
+fn is_real(interface: &Interface) -> bool {
+    use windows::Win32::NetworkManagement::IpHelper::{GetIfEntry2, MIB_IF_ROW2};
+
+    let mut row = MIB_IF_ROW2 {
+        InterfaceIndex: interface.index.unwrap_or_default(),
+        ..Default::default()
+    };
+    // SAFETY: the row is ours, and lives longer than the call.
+    let result = unsafe { GetIfEntry2(&raw mut row) };
+    // Who cannot be asked about is not trusted.
+    result.is_ok() && is_adapter(row.Type, row.InterfaceAndOperStatusFlags._bitfield)
+}
+
+/// Elsewhere a VPN says that it leads to one other computer, which [`Home::of`] looks at.
+#[cfg(not(windows))]
+fn is_real(_: &Interface) -> bool {
+    true // untested: here, the CI on Windows runs the other one
+}
+
+/// By the kind of an interface and the first of its flags, as Windows gives them. An adapter for OpenVPN has the kind
+/// of a cable and even says that it has a plug, but not that it is hardware.
+#[cfg(any(windows, test))]
+fn is_adapter(kind: u32, flags: u8) -> bool {
+    const CABLE: u32 = 6;
+    const WIFI: u32 = 71;
+    const IS_HARDWARE: u8 = 1;
+    matches!(kind, CABLE | WIFI) && flags & IS_HARDWARE != 0
 }
 
 /// The address from which this computer would reach the internet. Nothing is sent: connecting a UDP
@@ -188,7 +231,8 @@ mod tests {
         ];
         let choose = |interfaces: &[_], way_out: Option<&str>| {
             let way_out = way_out.map(|address| address.parse().unwrap());
-            choose(interfaces, way_out).map(|home| home.address.to_string())
+            let home = choose(interfaces, way_out, |_| true);
+            home.ok().map(|home| home.address.to_string())
         };
         let wifi = Some("192.168.1.5".to_owned());
         assert_eq!(choose(&interfaces, Some("192.168.1.5")), wifi);
@@ -197,6 +241,55 @@ mod tests {
         let other = Some("172.17.0.1".to_owned());
         assert_eq!(choose(&interfaces, Some("172.17.0.1")), other);
         assert_eq!(choose(&interfaces[..4], Some("10.8.0.2")), None);
+    }
+
+    #[test]
+    fn a_vpn_that_looks_like_a_cable_is_never_home() {
+        // It has the way out and does not say that it leads to one other computer.
+        let interfaces = [v4("10.8.0.2", false), v4("192.168.1.5", false)];
+        let vpn = interfaces[0].ip();
+        let is_real = |interface: &Interface| interface.ip() != vpn;
+        let found = choose(&interfaces, Some(vpn), is_real).unwrap();
+        assert_eq!(found.address.to_string(), "192.168.1.5");
+        // Without another one it does not guess, and says something else than without any network.
+        let found = choose(&interfaces[..1], Some(vpn), is_real);
+        assert!(matches!(found, Err(StartError::UnknownNetwork)));
+        for interfaces in [&[][..], &[v4("127.0.0.1", false)]] {
+            let found = choose(interfaces, None, |_| true);
+            assert!(matches!(found, Err(StartError::NoHomeNetwork)));
+        }
+    }
+
+    #[test]
+    fn only_hardware_for_wifi_or_a_cable_is_an_adapter() {
+        const HARDWARE: u8 = 1;
+        const HAS_PLUG: u8 = 1 << 2;
+        for (name, kind, flags, expected) in [
+            ("cable", 6, HARDWARE | HAS_PLUG, true),
+            ("Wi-Fi", 71, HARDWARE | HAS_PLUG, true),
+            ("OpenVPN", 6, HAS_PLUG, false),
+            ("a switch for virtual machines", 6, 0, false),
+            ("WireGuard", 53, 0, false),
+            ("PPP", 23, 0, false),
+            ("tunnel", 131, 0, false),
+            ("mobile network", 243, HARDWARE | HAS_PLUG, false),
+        ] {
+            assert_eq!(is_adapter(kind, flags), expected, "{name}");
+        }
+    }
+
+    /// The system is really asked here. The computer of the CI has a network of its own.
+    #[cfg(windows)]
+    #[test]
+    fn windows_knows_which_adapters_are_real() {
+        let interfaces = if_addrs::get_if_addrs().unwrap();
+        let is_loopback = |interface: &&Interface| interface.is_loopback();
+        let loopback = interfaces.iter().find(is_loopback).unwrap();
+        assert!(!is_real(loopback));
+        assert!(interfaces.iter().any(is_real));
+        let mut unknown = loopback.clone();
+        unknown.index = None;
+        assert!(!is_real(&unknown));
     }
 
     #[test]
@@ -220,7 +313,9 @@ mod tests {
     #[test]
     fn looking_for_the_network_never_fails() {
         // This computer may have none.
-        let found = Home::find().unwrap();
-        assert!(found.is_none_or(|home| home.has(home.address) && home != Home::ALONE));
+        match Home::find() {
+            Ok(home) => assert!(home.has(home.address) && home != Home::ALONE),
+            Err(error) => assert!(!matches!(error, StartError::System(_)), "{error}"),
+        }
     }
 }

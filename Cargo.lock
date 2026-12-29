@@ -4343,6 +4343,7 @@ dependencies = [
  "httparse",
  "if-addrs",
  "serde_json",
+ "windows",
 ]
 
 [[package]]
