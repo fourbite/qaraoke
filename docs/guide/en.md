@@ -212,7 +212,8 @@ Most MIDI files have no words. From 0.4 on, you can give them some. Press Cmd + 
 
 Everything is kept at once, also when you close the app in the middle. Press Cmd + K again to go on. The song is not in your
 list of songs yet. The work belongs to the name of the file and its folder: do not move or rename the file, and do not put
-another one in its place, until you are done. With a wireless speaker, set the lyric timing first, as [above](#at-a-party).
+another one in its place, until you are done. A song that a guest adds from a phone waits until you close the page.
+With a wireless speaker, set the lyric timing first, as [above](#at-a-party).
 
 ## When something is wrong
 
