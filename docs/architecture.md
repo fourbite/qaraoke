@@ -685,8 +685,9 @@ The font is inside the program, and on Windows the icon and the C runtime are to
   ![On Windows 11: the first start, a lost speaker, a search in Thai and the settings](images/windows.png)
 - **Tried on Ubuntu and Fedora:** `packaging/linux/try.sh` runs in clean containers of both in CI. It first gives them only
   what every desktop has and looks for missing libraries. Then it opens the AppImage on X11 and on Wayland, presses keys
-  with a Thai layout, and takes the speaker of a real PipeWire away three times. The display is a virtual one, and Weston
-  stands in for GNOME, so a person tries a real desktop.
+  with a Thai layout, and takes the speaker of a real PipeWire away three times. On X11 it also plays through ALSA with no
+  sound server in sight. The display is a virtual one, there is no sound card, and Weston stands in for GNOME, so a person
+  tries a real desktop.
   ![On Fedora: the first start, a lost speaker, a search in Thai and the settings](images/linux.png)
 - **Which SoundFont plays:** the file after `--sound-font`, then the one that worked last, then the one in the
   app. When the one from last time does not open, the one in the app takes its place, and the choice is
