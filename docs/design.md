@@ -305,7 +305,7 @@ there takes its place. The end of the row names both, `Left/Right, เลือ�
 All of this shows at once in every window. The app
 keeps a copy, so the original may go away. A picture that is damaged or too big changes nothing, and the page says so.
 
-![The rows of the theme and the picture, after a file that is no picture](images/settings-background.png)
+![The rows of the theme and the picture, after a file that is no picture, in Thai and in English](images/settings-background.png)
 
 ![A white picture and a busy one behind the lyrics](images/background.png)
 
