@@ -305,7 +305,8 @@ impl Host {
         }
     }
 
-    /// Makes the song that comes with the app, adds it to the library like any other, and gives its path.
+    /// Makes the songs that come with the app, adds them to the library like any other, and gives the path of the one
+    /// that is offered.
     pub fn add_demo(&self, cx: &mut Context<Self>) -> Task<PathBuf> {
         let folder = self.demo_folder.clone();
         let written = cx.background_spawn({

@@ -3,6 +3,14 @@
 use super::*;
 
 const DEMO: &str = "Auld Lang Syne";
+/// All that comes with the app, in the order of the list.
+pub(super) const SONGS: [&str; 5] = [
+    DEMO,
+    "Deck the Halls",
+    "Happy Birthday to You",
+    "ลาวดวงเดือน",
+    "สามัคคีชุมนุม",
+];
 
 /// The app as somebody has it who just installed it, with sound.
 pub(super) fn first_run() -> Party {
@@ -84,13 +92,13 @@ fn the_demo_song_is_a_song_like_any_other() {
         party.press(keys);
         assert_eq!(party.value().as_deref(), Some(value));
     }
-    party.wait_until(|party| party.titles() == [DEMO]);
+    party.wait_until(|party| party.titles() == SONGS);
 
     // It is found, and what was changed is remembered, the next time too.
     drop_party(party, |folder| {
         let mut party = Party::start(folder, None, Arc::default());
         party.use_sound_font();
-        party.wait_until(|party| party.titles() == [DEMO]);
+        party.wait_until(|party| party.titles() == SONGS);
         party.cx.simulate_input("burns");
         assert_eq!(party.titles(), [DEMO]);
         party.press(&command("enter"));

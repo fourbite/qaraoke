@@ -5,9 +5,13 @@ use std::{
 };
 
 use qaraoke_song::{Channel, Encoding, Message, Song};
+use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::{reader::read_song, words};
+use crate::{
+    reader::{Melody, read_song},
+    words,
+};
 
 /// A folder for one test, gone at the end.
 struct Folder(PathBuf);
@@ -25,10 +29,22 @@ impl Drop for Folder {
     }
 }
 
-fn read(name: &str) -> (Song, crate::reader::Melody) {
+fn read(name: &str) -> (Song, Melody) {
     let folder = Folder::new(name);
     write(&folder.0).unwrap();
     read_song(&folder.0.join(FILE_NAME), None).unwrap()
+}
+
+/// Every song of the app, as it is read from its file.
+fn read_all(name: &str) -> Vec<(&'static str, Song, Melody)> {
+    let folder = Folder::new(name);
+    write(&folder.0).unwrap();
+    let songs = OTHERS.iter().chain([&FIRST]);
+    let read = songs.map(|song| {
+        let (read, melody) = read_song(&folder.0.join(song.file_name), None).unwrap();
+        (song.file_name, read, melody)
+    });
+    read.collect()
 }
 
 #[test]
@@ -73,23 +89,166 @@ For auld lang syne.",
     assert_eq!(lines, all.lines().collect::<Vec<_>>());
 }
 
+#[track_caller]
+fn assert_words(file_name: &str, title: &str, artist: &str, words: &str) {
+    let songs = read_all(title);
+    let (_, song, _) = songs.iter().find(|(name, ..)| *name == file_name).unwrap();
+    assert_eq!(song.title, title);
+    assert_eq!(song.artist.as_deref(), Some(artist));
+    let lines: Vec<_> = song.lyrics.iter().map(|line| line.text()).collect();
+    assert_eq!(lines, words.lines().collect::<Vec<_>>());
+}
+
+#[test]
+fn two_songs_are_in_thai() {
+    assert_words(
+        "ลาวดวงเดือน.kar",
+        "ลาวดวงเดือน",
+        "กรมหมื่นพิไชยมหินทโรดม",
+        "\
+โอ้ละหนอ ดวงเดือนเอย
+พี่มาเว้ารักเจ้าสาวคำดวง
+โอ้ดึกแล้วหนอ พี่ขอลาล่วง
+อกพี่เป็นห่วง รักเจ้าดวงเดือนเอย
+ขอลาแล้ว เจ้าแก้วโกสุม
+พี่นี้รักเจ้าหนอ ขวัญตาเรียม
+จะหาไหนมาเทียม โอ้เจ้าดวงเดือนเอย
+จะหาไหนมาเทียม โอ้เจ้าดวงเดือนเอย
+หอมกลิ่นเกสร เกสรดอกไม้
+หอมกลิ่นคล้าย คล้ายเจ้าสูของเรียมเอย
+หอมกลิ่นเกสร เกสรดอกไม้
+หอมกลิ่นคล้าย คล้ายเจ้าสูของเรียมเอย
+หอมกลิ่นกรุ่นครัน หอมนั้นยังบ่เลย
+เนื้อหอมทรามเชย เอย เราละเหนอ
+เนื้อหอมทรามเชย เอย เราละเหนอ",
+    );
+    let once = "\
+พวกเราเหล่ามาชุมนุม
+ต่างกุมใจรักสมัครสมาน
+ล้วนมิตรจิตชื่นบาน
+สราญเริงอยู่ทุกผู้ทุกนาม
+อันความกลมเกลียว
+กันเป็นใจเดียวประเสริฐศรี
+ทุกสิ่งประสงค์จงใจ
+จักเสร็จสมได้ด้วยสามัคคี";
+    assert_words(
+        "สามัคคีชุมนุม.kar",
+        "สามัคคีชุมนุม",
+        "เจ้าพระยาพระเสด็จสุเรนทราธิบดี",
+        &format!("{once}\n{once}"),
+    );
+}
+
+#[test]
+fn one_song_is_for_a_birthday() {
+    let once = "\
+Happy birthday to you,
+Happy birthday to you,
+Happy birthday, dear friend,
+Happy birthday to you!";
+    assert_words(
+        "Happy Birthday to You.kar",
+        "Happy Birthday to You",
+        "Mildred J. Hill, Patty Smith Hill",
+        &[once; 3].join("\n"),
+    );
+}
+
+#[test]
+fn one_song_is_for_the_end_of_the_year() {
+    assert_words(
+        "Deck the Halls.kar",
+        "Deck the Halls",
+        "Thomas Oliphant",
+        "\
+Deck the halls with boughs of holly,
+Fa la la la la, la la la la,
+'Tis the season to be jolly,
+Fa la la la la, la la la la,
+Don we now our gay apparel,
+Fa la la, la la la, la la la,
+Troll the ancient Christmas carol,
+Fa la la la la, la la la la.
+See the blazing Yule before us,
+Fa la la la la, la la la la,
+Strike the harp and join the chorus,
+Fa la la la la, la la la la,
+Follow me in merry measure,
+Fa la la, la la la, la la la,
+While I tell of Christmas treasure,
+Fa la la la la, la la la la.
+Fast away the old year passes,
+Fa la la la la, la la la la,
+Hail the new, ye lads and lasses,
+Fa la la la la, la la la la,
+Sing we joyous all together,
+Fa la la, la la la, la la la,
+Heedless of the wind and weather,
+Fa la la la la, la la la la.",
+    );
+}
+
+/// Another file would be read again by every library that has the song, so a change here has to be meant. Listen to
+/// a song from start to end before its sum changes.
+#[test]
+fn every_file_has_the_same_bytes_each_time() {
+    let sums = [
+        ("Auld Lang Syne.kar", "c70a97149744e39a"),
+        ("Deck the Halls.kar", "c6b9bd8fa891182b"),
+        ("Happy Birthday to You.kar", "49ee0b1623d72f57"),
+        ("ลาวดวงเดือน.kar", "20e7615e70f6dbac"),
+        ("สามัคคีชุมนุม.kar", "c923a1beaeb05c18"),
+    ];
+    let folder = Folder::new("sums");
+    write(&folder.0).unwrap();
+    let files = fs::read_dir(&folder.0).unwrap();
+    let files = files.map(|file| {
+        let file = file.unwrap();
+        let sum = Sha256::digest(fs::read(file.path()).unwrap());
+        let sum: String = sum
+            .iter()
+            .take(8)
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        (file.file_name().into_string().unwrap(), sum)
+    });
+    let sums = sums.map(|(name, sum)| (name.to_owned(), sum.to_owned()));
+    assert_eq!(files.collect::<BTreeMap<_, _>>(), BTreeMap::from(sums));
+}
+
+/// The offered song needs none of the others.
+#[test]
+fn a_song_that_cannot_be_written_does_not_stop_the_rest() {
+    let folder = Folder::new("rest");
+    let [first, rest @ ..] = OTHERS else {
+        unreachable!("there are others")
+    };
+    // A folder in the place of its file.
+    fs::create_dir_all(folder.0.join(first.file_name)).unwrap();
+    write(&folder.0).unwrap();
+    for song in rest.iter().chain([&FIRST]) {
+        assert!(folder.0.join(song.file_name).is_file());
+    }
+}
+
 #[test]
 fn a_band_plays_and_the_guide_melody_follows_the_words() {
-    let (song, melody) = read("band");
-    let channel = |number| Channel::from_number(number).unwrap();
-    let is_note = |message| matches!(message, Message::NoteOn { .. });
-    let notes = song.music.events().iter().filter(|e| is_note(e.message));
-    let playing: BTreeSet<_> = notes.clone().map(|e| e.channel.number()).collect();
-    // Guitar, bass, strings, guide melody, bells and drums.
-    assert_eq!(playing, BTreeSet::from([1, 2, 3, 4, 5, 10]));
-    assert_eq!(melody.guess, Some(channel(4)));
+    for (name, song, melody) in read_all("band") {
+        let channel = |number| Channel::from_number(number).unwrap();
+        let is_note = |message| matches!(message, Message::NoteOn { .. });
+        let notes = song.music.events().iter().filter(|e| is_note(e.message));
+        let playing: BTreeSet<_> = notes.clone().map(|e| e.channel.number()).collect();
+        // Guitar, bass, strings, guide melody, bells and drums.
+        assert_eq!(playing, BTreeSet::from([1, 2, 3, 4, 5, 10]), "{name}");
+        assert_eq!(melody.guess, Some(channel(4)), "{name}");
 
-    // Each syllable is sung together with a note of the guide melody.
-    let guide = notes.filter(|e| e.channel == channel(4));
-    let guide: BTreeSet<_> = guide.map(|e| e.time).collect();
-    for line in &song.lyrics {
-        for character in line.characters() {
-            assert!(guide.contains(&character.start), "{}", line.text());
+        // Each syllable is sung together with a note of the guide melody.
+        let guide = notes.filter(|e| e.channel == channel(4));
+        let guide: BTreeSet<_> = guide.map(|e| e.time).collect();
+        for line in &song.lyrics {
+            for character in line.characters() {
+                assert!(guide.contains(&character.start), "{}", line.text());
+            }
         }
     }
 }
@@ -102,6 +261,11 @@ fn the_words_come_soon() {
     assert_eq!(first, Duration::from_secs(5));
     let length = song.music.duration().as_secs();
     assert!((120..180).contains(&length), "{length}");
+
+    for (name, song, _) in read_all("times") {
+        let first = song.lyrics[0].first_start();
+        assert!(first < Duration::from_secs(9), "{name}: {first:?}");
+    }
 }
 
 #[test]
@@ -328,7 +492,7 @@ fn the_end_takes_its_time() {
 /// Other players look for the words in a track with this name.
 #[test]
 fn the_words_have_their_track() {
-    let bytes = song::file().unwrap();
+    let bytes = FIRST.file().unwrap();
     let name = b"\xFF\x03\x05Words";
     assert!(bytes.windows(name.len()).any(|part| part == name));
 }

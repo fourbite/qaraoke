@@ -130,7 +130,8 @@ with the rest in the browser. The line goes with the next letter or song and doe
 ![What is new, after an update](images/updated.png)
 
 Without any songs, two things are in their place, and nothing else is asked: Enter sings the demo song, and
-Cmd + O adds a folder. The demo song looks like a selected one, because Enter acts on it.
+Cmd + O adds a folder. The demo song looks like a selected one, because Enter acts on it. The other songs of the app are in the
+list after that.
 
 ![The first start](images/first-run.png)
 

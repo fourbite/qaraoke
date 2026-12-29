@@ -472,14 +472,18 @@ The app calls `Library::look` every 3 seconds. The timer is in the app, because 
 - **A slow drive rests** for four times as long as the last look at it took, unless a file in it still changes.
   When the window comes to the front, the look goes there too and reads every size.
 
-## Demo song
+## Demo songs
 
-The song that comes with the app has no file in Git or in the bundle. `demo/song.rs` has its tune, words,
-chords and beats, and is the source from which the app makes the `.kar` file, the same bytes each time.
+The five songs that come with the app have no file in Git or in the bundle. Each has a file in `demo/` with its tune,
+words, chords and beats, which is the source from which the app makes the `.kar` file, the same bytes each time.
+`demo/band.rs` plays them all. A test has the checksum of each file, so that a change to the band does not change a song
+by accident.
 
-An empty library offers it. Choosing it writes the file to `Songs` in the application data folder and adds that
-folder to the library. From there on it is a song like any other, so nothing else in the app knows about
-it. Whoever only adds their own folder never gets it. A file that is there and whole is left alone.
+An empty library offers the first one, "Auld Lang Syne". Choosing it writes all five to `Songs` in the application data
+folder and adds that folder to the library. From there on they are songs like any other, so nothing else in the app
+knows about them. Whoever only adds their own folder never gets them, and neither does a library that already has the
+first one from an older version. A file that is there and whole is left alone. When one of the others cannot be written,
+the first one is sung all the same.
 
 ## Storage
 
