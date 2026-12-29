@@ -77,7 +77,7 @@ The documents live here, so that they change together with the app.
 | [Design](docs/design.md) | Screens, keys, type and motion |
 | [Architecture](docs/architecture.md) | Crates, threads, clocks and storage |
 | [File formats](docs/formats.md) | How `.kar` and NCN files are read |
-| [Plugins](docs/plugins.md) | From 0.5 on: how anyone can teach Qaraoke another kind of song file |
+| [Plugins](docs/plugins.md) | From 0.5 on: how anyone can add a stage, a game, a look or another kind of song file |
 | [Decisions](docs/decisions.md) | Choices made and why |
 | [Roadmap](docs/roadmap.md) | What comes in which version |
 | [Release](docs/release.md) | How to make a version that people can download |
