@@ -100,7 +100,9 @@ case $(uname -s) in
     }
     start() {
       (
-        [ -z "${CI:-}" ] || echo "$BASHPID" | sudo tee "$offline/cgroup.procs" >/dev/null
+        # Not in the pipe, where it would be the number of `echo`.
+        me=$BASHPID
+        [ -z "${CI:-}" ] || echo "$me" | sudo tee "$offline/cgroup.procs" >/dev/null
         HOME=$work/home exec "$installed" "$@"
       ) &
     }
