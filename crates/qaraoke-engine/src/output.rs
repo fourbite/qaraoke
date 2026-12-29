@@ -7,7 +7,7 @@ use std::{
 };
 
 use cpal::{
-    Device, ErrorKind, Host, Stream, StreamConfig,
+    BufferSize, Device, ErrorKind, Host, Stream, StreamConfig, SupportedBufferSize,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 use qaraoke_song::{Catcher, catch};
@@ -19,6 +19,10 @@ use crate::{
     renderer::{Controls, Renderer, connect},
     sound_font::SoundFont,
 };
+
+/// The frames in a buffer on macOS. Its sound service can wake up some milliseconds late when the computer is very
+/// busy, and the 512 frames that it chooses itself have no room for that.
+const LARGE: u32 = 2048;
 
 /// An open audio device. The sound stops when this is dropped.
 pub struct Output {
@@ -83,9 +87,33 @@ impl Output {
     ) -> Result<(Self, Controls), OutputError> {
         let about = SoundDevice::new(device).map_err(OutputError::from);
         let about = about.and_then(a_speaker)?;
-        let config = device.default_output_config()?;
-        let (renderer, controls) = connect(sound_font, config.sample_rate())?;
-        let config = stream_config(device, config.into());
+        let supported = device.default_output_config()?;
+        let config = stream_config(device, supported.config());
+        // On Windows a size only makes a longer queue, and the system still asks every 10 ms. The sound server of
+        // Linux has a size of its own.
+        let large = large_buffer(supported.buffer_size(), config.sample_rate)
+            .filter(|_| cfg!(target_os = "macos"));
+        let opened = large.and_then(|buffer_size| {
+            let config = StreamConfig {
+                buffer_size,
+                ..config
+            };
+            Self::open_with(device, about.clone(), config, sound_font).ok()
+        });
+        opened.map_or_else(
+            || Self::open_with(device, about.clone(), config, sound_font),
+            Ok,
+        )
+    }
+
+    // untested: only a real speaker opens
+    fn open_with(
+        device: &Device,
+        about: SoundDevice,
+        config: StreamConfig,
+        sound_font: &SoundFont,
+    ) -> Result<(Self, Controls), OutputError> {
+        let (renderer, controls) = connect(sound_font, config.sample_rate)?;
         let signs = Signs::default();
         let dropouts = controls.dropouts().clone();
         let output = Self {
@@ -111,10 +139,43 @@ impl Output {
         since_start(self.stream.now())
     }
 
+    /// The frames in a buffer that the device really has, which may not be what it was asked for.
+    // untested: only a real speaker has buffers
+    pub fn buffer_size(&self) -> Option<u32> {
+        self.stream.buffer_size().ok()
+    }
+
     /// The device is gone or the sound has failed. Only a new output plays again.
     // untested: `Signs` has the tests
     pub fn is_lost(&self) -> bool {
         self.signs.is_lost(self.now())
+    }
+}
+
+/// The size of the buffers to ask for, or `None` for the one that the system chooses: the nearest to
+/// [`LARGE`] that the speaker allows.
+fn large_buffer(supported: &SupportedBufferSize, sample_rate: u32) -> Option<BufferSize> {
+    let SupportedBufferSize::Range { min, max } = *supported else {
+        return None;
+    };
+    // At a lower rate each frame lasts longer, and a new key would be heard later.
+    let wanted = (u64::from(LARGE) * u64::from(sample_rate) / 44_100).min(LARGE.into()) as u32;
+    // With 2,000 and 2,016 frames, macOS never came back from starting the speaker. Every power of two worked.
+    let sizes = (0..u32::BITS).map(|power| 1 << power);
+    sizes
+        .filter(|size| (min..=max).contains(size))
+        .min_by_key(|size| size.abs_diff(wanted))
+        .map(BufferSize::Fixed)
+}
+
+/// When the first frame of a buffer is heard. The time that macOS gives has the wait for the buffer in it, and cpal
+/// adds the length of the buffer once more.
+fn heard_at(playback: Duration, length: Duration) -> Duration {
+    // untested: here, the CI on macOS runs the other side
+    if cfg!(target_os = "macos") {
+        playback.saturating_sub(length)
+    } else {
+        playback
     }
 }
 
@@ -149,9 +210,9 @@ fn build_stream(
             // The time of the call that comes with the sound cannot say this. On macOS it is the one at which the
             // sound is heard, less a fixed delay, so it moves with the clock of the device.
             let asked_at = opened.elapsed();
-            let heard_at = since_start(info.timestamp().playback);
-            signs.had_sound(heard_at);
             let length = length_of(samples.len(), config);
+            let heard_at = heard_at(since_start(info.timestamp().playback), length);
+            signs.had_sound(heard_at);
             fill(samples, &signs, &dropouts, |samples| {
                 renderer.render_asked(samples, config.channels, asked_at, heard_at);
             });
@@ -286,6 +347,61 @@ mod tests {
         assert!(output_devices().iter().all(|it| !it.id.is_empty()));
     }
 
+    fn size(min: u32, max: u32, sample_rate: u32) -> Option<BufferSize> {
+        large_buffer(&SupportedBufferSize::Range { min, max }, sample_rate)
+    }
+
+    #[test]
+    fn the_buffer_is_the_nearest_to_2048_frames_that_the_speaker_allows() {
+        // The speaker of a MacBook Pro.
+        assert_eq!(size(15, 4096, 48_000), Some(BufferSize::Fixed(2048)));
+        assert_eq!(size(2048, 2048, 48_000), Some(BufferSize::Fixed(2048)));
+        // The range ends below, or starts above.
+        assert_eq!(size(15, 1024, 48_000), Some(BufferSize::Fixed(1024)));
+        assert_eq!(size(4096, 8192, 48_000), Some(BufferSize::Fixed(4096)));
+        let unknown = SupportedBufferSize::Unknown;
+        assert_eq!(large_buffer(&unknown, 48_000), None);
+    }
+
+    /// With 2,000 and 2,016 frames, macOS never came back from starting the speaker.
+    #[test]
+    fn the_buffer_is_always_a_power_of_two() {
+        assert_eq!(size(15, 2047, 48_000), Some(BufferSize::Fixed(1024)));
+        assert_eq!(size(2049, 5000, 48_000), Some(BufferSize::Fixed(4096)));
+        assert_eq!(size(2000, 2047, 48_000), None);
+        assert_eq!(size(4096, 15, 48_000), None);
+        assert_eq!(size(0, 0, 48_000), None);
+    }
+
+    /// Headphones have a low rate while their microphone is on, and 2,048 frames would be 128 ms there.
+    #[test]
+    fn a_buffer_at_a_low_rate_lasts_no_longer() {
+        for (rate, frames) in [
+            (8000, 256),
+            (16_000, 512),
+            (24_000, 1024),
+            (44_100, 2048),
+            (96_000, 2048),
+            (u32::MAX, 2048),
+        ] {
+            assert_eq!(
+                size(1, 4096, rate),
+                Some(BufferSize::Fixed(frames)),
+                "{rate}"
+            );
+        }
+    }
+
+    /// Measured on the speaker of a MacBook Pro at 48 kHz: with 2,048 frames, the system said 44.1 ms ahead when a
+    /// buffer is heard, and cpal made 89.8 ms of it.
+    #[test]
+    fn a_buffer_is_not_waited_for_twice() {
+        let ms = Duration::from_millis;
+        let waits = if cfg!(target_os = "macos") { 47 } else { 90 };
+        assert_eq!(heard_at(ms(90), ms(43)), ms(waits));
+        assert_eq!(heard_at(ms(90), Duration::ZERO), ms(90));
+    }
+
     #[test]
     fn a_buffer_lasts_as_long_as_its_frames() {
         let config = StreamConfig {
@@ -311,6 +427,7 @@ mod tests {
             println!("{device:?}");
         }
         assert!(output_devices().contains(default.device()));
+        println!("{:?} frames in a buffer", default.buffer_size());
         for id in [&default.device().id, "coreaudio:nobody", "nothing"] {
             let (output, _controls) = Output::open(Some(id), &sound_font).unwrap();
             assert_eq!(output.device(), default.device());

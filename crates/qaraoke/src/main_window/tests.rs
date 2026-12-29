@@ -243,6 +243,10 @@ impl Device for TestSpeaker {
     fn about(&self) -> &SoundDevice {
         &self.about
     }
+
+    fn buffer_size(&self) -> Option<u32> {
+        None
+    }
 }
 
 fn device(name: &str) -> SoundDevice {

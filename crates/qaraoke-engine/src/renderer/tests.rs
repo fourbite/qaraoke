@@ -187,6 +187,30 @@ fn the_clock_moves_with_buffers_of_a_single_frame() {
     assert_eq!(controls.position(device.now).as_millis(), 50);
 }
 
+/// The speaker of a Mac: 2,048 frames in a buffer, which is asked for 44 ms before it is heard.
+#[test]
+fn the_lyrics_move_smoothly_between_two_large_buffers() {
+    for speed in [50, 100, 150] {
+        let (mut device, mut controls) = Device::new(ms(44));
+        let song = [(0, &[0x90, 60, 1][..]), (60_000, &[0x80, 60, 0])];
+        controls.send(load(&song)).unwrap();
+        controls.send(Command::Speed(Speed::new(speed))).unwrap();
+        controls.send(Command::Play).unwrap();
+        let start = device.now + device.delay;
+        // A screen asks many times while one buffer lasts.
+        let mut now = device.now;
+        for _ in 0..200 {
+            device.play(2048);
+            while now < device.now {
+                let heard = now.saturating_sub(start).as_secs_f64() * f64::from(speed) / 100.0;
+                let shown = controls.position(now).as_secs_f64();
+                assert!((heard - shown).abs() < 0.0001, "{shown} at {heard}");
+                now += ms(1);
+            }
+        }
+    }
+}
+
 #[test]
 fn a_jump_shows_at_once_in_both_directions() {
     let (mut device, mut controls) = Device::new(ms(200));
@@ -631,4 +655,21 @@ fn what_is_played_can_be_heard_in_one_channel_with_its_time() {
         (CHUNK, sound, after(CHUNK + 44)),
     ];
     assert_eq!(pieces, expected);
+}
+
+#[test]
+fn a_second_of_large_buffers_waits_until_somebody_takes_it() {
+    let (mut device, mut controls) = Device::new(ms(44));
+    let mut played = controls.take_played().unwrap();
+    let start = device.now + device.delay;
+    // The app takes it every 50 ms, and later when the computer is busy.
+    let buffers = RATE as usize / 2048;
+    (0..buffers).for_each(|_| device.play(2048));
+    let mut frames = 0;
+    played.take(|samples, at| {
+        let expected = start + Duration::from_secs_f64(seconds(frames));
+        assert!(at.abs_diff(expected) < Duration::from_micros(1), "{at:?}");
+        frames += samples.len() as u64;
+    });
+    assert_eq!(frames, buffers as u64 * 2048);
 }
