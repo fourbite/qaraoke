@@ -133,9 +133,82 @@ test("a phone has three songs, and hears why not more", async ({
     await expect(song(page, number)).toHaveAccessibleName(name)
   }
   await song(page, 5).tap()
-  await expect(page.getByRole("alert")).toHaveText(/Enough songs/, {
+  const alert = page.getByRole("alert")
+  await expect(alert).toHaveText(/Enough songs/, { timeout: 20_000 })
+  // It is over as soon as one of them is on the stage.
+  party.endSong()
+  await expect(status(page)).toHaveText("It is your turn")
+  await expect(song(page, 2)).toHaveAccessibleName(/On stage$/)
+  await expect(alert).toHaveCount(0)
+})
+
+test("the drawer for the name can be left, and gives the focus back", async ({
+  page,
+  party,
+}) => {
+  await open(page, party.address)
+  const dialog = page.getByRole("dialog")
+  const name = page.getByRole("textbox", { name: "Name" })
+  const cancel = page.getByRole("button", { name: "Cancel" })
+
+  await test.step("without a song and without a name", async () => {
+    await song(page, 4).tap()
+    await name.fill("Aek")
+    await cancel.tap()
+    await expect(dialog).toHaveCount(0)
+    await expect(song(page, 4)).toBeFocused()
+    await expect(song(page, 4)).toHaveAccessibleName(/Add to the queue$/)
+    await song(page, 4).tap()
+    await expect(name).toHaveValue("")
+  })
+
+  await test.step("on the song that was added", async () => {
+    await name.fill("Aek")
+    await page.keyboard.press("Enter")
+    await expect(dialog).toHaveCount(0)
+    await expect(song(page, 4)).toHaveAccessibleName(/On stage$/)
+    await expect(song(page, 4)).toBeFocused()
+  })
+
+  await test.step("on the button that changes the name", async () => {
+    await page.getByRole("tab", { name: "Queue" }).tap()
+    const change = page.getByRole("button", { name: "Change" })
+    await change.tap()
+    await name.fill("Bee")
+    await cancel.tap()
+    await expect(dialog).toHaveCount(0)
+    await expect(change).toBeFocused()
+    await expect(page.getByText("You sing as Aek")).toBeVisible()
+  })
+})
+
+test("a first song waits for the computer, and nothing shows below the line", async ({
+  page,
+  party,
+}) => {
+  await open(page, party.address)
+  await song(page, 6).tap()
+  party.sleep()
+  const alert = page.getByRole("alert")
+  // The rest of the page is hidden from a screen reader while the drawer is open.
+  await expect(page.getByText(/Cannot reach/)).toBeVisible({ timeout: 20_000 })
+  await page.getByRole("textbox", { name: "Name" }).fill("Aek")
+  await page.keyboard.press("Enter")
+  await expect(alert).toHaveText(/Cannot reach/)
+  await expect(song(page, 6)).toHaveAccessibleName(/Adding$/)
+  party.wake()
+  await expect(song(page, 6)).toHaveAccessibleName(/On stage$/, {
     timeout: 20_000,
   })
+  await expect(alert).toHaveCount(0)
+
+  const line = await page.locator("footer").evaluate((footer) => ({
+    toTheEdge: footer.getBoundingClientRect().bottom - window.innerHeight,
+    colour: getComputedStyle(footer).backgroundColor,
+    page: getComputedStyle(document.documentElement).backgroundColor,
+  }))
+  expect(line.toTheEdge).toBeCloseTo(0)
+  expect(line.colour).toBe(line.page)
 })
 
 test("the computer sleeps, wakes up and goes away", async ({ page, party }) => {
