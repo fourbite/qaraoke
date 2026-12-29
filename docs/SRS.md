@@ -124,7 +124,7 @@ people who want to mix: other players already serve musicians well.
 | Id | Requirement |
 |---|---|
 | U-1 | The app looks for a newer version when it starts and once a day, loads it in the background, and installs it when it closes. Nothing is installed while it is open, and nothing about it covers a song |
-| U-2 | It can be turned off, and then nothing goes over the internet. The settings say what is asked and where. In an app that cannot update itself, they say so and what to do |
+| U-2 | It can be turned off, and then nothing goes over the internet by itself. The settings say what is asked and where. In an app that cannot update itself, they say so and what to do |
 | U-3 | Only a version whose SHA-256 is right is installed, and on macOS only one with the signature of the same team |
 | U-4 | After a download that was broken, cut off or changed, the app stays as it is, and the next look tries again. Without a network nothing is said |
 | U-5 | The first start of another version says once, in one line, what is new. A key opens the rest |
@@ -147,13 +147,30 @@ people who want to mix: other players already serve musicians well.
 
 | Id | Requirement |
 |---|---|
-| X-1 | A person adds a plugin from a file, turns it on and off, and removes it. The app comes with none, and loads none from the internet |
+| X-1 | A person adds a plugin from a file, turns it on and off, and removes it. The app comes with none, and looks for one on the internet only when somebody opens the market |
 | X-2 | A plugin reads kinds of files that the app does not know. Its songs are like every other: search, queue, key, speed, favourites |
-| X-3 | It sees only the song files that it opens. It has no other file, no network and no clock |
-| X-4 | Whatever a plugin does, singing goes on. A file on which it stops or takes too much is skipped with a reason |
-| X-5 | Before the first use, the app says who made it, which files it opens, and that Qaraoke did not check it |
+| X-3 | One that reads songs sees only the files that it opens. It has no other file, no network and no clock |
+| X-4 | Whatever a plugin does, singing goes on and the lyrics stay on time. A file on which it stops or takes too much is skipped with a reason. One that draws too late misses its own picture, and is stopped when that happens again and again |
+| X-5 | Before the first use, the app says who made it, what it does, what it may use, and whether Qaraoke checked it |
 | X-6 | When a plugin is turned off, its songs stay in the library as out of reach, with everything the user chose for them |
 | X-7 | A plugin for API 1 works in every later version |
+| X-8 | One without code changes the colours, the typeface, the background, the sounds and some of the words. Every text keeps its contrast. Turning it off brings back what the user had chosen |
+| X-9 | One with a script draws a whole stage, a background, or something on top. The app draws the lyrics |
+| X-10 | It can do what a person can do with the keys, and nothing that cannot be undone. A key that a person presses wins |
+| X-11 | The network, the home network, the phones of guests and what the microphone hears are used only after a yes for this plugin. It never gets another file of the computer or the sound of the microphone |
+| X-12 | One key turns all plugins off. After an end that was not normal, the app starts without them once, and says so |
+| X-13 | A program on the same computer can hear the same and do the same, after a yes and with a code. Nothing listens until then |
+
+### Market, from 1.0 on
+
+| Id | Requirement |
+|---|---|
+| K-1 | The market shows plugins with a picture, who made it, what it does and what it may use. Everything works with the keyboard |
+| K-2 | One key tries a plugin for one song. When nobody keeps it, everything is as it was before |
+| K-3 | Everything in it is free, has an open license, and is code that a person can read. It has no songs, no places to get them, and no plugin that reads songs |
+| K-4 | The app installs only a file with the SHA-256 of the list |
+| K-5 | The app asks for the list only when somebody opens the market, and sends nothing with it. Without a network it says so, and what is installed works |
+| K-6 | A plugin that turns out to do harm is closed. The app turns it off the next time it sees the list, and says why |
 
 ### When something goes wrong
 
@@ -181,7 +198,7 @@ These are targets until the first measurements. Measure a release build with a g
 | N-4 | No audio dropout in two hours of play |
 | N-5 | 300 MB of memory or less with the bundled SoundFont |
 | N-6 | A steady frame rate while lyrics fill. The idle screen draws at most 30 frames a second |
-| N-7 | 0.1 opens no network connection. From 0.2 on, only updates do (U-1), and none when they are turned off. From 0.3 on, phones on the home network can connect while somebody lets them (P-2) |
+| N-7 | 0.1 opens no network connection. From 0.2 on, only updates do (U-1), and none when they are turned off. From 0.3 on, phones on the home network can connect while somebody lets them (P-2). From 0.5 on, a plugin reaches the places that it names, after a yes (X-11). From 1.0 on, the market is asked when somebody opens it (K-5) |
 
 ## 5. Privacy
 
@@ -208,5 +225,8 @@ computer on the network, as with every page. The request does not say which vers
 From 0.3 on, guests can add songs from their phones. That stays in the home network and is off until somebody turns it on. Everybody
 who has the code sees the queue, with the names in it. The name that a guest gives stays
 with their songs in the queue. It is kept like one that is typed at the computer once a song was sung with it.
+
+From 0.5 on, a plugin that may use the network can send what it knows to the places that it names: which songs are sung, who
+sings, and what guests write on their phones. The app says so before somebody allows it. We get none of it.
 
 A later version may offer optional sign-in to sync favourites. It can be turned off, and singing never depends on it.

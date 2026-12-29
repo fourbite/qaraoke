@@ -229,6 +229,8 @@ listening to one that nobody chose would be wrong. So there is no default, and t
   the player.
 - **No store and no list.** Somebody would have to look after it, and the app would need the network for one more thing.
 
+This is about reading songs, and stays. 20 adds the other kinds, and a market for those.
+
 ## 19. The score knows what the speaker plays
 
 2026-12-29. A microphone beside a speaker hears the guide melody, and would give a good score to nobody. So the score learns how
@@ -241,3 +243,25 @@ loud the music alone is in the microphone, and counts only what is louder.
   music takes out the singer.
 - **No score in the place of a low one.** Under 25 of 100 the number says more about the room than about a person. Nobody is told
   a number that hurts, and one that is not known is not there.
+
+## 20. What the app can do, a plugin can do, and there is a market
+
+2026-12-29. 18 let plugins read song files and nothing else. But a karaoke night is also a stage, a game, the colours of a
+birthday. We cannot make all of that, and people want it their own way. So the rule is now that a plugin can do what the app can
+do. [Plugins](plugins.md) says how, and what it has to ask for.
+
+- **Three plugins of our own prove it:** a stage on a truck, a game for two teams, and messages from the phones of guests. They
+  get nothing but what everybody gets. When one needs more, a word is missing for all.
+- **Scripts are JavaScript.** Most people who make such things know it. The file that somebody writes is the file that others
+  read and use, and a change shows at once. Reading songs stays with WebAssembly, where any language will do.
+- **A script says what to draw, and the app draws it.** It never runs where frames are drawn or sound is made. So it can be late,
+  or stuck, and no word of the song is.
+- **Numbers first.** [#181](https://github.com/fourbite/qaraoke/issues/181) measures that before anything is built on it, and
+  also whether the engine can run inside the closed box of 18. It is written in C, and a mistake in it should not become a hole
+  in the app.
+- **`gpui-shell` draws from scripts already,** and can do more. But it brings about 200 crates, among them a compiler and a
+  network stack, runs scripts on the thread that draws, and asks for exactly GPUI 0.3.0, while we need a commit after it (1).
+- **A market after all.** Somebody has to look after it, but a stage that nobody finds is no use to anybody. It begins with
+  plugins of our own. It is a list on our web page, so it costs nothing, and the app asks for it only when somebody opens it.
+- **No readers in the market.** Nobody can look at a `.wasm` and say what it does.
+- **No shop.** Everything is free. The web page is on GitHub Pages, which is not for selling either.
