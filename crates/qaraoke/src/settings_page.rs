@@ -533,7 +533,7 @@ impl SettingsPage {
             Choice::Background => line(
                 words::BACKGROUND,
                 self.background_text(cx).get(cx).to_owned(),
-                words::CHOOSE_FILE.get(cx),
+                words::CHANGE_OR_CHOOSE_FILE.get(cx),
             ),
             Choice::Countdown | Choice::Guess => self.describe_switch(choice, cx),
             Choice::Updates => {
