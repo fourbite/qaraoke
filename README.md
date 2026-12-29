@@ -15,9 +15,13 @@
 
 ## What it looks like
 
-| หาเพลง / Find a song | ร้อง / Sing | ปีใหม่ / New year |
-|---|---|---|
-| <img src="docs/images/released/picker.png" width="280" alt="The songs on the left, the queue on the right, and the search at the top"> | <img src="docs/images/released/key.png" width="280" alt="The line that is sung fills with colour, and the next one waits below it"> | <img src="docs/images/readme-new-year.png" width="280" alt="Happy New Year 2570 in Thai, with fireworks"> |
+<p>
+  <img src="docs/images/released/picker.png" width="270" alt="The songs on the left, the queue on the right, and the search at the top">
+  <img src="docs/images/released/key.png" width="270" alt="The line that is sung fills with colour, and the next one waits below it">
+  <img src="docs/images/readme-new-year.png" width="270" alt="Happy New Year 2570 in Thai, with fireworks">
+</p>
+
+หน้าหาเพลง หน้าร้อง และนับถอยหลังปีใหม่ / Finding a song, singing, and the countdown to the new year.
 
 ## What it does
 
