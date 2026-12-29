@@ -25,6 +25,7 @@ cp LICENSE "$folder/Qaraoke.txt"
 cp THIRD_PARTY.md "$folder/"
 cp crates/qaraoke/assets/fonts/NotoSansThai-OFL.txt packaging/licenses/GeneralUser-GS.txt \
   packaging/licenses/Velopack.txt "$folder/"
+cp packaging/licenses/phone-page.md "$folder/Page on the phone.md"
 cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$folder/Rust standard library.html"
 "$out/$about/cargo-about" generate --locked --fail --config packaging/licenses/about.toml \
   --target "$target" --manifest-path crates/qaraoke/Cargo.toml \

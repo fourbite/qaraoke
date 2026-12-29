@@ -27,27 +27,45 @@ impl Door {
         }
     }
 
-    /// What a request asks for, after the code. `None` when it has no business here, and then nobody may
-    /// learn why.
-    pub fn let_in<'a>(&self, request: &'a Request) -> Option<&'a str> {
+    /// What a request asks for. `None` when it has no business here, and then nobody may learn why.
+    pub fn let_in<'a>(&self, request: &'a Request) -> Option<Visit<'a>> {
         let (code, rest) = request.target.strip_prefix('/')?.split_once('/')?;
-        let is_welcome = self.code.is(code) && self.is_from_our_page(request);
-        is_welcome.then_some(rest)
+        // The name of another website can be made to lead to this address. The browser still sends the name.
+        if !self.code.is(code) || request.only("host") != Some(&self.host) {
+            return None;
+        }
+        // Some chats add a text behind a question mark.
+        if rest.is_empty() || rest.starts_with('?') {
+            return self.is_opened_by_somebody(request).then_some(Visit::Page);
+        }
+        self.is_from_our_page(request).then_some(Visit::Party(rest))
+    }
+
+    /// Somebody taps a link, also in a chat or on another website, which the browser then names as where they
+    /// come from. That is fine for the page, which knows nothing of the party. What it is for has to be a window:
+    /// another website that loads it as a script could learn whether a code is right.
+    fn is_opened_by_somebody(&self, request: &Request) -> bool {
+        // Older browsers do not send this one.
+        let mut uses = request.all("sec-fetch-dest");
+        request.method == "GET"
+            && uses.all(|used_as| used_as == "document")
+            && self.has_only_our_origin(request)
     }
 
     /// A page of another website can make a browser in this network send requests here. The browser says so.
     fn is_from_our_page(&self, request: &Request) -> bool {
-        // The name of another website can be made to lead to this address. The browser still sends the name.
-        let is_our_host = request.only("host") == Some(&self.host);
-        let is_ours = |origin: &str| origin.strip_prefix("http://") == Some(&self.host);
         // Browsers leave the origin out when a page only reads from its own server.
         let has_origin = request.method == "GET" || request.only("origin").is_some();
         // Older browsers do not send this one.
         let is_same_site = |site: &str| matches!(site, "same-origin" | "none");
-        is_our_host
-            && has_origin
-            && request.all("origin").all(is_ours)
+        has_origin
+            && self.has_only_our_origin(request)
             && request.all("sec-fetch-site").all(is_same_site)
+    }
+
+    fn has_only_our_origin(&self, request: &Request) -> bool {
+        let is_ours = |origin: &str| origin.strip_prefix("http://") == Some(&self.host);
+        request.all("origin").all(is_ours)
     }
 }
 
@@ -132,9 +150,14 @@ mod tests {
     fn the_page_opens_from_a_chat_and_nothing_else_does() {
         // As a browser sends it when somebody taps a link in a chat, and one that asks for more.
         let chat = [HOST, ("sec-fetch-site", "cross-site")];
-        let other = [HOST, ("origin", "http://party.example")];
+        let opened = [
+            HOST,
+            ("sec-fetch-site", "cross-site"),
+            ("sec-fetch-mode", "navigate"),
+            ("sec-fetch-dest", "document"),
+        ];
         let page = Some("page".to_owned());
-        for headers in [&chat, &other] {
+        for headers in [&chat[..], &opened] {
             assert_eq!(ask("GET", "/CODE/", headers), page);
             // Some chats add something of their own.
             assert_eq!(ask("GET", "/CODE/?from=chat", headers), page);
@@ -155,6 +178,16 @@ mod tests {
                 assert_eq!(ask(method, "/CODE/", headers), None, "{method}");
             }
         }
+        // Another website that puts it into a page of its own, or reads it.
+        for used_as in ["iframe", "script", "empty", ""] {
+            let headers = [HOST, ("sec-fetch-dest", used_as)];
+            assert_eq!(ask("GET", "/CODE/", &headers), None, "{used_as}");
+        }
+        for origin in ["http://party.example", "null"] {
+            assert_eq!(ask("GET", "/CODE/", &[HOST, ("origin", origin)]), None);
+        }
+        assert_eq!(ask("GET", "/CODE/", &[HOST, ORIGIN]), page);
+        assert_eq!(ask("POST", "/CODE/", &[HOST, ORIGIN]), None);
         // A name that leads to our address gets no page either.
         for headers in [&[][..], &[HOST, HOST], &[("host", "party.example:4000")]] {
             assert_eq!(ask("GET", "/CODE/", headers), None);

@@ -1,6 +1,9 @@
 //! As much of HTTP as the page on the phone needs: one request and one answer for each connection.
 
-use std::io::{self, Read, Write};
+use std::{
+    borrow::Cow,
+    io::{self, Read, Write},
+};
 
 use serde_json::{Value, json};
 
@@ -122,32 +125,57 @@ pub(crate) enum Refusal {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Response {
     status: &'static str,
-    body: String,
+    /// The lines of the head that say what the body is.
+    kind: &'static str,
+    body: Cow<'static, [u8]>,
 }
+
+const JSON: &str = "Content-Type: application/json\r\nReferrer-Policy: no-referrer\r\n";
+
+/// Every browser can unpack it, so it is there only packed. No other website may show it inside of its own page,
+/// where somebody could be made to tap on it without seeing it. What the page may load is written in the page.
+/// It has to tell its own server where a request comes from, which some browsers hide with `no-referrer`.
+const PAGE: &str = "Content-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\n\
+     Content-Security-Policy: frame-ancestors 'none'\r\nX-Frame-Options: DENY\r\n\
+     Cross-Origin-Resource-Policy: same-origin\r\nReferrer-Policy: same-origin\r\n";
 
 impl Response {
     pub fn new(body: &Value) -> Self {
+        Self::json_with("200 OK", body)
+    }
+
+    /// The page for phones, which `phone/` in this repository makes.
+    pub fn page() -> Self {
         Self {
             status: "200 OK",
-            body: body.to_string(),
+            kind: PAGE,
+            body: Cow::Borrowed(include_bytes!("page.html.gz")),
+        }
+    }
+
+    fn json_with(status: &'static str, body: &Value) -> Self {
+        Self {
+            status,
+            kind: JSON,
+            body: Cow::Owned(body.to_string().into_bytes()),
         }
     }
 
     #[cfg(test)]
     pub fn json(&self) -> Value {
         assert_eq!(self.status, "200 OK");
-        serde_json::from_str(&self.body).unwrap()
+        serde_json::from_slice(&self.body).unwrap()
     }
 
     pub fn write(&self, to: &mut impl Write) -> io::Result<()> {
-        let Self { status, body } = self;
+        let Self { status, kind, body } = self;
         let length = body.len();
         let head = format!(
-            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {length}\r\n\
-             Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n\
+            "HTTP/1.1 {status}\r\n{kind}Content-Length: {length}\r\n\
+             Cache-Control: no-store\r\n\
              X-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
         );
-        to.write_all((head + body).as_bytes())
+        to.write_all(&[head.as_bytes(), body].concat())
     }
 }
 
@@ -161,10 +189,7 @@ impl From<Refusal> for Response {
             Refusal::Phones => ("503 Service Unavailable", "phones"),
             Refusal::Busy => ("503 Service Unavailable", "busy"),
         };
-        Self {
-            status,
-            body: json!({ "error": reason }).to_string(),
-        }
+        Self::json_with(status, &json!({ "error": reason }))
     }
 }
 
@@ -259,7 +284,8 @@ mod tests {
         ] {
             let response = Response::from(refusal);
             assert!(response.status.starts_with(status), "{refusal:?}");
-            assert_eq!(response.body, format!(r#"{{"error":"{reason}"}}"#));
+            let body = format!(r#"{{"error":"{reason}"}}"#);
+            assert_eq!(*response.body, *body.as_bytes());
         }
     }
 
@@ -279,6 +305,7 @@ mod tests {
         assert!(lines.contains(&"X-Content-Type-Options: nosniff"));
         assert!(lines.contains(&"Connection: close"));
         assert!(lines.contains(&"Content-Type: application/json"));
+        assert!(lines.contains(&"Referrer-Policy: no-referrer"));
         assert!(!head.contains("gzip"));
     }
 
@@ -294,6 +321,8 @@ mod tests {
             "Content-Encoding: gzip",
             "Content-Security-Policy: frame-ancestors 'none'",
             "X-Frame-Options: DENY",
+            "Cross-Origin-Resource-Policy: same-origin",
+            "Referrer-Policy: same-origin",
             "Cache-Control: no-store",
             &format!("Content-Length: {}", bytes.len() - end - 4),
         ] {
