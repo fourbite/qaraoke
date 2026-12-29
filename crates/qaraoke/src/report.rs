@@ -1,8 +1,6 @@
 //! What a report has in it, and the links that take it out of the app. The app sends nothing itself: the mail
 //! program or the browser of the person does, after they read it.
 
-use qrcodegen::{QrCode, QrCodeEcc};
-
 use crate::{
     language::Language,
     system::{self, VERSION},
@@ -92,14 +90,10 @@ fn encode(text: &str) -> String {
     encoded
 }
 
-/// A link as a QR code. Large squares are read from farther away than many spare ones.
-pub fn qr_code(link: &str) -> Option<QrCode> {
-    QrCode::encode_text(link, QrCodeEcc::Low).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::qr;
 
     const LANGUAGES: [Language; 2] = [Language::Thai, Language::English];
 
@@ -192,8 +186,8 @@ mod tests {
     fn the_qr_code_stays_small() {
         for language in LANGUAGES {
             let link = report(Some("QK-7F3A")).email(language);
-            assert!(qr_code(&link).unwrap().size() <= 65, "{}", link.len());
+            assert!(qr::code(&link).unwrap().size() <= 65, "{}", link.len());
         }
-        assert!(qr_code(&"a".repeat(3000)).is_none());
+        assert!(qr::code(&"a".repeat(3000)).is_none());
     }
 }

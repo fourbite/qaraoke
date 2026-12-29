@@ -190,6 +190,11 @@ impl Picker {
         }
     }
 
+    /// Says that something is done which has no place of its own on this screen.
+    pub fn say(&mut self, text: Text<String>, cx: &mut Context<Self>) {
+        self.set_notice(text, false, cx);
+    }
+
     /// Says once what is new in this version.
     pub fn tell_update(&mut self, cx: &mut Context<Self>) {
         self.is_updated = true;

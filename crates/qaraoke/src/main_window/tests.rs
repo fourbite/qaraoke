@@ -17,6 +17,7 @@ mod moving;
 mod new_year;
 mod offers;
 mod pauses;
+mod phones;
 mod report;
 mod singers;
 mod speaker;
@@ -146,6 +147,7 @@ struct Room {
     closed: usize,
     logged: Vec<Event>,
     updates: Result<Arc<dyn Updates>, NoUpdates>,
+    network: phones::TestNetwork,
     /// How the last run ended, until the app starts.
     unfinished: Option<Unfinished>,
     /// What the files of the log give.
@@ -171,6 +173,7 @@ impl Default for Room {
             closed: 0,
             logged: Vec::new(),
             updates: Err(NoUpdates::Built),
+            network: phones::TestNetwork::default(),
             unfinished: None,
             report: Report::default(),
             is_log_free: true,
@@ -339,6 +342,7 @@ impl Party {
             unfinished,
             speakers: Arc::new(TestSpeakers(room.clone())),
             updates,
+            network: Arc::new(room.lock().unwrap().network.clone()),
             system: system(&room),
         };
         let opening = cx.update(|cx| {

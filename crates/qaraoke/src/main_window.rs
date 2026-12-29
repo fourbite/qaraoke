@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use gpui::{
@@ -32,13 +32,14 @@ use crate::{
     idle::Idle,
     language::Language,
     log::{Event, Unfinished},
+    phones::{Network, Phones},
     picker::{NameFieldChanged, Picker, SongChosen},
     player::{Place, Player, PlayerEvent, Trouble},
     report_page::ReportPage,
     search_box::{Edited, Move, SearchBox, take_typing},
     settings_page::{
-        AboutApp, BACKGROUND, COUNTDOWN, LANGUAGE, MOVING, OFF, ReportWanted, SettingsPage, THEME,
-        UPDATES,
+        AboutApp, BACKGROUND, COUNTDOWN, LANGUAGE, MOVING, OFF, Parts, ReportWanted, SettingsPage,
+        THEME, UPDATES,
     },
     song_page::SongPage,
     speakers::Speakers,
@@ -98,6 +99,10 @@ const IDLE_AFTER: Duration = Duration::from_secs(60);
 
 /// How long nobody touches the app before the song to guess goes, and everything stands still.
 const REST_AFTER: Duration = Duration::from_secs(15 * 60);
+
+/// How long nobody touches the app before a song from a phone may open its stage. The keys do something else there,
+/// so it must not come under the hands of somebody who is looking for a song.
+const HANDS_OFF: Duration = Duration::from_secs(10);
 
 /// Percent for one press of the keys for the speed.
 const SPEED_STEP: i8 = 5;
@@ -262,6 +267,7 @@ enum OncePressed {
     MoveLyrics,
     ToggleReport,
     OpenNews,
+    ChangeCode,
 }
 
 impl OncePressed {
@@ -274,8 +280,11 @@ impl OncePressed {
     ];
 
     /// Without Shift, these keys look for something and save it in other apps.
-    const KEYS_WITH_SHIFT: [(&str, Self); 2] =
-        [("f", Self::MoveLyrics), ("s", Self::ToggleSummary)];
+    const KEYS_WITH_SHIFT: [(&str, Self); 3] = [
+        ("f", Self::MoveLyrics),
+        ("s", Self::ToggleSummary),
+        ("p", Self::ChangeCode),
+    ];
 
     fn new(event: &KeyDownEvent, cx: &App) -> Option<Self> {
         let key = event.keystroke.key.as_str();
@@ -320,6 +329,8 @@ pub struct MainWindow {
     idle: Option<Entity<Idle>>,
     /// The song that the idle screen offered when it went, for the key that made it go.
     offered: Option<PathBuf>,
+    /// When somebody was there last.
+    touched_at: Instant,
     /// Waits for the idle screen, while no song is on and none waits.
     idling: Option<Task<()>>,
     mouse: Option<Point<Pixels>>,
@@ -335,6 +346,7 @@ pub struct MainWindow {
     awaits_stage: bool,
     countdown: Entity<Countdown>,
     updater: Entity<Updater>,
+    phones: Entity<Phones>,
     system: System,
     licenses: Option<PathBuf>,
     logs: Option<PathBuf>,
@@ -366,6 +378,8 @@ pub struct Start {
     pub speakers: Arc<dyn Speakers>,
     /// Why not, for an app that cannot be replaced.
     pub updates: Result<Arc<dyn Updates>, NoUpdates>,
+    /// Where phones are.
+    pub network: Arc<dyn Network>,
     pub system: System,
 }
 
@@ -391,6 +405,7 @@ impl MainWindow {
         let host = cx.new(|cx| Host::new(data_folder.clone(), player.clone(), Rc::new(now), cx));
         // After the library, so that the app saves that first when it ends.
         let background = cx.new(|cx| Background::new(&data_folder, cx));
+        let phones = cx.new(|cx| Phones::new(host.clone(), start.network, cx));
         let picker = cx.new(|cx| Picker::new(host.clone(), search.clone(), player.clone(), cx));
 
         let display = window.display(cx).map(|display| display.id());
@@ -487,6 +502,7 @@ impl MainWindow {
             invitation: None,
             idle: None,
             offered: None,
+            touched_at: cx.background_executor().now(),
             idling: None,
             mouse: None,
             settings: None,
@@ -496,6 +512,7 @@ impl MainWindow {
             awaits_stage: false,
             countdown,
             updater,
+            phones,
             system,
             licenses: start.licenses,
             logs: start.logs,
@@ -628,6 +645,7 @@ impl MainWindow {
                     .update(cx, |updater, cx| updater.set_on(updates, cx));
                 self.tell_update(cx);
             }
+            HostEvent::GuestBegins => self.awaits_stage = self.is_left_alone(cx),
             HostEvent::Started => self.open_stage(cx),
             HostEvent::Ended => {
                 self.begin_break(cx);
@@ -764,8 +782,8 @@ impl MainWindow {
         let host = self.host.read(cx);
         if host.is_silent() && host.next_song().is_some() {
             let (host, player) = (self.host.clone(), self.player.clone());
-            let countdown = self.countdown.clone();
-            let new = cx.new(|cx| Break::new(host, player, countdown, cx));
+            let (countdown, phones) = (self.countdown.clone(), self.phones.clone());
+            let new = cx.new(|cx| Break::new(host, player, countdown, phones, cx));
             cx.observe(&new, |this, _, cx| this.keep_display_on(cx))
                 .detach();
             self.set_break(Some(new), cx);
@@ -798,8 +816,16 @@ impl MainWindow {
 
     /// Somebody is there. The idle screen goes, and does not come for another minute.
     fn touched(&mut self, cx: &mut Context<Self>) {
+        self.touched_at = cx.background_executor().now();
         self.leave_idle(cx);
         self.wait_for_idle(cx);
+    }
+
+    /// Whether nobody at the computer is doing something that a stage would interrupt.
+    fn is_left_alone(&self, cx: &App) -> bool {
+        cx.background_executor().now() - self.touched_at >= HANDS_OFF
+            && !self.search.read(cx).is_searching()
+            && self.picker.read(cx).name_field().is_none()
     }
 
     fn leave_idle(&mut self, cx: &mut Context<Self>) {
@@ -918,6 +944,16 @@ impl MainWindow {
         }
     }
 
+    /// All phones are out from now on. Says so where the new code does not show.
+    fn change_code(&mut self, cx: &mut Context<Self>) {
+        if self.phones.update(cx, Phones::change_code) {
+            self.show_value(words::CODE_CHANGED.into(), cx);
+            self.picker.update(cx, |picker, cx| {
+                picker.say(words::CODE_CHANGED.into(), cx);
+            });
+        }
+    }
+
     /// Keys that do nothing while they are held down.
     fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let Some(key) = OncePressed::new(event, cx) else {
@@ -932,6 +968,7 @@ impl MainWindow {
             OncePressed::ToggleReport => self.toggle_report(cx),
             OncePressed::ToggleSummary => self.toggle_summary(cx),
             OncePressed::OpenNews => self.open_news(cx),
+            OncePressed::ChangeCode => self.change_code(cx),
             OncePressed::TryCountdown => self.countdown.update(cx, Countdown::toggle_try),
             OncePressed::MoveLyrics => {
                 self.displays.update(cx, |it, cx| it.move_lyrics(1, cx));
@@ -1128,19 +1165,21 @@ impl MainWindow {
         if self.settings.is_some() {
             return self.close_settings(cx);
         }
-        let (host, player) = (self.host.clone(), self.player.clone());
-        let (countdown, displays) = (self.countdown.clone(), self.displays.clone());
-        let background = self.background.clone();
+        let parts = Parts {
+            host: self.host.clone(),
+            player: self.player.clone(),
+            countdown: self.countdown.clone(),
+            displays: self.displays.clone(),
+            background: self.background.clone(),
+            phones: self.phones.clone(),
+        };
         let about = AboutApp {
             updater: self.updater.clone(),
             licenses: self.licenses.clone(),
             logs: self.logs.clone(),
             delete_log: self.system.delete_log.clone(),
         };
-        let new = |cx: &mut Context<_>| {
-            SettingsPage::new(host, player, countdown, displays, background, about, cx)
-        };
-        let settings = cx.new(new);
+        let settings = cx.new(|cx| SettingsPage::new(parts, about, cx));
         cx.subscribe(&settings, |this, _, _: &ReportWanted, cx| {
             this.toggle_report(cx);
         })
@@ -1153,6 +1192,7 @@ impl MainWindow {
         if self.settings.take().is_some() {
             self.player.update(cx, Player::end_test);
             self.background.update(cx, Background::forget_refusal);
+            self.phones.update(cx, Phones::forget_trouble);
             cx.notify();
         }
     }

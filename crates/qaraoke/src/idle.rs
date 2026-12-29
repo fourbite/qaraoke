@@ -15,6 +15,7 @@ use qaraoke_library::{Night, Song};
 use crate::{
     background,
     host::Host,
+    phones::Phones,
     theme,
     words::{self, Text},
 };
@@ -53,6 +54,8 @@ pub struct Idle {
     offer: Option<Offer>,
     /// Whether people guess songs here. A line has its place then, also while there is none.
     lets_guess: bool,
+    /// Whose code is next to the clock while they can join.
+    phones: Option<Entity<Phones>>,
     since: Instant,
     /// Since when it stands still.
     rests: Option<Instant>,
@@ -81,10 +84,16 @@ impl Idle {
             clock,
             offer: None,
             lets_guess,
+            phones: None,
             since: cx.background_executor().now(),
             rests: None,
             frames: Some(Self::keep_drawing(cx)),
         }
+    }
+
+    pub fn with_phones(mut self, phones: Entity<Phones>) -> Self {
+        self.phones = Some(phones);
+        self
     }
 
     fn keep_drawing(cx: &Context<Self>) -> Task<()> {
@@ -298,6 +307,16 @@ impl Render for Idle {
                     })
                     .child(words::LOOK_BACK.get(cx)),
             );
+        // It moves with the clock, or it would burn into a television. A rest leaves only one line.
+        let phones = self.phones.as_ref().filter(|_| self.rests.is_none());
+        let phones = phones.and_then(|phones| phones.read(cx).invite(window, cx));
+        let content = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(height * 0.03)
+            .child(content)
+            .children(phones);
         background::behind(cx)
             .flex()
             .flex_col()

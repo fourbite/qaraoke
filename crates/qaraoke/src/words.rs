@@ -10,8 +10,8 @@ use qaraoke_library::{News, OpenError, ScanProgress};
 use qaraoke_song::Channel;
 
 use crate::{
-    background::Refusal, language::Language, player::Trouble, reader, theme::Theme,
-    updates::NoUpdates,
+    background::Refusal, language::Language, phones::NoPhones, player::Trouble, reader,
+    theme::Theme, updates::NoUpdates,
 };
 
 /// One text in every language. Leaving one out does not compile.
@@ -227,6 +227,59 @@ pub const YOUR_PICTURE: Text = text("ภาพของคุณ", "Your own pic
 pub const COUNTDOWN: Text = text("นับถอยหลังปีใหม่", "New year countdown");
 pub const TRY: Text = text("ลองดูการนับถอยหลัง", "Try the countdown");
 pub const GUESS: Text = text("ทายเพลงบนหน้านาฬิกา", "Guess the song");
+/// The switch for phones, and what it asks the first time.
+pub const PHONES: Text = text("ให้มือถือจองเพลง", "Songs from phones");
+pub const PHONES_QUESTION: Text = text(
+    "ทุกคนใน Wi-Fi เดียวกันที่มีโค้ดจองเพลงได้",
+    "Anyone in the same Wi-Fi who has the code can add songs",
+);
+pub const TURN_ON: Text = text("Enter เปิดเลย", "Enter to turn on");
+pub const PHONES_INVITED: Text = text("สแกนเพื่อจองเพลง", "Scan to add a song");
+pub const SCAN_OR_TYPE: Text = text(
+    "สแกนด้วยมือถือ หรือพิมพ์ที่อยู่นี้ในเบราว์เซอร์",
+    "Scan it with a phone, or type this into its browser",
+);
+/// Nobody can say from here why a phone does not get through.
+pub const NO_PHONE_YET: Text = text(
+    "มือถือเปิดไม่ได้? ดูว่าใช้ Wi-Fi เดียวกับคอมพิวเตอร์ ไฟร์วอลล์ให้ Qaraoke รับการเชื่อมต่อ และปิด VPN แล้ว",
+    "A phone cannot open it? See that it has the same Wi-Fi as this computer, that the firewall lets Qaraoke take connections, and that no VPN is on",
+);
+pub const CHANGE_CODE: Text = text(
+    "ให้มือถือทุกเครื่องออก แล้วใช้โค้ดใหม่",
+    "Send all phones away and make a new code",
+);
+pub const CODE_CHANGED: Text = text(
+    "มือถือทุกเครื่องออกแล้ว มีโค้ดใหม่",
+    "All phones are out. There is a new code",
+);
+/// Whether phones can join, and how many are there. `None` for the moment before they can.
+pub fn phones(count: Option<usize>) -> Text<String> {
+    match count {
+        None => OPENING.into(),
+        Some(0) => text("เปิด ยังไม่มีมือถือ", "On, no phones yet").into(),
+        Some(count) => Text {
+            thai: format!("เปิด มีมือถือ {count} เครื่อง"),
+            english: format!("On, {}", self::count(count, "phone", "phones")),
+        },
+    }
+}
+/// Why phones cannot join, and what to do.
+pub fn no_phones(why: NoPhones) -> Text {
+    match why {
+        NoPhones::NoNetwork => text(
+            "คอมพิวเตอร์ยังไม่ได้ต่อ Wi-Fi หรือเน็ตบ้าน ต่อแล้วเปิดให้มือถือจองอีกครั้ง",
+            "This computer is in no home network. Connect it to your Wi-Fi, then turn phones on again",
+        ),
+        NoPhones::Refused => text(
+            "เปิดให้มือถือจองไม่ได้ ดูว่าไฟร์วอลล์ให้ Qaraoke รับการเชื่อมต่อ แล้วลองอีกครั้ง",
+            "Phones cannot join. See that the firewall lets Qaraoke take connections, then try again",
+        ),
+        NoPhones::Lost => text(
+            "Wi-Fi หลุดหรือเปลี่ยนไป จึงปิดการจองจากมือถือ ต่อแล้วเปิดอีกครั้ง",
+            "The Wi-Fi went away or is another one, so phones are off. Connect it, then turn them on again",
+        ),
+    }
+}
 pub const HISTORY: Text = text("ประวัติการร้อง", "What was sung");
 pub const CLEAR_HISTORY: Text = text("ล้างประวัติ", "Clear the history");
 pub const CLEAR_HISTORY_QUESTION: Text = text(
@@ -376,6 +429,7 @@ pub const SONG_SETTINGS_KEY: &str = with_command!("I");
 pub const SETTINGS_KEY: &str = with_command!(",");
 pub const TRY_KEY: &str = with_command!("T");
 pub const REPORT_KEY: &str = with_command!("R");
+pub const CHANGE_CODE_KEY: &str = with_command!("Shift+P");
 pub const ARROW_KEYS: &str = "Left/Right";
 pub const KEY_KEYS: &str = "Up/Down";
 

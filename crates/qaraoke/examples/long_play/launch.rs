@@ -22,6 +22,7 @@ use gpui::{App, AppContext, Entity, QuitMode, Window};
 use qaraoke::{
     log::Event,
     main_window::{self, MainWindow, Start},
+    phones::HomeNetwork,
     speakers::SystemSpeakers,
     system::System,
     updates::NoUpdates,
@@ -149,6 +150,7 @@ pub fn run(data_folder: PathBuf, sound_font: PathBuf) {
         unfinished: None,
         speakers: Arc::new(SystemSpeakers),
         updates: Err(NoUpdates::Built),
+        network: Arc::new(HomeNetwork),
         system: System {
             log: Rc::new(move |event| {
                 if event == Event::SpeakerOpened && !hears.replace(true) {

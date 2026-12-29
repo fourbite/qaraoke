@@ -13,7 +13,7 @@ use gpui::{App, AppContext, Context, Entity, EventEmitter, Subscription, Task};
 use jiff::{Timestamp, ZonedDateTime, civil::Date};
 use qaraoke_library::{
     Folder, Library, News, Night, Now, OpenError, Queue, QueueEntry, ScanProgress, Song, SongList,
-    SongSettings,
+    SongSettings, Songs,
 };
 use qaraoke_song::{Problem, SongError};
 
@@ -69,6 +69,8 @@ pub enum HostEvent {
     /// Songs came, went or changed, or one of the lists did.
     SongsChanged,
     News(News),
+    /// Nobody sang or waited, so the song that somebody asked for from a phone is on its way.
+    GuestBegins,
     /// The song that the player has now is on.
     Started,
     /// The song that was on is over. Nothing is on until [`Host::sing_next`], unless
@@ -222,6 +224,11 @@ impl Host {
             .library()
             .map(|library| library.search_in(list, text, now));
         songs.unwrap_or_default()
+    }
+
+    /// All songs as they are now, to search them on another thread.
+    pub fn songs(&self) -> Option<Songs> {
+        self.library().map(Library::songs)
     }
 
     /// The line to show for a song that a search for this text finds by its lyrics.
@@ -510,6 +517,20 @@ impl Host {
         is_idle
     }
 
+    /// Puts a song at the end of the queue for a guest who asks for it from a phone, and gives the id of its entry.
+    /// `None` when it cannot be sung now. The same song may be on its way for somebody else.
+    pub fn add_for(&mut self, path: &Path, name: &str, cx: &mut Context<Self>) -> Option<u64> {
+        self.song(path).filter(|song| song.is_available)?;
+        let (is_idle, at) = (self.is_idle(), self.now().seconds);
+        let id = self.library_mut()?.add_for(path, name, at);
+        if is_idle {
+            self.sing_entry(id, cx);
+            cx.emit(HostEvent::GuestBegins);
+        }
+        cx.notify();
+        Some(id)
+    }
+
     /// The song itself is not touched when it is on already.
     pub fn remove(&mut self, id: u64, cx: &mut Context<Self>) {
         self.remove_all(&[id], cx);
@@ -558,7 +579,8 @@ type ReadSong = Result<(qaraoke_song::Song, Melody), SongError>;
 
 /// What is remembered for the song that is on.
 impl Host {
-    fn entry_on(&self) -> Option<&QueueEntry> {
+    /// The entry of the song that is on.
+    pub fn entry_on(&self) -> Option<&QueueEntry> {
         self.on?;
         self.library()?.queue().entries().first()
     }

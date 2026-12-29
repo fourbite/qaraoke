@@ -24,6 +24,7 @@ use std::{
 use gpui::{AppContext, Keystroke, QuitMode, Window};
 use qaraoke::{
     main_window::{self, MainWindow, Start},
+    phones::HomeNetwork,
     reader::Reader,
     speakers::{Speaker, Speakers},
     system::System,
@@ -168,6 +169,7 @@ fn show(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
         unfinished: None,
         speakers: Arc::new(NoSpeakers),
         updates: Err(NoUpdates::Built),
+        network: Arc::new(HomeNetwork),
         system: System::default(),
     };
     let (frames, folder) = (Rc::default(), folder.to_owned());
