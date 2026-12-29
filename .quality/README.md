@@ -1,8 +1,8 @@
 # Quality gate
 
 `gate.py` checks the code that a pull request adds or changes. What was there before never stops a pull
-request. It looks at all crates, `qaraoke-song`, `qaraoke-engine`, `qaraoke-library`, `qaraoke-remote` and the app
-`qaraoke`, without their tests and examples.
+request. It looks at all crates, `qaraoke-song`, `qaraoke-engine`, `qaraoke-library`, `qaraoke-plugins`,
+`qaraoke-remote` and the app `qaraoke`, without their tests and examples.
 
 | Check | Fails when | Tool |
 |---|---|---|
@@ -75,7 +75,7 @@ python3 .quality/gate.py --mutation            # what CI does, against origin/ma
 
 # Record the numbers again. This mutates everything, and with the app it takes hours. --shard shares it out to
 # more computers, and --record takes all their folders.
-cargo mutants -p qaraoke-song -p qaraoke-engine -p qaraoke-library -p qaraoke-remote -p qaraoke --cargo-arg=--locked --jobs 2 \
+cargo mutants -p qaraoke-song -p qaraoke-engine -p qaraoke-library -p qaraoke-plugins -p qaraoke-remote -p qaraoke --cargo-arg=--locked --jobs 2 \
   --cargo-arg=--config=profile.dev.opt-level=1 --cargo-arg=--config=profile.dev.package.qaraoke.opt-level=0 --timeout-multiplier 3
 python3 .quality/gate.py --record mutants.out
 

@@ -1,0 +1,20 @@
+[package]
+name = "qaraoke-plugins"
+description = "Runs plugins that read other kinds of song files, in a closed box"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json.workspace = true
+wasmi.workspace = true
+
+[dev-dependencies]
+fastrand.workspace = true
+wat.workspace = true
