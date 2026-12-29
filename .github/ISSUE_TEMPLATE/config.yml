@@ -10,7 +10,7 @@ contact_links:
     url: https://discord.gg/EfhAApyK5p
     about: ถามสั้น ๆ หรือคุยกับคนอื่นที่ใช้ Qaraoke / For a quick question, or to meet others who use Qaraoke.
   - name: แจ้งทางอีเมล / Report by email
-    url: https://github.com/fourbite/qaraoke#report-a-problem
+    url: https://github.com/fourbite/qaraoke/blob/main/SUPPORT.md
     about: ไม่ต้องใช้บัญชี GitHub เขียนถึง qaraoke@fourbite.dev / No GitHub account needed.
   - name: เพลงทำให้แอปปิดเอง / A song file makes the app close
     url: https://github.com/fourbite/qaraoke/security/advisories/new
