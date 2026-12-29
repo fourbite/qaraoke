@@ -115,6 +115,7 @@ fn a_library_from_before_the_times_keeps_its_history() {
         ALTER TABLE history DROP COLUMN score;
         DROP TABLE digests;
         DROP TABLE made_here;
+        DROP INDEX history_by_path;
         PRAGMA user_version = 4;";
     database.execute_batch(sql).unwrap();
     drop(database);
@@ -185,6 +186,7 @@ fn a_library_from_before_the_scores_keeps_its_history() {
         ALTER TABLE history DROP COLUMN score;
         DROP TABLE digests;
         DROP TABLE made_here;
+        DROP INDEX history_by_path;
         PRAGMA user_version = 5;";
     database.execute_batch(sql).unwrap();
     drop(database);

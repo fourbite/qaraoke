@@ -326,6 +326,7 @@ fn forget_lyrics(folder: &TestFolder) {
         ALTER TABLE history DROP COLUMN seconds;
         DROP TABLE digests;
         DROP TABLE made_here;
+        DROP INDEX history_by_path;
         ALTER TABLE history DROP COLUMN score;
         PRAGMA user_version = 3;";
     connection.execute_batch(sql).unwrap();
@@ -403,6 +404,7 @@ fn files_that_an_older_reader_refused_are_read_again_once() {
         ALTER TABLE history DROP COLUMN score;
         DROP TABLE digests;
         DROP TABLE made_here;
+        DROP INDEX history_by_path;
         PRAGMA user_version = 5;";
     connection.execute_batch(sql).unwrap();
     drop(connection);
@@ -443,6 +445,7 @@ fn a_library_of_0_2_gets_the_scores_and_keeps_everything() {
         ALTER TABLE history DROP COLUMN score;
         DROP TABLE digests;
         DROP TABLE made_here;
+        DROP INDEX history_by_path;
         PRAGMA user_version = 6;";
     connection.execute_batch(sql).unwrap();
     drop(connection);

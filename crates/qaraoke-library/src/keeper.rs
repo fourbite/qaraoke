@@ -416,9 +416,8 @@ impl Keeper {
         for change in changes {
             // Only the last value counts, and the work of a long evening with a full disk would fill the memory.
             if let Change::Setting(name, _) = &change {
-                let is_old =
-                    |old: &Change| matches!(old, Change::Setting(other, _) if other == name);
-                self.unsaved.retain(|old| !is_old(old));
+                self.unsaved
+                    .retain(|old| !matches!(old, Change::Setting(other, _) if other == name));
             }
             self.unsaved.push(change);
         }

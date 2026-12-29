@@ -278,6 +278,10 @@ impl Backup {
         let kept = here.put_together(self.kept, &files);
         let mut next = Self::new(kept.clone(), files, goes_along);
         let made_here = next.made.len();
+        // Their files are not written yet, so nobody could read them just now.
+        let coming = self.made.iter();
+        let coming = coming.map(|made| Digest::of_bytes(&made.bytes).waiting_path());
+        next.kept.made_here.extend(coming);
         next.made.extend(self.made);
         next.to_bytes(Vec::new())?;
         let is_new =
