@@ -248,7 +248,7 @@ fn another_speaker_takes_over_the_song_and_is_used_the_next_time() {
     party.sing("Moon");
     party.play(ms(990));
     party.press(&command(","));
-    party.wait_until(|party| party.rows_from_speaker().len() == 23);
+    party.wait_until(|party| party.rows_from_speaker().len() == 24);
     let rows = party.rows_from_speaker();
     assert_eq!(rows[..3], ["* ตามระบบ (Laptop)", "Laptop", "TV"]);
     let before = party.speakers_opened();
@@ -627,7 +627,7 @@ fn the_selected_row_stays_and_is_bright_when_a_device_comes() {
     party.select_setting("100%");
     let bright = |party: &mut Party, screen: &mut OffScreenApp| {
         let picture = picture(party, screen);
-        let rows = ["setting 0", "setting 4", "setting 5"];
+        let rows = ["setting 0", "setting 5", "setting 6"];
         rows.map(|row| {
             let row = party.cx.debug_bounds(row).unwrap();
             picture.count(row, ACCENT) > 1000
@@ -635,7 +635,7 @@ fn the_selected_row_stays_and_is_bright_when_a_device_comes() {
     };
     assert_eq!(bright(&mut party, &mut screen), [false, true, false]);
     party.devices(&["Laptop", "TV"]);
-    party.wait_until(|party| party.rows_from_speaker().len() == 23);
+    party.wait_until(|party| party.rows_from_speaker().len() == 24);
     assert_eq!(party.selected_setting().as_deref(), Some("100%"));
     assert_eq!(bright(&mut party, &mut screen), [false, false, true]);
 }

@@ -110,7 +110,10 @@ fn a_library_from_before_the_times_keeps_its_history() {
     sing(&mut library.library, "a", Some("Aek"), HOUR, 100);
     drop(library);
     let database = rusqlite::Connection::open(folder.data().join("library.db")).unwrap();
-    let sql = "ALTER TABLE history DROP COLUMN seconds; PRAGMA user_version = 4;";
+    let sql = "
+        ALTER TABLE history DROP COLUMN seconds;
+        ALTER TABLE history DROP COLUMN score;
+        PRAGMA user_version = 4;";
     database.execute_batch(sql).unwrap();
     drop(database);
 
@@ -121,4 +124,66 @@ fn a_library_from_before_the_times_keeps_its_history() {
     check_twice(&folder, library, |library| {
         assert_eq!(night(library), (2, 70, Some(HOUR)));
     });
+}
+
+/// Every score in the history, in its order.
+fn scores(folder: &TestFolder) -> Vec<Option<u8>> {
+    let database = rusqlite::Connection::open(folder.data().join("library.db")).unwrap();
+    let mut rows = database
+        .prepare("SELECT score FROM history ORDER BY id")
+        .unwrap();
+    let rows = rows.query_map([], |row| row.get(0)).unwrap();
+    rows.map(Result::unwrap).collect()
+}
+
+#[test]
+fn only_a_singer_with_a_name_has_a_score_and_it_goes_with_the_name() {
+    let folder = TestFolder::new();
+    let mut library = open(&folder);
+    let mut sing = |singer, score| {
+        let id = library.library.add_sung(Path::new("a"), singer, HOUR);
+        library.library.set_score(id, score);
+        id
+    };
+    let first = sing(Some("Aek"), 70);
+    sing(None, 99);
+    sing(Some("Malee"), 80);
+    sing(Some("Aek"), 90);
+    check_twice(&folder, library, |library| {
+        let best = [("Aek", 90), ("Malee", 80)];
+        assert_eq!(library.library.night().best_scores(), best);
+    });
+    assert_eq!(scores(&folder), [Some(70), None, Some(80), Some(90)]);
+
+    let mut library = open(&folder);
+    library.library.forget_singer("Aek");
+    // The song of a name that was deleted can end after that.
+    library.library.set_score(first, 100);
+    check_twice(&folder, library, |library| {
+        assert_eq!(library.library.night().best_scores(), [("Malee", 80)]);
+    });
+    assert_eq!(scores(&folder), [None, None, Some(80), None]);
+
+    let mut library = open(&folder);
+    library.library.clear_history();
+    library.library.set_score(first, 100);
+    assert_eq!(library.library.night().best_scores(), []);
+    drop(library);
+    assert_eq!(scores(&folder), []);
+}
+
+#[test]
+fn a_library_from_before_the_scores_keeps_its_history() {
+    let folder = TestFolder::new();
+    let mut library = open(&folder);
+    sing(&mut library.library, "a", Some("Aek"), HOUR, 100);
+    drop(library);
+    let database = rusqlite::Connection::open(folder.data().join("library.db")).unwrap();
+    let sql = "ALTER TABLE history DROP COLUMN score; PRAGMA user_version = 5;";
+    database.execute_batch(sql).unwrap();
+    drop(database);
+
+    let library = open(&folder);
+    assert_eq!(night(&library), (1, 100, Some(HOUR)));
+    assert_eq!(library.library.night().best_scores(), []);
 }

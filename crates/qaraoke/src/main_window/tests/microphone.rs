@@ -32,7 +32,9 @@ pub(super) struct Desk {
     ear: Option<Ear>,
     /// What somebody sings: the size of each sample.
     voice: f32,
-    is_lost: bool,
+    /// Or a steady note with this frequency in the place of that.
+    pub(super) tone: Option<f32>,
+    pub(super) is_lost: bool,
     /// The system says no only when one is opened, as on Windows.
     refuses: bool,
 }
@@ -49,6 +51,7 @@ impl Default for Desk {
             open: 0,
             ear: None,
             voice: 0.,
+            tone: None,
             is_lost: false,
             refuses: false,
         }
@@ -59,9 +62,20 @@ impl Desk {
     /// Sings for 10 ms.
     pub(super) fn speak(&mut self, now: Duration) {
         if let Some(ear) = self.ear.as_mut().filter(|_| self.started > 0) {
-            let samples: Vec<f32> = (0..RATE / 100)
-                .map(|i| if i % 2 == 0 { self.voice } else { -self.voice })
-                .collect();
+            let noise = |i: u32| {
+                if i.is_multiple_of(2) {
+                    self.voice
+                } else {
+                    -self.voice
+                }
+            };
+            let sing = |i: u32, tone: f32| {
+                let second = now.as_secs_f64() + f64::from(i) / f64::from(RATE);
+                let turn = (second * f64::from(tone)).fract() as f32;
+                (turn * std::f32::consts::TAU).sin() * 0.2
+            };
+            let sample = |i| self.tone.map_or_else(|| noise(i), |tone| sing(i, tone));
+            let samples: Vec<f32> = (0..RATE / 100).map(sample).collect();
             ear.take(&samples, 1, now);
         }
     }
@@ -127,7 +141,7 @@ impl Microphones for TestMicrophones {
 }
 
 /// A room with these microphones.
-fn room(permission: Permission) -> Arc<Mutex<Room>> {
+pub(super) fn room(permission: Permission) -> Arc<Mutex<Room>> {
     let microphones = Desk {
         devices: vec!["Mic", "Headset"],
         permission,
@@ -139,7 +153,7 @@ fn room(permission: Permission) -> Arc<Mutex<Room>> {
     }))
 }
 
-fn party_in(folder: Folder, room: Arc<Mutex<Room>>) -> Party {
+pub(super) fn party_in(folder: Folder, room: Arc<Mutex<Room>>) -> Party {
     let sound_font = folder.sound_font();
     let mut party = Party::start(folder, Some(sound_font), room);
     party.add_folder();
@@ -147,7 +161,7 @@ fn party_in(folder: Folder, room: Arc<Mutex<Room>>) -> Party {
 }
 
 /// A party that uses the microphone called Mic, back at the picker.
-fn party_with_microphone(folder: Folder) -> Party {
+pub(super) fn party_with_microphone(folder: Folder) -> Party {
     let mut party = party_in(folder, room(Permission::Given));
     party.choose_microphone("Mic");
     party.press("escape");
@@ -155,11 +169,11 @@ fn party_with_microphone(folder: Folder) -> Party {
 }
 
 impl Party {
-    fn desk<T>(&self, use_it: impl FnOnce(&mut Desk) -> T) -> T {
+    pub(super) fn desk<T>(&self, use_it: impl FnOnce(&mut Desk) -> T) -> T {
         use_it(&mut self.room.lock().unwrap().microphones)
     }
 
-    fn choose_microphone(&mut self, name: &str) {
+    pub(super) fn choose_microphone(&mut self, name: &str) {
         self.select_microphone(name);
         self.press("enter");
         self.cx.run_until_parked();
@@ -181,7 +195,8 @@ impl Party {
         let rows = self.rows();
         let is_none = |row: &String| row.trim_start_matches("* ") == words::NO_MICROPHONE.thai;
         let first = rows.iter().position(is_none).expect("a row for none");
-        let end = rows.iter().position(|row| row == "100%").unwrap();
+        // Between them and the volume is the row of the score.
+        let end = rows.iter().position(|row| row == "100%").unwrap() - 1;
         rows[first..end].to_vec()
     }
 
@@ -505,18 +520,15 @@ fn the_page_says_when_it_listens_on_the_rows_of_the_microphones() {
     let about = |party: &mut Party, row| {
         party.select_microphone(row);
         let page = party.settings().unwrap();
-        party.cx.read(|cx| page.read(cx).about_microphones(cx))
+        party.cx.read(|cx| page.read(cx).about_selected(cx))
     };
     let text = Some(words::WHEN_IT_LISTENS.thai);
-    assert_eq!(about(&mut party, "ไม่ใช้"), text);
-    assert_eq!(about(&mut party, "* Mic"), text);
-    party.press("down down");
+    assert_eq!(about(&mut party, "ไม่ใช้").as_deref(), text);
+    assert_eq!(about(&mut party, "* Mic").as_deref(), text);
+    party.press("down down down");
     let page = party.settings().unwrap();
     assert_eq!(party.selected_setting().as_deref(), Some("100%"));
-    assert_eq!(
-        party.cx.read(|cx| page.read(cx).about_microphones(cx)),
-        None
-    );
+    assert_eq!(party.cx.read(|cx| page.read(cx).about_selected(cx)), None);
 }
 
 #[test]

@@ -8,10 +8,11 @@ user of it appears.
 | Crate | Holds | Depends on |
 |---|---|---|
 | `qaraoke-song` | The song model, readers for `.kar` and NCN, a writer for `.kar`, text decoding, lyric lines | nothing of ours |
-| `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output, the microphone, the note of a voice | `qaraoke-song` |
+| `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output, the microphone, the note of a voice, the score | `qaraoke-song` |
 | `qaraoke-library` | Folder scan, search, favourites, history, queue, singers, per-song settings, storage | `qaraoke-song` |
+| `qaraoke-plugins` | Runs plugins that read other kinds of song files, in a closed box | nothing of ours |
 | `qaraoke-remote` | The server for phones on the home network: who may ask, for what, and how much | nothing of ours |
-| `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above |
+| `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above. `qaraoke-plugins` comes with #171 |
 
 All but the last have no GPUI in them, so their tests run fast and on any system.
 
@@ -114,7 +115,7 @@ another place before a jump, or it is too long ago.
 ## Voice
 
 `NoteFinder` turns the sound of a microphone into notes, 50 times a second: which note, how sure it is from 0 to 1,
-and when it was sung. Nothing in the app uses it yet: the score will. It opens no device and keeps less than a tenth of a second of the sound.
+and when it was sung. The score uses it. It opens no device and keeps less than a tenth of a second of the sound.
 
 - **How:** the sound is compared with itself a little earlier. The step back at which the two are most alike is one
   round of the wave. With 40 ms of sound, a voice from 80 to 1,000 Hz is found.
@@ -129,17 +130,45 @@ and when it was sung. Nothing in the app uses it yet: the score will. It opens n
 - **Place in the song:** `Controls::place_at` with the time of the note, on the same clock as the speaker. To compare
   it with the lyrics, take the user's setting off, as for the lyrics.
 
+## Score
+
+`Singer` in the engine takes the sound of the microphone and gives 50 moments a second, each with the note that somebody
+sang, or none. `Judge` compares them with the guide melody. `Score` in the app brings the two together.
+
+- **The music is in the microphone too**, and the guide melody is in the music. So the callback of the speaker hands on
+  what it plays, in one channel, through a queue like the one of the microphone (`Controls::take_played`). `Singer` follows
+  how loud both are, in 17 bands of a third of an octave. How much of a band reaches the microphone hardly changes during a
+  song, so it is learned from the quietest seventh of the time: a singer rests, and never sings in every band at once. A
+  note counts when one of its first three overtones is 6 dB louder than the music alone would be.
+- **Echoes and a late speaker:** the music is taken to be as loud as it was at any time in the last 0.3 seconds. The user's
+  lyric timing moves it too, for a speaker that is later than that.
+- **It learns again** each time the microphone opens. Whoever sings from the first moment on, without a rest, is taken for
+  music until they take a breath of a second or so. Most songs begin with a few bars for that.
+- **What that gives,** with the sounds of the app, a made-up room and made-up singers: with music as loud as a voice and nobody
+  singing there is no score, and with music 10 dB under the voice a perfect singer still gets 100. With music
+  as loud as the voice, a perfect singer gets 45 to 80. A quiet singer beside a loud speaker is not heard for sure.
+- **Right** is a note up to half a semitone off, in any octave, up to 0.15 seconds from its place. Half of a note is enough,
+  because of breath and of letters without a tone. A wrong moment takes off a quarter of what a right one gives, so that
+  speaking collects nothing by chance. Long notes count more.
+- **What counts** is only what was listened to. Less than half of the melody gives no score, and neither do fewer than 25
+  points, which speaking or an odd room can reach.
+- **When:** the score is made when a song comes to its end by itself (`PlayerEvent::Finished`). That comes before the song
+  leaves its place in the history, so the score finds its entry. A song that is skipped has none.
+- **Kept** in the history, only in an entry with a name. The database makes sure of that, because a name can be deleted
+  while its song is still on.
+
 ## Microphone
 
 `Input` in the engine opens a microphone. `Microphone` in the app decides when. The player knows nothing about it, so
 nothing that happens to a microphone can stop a song.
 
-- **The way of the sound:** the callback mixes all channels to one and puts them into a bounded lock-free queue, in pieces of
+- **The way of the sound:** the callback takes the loudest channel at each sample, so that one voice on a big interface
+  stays as loud as it is, and puts them into a bounded lock-free queue, in pieces of
   at most 256 samples. It allocates nothing. Each piece has the time at which it reached the microphone, on the
   clock of the speaker. So a piece that found no room in the queue moves no other one, and `NoteFinder` can take them as
   they are.
-- **What happens to it:** `take_in` in `microphone.rs` empties the queue every 50 ms, in the background, and keeps how
-  loud it was. That is the only place in the app that sees the sound, so it is the one to look at for the promise that it
+- **What happens to it:** `take_in` in `microphone.rs` empties the queue every 50 ms, in the background. It keeps how
+  loud it was, and hands on the notes that were sung. That is the only place in the app that sees the sound, so it is the one to look at for the promise that it
   is never saved, sent or played. A test looks for the samples in every file of the app, and compares which files there
   are and the sound of the speaker with and without a microphone.
 - **When it listens:** while `Player::wants_voice` says so. The song is on, and is not paused, held by the

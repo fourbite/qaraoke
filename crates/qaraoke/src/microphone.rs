@@ -3,21 +3,22 @@
 
 use std::{
     sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        Arc, PoisonError,
+        atomic::{AtomicBool, AtomicI16, AtomicU32, Ordering},
     },
     time::Duration,
 };
 
+use async_channel::{Receiver, Sender};
 use gpui::{
     AppContext, AsyncApp, BackgroundExecutor, Context, Entity, Subscription, Task, WeakEntity,
 };
-use qaraoke_engine::{Heard, InputError};
+use qaraoke_engine::{Heard, InputError, Moment, Singer};
 
 use crate::{
     host::{Host, HostEvent},
     microphones::{Listener, Microphones, Permission},
-    player::Player,
+    player::{LyricDelay, Played, Player},
 };
 
 /// The setting with the id of the microphone. Without one, or when it is empty, none is used.
@@ -36,6 +37,9 @@ const WITHOUT_SPEAKER: Duration = Duration::from_secs(5);
 /// The quietest sound that shows, in decibels under the loudest.
 const QUIETEST: f32 = 60.;
 
+/// How many beats of notes wait for somebody. The interface may be busy for a moment.
+const WAITING: usize = 100;
+
 /// Why the chosen microphone does not listen, when the user can do something about it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deaf {
@@ -46,11 +50,16 @@ pub enum Deaf {
 }
 
 /// One microphone at work, shared with the thread that takes in the sound.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Work {
     has_to_stop: Arc<AtomicBool>,
     /// The loudest sample of the last beat, as the bits of a float.
     loudest: Arc<AtomicU32>,
+    /// The user's setting for the speaker: how many milliseconds later than it says the music is heard.
+    delay: Arc<AtomicI16>,
+    played: Played,
+    /// Takes what somebody sang. The sound itself goes nowhere.
+    notes: Sender<Vec<Moment>>,
 }
 
 pub struct Microphone {
@@ -68,6 +77,8 @@ pub struct Microphone {
     /// Counts while there is no speaker.
     patience: Option<Task<()>>,
     is_out_of_patience: bool,
+    /// Both ends of the way that the notes take.
+    notes: (Sender<Vec<Moment>>, Receiver<Vec<Moment>>),
     _subscriptions: [Subscription; 2],
 }
 
@@ -99,6 +110,7 @@ impl Microphone {
             working: None,
             patience: None,
             is_out_of_patience: false,
+            notes: async_channel::bounded(WAITING),
             _subscriptions: subscriptions,
         }
     }
@@ -118,6 +130,11 @@ impl Microphone {
 
     pub fn is_listening(&self) -> bool {
         self.listening.is_some()
+    }
+
+    /// What the singer did at each moment while it listens. Each moment comes once, so this is for one reader.
+    pub fn heard(&self) -> Receiver<Vec<Moment>> {
+        self.notes.1.clone()
     }
 
     /// How loud it is now, from 0 to 1 as an ear hears it. `None` while it does not listen.
@@ -172,6 +189,10 @@ impl Microphone {
     /// Starts or stops what the song and the choice ask for.
     fn follow(&mut self, cx: &mut Context<Self>) {
         self.wait_for_speaker(cx);
+        if let Some(work) = &self.listening {
+            let delay = self.player.read(cx).lyric_delay().ms();
+            work.delay.store(delay, Ordering::Relaxed);
+        }
         if self.wanted(cx).is_none() {
             self.stop();
         } else if self.working.is_none() {
@@ -217,7 +238,14 @@ impl Microphone {
         if self.wanted(cx).as_deref() != Some(id) {
             return None;
         }
-        let work = Work::default();
+        let player = self.player.read(cx);
+        let work = Work {
+            has_to_stop: Arc::default(),
+            loudest: Arc::default(),
+            delay: Arc::new(AtomicI16::new(player.lyric_delay().ms())),
+            played: player.played(),
+            notes: self.notes.0.clone(),
+        };
         self.listening = Some(work.clone());
         self.deaf = None;
         cx.notify();
@@ -292,7 +320,8 @@ fn reason(error: InputError) -> Option<Deaf> {
     matches!(error, InputError::Refused).then_some(Deaf::Refused)
 }
 
-/// All that ever happens to the sound: how loud it was is kept until the next beat.
+/// All that ever happens to the sound: how loud it was is kept until the next beat, and the notes in it go to
+/// whoever wants to know them.
 async fn take_in(
     listener: Box<dyn Listener>,
     mut heard: Heard,
@@ -304,15 +333,33 @@ async fn take_in(
         return Ok(());
     }
     listener.start()?;
+    let mut singer = Singer::new(heard.sample_rate());
     while !work.has_to_stop.load(Ordering::Relaxed) && !listener.is_lost() {
         executor.timer(BEAT).await;
+        hear_music(&mut singer, work);
         let mut loudest = 0_f32;
-        heard.take(|samples, _| {
+        let mut moments = Vec::new();
+        heard.take(|samples, sung_at| {
             loudest = samples.iter().fold(loudest, |most, it| most.max(it.abs()));
+            moments.extend(singer.hear(samples, sung_at));
         });
+        // When nobody has taken the ones before for seconds, these are not missed either.
+        let _ = work.notes.try_send(moments);
         work.loudest.store(loudest.to_bits(), Ordering::Relaxed);
     }
     Ok(())
+}
+
+/// Lets the singer know what the speaker plays.
+fn hear_music(singer: &mut Singer, work: &Work) {
+    let delay = LyricDelay::new(work.delay.load(Ordering::Relaxed));
+    let mut played = work.played.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(played) = played.as_mut() else {
+        // untested: a song that is on has had a speaker
+        return;
+    };
+    let rate = played.sample_rate();
+    played.take(|samples, at| singer.hear_music(samples, rate, delay.heard(at)));
 }
 
 fn level(loudest: f32) -> f32 {
