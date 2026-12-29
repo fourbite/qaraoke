@@ -22,7 +22,7 @@ function draw(language: Language, latest: Release | null) {
       button: part?.querySelector("a, button")?.text,
       href: part?.querySelector("a")?.getAttribute("href"),
       text: part?.text,
-      version: part?.querySelector("[data-slot=badge]")?.text,
+      version: part?.querySelector("[data-version]")?.text,
     }
   }
 }

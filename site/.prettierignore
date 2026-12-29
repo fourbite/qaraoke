@@ -2,6 +2,5 @@ dist
 public
 pnpm-lock.yaml
 src/components/ui
-src/made
 src/routeTree.gen.ts
 src/typeset.css

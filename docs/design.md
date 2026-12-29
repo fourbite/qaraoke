@@ -448,11 +448,29 @@ made for one hand and for somebody who has never seen Qaraoke.
 
 ## Web page
 
-[qaraoke.fourbite.dev](https://qaraoke.fourbite.dev) has the colours and the type of the app, on parts of shadcn/ui. Its
-first screen has one button, which is the right one for the computer or the phone that looks. The words over it fill once,
-as on the stage, and stand still with "reduce motion" on. [`site`](../site/README.md) says how it is made.
+[qaraoke.fourbite.dev](https://qaraoke.fourbite.dev), on parts of shadcn/ui. [`site`](../site/README.md) says how it is made.
+The first page shows how to use the app as one evening in front of the television, from 19:00 to midnight. It has the
+colours of Night and the type of the app in two sizes: very large for what is sung and for the clock, and normal for what
+is read.
 
-![The first screen of the web page, on a laptop and on a phone](images/web-page.png)
+- **The room stays while the page scrolls.** An uncle in an undershirt sings, a grandmother claps, a girl films with her
+  phone, a kid jumps, an aunt dances ramwong, and the cat does not like it. Around them are the Mac on its cable, a fan, a gecko,
+  and a calendar that goes from 31 to 1. A phone shows the four on the sofa. The scroll is never held. Each step has a
+  clock, one sentence and its keys, next to the television or below it, and leads to its part of the guide.
+- **The light is flat:** three shapes with sharp edges on the wall, and the shape of each person a second time, a few
+  pixels higher. It is amber, blue or red from step to step. There is no glow, no blur, no shadow, and no purple wall.
+- **The first screen** counts in with three dots and fills its two lines once, in under five seconds. Then the room stands
+  still until somebody plays the song. Its people and lights then move with the beat, and at midnight once more.
+- **A computer gets the download first** and the song second. A phone gets the song first, because the app does not run
+  there, and then sends the link to a computer. After the song, the link comes first.
+- **The screens are text,** made like the ones above, with made-up songs. Each plays once and stops in its last state. The
+  keys at 20:00 work as buttons, and the ones of the keyboard still scroll the page.
+- **Only `transform` and `opacity` move,** so that an old phone can follow.
+- **Fireworks** are as in the app: 15 seconds, no more than two in a second, and the last ones stay as a still picture.
+- **With "reduce motion"** each step is there in its last state and nobody moves. The words of the song still fill.
+- **Without JavaScript,** the steps are a list below the room.
+
+![The first screen, a step and midnight on a computer, and the same on a phone](images/web-page.png)
 
 ## Keys
 

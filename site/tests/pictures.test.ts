@@ -26,12 +26,6 @@ test.each([
   expect(tooEarly(read(`docs/guide/${language}.md`), later)).toEqual([])
 })
 
-test("the first page shows only the released version", () => {
-  const sources = [
-    ...read("site/src/components/home.tsx").matchAll(/from "(.+\.png)"/g),
-  ].map(([, source]) => source)
-  expect(sources).toHaveLength(3)
-  for (const source of sources) {
-    expect(source).toContain("/docs/images/released/")
-  }
+test("the first page draws the app itself, and has no pictures of it", () => {
+  expect(read("site/src/components/home.tsx")).not.toMatch(/\.png/)
 })

@@ -32,13 +32,13 @@ export function Guide({ language }: { language: Language }) {
   const heading = words[language].guide.contents
   return (
     <Layout language={language} page="guide">
-      <div className="flex justify-center gap-12 py-8">
+      <div className="mx-auto flex max-w-5xl justify-center gap-12 px-4 py-8">
         <article className="typeset max-w-3xl min-w-0 grow">
           <Content components={components} />
         </article>
         <nav
           aria-label={heading}
-          className="sticky top-8 hidden w-64 shrink-0 self-start lg:block"
+          className="sticky top-20 hidden w-64 shrink-0 self-start lg:block"
         >
           <p className="text-sm text-muted-foreground">{heading}</p>
           <ul>

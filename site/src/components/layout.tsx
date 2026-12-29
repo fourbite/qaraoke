@@ -26,11 +26,11 @@ export function Layout({
     [text.links.roadmap, links.roadmap],
   ]
   return (
-    <div className="mx-auto flex min-h-svh max-w-5xl flex-col px-4">
+    <div className="flex min-h-svh flex-col">
       <Button asChild className="absolute top-2 left-2 not-focus:sr-only">
         <a href="#content">{text.toContent}</a>
       </Button>
-      <header className="flex flex-wrap items-center justify-between gap-x-2 py-3">
+      <header className="top-bar">
         <Button asChild variant="ghost">
           <a href={paths.home[language]}>
             <img src={icon} alt="" width="36" height="36" />
@@ -42,7 +42,9 @@ export function Layout({
             <a href={paths.guide[language]}>{text.links.guide}</a>
           </Button>
           <Button asChild variant="ghost">
-            <a href={helpUrl[language]}>{text.links.help}</a>
+            <a href={helpUrl[language]} className="max-sm:hidden">
+              {text.links.help}
+            </a>
           </Button>
           <Button asChild variant="ghost">
             <a href={paths[page][other]} hrefLang={other} lang={other}>
@@ -54,7 +56,7 @@ export function Layout({
       <main id="content" tabIndex={-1} className="grow outline-none">
         {children}
       </main>
-      <footer className="pt-16 pb-6">
+      <footer className="mx-auto w-full max-w-5xl px-4 pt-16 pb-6">
         <Separator />
         <ul className="flex flex-wrap justify-center gap-x-2 pt-4">
           {footer.map(([name, href]) => (
