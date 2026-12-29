@@ -4,11 +4,12 @@ name: Web page
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    # The page is made of the first three, and its links lead into the others.
+    # The page is made of the first four, and its links lead into the others.
     paths: &page
       - site/**
       - docs/guide/**
       - docs/images/**
+      - packaging/macos/icon.svg
       - docs/known-problems.md
       - docs/roadmap.md
       - SUPPORT.md
