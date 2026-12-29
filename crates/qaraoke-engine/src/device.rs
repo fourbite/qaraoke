@@ -1,6 +1,7 @@
 //! What a speaker and a microphone have in common.
 
 use std::{
+    collections::BTreeSet,
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -27,17 +28,28 @@ const LOOK: Duration = Duration::from_millis(500);
 
 static HOST: Kept<Host> = Kept(Mutex::new(None));
 
-/// What everybody here asks for devices. A host of the server is a connection that stays when the host is dropped, and
-/// the server has 64 for all programs. So there is one for the whole process. This can take a moment.
+/// What everybody here asks for devices. A host of the server is a connection that can stay when the host is dropped,
+/// and the server has 64 for all programs. So there is one for the whole process. This can take a moment.
 // untested: without a server each host is as good as the next. `packaging/linux/try.sh` counts the connections
 pub(crate) fn host() -> Arc<Host> {
-    HOST.get(is_connected, cpal::default_host)
+    HOST.get(connected_devices, cpal::default_host)
 }
 
-/// Only the server has a connection, and it ends when the server does. The other systems are asked anew each time.
+/// The ids of what is there now. Only the server has a connection, and `None` is for one that has ended, or for another
+/// system.
 // untested: the computers of the tests have no server. `packaging/linux/try.sh` has one and starts it again
-fn is_connected(host: &Host) -> bool {
-    is_server(&format!("{}:", host.id())) && !host.devices().is_err_and(|error| is_gone(&error))
+fn connected_devices(host: &Host) -> Option<BTreeSet<String>> {
+    if !is_server(&format!("{}:", host.id())) {
+        return None;
+    }
+    match host.devices() {
+        Ok(devices) => Some(
+            devices
+                .filter_map(|it| Some(it.id().ok()?.to_string()))
+                .collect(),
+        ),
+        Err(error) => (!is_gone(&error)).then(BTreeSet::new),
+    }
 }
 
 /// Another error, such as a device that nobody can read, would come again with the next connection.
@@ -45,15 +57,27 @@ fn is_gone(error: &cpal::Error) -> bool {
     error.kind() == ErrorKind::StreamInvalidated
 }
 
-/// Something that is opened again only when it does not work any more.
-struct Kept<T>(Mutex<Option<Arc<T>>>);
+/// A connection, with the devices that were there when it was opened.
+struct Kept<T>(Mutex<Option<(Arc<T>, BTreeSet<String>)>>);
 
 impl<T> Kept<T> {
-    /// Holds the lock all the time, so that two threads never open two.
-    fn get(&self, works: impl FnOnce(&T) -> bool, open: impl FnOnce() -> T) -> Arc<T> {
+    /// Opens another one only when the old one has ended or the devices are not the same any more. PipeWire 1.0, which
+    /// Ubuntu 24.04 has, lists a speaker that came later, but does not tell an old connection that it is the default.
+    /// This holds the lock all the time, so that two threads never open two.
+    fn get(
+        &self,
+        devices: impl Fn(&T) -> Option<BTreeSet<String>>,
+        open: impl FnOnce() -> T,
+    ) -> Arc<T> {
         let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let old = kept.take().filter(|it| works(it));
-        kept.insert(old.unwrap_or_else(|| Arc::new(open()))).clone()
+        let old = kept.take();
+        let old = old.filter(|(it, known)| devices(it).as_ref() == Some(known));
+        let (it, _) = kept.insert(old.unwrap_or_else(|| {
+            let it = Arc::new(open());
+            let known = devices(&it).unwrap_or_default();
+            (it, known)
+        }));
+        it.clone()
     }
 }
 
@@ -218,22 +242,39 @@ mod tests {
         }
     }
 
+    fn ids(ids: &[&str]) -> Option<BTreeSet<String>> {
+        Some(ids.iter().map(|&id| id.to_owned()).collect())
+    }
+
     #[test]
-    fn what_works_is_kept_and_what_does_not_is_opened_again() {
+    fn a_connection_is_kept_while_the_devices_are_the_same() {
         let kept = Kept(Mutex::new(None));
-        let never = |_: &i32| panic!("there is nothing to ask yet");
-        assert_eq!(*kept.get(never, || 1), 1);
-        assert_eq!(*kept.get(|it| *it == 1, || panic!("it works")), 1);
-        assert_eq!(*kept.get(|it| *it != 1, || 2), 2);
-        assert_eq!(*kept.get(|it| *it == 2, || panic!("it works")), 2);
+        let never = || panic!("the old one is good");
+        assert_eq!(*kept.get(|_| ids(&["a"]), || 1), 1);
+        assert_eq!(*kept.get(|_| ids(&["a"]), never), 1);
+        // One came, and one went.
+        assert_eq!(*kept.get(|_| ids(&["a", "b"]), || 2), 2);
+        assert_eq!(*kept.get(|_| ids(&["a", "b"]), never), 2);
+        assert_eq!(*kept.get(|_| ids(&["b"]), || 3), 3);
+        assert_eq!(*kept.get(|_| ids(&["b"]), never), 3);
+    }
+
+    #[test]
+    fn a_connection_that_ended_is_opened_again() {
+        let kept = Kept(Mutex::new(None));
+        assert_eq!(*kept.get(|_| ids(&[]), || 1), 1);
+        assert_eq!(*kept.get(|it| ids(&[]).filter(|_| *it != 1), || 2), 2);
+        assert_eq!(*kept.get(|_| None, || 3), 3);
+        // What has no connection is never kept.
+        assert_eq!(*kept.get(|_| None, || 4), 4);
     }
 
     #[test]
     fn a_panic_while_it_opens_does_not_stop_the_next_one() {
         let kept = Kept(Mutex::new(None));
-        let open = || kept.get(|_| true, || panic!("made by the test"));
+        let open = || kept.get(|_| None, || panic!("made by the test"));
         assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(open)).is_err());
-        assert_eq!(*kept.get(|_| true, || 1), 1);
+        assert_eq!(*kept.get(|_| None, || 1), 1);
     }
 
     #[test]

@@ -301,7 +301,8 @@ is ALSA.
 - **The app looks for its speaker** every half second. The server moves the sound of one that went to another, or to a
   speaker that is none, and says nothing.
 - **One connection for the whole app.** The server has 64 for all programs, and the client in `cpal` does not end its own when
-  nobody needs it any more. So the speaker, the microphone, the looks and the lists share one, and it is opened again only
-  when the server has ended it. Its thread also asks our callback for sound, so an answer to a look is read between two calls.
+  nobody needs it any more. So the speaker, the microphone, the looks and the lists share one. It is opened again when
+  the server has ended it, and when the devices are not the same any more: PipeWire 1.0, which Ubuntu 24.04 has, does not tell an
+  old connection that a speaker which came later is the default. Its thread also asks our callback for sound, so an answer to a look is read between two calls.
 - **A lock next to the callback.** After each call, `cpal` takes one for a moment, to wake the thread that measures the delay.
   That is outside of our code, and the thread holds it only to read a flag.

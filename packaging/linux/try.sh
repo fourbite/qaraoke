@@ -226,9 +226,8 @@ has_sound() {
 connections() {
   pactl list clients | grep -c 'application.name = "cpal-pulseaudio' || true
 }
-is_connected_once() {
+tell_connections() {
   echo "the app has $(connections) connections and $(find "/proc/$app_pid/task" -mindepth 1 -maxdepth 1 | wc -l) threads"
-  [ "$(connections)" -eq 1 ]
 }
 
 # How much sound the server keeps for the app, in bytes of two channels with four bytes each. It would be two seconds if
@@ -278,11 +277,15 @@ try_speaker() {
 }
 
 # The app looks for its speaker twice a second, and the settings list all devices every two seconds.
+# An old connection may stay when a speaker came or went, but not when nothing changed.
 try_looks() {
-  is_connected_once || fail "the app needs one connection to the sound server"
+  local before
+  before=$(connections)
+  tell_connections
   press ctrl+59
   sleep 60
-  is_connected_once || fail "each look takes another connection to the sound server"
+  tell_connections
+  [ "$(connections)" -gt 0 ] && [ "$(connections)" -le "$before" ] || fail "each look takes another connection to the sound server"
   press ctrl+59
 }
 
@@ -297,7 +300,8 @@ try_new_server() {
   start_server
   wait_for "speaker of the new server" 20 said "a speaker is open" $((opened + 1))
   wait_for "sound of the new server" 10 has_sound
-  is_connected_once || fail "the app needs one connection to the new sound server"
+  tell_connections
+  [ "$(connections)" -gt 0 ] || fail "the app does not use the new sound server"
 }
 
 try_thai() {
