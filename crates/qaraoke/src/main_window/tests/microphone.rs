@@ -753,6 +753,9 @@ fn the_sign_is_small_and_next_to_the_small_time() {
             let sign = party.cx.debug_bounds("listening").unwrap();
             assert!(shown.count(sign, MUTED) > 20, "none on {page:?}");
             assert_eq!(sign.intersect(&corner), sign, "{page:?}");
+            // On the line of the time, which is 0.045 of the window high and begins half of that below the top.
+            let middle = window.height * 0.045 * 1.25;
+            assert!((sign.center().y - middle).abs() < px(1.), "{sign:?}");
             // Nothing else is there, and the time is to the right of it.
             assert_eq!(shown.count(corner, MUTED), shown.count(sign, MUTED));
             assert_eq!(shown.count(sign, ACCENT), 0);
