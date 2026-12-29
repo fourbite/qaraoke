@@ -10,10 +10,8 @@ id=dev.fourbite.qaraoke
 name=Qaraoke-$version-linux-x64
 rm -rf "$out"
 mkdir -p "$out"
-# With zstd, the app opens faster than with the gzip that Velopack takes by itself.
 "${VPK:-packaging/vpk.sh}" pack --packId "$id" --packTitle Qaraoke --packAuthors Fourbite --packVersion "$version" \
-  --packDir "$app" --mainExe qaraoke --runtime linux-x64 --channel linux --compression zstd --outputDir "$out" \
-  --delta None
+  --packDir "$app" --mainExe qaraoke --runtime linux-x64 --channel linux --outputDir "$out" --delta None
 
 cd "$out"
 mv "$id.AppImage" "$name.AppImage"
