@@ -547,33 +547,38 @@ fn windows_says_no_when_it_opens() {
     assert_eq!(party.deaf_text(), None);
 }
 
+/// A party whose app has just tried to open Mic, and does not know yet how that ended.
+fn party_in_a_try(prepare: impl FnOnce(&mut Desk)) -> Party {
+    let mut party = party_with_microphone(two_songs());
+    party.sing("Moon");
+    party.press("space");
+    party.play(ms(200));
+    party.desk(prepare);
+    let tries = party.desk(|desk| desk.tries);
+    party.play_at_once();
+    while party.desk(|desk| desk.tries) == tries {
+        assert!(party.cx.tick(), "it never tries");
+    }
+    party
+}
+
 /// The answer to a try is about the microphone of that try.
 #[test]
 fn a_no_that_comes_after_another_choice_means_nothing() {
-    for permission in [Permission::Given, Permission::Refused] {
-        let mut party = party_with_microphone(two_songs());
-        party.desk(|desk| desk.refuses = true);
-        party.sing("Moon");
-        party.press("space");
-        party.play(ms(200));
-        party.choose_at_once(Some("Mic"));
-        assert_eq!(party.microphone(Microphone::deaf), None);
-        let tries = party.desk(|desk| desk.tries);
-        party.play_at_once();
-        while party.desk(|desk| desk.tries) == tries {
-            assert!(party.cx.tick(), "it never tries");
-        }
-        party.choose_at_once(None);
-        // Another one that is refused says so itself, and the end of the try does not take that away.
-        party.desk(|desk| desk.permission = permission);
-        let mut expected = None;
-        if permission == Permission::Refused {
-            party.choose_at_once(Some("Headset"));
-            expected = Some(Deaf::Refused);
-        }
-        party.play(ms(3000));
-        assert_eq!(party.microphone(Microphone::deaf), expected);
-    }
+    let mut party = party_in_a_try(|desk| desk.refuses = true);
+    party.choose_at_once(None);
+    party.play(ms(3000));
+    assert_eq!(party.microphone(Microphone::deaf), None);
+}
+
+#[test]
+fn a_try_that_ends_late_does_not_take_away_what_the_last_choice_said() {
+    let mut party = party_in_a_try(|desk| desk.devices.clear());
+    party.choose_at_once(None);
+    party.desk(|desk| desk.permission = Permission::Refused);
+    party.choose_at_once(Some("Headset"));
+    party.play(ms(3000));
+    assert_eq!(party.microphone(Microphone::deaf), Some(Deaf::Refused));
 }
 
 /// The microphone of a wireless headset turns its speaker into another one.
