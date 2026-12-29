@@ -331,10 +331,10 @@ fn notes_have_a_start_and_an_end() {
     let music = Music::from_midi(&file(0, 500, &[events])).unwrap();
     let notes = |number| {
         let notes = music.notes(Channel::from_number(number).unwrap());
-        let ms = |note: &Note| (note.start.as_millis(), note.end.as_millis());
+        let ms = |note: &Note| (note.pitch, note.start.as_millis(), note.end.as_millis());
         notes.iter().map(ms).collect::<Vec<_>>()
     };
-    assert_eq!(notes(1), [(10, 40), (30, 30), (60, 70)]);
-    assert_eq!(notes(2), [(20, 20)]);
+    assert_eq!(notes(1), [(60, 10, 40), (64, 30, 30), (64, 60, 70)]);
+    assert_eq!(notes(2), [(61, 20, 20)]);
     assert_eq!(notes(3), []);
 }

@@ -20,6 +20,7 @@ mod offers;
 mod pauses;
 mod phones;
 mod report;
+mod score;
 mod singers;
 mod speaker;
 mod summary;

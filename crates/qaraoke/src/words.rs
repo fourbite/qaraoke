@@ -174,6 +174,35 @@ pub const WHEN_IT_LISTENS: Text = text(
     "ฟังเฉพาะตอนเพลงเล่น และไม่บันทึกเสียง",
     "Listens only while a song plays, and never saves the sound",
 );
+pub const SCORE: Text = text("คะแนน", "Score");
+/// The row of the score while there is no microphone.
+pub const SCORE_NEEDS_MICROPHONE: Text =
+    text("ปิด เลือกไมโครโฟนก่อน", "Off. Choose a microphone first");
+/// Next to every score.
+pub const EXPERIMENTAL: Text = text("ทดลอง", "experimental");
+pub const SCORE_DEPENDS: Text = text(
+    "ขึ้นอยู่กับไมโครโฟน เสียงในห้อง และเสียงนำของเพลง",
+    "It depends on the microphone, the room and the guide melody of the song",
+);
+/// Leaves the page of the score when no song waits.
+pub const GO_ON: Text = text("ไปต่อ", "Go on");
+
+/// The sentence below a score. It is kind about every one.
+pub fn about_score(score: u8) -> Text {
+    match score {
+        90.. => text(
+            "เพราะมาก ร้องถูกแทบทุกโน้ต",
+            "Wonderful, you hit nearly every note",
+        ),
+        70..90 => text(
+            "เพราะเลย ฟังแล้วอยากร้องตาม",
+            "Lovely, it makes us want to sing along",
+        ),
+        50..70 => text("ร้องได้ดี เพลงนี้เข้ากับคุณ", "Nicely sung, this song suits you"),
+        _ => text("สนุกจัง ขอบคุณที่ร้องให้ฟัง", "That was fun, thank you for singing"),
+    }
+}
+
 /// Before macOS 13 the settings had another name and other parts, so this has only the words that both have.
 const REFUSED_MACOS: Text = text(
     "Qaraoke ใช้ไมโครโฟนไม่ได้ เปิดได้ที่ การตั้งค่าของ macOS ในส่วนความเป็นส่วนตัว > ไมโครโฟน",
@@ -475,6 +504,7 @@ pub const START_WISH: Text = text("กด Enter เพื่อเริ่ม�
 pub const SUMMARY: Text = text("ค่ำคืนแห่งเสียงเพลง", "A night of songs");
 pub const TOP_SINGER: Text = text("ร้องเยอะที่สุด", "Top singer");
 pub const TOP_SONG: Text = text("เพลงที่ร้องบ่อยที่สุด", "Top song");
+pub const BEST_SCORES: Text = text("คะแนนดีที่สุด", "Best scores");
 pub const SAVE_PICTURE: Text = text("บันทึกเป็นภาพ", "Save as a picture");
 pub const PICTURE_SAVED: Text = text("บันทึกภาพแล้ว", "The picture is saved");
 pub const PICTURE_NOT_SAVED: Text = text(
@@ -1140,6 +1170,13 @@ mod tests {
             REFUSED_MACOS.into(),
             REFUSED_WINDOWS.into(),
             CHOOSE_AGAIN.into(),
+            SCORE_NEEDS_MICROPHONE.into(),
+            about_score(90).into(),
+            about_score(70).into(),
+            about_score(50).into(),
+            about_score(49).into(),
+            EXPERIMENTAL.into(),
+            SCORE_DEPENDS.into(),
             SOUND_FONT_REFUSED.into(),
             refused_picture(Refusal::Broken).into(),
             refused_picture(Refusal::TooLarge).into(),

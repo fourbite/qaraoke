@@ -605,3 +605,26 @@ fn the_guide_melody_is_a_group_of_its_own_until_the_next_song() {
     device.play(480);
     assert!(controls.strengths(ms(0)).of(Instruments::Keys) > 0.5);
 }
+
+#[test]
+fn what_is_played_can_be_heard_in_one_channel_with_its_time() {
+    let (mut device, mut controls) = Device::new(ms(100));
+    let mut played = controls.take_played().unwrap();
+    assert!(controls.take_played().is_none());
+    assert_eq!(played.sample_rate(), RATE);
+    controls.set_volume(Volume::new(50));
+    device.play(CHUNK + 44);
+    device.play(CHUNK);
+    let mut pieces = Vec::new();
+    played.take(|samples, at| pieces.push((samples.len(), samples[0], at)));
+    let first = ms(105);
+    let after =
+        |frames: usize| first + Duration::from_nanos(frames as u64 * 1_000_000_000 / 48_000);
+    let sound = 0.75 * 0.25;
+    let expected = [
+        (CHUNK, sound, first),
+        (44, sound, after(CHUNK)),
+        (CHUNK, sound, after(CHUNK + 44)),
+    ];
+    assert_eq!(pieces, expected);
+}

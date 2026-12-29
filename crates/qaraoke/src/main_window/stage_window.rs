@@ -69,8 +69,10 @@ impl MainWindow {
 
     /// What people sing from, or wait with.
     pub(super) fn break_or_stage(&self) -> Option<AnyView> {
+        let score = self.score_page.as_ref().map(|(page, _)| page.clone());
         let between_songs = self.between_songs.clone().map(AnyView::from);
-        between_songs.or_else(|| self.stage.clone().map(AnyView::from))
+        let first = score.map(AnyView::from).or(between_songs);
+        first.or_else(|| self.stage.clone().map(AnyView::from))
     }
 
     /// Opens, moves or closes the window of the lyrics, when it is not where it has to be.
@@ -82,7 +84,7 @@ impl MainWindow {
         if let Some(window) = self.stage_window.take() {
             window.close(cx);
             // Whoever sings needs the words, also when the television went by itself.
-            if wanted.is_none() && (self.stage.is_some() || self.between_songs.is_some()) {
+            if wanted.is_none() && self.break_or_stage().is_some() {
                 self.show(Screen::Stage, cx);
             }
         }
@@ -120,7 +122,7 @@ impl MainWindow {
     /// Runs when anything here has changed.
     pub(super) fn follow_itself(&mut self, cx: &mut Context<Self>) {
         let is_away = self.are_lyrics_away();
-        let has_keys = !(is_away && matches!(self.keys(), Keys::Stage | Keys::Break));
+        let has_keys = !(is_away && matches!(self.keys(), Keys::Stage | Keys::Break | Keys::Score));
         self.picker
             .update(cx, |picker, cx| picker.set_has_keys(has_keys, cx));
         if !is_away || self.stage.is_some() || self.between_songs.is_some() {

@@ -23,6 +23,8 @@ mod qr;
 pub mod reader;
 pub mod report;
 pub mod report_page;
+pub mod score;
+pub mod score_page;
 pub mod search_box;
 pub mod settings_page;
 pub mod song_page;

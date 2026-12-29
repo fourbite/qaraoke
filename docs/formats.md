@@ -94,17 +94,24 @@ writes the end mark as `0xFFFF`, so that is read too.
 - The number of the line itself is read past. It is not the time of a letter.
 - `tick = value * ticks_per_quarter / 24`. Multiply before dividing: with an integer division first,
   resolutions that 24 does not divide drift.
-- Too few numbers: reuse the last one. When the end mark is missing as well, or more than a quarter of
-  the needed numbers, the file is cut off, and the song is refused.
-- More than a quarter of the numbers left over: the end of the lyrics is missing, and the song is
-  refused. Both quarters are our choice and are not checked against real files.
+- Too few numbers: reuse the last one. When more than a quarter of the needed numbers are missing, the times
+  are cut off, and the song is refused.
+- Too many numbers: leave the rest. When more than a quarter of the numbers are left over, the song is read
+  only if its last letter lies in the last fifth of the music, or up to a tenth of the music behind the last
+  note. Otherwise the end of the lyrics is missing, and the song is refused.
+- The end mark ends the numbers when it is there. Nothing depends on it, because many whole songs have none.
 - A number lower than the one before it: use the one before.
 - Fill a consonant and its marks together, at the time of the last of them.
 
 These rules come from reading two public converters,
 [ncn-to-kar](https://github.com/zw/ncn-to-kar) and
 [DontreeCrab](https://github.com/PCXzaKittiphoom/DontreeCrab), which agree on the layout. They are
-not from an official specification, so check them against real files and correct this page.
+not from an official specification, so check them against real files and correct this page. The rules for
+too few and too many numbers come from a large private collection of real songs. Before them, a missing end mark or
+the counts alone refused 9.8% of its songs, and two thirds of those were whole: 78% of the songs refused for their
+times had no end mark, and neither had 28% of the songs that were read well. Many whole songs have 1.3 to 3 times as
+many numbers as letters, most often with the rest behind the end of the music.
+
 `cargo run -p qaraoke-song --example read -- song.mid` prints what is read from a song, for that check.
 
 ## Words that somebody types

@@ -3,13 +3,13 @@
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 
 use gpui::{AppContext, Context, EventEmitter, Task};
 use qaraoke_engine::{
-    Command, Key, OutputError, SoundDevice, SoundFont, Speed, State, Strengths, Volume,
+    Command, Heard, Key, OutputError, SoundDevice, SoundFont, Speed, State, Strengths, Volume,
 };
 use qaraoke_library::SongSettings;
 use qaraoke_song::{Channel, LyricLine, Music, Problem, Song, follow_melody};
@@ -61,11 +61,17 @@ pub enum PlayerEvent {
     /// The song that was on is gone, for whatever reason, after this much of it was heard. What comes next
     /// is told after this.
     Left(Duration),
+    /// The song that is on has come to its end by itself. [`PlayerEvent::Left`] and [`PlayerEvent::Ended`] follow.
+    Finished,
     /// The song is over, or was ended by the user.
     Ended,
     /// What was asked for last did not work. A song from before may still be on.
     Failed(Trouble),
 }
+
+/// What the speaker plays, for whoever compares a microphone with it. Another speaker puts its own in here.
+/// Only the ends that take the sound share this. The audio callback waits for nobody.
+pub type Played = Arc<Mutex<Option<Heard>>>;
 
 /// The song that is on.
 #[derive(Clone)]
@@ -230,6 +236,11 @@ impl LyricDelay {
         self.0
     }
 
+    /// When a sound is really heard that the speaker says is heard at this time.
+    pub fn heard(self, says: Duration) -> Duration {
+        Self(-self.0).apply(says, Speed::default())
+    }
+
     /// The place that the lyrics show while this one is heard. The delay is time of the speaker, in which a slow
     /// song does not come as far.
     fn apply(self, heard: Duration, speed: Speed) -> Duration {
@@ -268,6 +279,7 @@ pub struct Player {
     lyric_delay: LyricDelay,
     sound_font: Option<(PathBuf, SoundFont)>,
     sound: Sound,
+    played: Played,
     opening: Option<Task<()>>,
     /// Reads a SoundFont. The speaker goes on, or is looked for, in the meantime.
     loading: Option<Task<()>>,
@@ -296,6 +308,7 @@ impl Player {
             lyric_delay: LyricDelay::default(),
             sound_font: None,
             sound: Sound::Missing(Trouble::NoSoundFont),
+            played: Played::default(),
             opening: None,
             loading: None,
             reading: None,
@@ -441,6 +454,9 @@ impl Player {
             Ok(mut speaker) => {
                 // Before the first song, so that this one is never louder.
                 speaker.controls.set_volume(self.volume);
+                let mut played = self.played.lock().unwrap_or_else(PoisonError::into_inner);
+                *played = speaker.controls.take_played();
+                drop(played);
                 self.set_sound(Sound::Ready(Box::new(speaker)), cx);
                 cx.emit(PlayerEvent::SpeakerOpened);
                 let has_next = self.next.is_some();
@@ -827,6 +843,7 @@ impl Player {
         if self.is_trying() {
             self.pause(cx);
         } else {
+            cx.emit(PlayerEvent::Finished);
             self.end(cx);
         }
     }
@@ -875,6 +892,31 @@ impl Player {
             position: (self.lyric_delay).apply(place.position, speed.unwrap_or_default()),
             ..place
         }
+    }
+
+    /// The place that the lyrics showed at a moment that has passed, on the clock of the speaker. `None` when nobody
+    /// knows, or when the song stood still then.
+    pub fn lyric_place_at(&mut self, time: Duration) -> Option<Duration> {
+        let song = self.song.as_ref()?;
+        let (is_on, speed) = (song.waits_at.is_none(), song.tuning.speed);
+        match &mut self.sound {
+            Sound::Ready(speaker) if is_on => {
+                let place = speaker.controls.place_at(time)?;
+                Some(self.lyric_delay.apply(place, speed))
+            }
+            _ => None,
+        }
+    }
+
+    /// The music of the song that is on, with the channel of its guide melody and the key it is played in. `None`
+    /// without a guide melody.
+    pub fn melody(&self) -> Option<(Arc<Music>, Channel, Key)> {
+        let song = self.song.as_ref()?;
+        Some((song.music.clone(), song.tuning.melody?, song.tuning.key))
+    }
+
+    pub fn played(&self) -> Played {
+        self.played.clone()
     }
 
     /// How strong the instruments are at the place that the lyrics show. A song that waits is silent.

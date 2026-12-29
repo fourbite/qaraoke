@@ -57,21 +57,44 @@ impl Ear {
     pub fn take(&mut self, samples: &[f32], channels: u16, sung_at: Duration) {
         // A panic here would end the app.
         let channels = usize::from(channels.max(1));
+        let frames = samples.chunks_exact(channels);
+        self.push(frames.map(loudest), sung_at);
+    }
+
+    /// The same for one channel.
+    pub(crate) fn push(&mut self, mut samples: impl Iterator<Item = f32>, first_at: Duration) {
         let rate = f64::from(self.sample_rate.max(1));
-        for (number, frames) in samples.chunks(PIECE * channels).enumerate() {
+        for number in 0_u32.. {
             let mut piece = Piece {
                 samples: [0.0; PIECE],
                 length: 0,
-                sung_at: sung_at + Duration::from_secs_f64((number * PIECE) as f64 / rate),
+                sung_at: first_at
+                    + Duration::from_secs_f64(f64::from(number) * PIECE as f64 / rate),
             };
-            for (mixed, frame) in piece.samples.iter_mut().zip(frames.chunks_exact(channels)) {
-                *mixed = frame.iter().sum::<f32>() / channels as f32;
+            for (place, sample) in piece.samples.iter_mut().zip(&mut samples) {
+                *place = sample;
                 piece.length += 1;
+            }
+            if piece.length == 0 {
+                return;
             }
             // Each piece has its own time, so one that is missing moves no other.
             let _ = self.pieces.push(piece);
         }
     }
+}
+
+/// An interface has a socket for each of its channels, and mostly one microphone in all of them. The average
+/// would make that one very quiet. This keeps its loudness, and a sound that repeats itself still does.
+fn loudest(frame: &[f32]) -> f32 {
+    let louder = |most: f32, sample: &f32| {
+        if sample.abs() > most.abs() {
+            *sample
+        } else {
+            most
+        }
+    };
+    frame.iter().fold(0.0, louder)
 }
 
 impl Heard {
@@ -223,8 +246,11 @@ mod tests {
     fn all_channels_become_one() {
         let (mut ear, mut heard) = listen(RATE);
         // One microphone on the first of two channels, and half of a frame that nobody can use.
-        ear.take(&[0.5, 0.0, -0.5, 0.0, 1.0], 2, Duration::ZERO);
-        assert_eq!(taken(&mut heard), [(vec![0.25, -0.25], Duration::ZERO)]);
+        ear.take(&[0.5, 0.0, -0.5, 0.1, 1.0], 2, Duration::ZERO);
+        assert_eq!(taken(&mut heard), [(vec![0.5, -0.5], Duration::ZERO)]);
+        // The same voice in both of them, once the other way round.
+        ear.take(&[0.5, 0.5, 0.25, -0.25], 2, Duration::ZERO);
+        assert_eq!(taken(&mut heard), [(vec![0.5, 0.25], Duration::ZERO)]);
     }
 
     #[test]

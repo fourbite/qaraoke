@@ -323,6 +323,7 @@ impl Library {
             singer: singer.map(str::to_owned),
             at,
             seconds: 0,
+            score: None,
         };
         let id = song.id;
         self.night.add(song.clone());
@@ -337,6 +338,13 @@ impl Library {
     pub fn set_heard(&mut self, id: i64, seconds: u32) {
         self.night.set_heard(id, seconds);
         self.save_taste(TasteChange::Heard(id, seconds));
+    }
+
+    /// Keeps the score of a song that was sung, from 1 to 100. Does nothing when nobody is named in its entry, or
+    /// when that was cleared since then.
+    pub fn set_score(&mut self, id: i64, score: u8) {
+        self.night.set_score(id, score);
+        self.save_taste(TasteChange::Score(id, score));
     }
 
     /// The last night of singing.

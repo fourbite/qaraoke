@@ -20,7 +20,8 @@ use crate::{
 };
 
 /// Each step brings the database from the version of its place to the next. Never change one that was
-/// released. When a new reader understands more, add a step that empties the fingerprints.
+/// released. When a new reader understands more, add a step that empties the fingerprints of the files it
+/// may read in another way.
 const STEPS: &[&str] = &[
     "
     CREATE TABLE folders (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE) STRICT;
@@ -70,6 +71,14 @@ const STEPS: &[&str] = &[
     // How much of the song was heard. Nobody knows that of the entries from before.
     "
     ALTER TABLE history ADD COLUMN seconds INTEGER NOT NULL DEFAULT 0;
+",
+    // The next scan reads the skipped files again. The reader takes more NCN songs now.
+    "
+    UPDATE scanned SET fingerprint = '' WHERE skip_reason IS NOT NULL;
+",
+    // From 1 to 100, and only next to a name.
+    "
+    ALTER TABLE history ADD COLUMN score INTEGER;
 ",
 ];
 
@@ -440,6 +449,8 @@ fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
                 singer,
                 at,
                 seconds,
+                // It comes later.
+                score: _,
             } = song;
             run(db, sql, params![id, text(path), singer, at, seconds])
         }
@@ -448,18 +459,26 @@ fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
             let sql = "UPDATE history SET seconds = ? WHERE id = ?";
             run(db, sql, params![seconds, id])
         }
+        // A name that was deleted in the meantime takes the score along.
+        TasteChange::Score(id, score) => {
+            let sql = "UPDATE history SET score = ? WHERE id = ? AND singer IS NOT NULL";
+            run(db, sql, params![score, id])
+        }
         TasteChange::ClearHistory => run(db, "DELETE FROM history", params![]),
         TasteChange::Singer(name, at) => {
             let sql = "INSERT OR REPLACE INTO singers VALUES (?, ?)";
             run(db, sql, params![name, at])
         }
-        TasteChange::ForgetSinger(name, queue) => {
-            run(db, "DELETE FROM singers WHERE name = ?", params![name])?;
-            let sql = "UPDATE history SET singer = NULL WHERE singer = ?";
-            run(db, sql, params![name])?;
-            save_queue(db, queue)
-        }
+        TasteChange::ForgetSinger(name, queue) => forget_singer(db, name, queue),
     }
+}
+
+/// The songs stay in the history, without the scores.
+fn forget_singer(db: &Connection, name: &str, queue: &Queue) -> rusqlite::Result<()> {
+    run(db, "DELETE FROM singers WHERE name = ?", params![name])?;
+    let sql = "UPDATE history SET singer = NULL, score = NULL WHERE singer = ?";
+    run(db, sql, params![name])?;
+    save_queue(db, queue)
 }
 
 /// A scan skips names that are not Unicode, so nothing is lost here for a song.
@@ -478,6 +497,7 @@ fn sung_song(row: &Row) -> rusqlite::Result<SungSong> {
         singer: row.get("singer")?,
         at: row.get("sung_at")?,
         seconds: row.get("seconds")?,
+        score: row.get("score")?,
     })
 }
 

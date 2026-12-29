@@ -107,6 +107,7 @@ fn a_note_is_near_up_to_a_limit() {
 #[test]
 fn notes_may_slur_but_not_sound_together() {
     let note = |start, end| Note {
+        pitch: 60,
         start: Duration::from_millis(start),
         end: Duration::from_millis(end),
     };
@@ -119,6 +120,7 @@ fn notes_may_slur_but_not_sound_together() {
 #[test]
 fn a_score_is_the_share_that_fits() {
     let note = |start: u64| Note {
+        pitch: 60,
         start: Duration::from_millis(start),
         end: Duration::from_millis(start + 100),
     };
