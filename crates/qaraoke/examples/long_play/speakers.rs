@@ -1,4 +1,4 @@
-//! A layer around the speakers, to take them away and to count their dropouts.
+//! A layer around the speakers, to take them away, to stay on one of them and to count their dropouts.
 
 use std::{
     sync::{
@@ -15,7 +15,15 @@ use qaraoke_engine::{DropoutCount, Dropouts, OutputError, SoundDevice, SoundFont
 pub struct Removable {
     speakers: Box<dyn Speakers>,
     is_away: Arc<AtomicBool>,
-    opened: Mutex<Vec<Dropouts>>,
+    /// The id of the only one that may open. Without it, the player chooses.
+    only: Option<String>,
+    opened: Mutex<Vec<Opened>>,
+}
+
+struct Opened {
+    dropouts: Dropouts,
+    /// How many of the late ones somebody has seen.
+    seen: u64,
 }
 
 impl Removable {
@@ -23,11 +31,23 @@ impl Removable {
         Self {
             speakers: Box::new(speakers),
             is_away: Arc::default(),
+            only: None,
             opened: Mutex::default(),
         }
     }
 
-    fn opened(&self) -> MutexGuard<'_, Vec<Dropouts>> {
+    /// Stays on the speaker with this name, when there is a name, whatever the system uses.
+    pub fn only(mut self, name: Option<&str>) -> Result<Self, String> {
+        if let Some(name) = name {
+            let mut all = self.list().into_iter();
+            let found = all.find(|device| device.name == name);
+            let found = found.ok_or(format!("there is no speaker called {name}"))?;
+            self.only = Some(found.id);
+        }
+        Ok(self)
+    }
+
+    fn opened(&self) -> MutexGuard<'_, Vec<Opened>> {
         self.opened.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -35,16 +55,20 @@ impl Removable {
         self.is_away.store(is_away, Ordering::Relaxed);
     }
 
-    /// Of all speakers so far, also the ones that are gone.
-    pub fn dropouts(&self) -> DropoutCount {
+    /// Of all speakers so far, also the ones that are gone, with the lengths of the gaps that are new.
+    pub fn dropouts(&self) -> (DropoutCount, Vec<Duration>) {
         let mut sum = DropoutCount::default();
-        for count in self.opened().iter().map(Dropouts::count) {
+        let mut gaps = Vec::new();
+        for Opened { dropouts, seen } in self.opened().iter_mut() {
+            let count = dropouts.count();
+            gaps.extend(dropouts.gaps(*seen..count.late));
+            *seen = count.late;
             sum.late += count.late;
             sum.slow += count.slow;
             sum.silent += count.silent;
             sum.reported += count.reported;
         }
-        sum
+        (sum, gaps)
     }
 }
 
@@ -53,8 +77,16 @@ impl Speakers for Removable {
         if self.is_away.load(Ordering::Relaxed) {
             return Err(OutputError::NoDevice);
         }
-        let Speaker { controls, device } = self.speakers.open(id, sound_font)?;
-        self.opened().push(controls.dropouts().clone());
+        let only = self.only.as_deref();
+        let Speaker { controls, device } = self.speakers.open(only.or(id), sound_font)?;
+        // The app plays on with the speaker of the system when the chosen one does not open.
+        if only.is_some_and(|only| device.about().id != only) {
+            return Err(OutputError::NoDevice);
+        }
+        self.opened().push(Opened {
+            dropouts: controls.dropouts().clone(),
+            seen: 0,
+        });
         let is_away = self.is_away.clone();
         Ok(Speaker {
             controls,

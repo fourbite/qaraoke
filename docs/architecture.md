@@ -665,10 +665,22 @@ found or gone within 10 seconds. A seed decides when, so that a run can be done 
 `target/long-play.txt` and ends with yes or no. A report without its last line is from a run that crashed.
 With `--microphone NAME` it listens to that one too, and the report says for how much of the songs it was open.
 
-- **A dropout is counted in the audio callback**, where the sound is made: a buffer that is heard more than half
-  a buffer after the end of the one before, one that took longer to make than it lasts, one that is silent
-  because the player has failed, and one that the system reports. One hole can count in more than one way. The
-  player counts for every speaker, also for one that plays to memory.
+- **`--speaker NAME`** opens only that speaker, whatever the system uses. Without one of that name, the run does
+  not start. When it goes away during the run, that is an error, and no other one opens. The report names
+  each speaker that opens.
+- **`--launches no`** opens no window at the start, so a run can go on beside other work. The report says that
+  launches were not measured, and that is no failure.
+- **A dropout is counted in the audio callback**, where the sound is made: a buffer that is late, one that took
+  longer to make than it lasts, one that is silent because the player has failed, and one that the system
+  reports. One hole can count in more than one way. The player counts for every speaker, also for one that
+  plays to memory.
+- **Late** means both: the buffer is heard more than half a buffer after the end of the one before, and the device
+  asked for it more than 1 ms later than it should have. The clock of Bluetooth headphones moves by up to 10 ms to and
+  fro while the device goes on asking at the same pace, and nothing is missing then. In measurements it asked at most
+  0.4 ms late when only the clock moved, and at least 1.7 ms late when sound was missing. The time it asked is from the
+  clock of the computer, because the one that comes with the sound moves too.
+- **The length of each gap** is in the report, on the line of its dropout. It is known only for the late ones. The
+  callback keeps the last 32 in memory that is there from the start, and the run looks four times a second.
 - A callback that never comes counts nothing. So a song that does not move for a second is an error, and so are
   a speaker that is lost by itself, a panic, and a computer that slept.
 - **Memory** is what the system counts for the process, with what is compressed. The first quarter of the run
@@ -677,7 +689,7 @@ With `--microphone NAME` it listens to that one too, and the report says for how
   the first. In a first start after a while the second is some seconds longer on macOS, because the system has
   stopped its service for audio components and looks for all of them again.
 - Launch, search and memory are measured before the run with 10,000 songs, and the search also
-  while 1,000 more come in. The window is only open for that, so the screen has to be on, and may be locked
+  while 1,000 more come in. The window is only open for the launches, so the screen has to be on, and may be locked
   when the songs play. The numbers are from a build with the test code of GPUI, as all examples are.
 
 ## Packaging
