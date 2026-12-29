@@ -231,7 +231,7 @@ pub const GUESS: Text = text("ทายเพลงบนหน้านาฬ�
 pub const PHONES: Text = text("ให้มือถือจองเพลง", "Songs from phones");
 pub const PHONES_QUESTION: Text = text(
     "ทุกคนใน Wi-Fi เดียวกันที่มีโค้ดจองเพลงได้",
-    "Anyone in the same Wi-Fi who has the code can add songs",
+    "For everyone in this Wi-Fi with the code",
 );
 pub const TURN_ON: Text = text("Enter เปิดเลย", "Enter to turn on");
 pub const PHONES_INVITED: Text = text("สแกนเพื่อจองเพลง", "Scan to add a song");

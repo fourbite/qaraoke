@@ -532,7 +532,7 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Not a picture | `เปิดภาพนี้ไม่ได้ ใช้พื้นหลังเดิมต่อ ลองไฟล์ JPEG, PNG หรือ WebP` | `This picture does not open. The background stays as it was. Try a JPEG, PNG or WebP file` |
 | A picture that is too big | `ภาพนี้ใหญ่เกินไป ใช้พื้นหลังเดิมต่อ ลองภาพที่ไม่เกิน 25 ล้านพิกเซล` | `This picture is too big. The background stays as it was. Try one with up to 25 megapixels` |
 | A picture that cannot be saved | `บันทึกพื้นหลังไม่ได้ ใช้แบบเดิมต่อ ลองดูว่าดิสก์ยังมีที่ว่าง` | `Cannot save the background. It stays as it was. See if the disk still has room` |
-| Before phones can join for the first time | `ทุกคนใน Wi-Fi เดียวกันที่มีโค้ดจองเพลงได้` | `Anyone in the same Wi-Fi who has the code can add songs` |
+| Before phones can join for the first time | `ทุกคนใน Wi-Fi เดียวกันที่มีโค้ดจองเพลงได้` | `For everyone in this Wi-Fi with the code` |
 | Phones can join | `เปิด มีมือถือ 3 เครื่อง` | `On, 3 phones` |
 | No phone has come | `มือถือเปิดไม่ได้? ดูว่าใช้ Wi-Fi เดียวกับคอมพิวเตอร์ ไฟร์วอลล์ให้ Qaraoke รับการเชื่อมต่อ และปิด VPN แล้ว` | `A phone cannot open it? See that it has the same Wi-Fi as this computer, that the firewall lets Qaraoke take connections, and that no VPN is on` |
 | A new code | `มือถือทุกเครื่องออกแล้ว มีโค้ดใหม่` | `All phones are out. There is a new code` |

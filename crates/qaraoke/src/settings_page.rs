@@ -907,7 +907,8 @@ impl SettingsPage {
             .items_center()
             .gap(text_size)
             .px(text_size)
-            .pt(text_size / 2.)
+            .pb(text_size)
+            .bg(theme::surface(cx))
             .child(left)
             .children(phones.render_code(text_size * 9., window));
         Some(panel)
