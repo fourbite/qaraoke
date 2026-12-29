@@ -109,7 +109,7 @@ fn is_real(interface: &Interface) -> bool {
 /// Elsewhere a VPN says that it leads to one other computer, which [`Home::of`] looks at.
 #[cfg(not(windows))]
 fn is_real(_: &Interface) -> bool {
-    true // untested: here, the CI on Windows runs the other one
+    true
 }
 
 /// By the kind of an interface and the first of its flags, as Windows gives them. An adapter for OpenVPN has the kind
@@ -290,6 +290,12 @@ mod tests {
         let mut unknown = loopback.clone();
         unknown.index = None;
         assert!(!is_real(&unknown));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn elsewhere_only_the_kind_of_vpn_decides() {
+        assert!(is_real(&v4("192.168.1.5", false)));
     }
 
     #[test]
