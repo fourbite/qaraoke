@@ -24,7 +24,7 @@ Other kinds, such as backgrounds, can come when somebody needs them.
 | Files | It sees the bytes it is given and the endings of their names. Not the names, not the folder, no other file |
 | Network, clock, screen, sound | None of them |
 | Memory | 64 MB |
-| Work | 300 million steps for one file, about a second or less. Steps are counted, not time, so a slow computer gives the same answer. [How this was found](#how-many-steps) |
+| Work | 200 million steps for one file, about a second on a slow computer. Steps are counted, not time, so a slow computer gives the same answer. [How this was found](#how-many-steps) |
 | Its answer | The [limits](formats.md#limits) of the files it gives back, or up to 200 characters that say why it cannot read this one |
 
 It runs in the background, where songs are read, and never where the sound is made. A file on which it stops or takes too
@@ -74,17 +74,17 @@ Each file gets a fresh start. Nothing stays from one song to the next.
 
 `cargo run --release -p qaraoke-plugins --example steps -- steps` measures it. On 2026-12-29:
 
-| | Steps | Apple M-series | GitHub's Windows machine |
-|---|---|---|---|
-| **A reader of 4 MB**, the largest song: takes each byte, changes it, adds it to a checksum, writes it, and copies all of it once more | 155 million | 0.20 s | 0.36 s |
-| **All steps**, spent on numbers, calls or copies | 300 million | 0.2 to 0.9 s | 0.2 to 1.4 s |
-| **All steps**, spent on a call through a table | 300 million | 1.3 s | 2.4 s |
-| **All steps**, spent on what is slowest: reading all over the 64 MB, or rounding fractions | 300 million | 2.8 s | 3.6 s |
+| | Steps | Apple M-series | GitHub's Windows machine | GitHub's Mac with Intel, a slow one |
+|---|---|---|---|---|
+| **A reader of 4 MB**, the largest song: takes each byte, changes it, adds it to a checksum, writes it, and copies all of it once more | 155 million | 0.2 s | 0.4 s | 0.7 s |
+| **All steps**, spent on numbers | 200 million | 0.3 to 0.6 s | 0.2 to 0.5 s | 0.8 to 1.4 s |
+| **All steps**, spent on what is slowest there: reading all over the 64 MB, rounding fractions, or calls through a table | 200 million | 1.9 s | 2.4 s | 3.3 s |
 
-The times of Windows are worked out from the time for each step in a longer run.
+The rows with all steps are worked out from the time for each step in a longer run.
 
-So such a reader can go through the largest song about twice, and most songs are far smaller. Only a plugin that is made to be
-slow takes longer than about a second, and it takes that in the background.
+So the largest song fits, and most songs are far smaller. Only a plugin that is made to be slow takes much longer than a
+second, and it takes that in the background. The number can go up later, but not down: a plugin that reads a file today has to
+read it in every later version.
 
 Adding a plugin has no steps to count, because it is only translated then. `-- files` measures that with files made to be slow:
 16 MB took up to half a second.
