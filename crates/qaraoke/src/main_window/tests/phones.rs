@@ -375,6 +375,25 @@ fn the_settings_say_why_phones_cannot_join() {
 }
 
 #[test]
+fn only_a_phone_that_is_new_is_told() {
+    let mut party = Party::new(two_songs());
+    let address = party.let_phones_in();
+    let window = party.window.clone();
+    let told = Rc::new(std::cell::Cell::new(0));
+    let count = told.clone();
+    party.cx.update(|_, cx| {
+        let phones = window.read(cx).phones.clone();
+        cx.observe(&phones, move |_, _| count.set(count.get() + 1))
+            .detach();
+    });
+    for _ in 0..3 {
+        party.ask(&address, 1, "GET queue", "");
+        party.leave_alone(ms(10_000));
+        assert_eq!(told.get(), 1);
+    }
+}
+
+#[test]
 fn off_wins_over_a_start_that_is_not_done() {
     for (presses, is_on) in [(2, false), (3, true)] {
         let mut party = Party::new(two_songs());
@@ -420,6 +439,12 @@ fn the_settings_have_the_code_and_the_address() {
         let panel = part(&mut party, "phones");
         assert!(text.right() < code.left() && code.right() <= px(960.));
         assert!(panel.top() <= code.top() && code.bottom() <= panel.bottom());
+        // The address is larger than the text around it, which is 19.2 high at this size of the window.
+        let height = f32::from(text.size.height);
+        assert!((height - 19.2 * 1.4 * 1.5).abs() < 1., "{height}");
+        // 25 squares and 4 free ones on each side, each of whole dots.
+        let square = (19.2 * 9. * shown.scale / 33.).floor() / shown.scale;
+        assert_eq!(code.size, size(px(square * 33.), px(square * 33.)));
         assert!(shown.count(text, TEXT) > 0 && shown.count(text, ACCENT) > 0);
         // The row that was used is still in sight.
         let page = party.settings().unwrap();
