@@ -88,16 +88,34 @@ fn read_song(body: &[u8]) -> Result<Wish, Refusal> {
     Ok(Wish::Party(PartyWish::Add { song, singer }))
 }
 
-/// A name for the screen. Signs that nobody can see are left out: some of them turn around the text behind
-/// the name.
+/// A name for the screen, without the signs that nobody can see.
 fn read_name(text: &str) -> Option<String> {
-    let is_hidden = |c: char| {
-        !c.is_whitespace() && c.is_control()
-            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
-    };
     let seen: String = text.chars().filter(|c| !is_hidden(*c)).collect();
     let name = seen.split_whitespace().collect::<Vec<_>>().join(" ");
     (!name.is_empty() && fits(&name, NAME)).then_some(name)
+}
+
+/// Whether a sign takes no place, turns around the text behind it, or is a letter that looks like nothing.
+fn is_hidden(c: char) -> bool {
+    !c.is_whitespace() && c.is_control()
+        || matches!(
+            c,
+            '\u{ad}'
+                | '\u{34f}'
+                | '\u{61c}'
+                | '\u{115f}'..='\u{1160}'
+                | '\u{17b4}'..='\u{17b5}'
+                | '\u{180b}'..='\u{180f}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{2800}'
+                | '\u{3164}'
+                | '\u{feff}'
+                | '\u{ffa0}'
+                | '\u{fff9}'..='\u{fffb}'
+                | '\u{e0000}'..='\u{e0fff}'
+        )
 }
 
 fn fits(text: &str, most: usize) -> bool {
@@ -207,6 +225,33 @@ mod tests {
         assert_eq!(name("ก๋วยเตี๋ยว"), Some("ก๋วยเตี๋ยว".to_owned()));
         assert_eq!(name(""), None);
         assert_eq!(name(" \u{200b}\u{2066} "), None);
+        for hidden in [
+            '\u{ad}',
+            '\u{34f}',
+            '\u{61c}',
+            '\u{115f}',
+            '\u{1160}',
+            '\u{17b4}',
+            '\u{180e}',
+            '\u{2800}',
+            '\u{3164}',
+            '\u{ffa0}',
+            '\u{fffa}',
+            '\u{e0041}',
+        ] {
+            let code = u32::from(hidden);
+            assert_eq!(name(&hidden.to_string()), None, "{code:x}");
+            assert_eq!(
+                name(&format!("A{hidden}b")),
+                Some("Ab".to_owned()),
+                "{code:x}"
+            );
+        }
+        // Letters next to these stay, and so does a picture with its colour.
+        assert_eq!(
+            name("ㅎ\u{2764}\u{fe0f}"),
+            Some("ㅎ\u{2764}\u{fe0f}".to_owned())
+        );
         assert_eq!(name(&"น้".repeat(20)), Some("น้".repeat(20)));
         assert_eq!(name(&"a".repeat(41)), None);
     }
