@@ -46,6 +46,7 @@ fn send(address: &str, key: u8, line: &str, body: &str) -> Answer {
     let (host, code) = rest.trim_end_matches('/').split_once('/').unwrap();
     let line = line.replacen(' ', &format!(" /{code}/api/"), 1);
     let mut stream = TcpStream::connect(host).unwrap();
+    stream.set_read_timeout(Some(PATIENCE)).unwrap();
     let length = body.len();
     let request = format!(
         "{line} HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\nQaraoke-Phone: {key:032x}\r\n\
