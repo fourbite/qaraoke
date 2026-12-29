@@ -24,7 +24,7 @@ people who want to mix: other players already serve musicians well.
 ### Not in scope
 
 - Selling, streaming, finding or downloading songs
-- Mixing consoles, audio plug-ins and chord editing
+- Mixing consoles, plug-ins for the sound, and chord editing
 - Required accounts, advertising, or statistics that leave the computer
 
 ## 2. Words used here
@@ -140,6 +140,20 @@ people who want to mix: other players already serve musicians well.
 | P-5 | It turns off when the network goes, and does not come back by itself. The settings say why, and what to check when a phone does not get through |
 | P-6 | No phone makes the lyrics wait. [Phones on the home network](remote.md) has the limits, and what stops somebody who wants to do harm |
 | P-7 | When nobody touched the computer and no song was on for 15 minutes, a song from a phone makes no sound. The idle screen says who wants to sing what, and Enter starts it |
+
+### Plugins, from 0.5 on
+
+[Plugins](plugins.md) says how they work.
+
+| Id | Requirement |
+|---|---|
+| X-1 | A person adds a plugin from a file, turns it on and off, and removes it. The app comes with none, and loads none from the internet |
+| X-2 | A plugin reads kinds of files that the app does not know. Its songs are like every other: search, queue, key, speed, favourites |
+| X-3 | It sees only the song files that it opens. It has no other file, no network and no clock |
+| X-4 | Whatever a plugin does, singing goes on. A file on which it stops or takes too much is skipped with a reason |
+| X-5 | Before the first use, the app says who made it, which files it opens, and that Qaraoke did not check it |
+| X-6 | When a plugin is turned off, its songs stay in the library as out of reach, with everything the user chose for them |
+| X-7 | A plugin for API 1 works in every later version |
 
 ### When something goes wrong
 
