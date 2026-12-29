@@ -12,8 +12,10 @@ app=target/packaging/Qaraoke.AppDir
 sound_font=$(packaging/sound-font.sh)
 
 # As in ../macos/build.sh, no folder of this computer stays in the program. It finds the libraries of the app by its own
-# place, because a variable would also reach every program that it starts.
+# place, because a variable would also reach every program that it starts. The old kind of that path also counts for the
+# libraries that these need themselves.
 flags=(
+  "-Clink-arg=-Wl,--disable-new-dtags"
   "-Clink-arg=-Wl,-rpath,\$ORIGIN/../lib"
   "--remap-path-prefix=$PWD=."
   "--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"

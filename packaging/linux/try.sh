@@ -24,6 +24,7 @@ fail() {
   echo "FAILED: $1" >&2
   import -window root "$pictures/failed.png" 2>/dev/null || true
   cat "$log" /tmp/app.log 2>/dev/null >&2 || true
+  { pactl list short sinks; pactl list sink-inputs; pw-link -l; } >&2 2>/dev/null || true
   exit 1
 }
 
@@ -39,11 +40,17 @@ wait_for() {
 }
 
 add() {
+  add_quietly "$@" || {
+    tail -20 /tmp/add.log >&2
+    fail "cannot install $*"
+  }
+}
+add_quietly() {
   if command -v apt-get >/dev/null; then
     compgen -G "/var/lib/apt/lists/*Packages*" >/dev/null || apt-get update -q >/dev/null
-    DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends "$@" >/dev/null
+    DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends "$@" >/tmp/add.log 2>&1
   else
-    dnf install -qy --setopt=install_weak_deps=False "$@" >/dev/null
+    dnf install -qy --setopt=install_weak_deps=False "$@" >/tmp/add.log 2>&1
   fi
 }
 
@@ -71,9 +78,14 @@ add_desktop() {
   fi
 }
 
+paints_display() {
+  xsetroot -solid "#ff00ff" 2>/dev/null
+}
+
 start_desktop() {
-  Xvfb :7 -screen 0 1600x900x24 >/tmp/xvfb.log 2>&1 &
-  wait_for "display" 10 xsetroot -solid "#ff00ff"
+  # Without the last option, it forgets its colour when the program that set it ends.
+  Xvfb :7 -screen 0 1600x900x24 -noreset >/tmp/xvfb.log 2>&1 &
+  wait_for "display" 10 paints_display
   DBUS_SESSION_BUS_ADDRESS=$(dbus-daemon --session --fork --print-address)
   export DBUS_SESSION_BUS_ADDRESS
   python3 "$here/screensaver.py" >/tmp/display-on 2>/tmp/screensaver.log &
@@ -81,8 +93,12 @@ start_desktop() {
   sleep 0.5
   wireplumber >/tmp/wireplumber.log 2>&1 &
   pipewire-pulse >/tmp/pulse.log 2>&1 &
-  wait_for "sound server" 20 pactl info
+  wait_for "sound server" 20 has_server
   add_speaker
+}
+
+has_server() {
+  pactl info >/dev/null 2>&1
 }
 
 add_speaker() {
@@ -169,6 +185,9 @@ looks_like() {
 said() {
   [ "$(grep -c "$1" "$log" 2>/dev/null || true)" -ge "$2" ]
 }
+has_demo_song() {
+  compgen -G "$HOME/.local/share/Qaraoke/Songs/*.kar" >/dev/null
+}
 display_is() {
   [ "$(tail -1 /tmp/display-on | cut -d ' ' -f 1)" = "$1" ]
 }
@@ -185,11 +204,38 @@ has_sound() {
   [ "$loud" -ge 20000 ]
 }
 
+# How long the song is still heard after it was paused: the buffers of the app, of the server and of this recording. The
+# server would keep two seconds if the app did not ask for less.
+stops_at_once() {
+  local late
+  parec -d speaker.monitor --raw --format=s16le --rate=48000 --channels=1 --latency-msec=20 >/tmp/heard 2>/dev/null &
+  local recorder=$!
+  sleep 1.5
+  xdotool key space
+  sleep 2.5
+  kill "$recorder"
+  wait "$recorder" 2>/dev/null || true
+  late=$(python3 - <<'PYTHON'
+import array
+
+with open("/tmp/heard", "rb") as recording:
+    sound = recording.read()
+heard = array.array("h", sound[: len(sound) // 2 * 2])
+last = max((place for place, sample in enumerate(heard) if abs(sample) > 8), default=0)
+print(2500 - (len(heard) - last) * 1000 // 48000 if last else 9999)
+PYTHON
+  )
+  echo "after a pause, the song is heard for $late milliseconds"
+  [ "$late" -lt 500 ] || fail "a new key would be heard too late"
+  press space
+  wait_for "sound after the pause" 10 has_sound
+}
+
 try_screens() {
   open_app us
   picture first-run
   press Return
-  wait_for "demo song" 10 compgen -G "$HOME/.local/share/Qaraoke/Songs/*.kar"
+  wait_for "demo song" 10 has_demo_song
   wait_for "speaker" 10 said "a speaker is open" 1
   wait_for "sound" 10 has_sound
   wait_for "display that stays on" 10 display_is on
@@ -202,10 +248,8 @@ try_screens() {
 }
 
 try_speaker() {
-  local waits time
-  waits=$(pactl list sink-inputs | sed -n 's/.*Buffer Latency: \([0-9]*\) usec.*/\1/p' | head -1)
-  echo "the sound waits $waits microseconds in the buffer"
-  [ "${waits:-999999}" -lt 150000 ] || fail "a new key would be heard too late"
+  local time
+  stops_at_once
   for time in 1 2 3; do
     pactl unload-module "$speaker"
     wait_for "word about the lost speaker" 10 said "trouble: OutputLost" "$time"
