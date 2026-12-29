@@ -6,7 +6,7 @@
 #
 # Everything is in a folder of its own, away from a Qaraoke that is installed. With DEVELOPER_ID and
 # NOTARY_PROFILE, as in macos/pack.sh, macOS has to accept the app before and after. On Linux it needs X11 with a window
-# manager, and xdotool.
+# manager, and wmctrl.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -107,7 +107,8 @@ case $(uname -s) in
       ) &
     }
     close() {
-      xdotool search --onlyvisible --class dev.fourbite.qaraoke windowquit
+      # As the cross of the window does.
+      wmctrl -x -c dev.fourbite.qaraoke
     }
     unpack() {
       rm -rf "$work/inside"

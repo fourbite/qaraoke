@@ -67,7 +67,7 @@ jobs:
       - uses: ./.github/actions/linux-packages
         if: matrix.system == 'linux'
         with:
-          more: squashfs-tools unzip xvfb openbox xdotool
+          more: squashfs-tools unzip xvfb openbox wmctrl
       - run: packaging/${{ matrix.system }}/build.sh
       - name: A desktop for the app
         if: matrix.system == 'linux'
