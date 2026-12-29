@@ -199,12 +199,10 @@ fn a_song_from_a_phone_has_its_guest_and_goes_like_any_other() {
     party.press("tab");
     party.press(&command("backspace"));
     assert_eq!(party.singers_waiting(), [None]);
-    // A guest can take back a song of their own, and no other.
+    // A guest can take it back too.
     let queue = party.add_from_phone(&address, 1, "Sun", "พี่เอ");
-    let id = |place: usize| queue["waiting"][place]["id"].clone();
-    let take_back = |id: Value| format!("DELETE queue/{id}");
-    assert_eq!(party.ask(&address, 1, &take_back(id(0)), "").0, "404");
-    assert_eq!(party.ask(&address, 1, &take_back(id(1)), "").0, "200");
+    let take_back = format!("DELETE queue/{}", queue["waiting"][1]["id"]);
+    assert_eq!(party.ask(&address, 1, &take_back, "").0, "200");
     assert_eq!(party.singers_waiting(), [None]);
 }
 

@@ -105,6 +105,8 @@ pub struct SettingsPage {
     has_failed: bool,
     /// The row that asks a question. The next Enter on it is the answer.
     asks: Option<Choice>,
+    /// The code for phones is above the rows.
+    has_code: bool,
     /// The version is on the clipboard.
     has_copied: bool,
     /// Whether the log is gone, after somebody deleted it.
@@ -186,6 +188,7 @@ impl SettingsPage {
             }),
             cx.subscribe(&host, |this, _, event, cx| this.on_host(event, cx)),
         ];
+        let has_code = phones.read(cx).address().is_some();
         let speakers = player.read(cx).speakers();
         let looks = cx.spawn(async move |this, cx| {
             loop {
@@ -212,6 +215,7 @@ impl SettingsPage {
             flash: Flash::default(),
             has_failed: false,
             asks: None,
+            has_code,
             has_copied: false,
             is_log_gone: None,
             _looks: looks,
@@ -251,9 +255,13 @@ impl SettingsPage {
         cx.notify();
     }
 
-    /// The code takes its place from the rows, and the one that was used just now has to stay in sight.
+    /// The code takes its place from the rows when it comes, and the one that was used just now has to stay in
+    /// sight. After that, someone may be looking around.
     fn follow_phones(&mut self, cx: &mut Context<Self>) {
-        self.selected.show(self.selected.place());
+        let has_code = self.phones.read(cx).address().is_some();
+        if std::mem::replace(&mut self.has_code, has_code) != has_code {
+            self.selected.show(self.selected.place());
+        }
         cx.notify();
     }
 
