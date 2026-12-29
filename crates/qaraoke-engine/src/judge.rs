@@ -106,7 +106,7 @@ impl Judge {
 
 /// From 0 to 1 for a note that is this many semitones off, in any octave.
 fn rightness(off: f32) -> f32 {
-    let off = (off + 6.0).rem_euclid(12.0) - 6.0;
+    let off = off - 12.0 * (off / 12.0).round();
     ((WRONG - off.abs()) / (WRONG - RIGHT)).clamp(0.0, 1.0)
 }
 

@@ -221,6 +221,17 @@ fn the_number_is_the_largest_and_everything_has_its_place() {
     }
 }
 
+/// Nothing should lead there, but then the keys are for what people see.
+#[test]
+fn without_a_score_and_a_song_the_keys_are_for_the_picker() {
+    let mut party = Party::new(tunes());
+    let window = party.window.clone();
+    party
+        .cx
+        .update(|_, cx| window.update(cx, |window, _| window.screen = Screen::Stage));
+    assert_eq!(party.keys(), Keys::Picker);
+}
+
 #[test]
 fn whoever_looks_for_a_song_keeps_the_picker() {
     let mut party = party_with_microphone(tunes());

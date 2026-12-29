@@ -352,6 +352,12 @@ mod tests {
     }
 
     #[test]
+    fn silence_is_a_number_too() {
+        let looks = Loudness::new(RATE).hear(&[0.0; 960], Duration::ZERO);
+        assert_eq!(looks[0].bands, [-120.0; BANDS]);
+    }
+
+    #[test]
     fn each_frequency_has_the_nearest_band() {
         let bands = [20.0, 77.0, 80.0, 88.0, 92.0, 320.0, 3225.0, 9000.0].map(band_of);
         assert_eq!(bands, [0, 0, 0, 0, 1, 6, 16, 16]);
