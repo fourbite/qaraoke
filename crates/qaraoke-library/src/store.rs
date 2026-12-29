@@ -71,6 +71,10 @@ const STEPS: &[&str] = &[
     "
     ALTER TABLE history ADD COLUMN seconds INTEGER NOT NULL DEFAULT 0;
 ",
+    // From 1 to 100, and only next to a name.
+    "
+    ALTER TABLE history ADD COLUMN score INTEGER;
+",
 ];
 
 /// Settings that belong to the queue: who sings the next songs, and whether singers take turns.
@@ -440,6 +444,8 @@ fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
                 singer,
                 at,
                 seconds,
+                // It comes later.
+                score: _,
             } = song;
             run(db, sql, params![id, text(path), singer, at, seconds])
         }
@@ -448,18 +454,26 @@ fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
             let sql = "UPDATE history SET seconds = ? WHERE id = ?";
             run(db, sql, params![seconds, id])
         }
+        // A name that was deleted in the meantime takes the score along.
+        TasteChange::Score(id, score) => {
+            let sql = "UPDATE history SET score = ? WHERE id = ? AND singer IS NOT NULL";
+            run(db, sql, params![score, id])
+        }
         TasteChange::ClearHistory => run(db, "DELETE FROM history", params![]),
         TasteChange::Singer(name, at) => {
             let sql = "INSERT OR REPLACE INTO singers VALUES (?, ?)";
             run(db, sql, params![name, at])
         }
-        TasteChange::ForgetSinger(name, queue) => {
-            run(db, "DELETE FROM singers WHERE name = ?", params![name])?;
-            let sql = "UPDATE history SET singer = NULL WHERE singer = ?";
-            run(db, sql, params![name])?;
-            save_queue(db, queue)
-        }
+        TasteChange::ForgetSinger(name, queue) => forget_singer(db, name, queue),
     }
+}
+
+/// The songs stay in the history, without the scores.
+fn forget_singer(db: &Connection, name: &str, queue: &Queue) -> rusqlite::Result<()> {
+    run(db, "DELETE FROM singers WHERE name = ?", params![name])?;
+    let sql = "UPDATE history SET singer = NULL, score = NULL WHERE singer = ?";
+    run(db, sql, params![name])?;
+    save_queue(db, queue)
 }
 
 /// A scan skips names that are not Unicode, so nothing is lost here for a song.
@@ -478,6 +492,7 @@ fn sung_song(row: &Row) -> rusqlite::Result<SungSong> {
         singer: row.get("singer")?,
         at: row.get("sung_at")?,
         seconds: row.get("seconds")?,
+        score: row.get("score")?,
     })
 }
 

@@ -126,6 +126,7 @@ The app remembers the key, the speed and the guide melody of each song.
 - **Choose a speaker:** press Cmd + , and go down to the one you want, then press Enter. When a speaker goes away, the song waits, and goes on by itself when there is one.
 - **Wireless speakers:** when the words come before the sound, press Cmd + , and choose `จังหวะเนื้อเพลง` (lyric timing), then Enter. Press Left or Right until the light blinks with the drum. The app keeps this for each speaker.
 - **Microphone:** from 0.3 on, press Cmd + , go down to `Microphone` and press Enter on yours. macOS asks once whether Qaraoke may use it. While a song plays, a bar shows how loud you are. A small microphone in the top right corner is there on every screen for as long as it listens. It listens only while a song plays, also one that a guest starts from a phone, and for up to 5 seconds when the speaker goes away and the song waits. The sound is never saved, sent or played. A wireless headset often sounds worse while its microphone is on, so choose the one of the computer then.
+- **Score:** from 0.3 on, a song that you sing to its end with a microphone gets a score for fun. It compares your voice with the guide melody, in any octave. It is an experiment: it depends on the microphone and the room, and a loud speaker next to the microphone makes it lower. A song without a guide melody has no score. With a name on your song, your best score is in the summary of the night. To turn it off, press Cmd + , go down to `Score` and press Enter.
 - **Nobody knows what to sing?** After a minute without a song, the screen shows a clock. From 0.2 on, it also offers a song that you never sang or not for a long time, another one each minute. Enter sings it.
 - **Guess the song:** from 0.2 on, the clock also shows a line from one of your songs, and its title 10 seconds later. Who knows it first? Enter sings it, also before the title is there. After 15 minutes without a key everything stands still and the display may sleep, and any key brings the app back. To turn it off, press Cmd + , go down to `Guess the song`, then press Enter.
 - **Between songs:** there is a break of 10 seconds. Enter starts the next song at once, and Space waits.
@@ -133,6 +134,8 @@ The app remembers the key, the speed and the guide melody of each song.
 - **New year:** on 31 December the time that is left shows in the corner from 23:55, and the last 10 seconds fill the screen. A song that is on waits, and goes on by itself. Cmd + T shows it at any time.
 
 ![The summary of a night](../images/summary.png)
+
+![The score of a song](../images/score-english.png)
 
 ![The countdown and the greeting](../images/released/new-year.png)
 

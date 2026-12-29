@@ -67,6 +67,8 @@ pub struct Event {
 /// A note from its start to its end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Note {
+    /// From 0 to 127, where 69 is 440 Hz.
+    pub pitch: u8,
     pub start: Duration,
     /// The same as `start` when the file does not end the note.
     pub end: Duration,
@@ -103,6 +105,7 @@ impl Music {
                 Message::NoteOn { note, .. } => {
                     open[usize::from(note)] = Some(notes.len());
                     notes.push(Note {
+                        pitch: note,
                         start: event.time,
                         end: event.time,
                     });

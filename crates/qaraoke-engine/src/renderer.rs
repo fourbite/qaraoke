@@ -9,6 +9,7 @@ use rustysynth::SynthesizerError;
 use crate::{
     clock::{Clock, Report, ReportWriter, Stretch, report_channel},
     dropouts::{Dropouts, Watch},
+    input::{Ear, Heard, listen},
     instruments::{StrengthReader, StrengthWriter, Strengths, strength_channel},
     player::{Command, Player, State, Synth},
     sound_font::{SoundFont, Sounds},
@@ -49,6 +50,7 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
     let (strength_writer, strengths) = strength_channel();
     let (volume, fader) = volume_channel(sample_rate);
     let dropouts = Dropouts::default();
+    let (ear, played) = listen(sample_rate);
     let ends = Ends {
         player: Player::new(synth, sample_rate),
         sample_rate,
@@ -64,6 +66,7 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
         moves: 0,
         fader,
         watch: Watch::new(dropouts.clone()),
+        ear,
         left: [0.0; CHUNK],
         right: [0.0; CHUNK],
     };
@@ -74,6 +77,7 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
         strengths,
         volume,
         dropouts,
+        played: Some(played),
         loads: 0,
         moves: 0,
         length: Duration::ZERO,
@@ -99,6 +103,8 @@ struct Ends<S> {
     moves: u64,
     fader: Fader,
     watch: Watch,
+    /// Hears what is played, for whoever compares a microphone with it.
+    ear: Ear,
     left: [f32; CHUNK],
     right: [f32; CHUNK],
 }
@@ -137,8 +143,10 @@ impl<S: Synth> Ends<S> {
         self.watch.asked(heard_at, self.length_of(frames));
         // The song starts to move with a buffer, so these are always the first frames.
         let mut moved: u64 = 0;
+        let mut done: u64 = 0;
         for part in samples.chunks_mut(CHUNK * channels) {
             let frames = part.len().div_ceil(channels);
+            let part_heard_at = heard_at + self.length_of(done);
             let (left, right) = (&mut self.left[..frames], &mut self.right[..frames]);
             let from = self.player.position();
             let part_moved = self.player.render(left, right) as u64;
@@ -148,6 +156,12 @@ impl<S: Synth> Ends<S> {
             }
             moved += part_moved;
             self.fader.apply(left, right);
+            let both = left
+                .iter()
+                .zip(&*right)
+                .map(|(left, right)| (left + right) / 2.0);
+            self.ear.push(both, part_heard_at);
+            done += frames as u64;
             for ((frame, left), right) in part.chunks_mut(channels).zip(left).zip(right) {
                 write_frame(frame, *left, *right);
             }
@@ -224,6 +238,7 @@ pub struct Controls {
     strengths: StrengthReader,
     volume: Knob,
     dropouts: Dropouts,
+    played: Option<Heard>,
     /// How many songs were sent. The report is about an older one until it has counted as many.
     loads: u64,
     /// The same for every command that takes the song to another place.
@@ -263,6 +278,12 @@ impl Controls {
     /// The holes in the sound since this speaker was opened.
     pub fn dropouts(&self) -> &Dropouts {
         &self.dropouts
+    }
+
+    /// What the speaker plays, in one channel, with the time at which it is heard. It is given once. What nobody
+    /// takes in time is thrown away.
+    pub fn take_played(&mut self) -> Option<Heard> {
+        self.played.take()
     }
 
     /// The place in the song that is heard at `now`, on the same clock as the times given to

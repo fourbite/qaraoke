@@ -1,5 +1,8 @@
 //! Sounds and songs made for the tests.
 
+#[allow(dead_code)]
+pub mod voices;
+
 pub const RATE: u32 = 48_000;
 const LOOP: usize = 48;
 /// Ticks in a quarter note: with the usual tempo, one tick is a millisecond.

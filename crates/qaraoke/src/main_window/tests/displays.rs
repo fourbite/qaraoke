@@ -222,6 +222,8 @@ fn each_display_keeps_its_choice() {
         assert_eq!(party.lyrics_on(), Some(PROJECTOR));
         party.disconnect(PROJECTOR);
         assert_eq!(party.second(), None);
+        // There is nothing that could come back into the first window.
+        assert!(!party.is_on_stage());
     });
 }
 

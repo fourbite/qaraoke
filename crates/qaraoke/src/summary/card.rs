@@ -6,6 +6,7 @@ use std::{io::Cursor, sync::Arc};
 use gpui::{App, DevicePixels, RenderImage, Rgba, SvgRenderer, SvgSize, SvgTextFont, size};
 use image::{ImageFormat, RgbaImage};
 use jiff::civil::Date;
+use qaraoke_library::Night;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::{
@@ -29,6 +30,18 @@ const UNIT: f32 = 90.;
 /// How wide a name or a title can be, so that there is room for what stands next to it.
 const NAME_WIDTH: f32 = 940.;
 
+/// The same for a name next to its score.
+const SCORED_WIDTH: f32 = 330.;
+
+/// How wide a line of scores can be.
+const LINE_WIDTH: f32 = 1700.;
+
+/// The feet of the lines for the scores.
+const SCORE_FEET: [f32; 3] = [915., 975., 1035.];
+
+/// Everything above the scores is this much smaller, to make room for them.
+const BESIDE_SCORES: f32 = 0.82;
+
 /// More letters than fit in that width, however narrow they are.
 const MOST_LETTERS: usize = 200;
 
@@ -45,6 +58,8 @@ pub struct Card {
     seconds: u64,
     singer: Option<(String, usize)>,
     song: Option<TopSong>,
+    /// The best one of each singer, the highest first.
+    scores: Vec<(String, u8)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -81,6 +96,7 @@ impl Card {
             seconds: night.seconds(),
             singer: top_singer.map(|(name, songs)| (name.to_owned(), songs)),
             song,
+            scores: best_scores(night),
         })
     }
 
@@ -103,6 +119,17 @@ impl Card {
         ];
         lines.extend([470., 735.].into_iter().zip(self.numbers()));
         lines.extend([865., 965., 1030.].into_iter().zip(self.names(svg)));
+        if self.scores.is_empty() {
+            return lines;
+        }
+        for (foot, parts) in &mut lines {
+            *foot *= BESIDE_SCORES;
+            for part in parts {
+                part.size *= BESIDE_SCORES;
+                part.gap *= BESIDE_SCORES;
+            }
+        }
+        lines.extend(SCORE_FEET.into_iter().zip(self.score_lines(svg)));
         lines
     }
 
@@ -132,7 +159,7 @@ impl Card {
         let line = |heading: words::Text, name: &str, color, count: String| {
             vec![
                 self.muted(heading.of(self.language)),
-                Part::new(fit(name, svg), NAME, color).after(GAP),
+                Part::new(fit(name, NAME, NAME_WIDTH, svg), NAME, color).after(GAP),
                 self.muted(&count).after(GAP),
             ]
         };
@@ -146,8 +173,30 @@ impl Card {
             let count = said(words::times(song.times));
             lines.push(line(words::TOP_SONG, &song.title, colors.text, count));
             let artist = song.artist.as_ref();
-            lines.extend(artist.map(|artist| vec![self.muted(&fit(artist, svg))]));
+            lines
+                .extend(artist.map(|artist| vec![self.muted(&fit(artist, NAME, NAME_WIDTH, svg))]));
         }
+        lines
+    }
+
+    /// As many lines as the scores need. More singers than there is room for are the ones with the lowest scores.
+    fn score_lines(&self, svg: &SvgRenderer) -> Vec<Vec<Part>> {
+        let colors = self.theme.colors();
+        let mut line = vec![self.muted(words::BEST_SCORES.of(self.language))];
+        let mut lines = Vec::new();
+        for (name, score) in &self.scores {
+            let name = fit(name, SMALL, SCORED_WIDTH, svg);
+            let entry = [
+                Part::new(name, SMALL, colors.text).after(GAP * 1.5),
+                Part::new(score.to_string(), SMALL, colors.accent).after(GAP / 2.),
+            ];
+            let width: f32 = line.iter().chain(&entry).map(|part| part.width(svg)).sum();
+            if width > LINE_WIDTH {
+                lines.push(std::mem::take(&mut line));
+            }
+            line.extend(entry);
+        }
+        lines.push(line);
         lines
     }
 
@@ -202,6 +251,11 @@ impl Part {
         Self { gap, ..self }
     }
 
+    /// With the gap before it.
+    fn width(&self, svg: &SvgRenderer) -> f32 {
+        self.gap + width(&self.text, self.size, svg).unwrap_or_default()
+    }
+
     fn write(&self, is_first: bool, source: &mut String) {
         let gap = if is_first { 0. } else { self.gap };
         let (size, color) = (self.size, hex(self.color));
@@ -233,18 +287,24 @@ fn escaped(text: &str) -> String {
     escaped
 }
 
-/// The name, or as much of its start as there is room for.
-fn fit(name: &str, svg: &SvgRenderer) -> String {
+fn best_scores(night: &Night) -> Vec<(String, u8)> {
+    let best = night.best_scores().into_iter();
+    best.map(|(name, score)| (name.to_owned(), score)).collect()
+}
+
+fn width(text: &str, size: f32, svg: &SvgRenderer) -> Option<f32> {
     let font = SvgTextFont {
         family: theme::FONT,
-        size: NAME,
+        size,
         weight: "400",
         style: "normal",
     };
-    let fits = |text: &str| {
-        let width = svg.measure_text_width(text, &font);
-        width.is_ok_and(|width| width <= NAME_WIDTH)
-    };
+    svg.measure_text_width(text, &font).ok()
+}
+
+/// The name, or as much of its start as there is room for.
+fn fit(name: &str, size: f32, room: f32, svg: &SvgRenderer) -> String {
+    let fits = |text: &str| width(text, size, svg).is_some_and(|width| width <= room);
     // Between whole letters, so that no mark loses the one it belongs to.
     let mut ends = name
         .grapheme_indices(true)
@@ -315,6 +375,7 @@ mod tests {
                 artist: Some("Somchai".to_owned()),
                 times: 3,
             }),
+            scores: Vec::new(),
         }
     }
 
@@ -350,8 +411,9 @@ mod tests {
     #[test]
     fn a_name_is_cut_only_when_it_is_too_long_and_between_letters() {
         let svg = renderer(&mut OffScreenApp::new());
+        let fit = |name| fit(name, NAME, NAME_WIDTH, &svg);
         for name in ["", "Moon", "ที่นี่มีน้ำ"] {
-            assert_eq!(fit(name, &svg), name);
+            assert_eq!(fit(name), name);
         }
         let font = SvgTextFont {
             family: theme::FONT,
@@ -361,7 +423,7 @@ mod tests {
         };
         let long = "ที่นี่น้ำผู้ปิ่น".repeat(100);
         for name in [&long[..], &"W".repeat(60), &"i".repeat(10_000)] {
-            let cut = fit(name, &svg);
+            let cut = fit(name);
             let start = cut.strip_suffix('…').unwrap();
             let letters: Vec<_> = name.graphemes(true).take(MOST_LETTERS + 1).collect();
             let count = start.graphemes(true).count();
@@ -372,6 +434,51 @@ mod tests {
             let more = format!("{}…", letters[..=count].concat());
             assert!(width(&more) > NAME_WIDTH || count == MOST_LETTERS, "{cut}");
         }
+    }
+
+    #[test]
+    fn the_scores_come_in_lines_with_whole_names() {
+        let svg = renderer(&mut OffScreenApp::new());
+        let with = |singers: u8| Card {
+            scores: (0..singers)
+                .map(|i| (format!("Singer {i}"), 100 - i))
+                .collect(),
+            ..card()
+        };
+        let texts = |singers| with(singers).texts(&svg)[7..].to_vec();
+        assert!(texts(0).is_empty());
+        assert_eq!(texts(2), ["Best scores Singer 0 100 Singer 1 99"]);
+        let eight = texts(8);
+        assert_eq!(eight.len(), 2, "{eight:?}");
+        for singer in 0..8 {
+            let entry = format!("Singer {singer} {}", 100 - singer);
+            assert!(eight.concat().contains(&entry), "{entry} in {eight:?}");
+        }
+        // There is room for three lines, and the best ones are there.
+        let most = texts(100);
+        assert_eq!(most.len(), 3);
+        assert_eq!(most[..1], eight[..1]);
+        // The rest makes room for them.
+        let sizes = |card: Card| -> Vec<f32> {
+            let lines = card.lines(&svg).into_iter();
+            lines.map(|(_, parts)| parts[0].size).collect()
+        };
+        assert_eq!(sizes(with(0))[0], TITLE);
+        assert_eq!(sizes(with(1))[0], TITLE * BESIDE_SCORES);
+        assert_eq!(sizes(with(1))[7], SMALL);
+        let feet = |card: Card| -> Vec<f32> {
+            let lines = card.lines(&svg).into_iter();
+            lines.map(|(foot, _)| foot).collect()
+        };
+        let all = feet(with(0));
+        let expected = all.iter().map(|foot| foot * BESIDE_SCORES);
+        assert!(expected.chain([SCORE_FEET[0]]).eq(feet(with(1))));
+        // A score is nearer to its name than to the next one.
+        let gaps: Vec<_> = with(1).score_lines(&svg)[0]
+            .iter()
+            .map(|part| part.gap)
+            .collect();
+        assert_eq!(gaps, [0., 48., 16.]);
     }
 
     #[test]
@@ -402,7 +509,11 @@ mod tests {
     fn the_longest_card_has_room_in_every_language_and_theme() {
         let svg = renderer(&mut OffScreenApp::new());
         let long = "ที่นี่น้ำผู้ปิ่น".repeat(20);
-        for language in [Language::Thai, Language::English] {
+        for (language, singers) in [
+            (Language::Thai, 0),
+            (Language::English, 0),
+            (Language::Thai, 20),
+        ] {
             for theme in Theme::ALL {
                 let card = Card {
                     theme,
@@ -416,6 +527,7 @@ mod tests {
                         artist: Some(long.clone()),
                         times: 888,
                     }),
+                    scores: vec![(long.clone(), 100); singers],
                 };
                 let picture = picture(&card, &svg);
                 let background = picture.get_pixel(0, 0);

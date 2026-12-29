@@ -38,6 +38,8 @@ use crate::{
     picker::{NameFieldChanged, Picker, SongChosen, rows::listening},
     player::{Place, Player, PlayerEvent, Trouble},
     report_page::ReportPage,
+    score::Score,
+    score_page::{self, ScorePage},
     search_box::{Edited, Move, SearchBox, take_typing},
     settings_page::{
         AboutApp, BACKGROUND, COUNTDOWN, LANGUAGE, MOVING, OFF, Parts, ReportWanted, SettingsPage,
@@ -93,6 +95,8 @@ const SONG: &str = "Song";
 const SETTINGS: &str = "Settings";
 const REPORT: &str = "Report";
 const BREAK: &str = "Break";
+/// The score of a song when no other one waits.
+const SCORE: &str = "Score";
 const IDLE: &str = "Idle";
 const SUMMARY: &str = "Summary";
 
@@ -149,6 +153,7 @@ actions!(
         LeaveSettings,
         LeaveReport,
         LeaveSummary,
+        LeaveScore,
         WriteNothing,
         CursorLeft,
         CursorRight,
@@ -214,7 +219,9 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", LeaveSummary, Some(SUMMARY)),
         KeyBinding::new("enter", Play, Some(BREAK)),
         KeyBinding::new("escape", LeaveStage, Some(BREAK)),
+        KeyBinding::new("escape", LeaveScore, Some(SCORE)),
         // These would write something into the search.
+        KeyBinding::new("tab", WriteNothing, Some(SCORE)),
         KeyBinding::new("tab", WriteNothing, Some(BREAK)),
         KeyBinding::new("space", WriteNothing, Some(IDLE)),
         KeyBinding::new("tab", WriteNothing, Some(IDLE)),
@@ -319,12 +326,15 @@ pub struct MainWindow {
     picker: Entity<Picker>,
     player: Entity<Player>,
     microphone: Entity<Microphone>,
+    score: Entity<Score>,
     /// The stage of the song that is on, or of the next one while it opens.
     stage: Option<Entity<Stage>>,
     /// Made again each time it opens, and gone with its song.
     song_page: Option<Entity<SongPage>>,
     /// Takes the place of the stage until the next song is on.
     between_songs: Option<Entity<Break>>,
+    /// In the place of the break or the stage for the first seconds after a song, with the clock that ends it.
+    score_page: Option<(Entity<ScorePage>, Task<()>)>,
     screen: Screen,
     first_window: AnyWindowHandle,
     displays: Entity<Displays>,
@@ -422,6 +432,10 @@ impl MainWindow {
         let microphone =
             cx.new(|cx| Microphone::new(start.microphones, host.clone(), player.clone(), cx));
         let phones = cx.new(|cx| Phones::new(host.clone(), start.network, cx));
+        let score = {
+            let microphone = microphone.clone();
+            cx.new(|cx| Score::new(host.clone(), player.clone(), microphone, cx))
+        };
         let picker = cx.new(|cx| Picker::new(host.clone(), search.clone(), player.clone(), cx));
 
         let display = window.display(cx).map(|display| display.id());
@@ -510,9 +524,11 @@ impl MainWindow {
             picker,
             player,
             microphone,
+            score,
             stage: None,
             song_page: None,
             between_songs: None,
+            score_page: None,
             screen: Screen::Picker,
             first_window: window.window_handle(),
             displays,
@@ -653,8 +669,10 @@ impl MainWindow {
             }
             HostEvent::Ended => {
                 self.busy_at = cx.background_executor().now();
+                let was_on_stage = self.screen == Screen::Stage;
                 self.begin_break(cx);
                 self.leave_stage(cx);
+                self.show_score(was_on_stage, cx);
             }
             HostEvent::Failed { trouble, .. } => self.on_failure(*trouble, cx),
             HostEvent::WordsChanged | HostEvent::SingerForgotten => self.set_stage(cx),
@@ -739,6 +757,7 @@ impl MainWindow {
     /// Somebody who looks for a song keeps the picker when the next one starts.
     fn open_stage(&mut self, cx: &mut Context<Self>) {
         self.end_break(cx);
+        self.score_page = None;
         self.set_stage(cx);
         self.song_page = None;
         if self.awaits_stage.take().is_some() {
@@ -818,6 +837,34 @@ impl MainWindow {
                 .detach();
             self.set_break(Some(new), cx);
         }
+    }
+
+    /// Shows the score of the song that has just ended, when it has one. Somebody who looks for a song keeps the
+    /// picker, and a song that is on its way is not kept waiting.
+    fn show_score(&mut self, was_on_stage: bool, cx: &mut Context<Self>) {
+        let score = self.score.update(cx, |score, _| score.take());
+        let Some(score) = score.filter(|_| self.host.read(cx).is_silent()) else {
+            return;
+        };
+        let (host, between_songs) = (self.host.clone(), self.between_songs.as_ref());
+        let page = cx.new(|cx| ScorePage::new(score, host, between_songs, cx));
+        let clock = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(score_page::LENGTH).await;
+            let _ = this.update(cx, Self::end_score);
+        });
+        self.score_page = Some((page, clock));
+        if was_on_stage {
+            self.screen = Screen::Stage;
+        }
+        cx.notify();
+    }
+
+    fn end_score(&mut self, cx: &mut Context<Self>) {
+        self.score_page = None;
+        if self.break_or_stage().is_none() {
+            self.screen = Screen::Picker;
+        }
+        cx.notify();
     }
 
     fn end_break(&mut self, cx: &mut Context<Self>) {
@@ -1248,6 +1295,7 @@ impl MainWindow {
             displays: self.displays.clone(),
             background: self.background.clone(),
             phones: self.phones.clone(),
+            score: self.score.clone(),
         };
         let about = AboutApp {
             updater: self.updater.clone(),
@@ -1367,6 +1415,12 @@ impl MainWindow {
         on_space(screen, cx, |this, cx| {
             on_open(&this.between_songs, Break::toggle_wait, cx);
         })
+    }
+
+    /// The keys of the score when it stands alone. In a break they are the ones of the break.
+    fn score_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        let screen = on_press(screen, cx, is_choice_key, Self::end_score);
+        on_seen::<LeaveScore>(screen, cx, Self::end_score)
     }
 
     fn stage_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
@@ -1549,6 +1603,7 @@ enum Keys {
     Settings,
     Report,
     Break,
+    Score,
     Idle,
     Summary,
 }
@@ -1576,6 +1631,7 @@ impl MainWindow {
         match (&self.stage, &self.song_page) {
             (Some(_), Some(_)) => Keys::Song,
             (Some(_), None) => Keys::Stage,
+            (None, _) if self.score_page.is_some() => Keys::Score,
             (None, _) => Keys::Picker,
         }
     }
@@ -1589,15 +1645,23 @@ impl MainWindow {
             Keys::Song => self.song_keys(screen.key_context(SONG), cx),
             Keys::Settings => self.settings_keys(screen.key_context(SETTINGS), cx),
             Keys::Report => self.report_keys(screen.key_context(REPORT), cx),
-            Keys::Break => self.break_keys(screen.key_context(BREAK), cx),
             Keys::Summary => self.summary_keys(screen.key_context(SUMMARY), cx),
-            // Every key has made it go already.
-            Keys::Idle => {
+            Keys::Break | Keys::Score | Keys::Idle => self.silent_keys(keys, screen, cx),
+        };
+        on::<WriteNothing>(screen, cx, |_, _| {})
+    }
+
+    /// The keys while no song is on.
+    fn silent_keys(&self, keys: Keys, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        match keys {
+            Keys::Break => self.break_keys(screen.key_context(BREAK), cx),
+            Keys::Score => self.score_keys(screen.key_context(SCORE), cx),
+            // Every key has made the idle screen go already.
+            _ => {
                 let screen = screen.key_context(IDLE);
                 on_press(screen, cx, is_enter, Self::sing_offered)
             }
-        };
-        on::<WriteNothing>(screen, cx, |_, _| {})
+        }
     }
 
     /// The keys of the picker, or of the field for a name in it.
@@ -1620,8 +1684,8 @@ impl MainWindow {
             Keys::Idle => self.idle.clone().map(AnyView::from),
             Keys::Summary => self.summary.clone().map(AnyView::from),
             Keys::Song => self.song_page.clone().map(AnyView::from),
-            Keys::Break | Keys::Stage if self.are_lyrics_away() => None,
-            Keys::Break | Keys::Stage => self.break_or_stage(),
+            Keys::Break | Keys::Score | Keys::Stage if self.are_lyrics_away() => None,
+            Keys::Break | Keys::Score | Keys::Stage => self.break_or_stage(),
             Keys::Picker => None,
         }
     }
