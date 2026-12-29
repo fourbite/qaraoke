@@ -261,13 +261,19 @@ fn bind_keys(cx: &mut App) {
 enum OncePressed {
     Skip,
     Remove,
-    ToggleSettings,
-    ToggleSummary,
+    Toggle(Page),
     TryCountdown,
     MoveLyrics,
-    ToggleReport,
     OpenNews,
     ChangeCode,
+}
+
+/// What opens on top of the screens, and closes with the same key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Page {
+    Settings,
+    Report,
+    Summary,
 }
 
 impl OncePressed {
@@ -275,14 +281,14 @@ impl OncePressed {
         ("right", Self::Skip),
         ("backspace", Self::Remove),
         ("t", Self::TryCountdown),
-        ("r", Self::ToggleReport),
+        ("r", Self::Toggle(Page::Report)),
         ("u", Self::OpenNews),
     ];
 
     /// Without Shift, these keys look for something and save it in other apps.
     const KEYS_WITH_SHIFT: [(&str, Self); 3] = [
         ("f", Self::MoveLyrics),
-        ("s", Self::ToggleSummary),
+        ("s", Self::Toggle(Page::Summary)),
         ("p", Self::ChangeCode),
     ];
 
@@ -297,7 +303,7 @@ impl OncePressed {
             |keys: &[(&str, Self)]| keys.iter().find(|(name, _)| *name == key).map(|it| it.1);
         match event.keystroke.modifiers {
             it if it == shifted => find(&Self::KEYS_WITH_SHIFT),
-            it if it == main && is_comma(key) => Some(Self::ToggleSettings),
+            it if it == main && is_comma(key) => Some(Self::Toggle(Page::Settings)),
             it if it == main => find(&Self::KEYS),
             _ => None,
         }
@@ -624,27 +630,7 @@ impl MainWindow {
     fn on_host(&mut self, event: &HostEvent, cx: &mut Context<Self>) {
         self.log(event, cx);
         match event {
-            HostEvent::LibraryOpened => {
-                self.offer_report(cx);
-                self.place_lyrics(cx);
-                let chosen = self.host.read(cx).setting(LANGUAGE);
-                if let Some(language) = chosen.and_then(Language::from_code) {
-                    language.show(cx);
-                }
-                let chosen = self.host.read(cx).setting(THEME);
-                if let Some(theme) = chosen.and_then(Theme::from_code) {
-                    theme.show(cx);
-                }
-                self.restore_background(cx);
-                if self.host.read(cx).setting(COUNTDOWN) == Some(OFF) {
-                    self.countdown
-                        .update(cx, |countdown, cx| countdown.set_on(false, cx));
-                }
-                let updates = self.host.read(cx).setting(UPDATES) != Some(OFF);
-                self.updater
-                    .update(cx, |updater, cx| updater.set_on(updates, cx));
-                self.tell_update(cx);
-            }
+            HostEvent::LibraryOpened => self.library_opened(cx),
             HostEvent::GuestBegins => self.awaits_stage = self.is_left_alone(cx),
             HostEvent::Started => self.open_stage(cx),
             HostEvent::Ended => {
@@ -658,6 +644,29 @@ impl MainWindow {
             HostEvent::SongsChanged | HostEvent::News(_) | HostEvent::WordsNotRead => {}
         }
         self.awaits_stage &= self.host.read(cx).opening_title().is_some();
+    }
+
+    /// From now on, everything is as somebody chose it last time.
+    fn library_opened(&mut self, cx: &mut Context<Self>) {
+        self.offer_report(cx);
+        self.place_lyrics(cx);
+        let chosen = self.host.read(cx).setting(LANGUAGE);
+        if let Some(language) = chosen.and_then(Language::from_code) {
+            language.show(cx);
+        }
+        let chosen = self.host.read(cx).setting(THEME);
+        if let Some(theme) = chosen.and_then(Theme::from_code) {
+            theme.show(cx);
+        }
+        self.restore_background(cx);
+        if self.host.read(cx).setting(COUNTDOWN) == Some(OFF) {
+            self.countdown
+                .update(cx, |countdown, cx| countdown.set_on(false, cx));
+        }
+        let updates = self.host.read(cx).setting(UPDATES) != Some(OFF);
+        self.updater
+            .update(cx, |updater, cx| updater.set_on(updates, cx));
+        self.tell_update(cx);
     }
 
     /// Whoever has another version than last time hears about it, and nobody at the very first start.
@@ -964,15 +973,21 @@ impl MainWindow {
             _ if event.is_held => {}
             OncePressed::Skip => self.skip(cx),
             OncePressed::Remove => self.remove(cx),
-            OncePressed::ToggleSettings => self.toggle_settings(cx),
-            OncePressed::ToggleReport => self.toggle_report(cx),
-            OncePressed::ToggleSummary => self.toggle_summary(cx),
+            OncePressed::Toggle(page) => self.toggle(page, cx),
             OncePressed::OpenNews => self.open_news(cx),
             OncePressed::ChangeCode => self.change_code(cx),
             OncePressed::TryCountdown => self.countdown.update(cx, Countdown::toggle_try),
             OncePressed::MoveLyrics => {
                 self.displays.update(cx, |it, cx| it.move_lyrics(1, cx));
             }
+        }
+    }
+
+    fn toggle(&mut self, page: Page, cx: &mut Context<Self>) {
+        match page {
+            Page::Settings => self.toggle_settings(cx),
+            Page::Report => self.toggle_report(cx),
+            Page::Summary => self.toggle_summary(cx),
         }
     }
 

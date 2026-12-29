@@ -227,8 +227,8 @@ impl Host {
     }
 
     /// All songs as they are now, to search them on another thread.
-    pub fn songs(&self) -> Option<Songs> {
-        self.library().map(Library::songs)
+    pub fn songs(&self) -> Songs {
+        self.library().map(Library::songs).unwrap_or_default()
     }
 
     /// The line to show for a song that a search for this text finds by its lyrics.

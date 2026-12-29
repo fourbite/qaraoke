@@ -348,9 +348,10 @@ impl SettingsPage {
             Some(Choice::LyricDelay) => self.player.update(cx, Player::toggle_test),
             Some(Choice::SoundFont) => self.ask_for_sound_font(cx),
             Some(Choice::Background) => self.ask_for_picture(cx),
-            Some(Choice::Countdown | Choice::Guess) => self.toggle(choice.as_ref(), cx),
+            Some(Choice::Countdown | Choice::Guess | Choice::Updates) => {
+                self.toggle(choice.as_ref(), cx);
+            }
             Some(Choice::Phones) => self.toggle_phones(was_asked, cx),
-            Some(Choice::Updates) => self.toggle_updates(cx),
             Some(Choice::TryCountdown) => self.countdown.update(cx, Countdown::toggle_try),
             Some(Choice::ClearHistory) if was_asked => {
                 self.host.update(cx, Host::clear_history);
@@ -460,13 +461,15 @@ impl SettingsPage {
         .detach();
     }
 
-    /// Turns the countdown on or off, or the song to guess.
+    /// Turns the countdown on or off, or the song to guess, or the updates.
     fn toggle(&mut self, choice: Option<&Choice>, cx: &mut Context<Self>) {
-        if choice == Some(&Choice::Guess) {
-            let is_on = !self.host.read(cx).lets_guess();
-            self.keep_switch(GUESS, is_on, cx);
-        } else {
-            self.toggle_countdown(cx);
+        match choice {
+            Some(Choice::Guess) => {
+                let is_on = !self.host.read(cx).lets_guess();
+                self.keep_switch(GUESS, is_on, cx);
+            }
+            Some(Choice::Updates) => self.toggle_updates(cx),
+            _ => self.toggle_countdown(cx),
         }
     }
 

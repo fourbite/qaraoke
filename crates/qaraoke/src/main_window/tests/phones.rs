@@ -411,6 +411,20 @@ fn off_wins_over_a_start_that_is_not_done() {
         assert_eq!(party.address().is_some(), is_on);
         assert_eq!(party.phones(Phones::is_on), is_on);
     }
+
+    // Nobody hears why something did not work that nobody wants any more.
+    let mut party = Party::new(two_songs());
+    let network = party.room.lock().unwrap().network.clone();
+    network.refuses.store(true, Ordering::Relaxed);
+    let window = party.window.clone();
+    party.cx.update(|_, cx| {
+        let phones = window.read(cx).phones.clone();
+        phones.update(cx, |phones, cx| (0..2).for_each(|_| phones.toggle(cx)));
+    });
+    party.leave_alone(ms(1000));
+    assert_eq!(network.starts.load(Ordering::Relaxed), 1);
+    assert!(!party.phones(Phones::is_on));
+    assert_eq!(party.phones(Phones::trouble), None);
 }
 
 fn drawn_with_phones() -> (Party, OffScreenApp, String) {

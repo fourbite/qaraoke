@@ -66,6 +66,8 @@ pub struct Phones {
     host: Entity<Host>,
     network: Arc<dyn Network>,
     state: State,
+    /// How many phones there are, when they can join now.
+    count: Option<usize>,
     /// Closes the port that was open last. The next start waits for it, so that it can have the same one.
     closing: Option<Task<()>>,
     _quit: Subscription,
@@ -85,9 +87,7 @@ struct Open {
     remote: Remote,
     address: String,
     code: Option<QrCode>,
-    /// How many phones there are.
-    count: usize,
-    _tasks: [Task<()>; 3],
+    _tasks: [Task<()>; 2],
 }
 
 impl Phones {
@@ -96,6 +96,7 @@ impl Phones {
             host,
             network,
             state: State::Off(None),
+            count: None,
             closing: None,
             _quit: cx.on_app_quit(|this, _| {
                 this.state = State::Off(None);
@@ -141,7 +142,7 @@ impl Phones {
 
     /// How many phones there are, when they can join now.
     pub fn count(&self) -> Option<usize> {
-        self.open().map(|open| open.count)
+        self.count
     }
 
     /// Whether somebody has read who can use it.
@@ -175,6 +176,7 @@ impl Phones {
             // untested: only a system without random numbers does this
             self.stop(Some(NoPhones::Refused), cx);
         }
+        self.count_phones(cx);
         cx.notify();
         true
     }
@@ -209,13 +211,13 @@ impl Phones {
         self.state = match remote {
             Ok(remote) => {
                 let (sender, searches) = async_channel::unbounded();
+                // It ends when nobody can send another one.
+                cx.background_spawn(search(searches)).detach();
                 let mut open = Open {
                     address: String::new(),
                     code: None,
-                    count: 0,
                     _tasks: [
                         Self::answer(asks, sender, cx),
-                        cx.background_spawn(search(searches)),
                         self.keep_looking(remote.home(), cx),
                     ],
                     remote,
@@ -228,78 +230,76 @@ impl Phones {
         if !is_wanted {
             self.stop(None, cx);
         }
+        self.count_phones(cx);
         cx.notify();
     }
 
-    fn stop(&mut self, why: Option<NoPhones>, cx: &Context<Self>) {
+    fn stop(&mut self, why: Option<NoPhones>, cx: &mut Context<Self>) {
         if let State::On(open) = std::mem::replace(&mut self.state, State::Off(why)) {
             open.remote.close();
             // Its thread needs a moment to end, which can be longer than a frame.
             let remote = open.remote;
             self.closing = Some(cx.background_spawn(async move { drop(remote) }));
         }
+        self.count_phones(cx);
     }
 
-    /// Answers one phone after the other. A search goes through all songs, which can take longer than a frame of
-    /// the lyrics, so it goes elsewhere.
+    /// Answers one phone after the other.
     fn answer(
         asks: Receiver<Ask>,
         searches: Sender<(Search, Songs)>,
         cx: &Context<Self>,
     ) -> Task<()> {
         cx.spawn(async move |this, cx| {
-            while let Ok(ask) = asks.recv().await {
-                let answered = this.update(cx, |this, cx| {
-                    match ask {
-                        Ask::Search(search) => {
-                            if let Some(songs) = this.host.read(cx).songs() {
-                                let _ = searches.try_send((search, songs));
-                            }
-                        }
-                        Ask::Party(ask) => this
-                            .host
-                            .update(cx, |host, cx| ask.answer(&mut HostParty { host, cx })),
-                    }
-                    this.count_phones(cx);
-                });
-                if answered.is_err() {
-                    return;
-                }
+            while let Ok(ask) = asks.recv().await
+                && let Ok(()) = this.update(cx, |this, cx| this.grant(ask, &searches, cx))
+            {
                 cx.background_executor().timer(PAUSE).await;
             }
         })
     }
 
+    /// A search goes through all songs, which can take longer than a frame of the lyrics, so it goes elsewhere.
+    fn grant(&mut self, ask: Ask, searches: &Sender<(Search, Songs)>, cx: &mut Context<Self>) {
+        match ask {
+            Ask::Search(search) => {
+                let songs = self.host.read(cx).songs();
+                let _ = searches.try_send((search, songs));
+            }
+            Ask::Party(ask) => self
+                .host
+                .update(cx, |host, cx| ask.answer(&mut HostParty { host, cx })),
+        }
+        self.count_phones(cx);
+    }
+
     fn keep_looking(&self, home: Home, cx: &Context<Self>) -> Task<()> {
         let network = self.network.clone();
         cx.spawn(async move |this, cx| {
-            loop {
+            let mut is_there = true;
+            while let Ok(()) = this.update(cx, |this, cx| this.looked(is_there, cx)) {
                 cx.background_executor().timer(LOOK).await;
                 let network = network.clone();
                 let look = cx.background_spawn(async move { network.is_there(home) });
-                let is_there = look.await;
-                let looked = this.update(cx, |this, cx| {
-                    if is_there {
-                        this.count_phones(cx);
-                    } else {
-                        // Not again by itself: the next network may be one with strangers in it.
-                        this.stop(Some(NoPhones::Lost), cx);
-                        cx.notify();
-                    }
-                });
-                if looked.is_err() {
-                    return;
-                }
+                is_there = look.await;
             }
         })
     }
 
+    fn looked(&mut self, is_there: bool, cx: &mut Context<Self>) {
+        if is_there {
+            self.count_phones(cx);
+        } else {
+            // Not again by itself: the next network may be one with strangers in it.
+            self.stop(Some(NoPhones::Lost), cx);
+            cx.notify();
+        }
+    }
+
     fn count_phones(&mut self, cx: &mut Context<Self>) {
-        if let State::On(open) = &mut self.state {
-            let count = open.remote.phones();
-            if std::mem::replace(&mut open.count, count) != count {
-                cx.notify();
-            }
+        let count = self.open().map(|open| open.remote.phones());
+        if std::mem::replace(&mut self.count, count) != count {
+            cx.notify();
         }
     }
 
@@ -331,7 +331,6 @@ impl Open {
     fn follow_code(&mut self) {
         self.address = self.remote.address();
         self.code = qr::code(&self.address);
-        self.count = self.remote.phones();
     }
 }
 

@@ -263,21 +263,24 @@ pub fn phones(count: Option<usize>) -> Text<String> {
         },
     }
 }
+const NO_NETWORK: Text = text(
+    "คอมพิวเตอร์ยังไม่ได้ต่อ Wi-Fi หรือเน็ตบ้าน ต่อแล้วเปิดให้มือถือจองอีกครั้ง",
+    "This computer is in no home network. Connect it to your Wi-Fi, then turn phones on again",
+);
+const PHONES_REFUSED: Text = text(
+    "เปิดให้มือถือจองไม่ได้ ดูว่าไฟร์วอลล์ให้ Qaraoke รับการเชื่อมต่อ แล้วลองอีกครั้ง",
+    "Phones cannot join. See that the firewall lets Qaraoke take connections, then try again",
+);
+const NETWORK_LOST: Text = text(
+    "Wi-Fi หลุดหรือเปลี่ยนไป จึงปิดการจองจากมือถือ ต่อแล้วเปิดอีกครั้ง",
+    "The Wi-Fi went away or is another one, so phones are off. Connect it, then turn them on again",
+);
 /// Why phones cannot join, and what to do.
 pub fn no_phones(why: NoPhones) -> Text {
     match why {
-        NoPhones::NoNetwork => text(
-            "คอมพิวเตอร์ยังไม่ได้ต่อ Wi-Fi หรือเน็ตบ้าน ต่อแล้วเปิดให้มือถือจองอีกครั้ง",
-            "This computer is in no home network. Connect it to your Wi-Fi, then turn phones on again",
-        ),
-        NoPhones::Refused => text(
-            "เปิดให้มือถือจองไม่ได้ ดูว่าไฟร์วอลล์ให้ Qaraoke รับการเชื่อมต่อ แล้วลองอีกครั้ง",
-            "Phones cannot join. See that the firewall lets Qaraoke take connections, then try again",
-        ),
-        NoPhones::Lost => text(
-            "Wi-Fi หลุดหรือเปลี่ยนไป จึงปิดการจองจากมือถือ ต่อแล้วเปิดอีกครั้ง",
-            "The Wi-Fi went away or is another one, so phones are off. Connect it, then turn them on again",
-        ),
+        NoPhones::NoNetwork => NO_NETWORK,
+        NoPhones::Refused => PHONES_REFUSED,
+        NoPhones::Lost => NETWORK_LOST,
     }
 }
 pub const HISTORY: Text = text("ประวัติการร้อง", "What was sung");
