@@ -16,7 +16,7 @@ use crate::{
     picker::rows::{Look, Selection, hint, hints, row},
     player::{Player, Trouble},
     settings_page::ask_for_file,
-    stage::{Layout, Scene},
+    stage::{self, Layout, Scene},
     theme,
     words::{self, Text},
 };
@@ -68,6 +68,8 @@ pub struct TapPage {
     trouble: Option<Text<String>>,
     /// Keeps the place for a split in sight, in a line that is wider than the window.
     pieces: ScrollHandle,
+    /// The text size for all lines, with the room that it is for. Gone when the words change.
+    lyric_size: Option<(Size<Pixels>, Pixels)>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -90,6 +92,7 @@ impl TapPage {
             line: Selection::default(),
             place: 0,
             pieces: ScrollHandle::new(),
+            lyric_size: None,
             speed: Speed::default(),
             trouble: None,
         };
@@ -132,6 +135,7 @@ impl TapPage {
         self.end(cx);
         self.trouble = None;
         self.work = TappedLyrics::from_saved(&saved);
+        self.lyric_size = None;
         self.line = Selection::default();
         self.place = 0;
         let has_times = self.work.has_times();
@@ -297,6 +301,8 @@ impl TapPage {
         if self.step == Step::Song || !self.work.undo() {
             return;
         }
+        // It may have been the step that put these words in.
+        self.lyric_size = None;
         if !self.has_words() {
             self.end(cx);
             self.step = Step::Words;
@@ -361,6 +367,7 @@ impl TapPage {
         self.place = 0;
         self.trouble = None;
         let has_changed = self.work.set_words(words);
+        self.lyric_size = None;
         self.changed(has_changed, cx);
     }
 
@@ -571,13 +578,25 @@ impl TapPage {
         })
     }
 
+    /// The size of all lines, so that it stays the same from one line to the next.
+    fn lyric_size(&mut self, room: Size<Pixels>, on: &Window) -> Pixels {
+        let known = self.lyric_size.filter(|(of, _)| *of == room);
+        let (_, text_size) = known.unwrap_or_else(|| {
+            let texts = self.work.words().lines().iter().map(SplitLine::text);
+            (room, stage::text_size(texts, room, on.text_system()))
+        });
+        self.lyric_size = Some((room, text_size));
+        text_size
+    }
+
     /// The line with the next piece, as on the stage.
-    fn scene(&self, window: Size<Pixels>, on: &Window) -> Scene {
+    fn scene(&mut self, window: Size<Pixels>, on: &Window) -> Scene {
         let room = size(window.width, window.height * ROOM);
+        let text_size = self.lyric_size(room, on);
         // Only the lines in sight, because there can be ten thousand and this is drawn a few times a second.
         let lines = &self.work.words().lines()[self.line_on()..];
         let texts = lines.iter().take(2).map(SplitLine::text);
-        let layout = Layout::new(texts, room, on.text_system());
+        let layout = Layout::new(texts, room, text_size, on.text_system());
         let line = &lines[0];
         let done = self.work.next().map_or(usize::MAX, |(_, piece)| piece);
         let sung = line.pieces().take(done).map(str::len).sum();

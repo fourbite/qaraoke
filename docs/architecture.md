@@ -208,6 +208,9 @@ but turn keys into its steps.
   and every file has its own work. The page does not open without a library. When something could not be saved, the library
   saves all settings together every three seconds until that works, because a later change that is saved does not bring back
   the one that was refused. The page tells of the trouble until then.
+- **Only two lines are shaped** for a frame, the one with the next piece and the one after it, because a text can have ten
+  thousand. Their size is the one at which the widest line of all fits. It is worked out once, and again when the words or
+  the window change.
 
 ## Speaker
 

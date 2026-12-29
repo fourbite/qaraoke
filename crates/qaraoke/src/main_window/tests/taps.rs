@@ -929,6 +929,45 @@ fn the_next_piece_is_underlined() {
     assert_eq!(rows(&shown, MUTED), []);
 }
 
+/// As on the stage, although only two lines are shaped at a time here.
+#[test]
+fn the_words_have_one_size_from_the_first_line_to_the_last() {
+    let (mut party, mut screen) = drawn_taps(Language::English);
+    let short = "la\nla\nla";
+    // How wide and how high the line with the next piece is.
+    let mut line_size = |party: &mut Party| {
+        let lyrics = Bounds::new(gpui::point(px(0.), px(80.)), size(px(960.), px(400.)));
+        let shown = picture(party, &mut screen);
+        let rows = shown.places(lyrics, TEXT);
+        let rows = rows.iter().filter(|places| !places.is_empty());
+        let edges = rows
+            .clone()
+            .flat_map(|places| [places[0], places[places.len() - 1]]);
+        let (left, right) = (edges.clone().min().unwrap(), edges.max().unwrap());
+        (right - left, rows.count())
+    };
+    party.put_on_clipboard(short);
+    party.press(&command("v"));
+    party.press("enter");
+    let large = line_size(&mut party);
+
+    party.press("escape");
+    party.put_on_clipboard(&format!("{short}\n{}", "la ".repeat(18)));
+    party.press(&command("v"));
+    party.press("enter");
+    let far_from_the_long_one = line_size(&mut party);
+    assert!(far_from_the_long_one.1 < large.1, "all of it is smaller");
+    party.press("down down");
+    assert_eq!(line_size(&mut party), far_from_the_long_one);
+
+    // The size follows the words that come back, and the window.
+    party.press(&command("z"));
+    assert_eq!(party.step(), Some(Step::Taps));
+    assert_eq!(line_size(&mut party), large);
+    party.cx.simulate_resize(size(px(960.), px(700.)));
+    assert!(line_size(&mut party).1 > large.1);
+}
+
 #[test]
 fn every_key_of_the_page_is_said_and_none_is_cut_off() {
     use words::{

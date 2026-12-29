@@ -192,7 +192,8 @@ An encoding that does not fit the song changes nothing, and the page says so.
 
 ### Words on a MIDI file
 
-Cmd + K in the picker opens it, and closes it again. While somebody sings, a song opens or a break counts, it does nothing.
+Cmd + K in the picker opens it, and closes it again. While somebody sings, a song opens, a break counts or
+a score shows, it does nothing.
 Three names at the top say where one is: `เพลง`, `เนื้อ` and `จับจังหวะ`. The open one is in `text`, the others in
 `muted`. Enter goes on, and Esc goes back.
 
@@ -200,7 +201,7 @@ Three names at the top say where one is: `เพลง`, `เนื้อ` and `
 2. **Words:** Cmd + V puts in what was copied. Each line is a row, and each piece in it has a line below it. In the selected
    row a bar shows a place: Left and Right move it, and Space splits there, or joins the two pieces. A piece that was
    split wrongly gets right this way. Cmd + Backspace takes all words away.
-3. **Timing:** the lyrics look as on the stage, and the next piece is underlined. Enter plays from three seconds before it.
+3. **Timing:** the lyrics look as on the stage, with one text size for all lines, and the next piece is underlined. Enter plays from three seconds before it.
    Each press of Space gives the next piece its time, and one that is held down lasts until the key is let go. Up and Down
    choose another line while the music stands still. Backspace takes the times of a line away and goes back to its start:
    the line that was chosen, or else the one that is being tapped, or the line before when nothing of this one is tapped

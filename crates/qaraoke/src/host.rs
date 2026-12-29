@@ -216,7 +216,8 @@ impl Host {
         self.library().is_some()
     }
 
-    /// Whether what somebody chose or made would still be there after the app ends.
+    /// Whether every setting would still be there after the app ends, which the words for a MIDI file are too. It says
+    /// nothing about the rest of the library: a favourite or the queue that was refused is not saved again.
     pub fn is_saved(&self) -> bool {
         self.library().is_some_and(Library::is_saved)
     }

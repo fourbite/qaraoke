@@ -23,8 +23,8 @@ use crate::{
     theme,
     words::{self, Text},
 };
-pub use layout::Layout;
 use layout::PlacedRow;
+pub use layout::{Layout, text_size};
 use timing::moment;
 
 /// Diameter of a count-in dot, for one unit of text size. The space between two is the same.
@@ -136,8 +136,9 @@ impl Render for Stage {
             // untested: without this, the same words are only shaped once more
             Some(layout) if layout.window == viewport => layout,
             _ => {
-                let texts = self.lyrics.iter().map(LyricLine::text);
-                Layout::new(texts, viewport, window.text_system())
+                let texts = || self.lyrics.iter().map(LyricLine::text);
+                let size = text_size(texts(), viewport, window.text_system());
+                Layout::new(texts(), viewport, size, window.text_system())
             }
         };
         let layout = self.layout.insert(layout);
