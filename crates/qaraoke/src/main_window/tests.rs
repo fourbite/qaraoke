@@ -35,7 +35,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{AppContext, EntityInputHandler, Pixels, TestAppContext, VisualTestContext};
+use gpui::{
+    AppContext, EntityInputHandler, Pixels, TestAppContext, TestBackgroundExecutorExt,
+    VisualTestContext,
+};
 use jiff::{SignedDuration, ZonedDateTime};
 use qaraoke_engine::{OutputDevice, OutputError, Renderer, SoundFont, connect};
 use qaraoke_library::{News, OpenError, ScanProgress};
@@ -757,6 +760,32 @@ fn drop_party(party: Party, next: impl FnOnce(Folder)) {
     drop(window);
     drop(cx);
     next(folder);
+}
+
+/// Ends the app at once, whatever it still does in the background. As in the real app, nothing runs after this.
+fn end_app(party: Party, closes_window: bool) -> Folder {
+    let Party {
+        mut cx,
+        window,
+        folder,
+        ..
+    } = party;
+    // Otherwise the test gives up waiting after a random number of steps.
+    cx.executor().set_block_on_ticks(1000..=1000);
+    if closes_window {
+        cx.update(|window, _| window.remove_window());
+    }
+    let start = cx.executor().now();
+    TestAppContext::update(&cx, |cx| {
+        drop(window);
+        cx.shutdown();
+    });
+    let waited = cx.executor().now() - start;
+    assert!(
+        waited < ms(5000),
+        "it waited for something that never comes"
+    );
+    folder
 }
 
 #[test]

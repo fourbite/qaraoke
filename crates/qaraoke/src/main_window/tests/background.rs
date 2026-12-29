@@ -191,6 +191,35 @@ fn the_last_choice_wins() {
 }
 
 #[test]
+fn a_choice_is_kept_when_the_app_ends_right_after_it() {
+    for closes_window in [false, true] {
+        let folder = two_songs();
+        let first = folder.picture("first.png", [40; 3]);
+        let last = folder.picture("last.png", [20; 3]);
+        let mut party = Party::new(folder);
+        party.wait_for_picture();
+        let background = party.background();
+        party.cx.update(|_, cx| {
+            background.update(cx, |background, cx| {
+                background.choose(first, cx);
+                background.choose(last, cx);
+            });
+        });
+        drop(background);
+        assert!(!party.folder.kept_picture().exists());
+
+        let folder = end_app(party, closes_window);
+        let kept = image::open(folder.kept_picture()).expect("the copy is whole");
+        assert_eq!(kept.into_rgb8().get_pixel(0, 0).0, [20; 3]);
+        assert!(!folder.kept_picture().with_extension("new").exists());
+
+        let mut party = Party::new(folder);
+        party.wait_for_picture();
+        assert!(party.has_picture());
+    }
+}
+
+#[test]
 fn the_key_takes_no_picture_away_behind_the_countdown() {
     let folder = two_songs();
     let picture = folder.picture("one.png", [40; 3]);
