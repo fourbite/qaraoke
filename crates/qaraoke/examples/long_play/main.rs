@@ -4,8 +4,8 @@
 //! for two hours through the speaker of the system, and changes the songs, the queue and the speaker on a
 //! schedule. `-- --volume 0` for silence, `--minutes 10` for a shorter run, `--seed 2` for another
 //! schedule. `--microphone NAME` listens to that one as well, and the system may ask first. The end of the report says yes or no, and so does the exit code.
-//! `--speaker NAME` stays on that one, whatever the system uses. `--launches no` opens no window at the start.
 //! In a run of only a few minutes it can be that no song comes to its end, and then it is a no.
+//! `--speaker NAME` stays on that one, whatever the system uses. `--launches no` opens no window at the start.
 //!
 //! The songs play without a window, so the screen may be locked once they do. Before that, the app is
 //! started with its window to measure it, and needs a screen that is on.
@@ -70,13 +70,13 @@ const SEARCHES: [&str; 6] = [
 struct Options {
     minutes: u64,
     seed: u64,
-    songs: usize,
-    new_songs: usize,
-    volume: u8,
     /// What the system calls the only one that may play.
     speaker: Option<String>,
     /// Whether the app is started with its window before the songs.
     launches: bool,
+    songs: usize,
+    new_songs: usize,
+    volume: u8,
     /// What the system calls it.
     microphone: Option<String>,
     sound_font: PathBuf,
@@ -88,11 +88,11 @@ impl Default for Options {
         Self {
             minutes: 120,
             seed: 1,
+            speaker: None,
+            launches: true,
             songs: 10_000,
             new_songs: 1000,
             volume: 100,
-            speaker: None,
-            launches: true,
             microphone: None,
             sound_font: "target/packaging/GeneralUser-GS.sf2".into(),
             report: "target/long-play.txt".into(),
