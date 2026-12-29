@@ -28,6 +28,9 @@ Night is the one at the start. In Thai they are `กลางคืน`, `ทะ
 
 ![A song in the four themes](images/themes.png)
 
+- **The icon** is an orange cat that sings, in `accent` on `background`. Its face, open mouth and tail also make the
+  letter Q. It is never a microphone. `packaging/macos/icon.svg` is the only drawing: the app on both systems and the web
+  page take theirs from it.
 - **Type:** Noto Sans Thai for all text, bundled, so that every computer looks the same. Line
   height of at least 1.5, because Thai stacks marks above and below.
 - **Lyrics** are as large as fits the longest line of the song, between 6% and 12% of the window
