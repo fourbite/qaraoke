@@ -1,8 +1,10 @@
-//! The picture that somebody chose for behind the lyrics, the break and the clock.
+//! What is behind the lyrics, the break and the clock: nothing, a picture that somebody chose, or one that moves
+//! with the instruments.
 //!
-//! The app has a copy of its own, small and dark enough. That file is the choice: without it there is no
-//! picture.
+//! The app has a copy of the chosen picture, small and dark enough. Without that file there is no picture. It stays
+//! while the moving one is on.
 
+mod moving;
 mod picture;
 
 use std::{
@@ -12,20 +14,48 @@ use std::{
 
 use gpui::{App, Context, Div, Global, ObjectFit, RenderImage, Task, div, img, prelude::*};
 use image::RgbaImage;
+use qaraoke_engine::Strengths;
 
-use crate::theme;
+use crate::theme::{self, Theme};
+use moving::{Levels, Motion};
 pub use picture::Refusal;
 
 const FILE_NAME: &str = "background.png";
 
 /// The one that is there now is a global of GPUI, so that every screen in both windows has the same.
-struct Shown(Option<Arc<RenderImage>>);
+#[derive(Default)]
+struct Shown {
+    picture: Option<Arc<RenderImage>>,
+    /// The picture that moves with the instruments is on, in the place of the other one.
+    moves: bool,
+    /// Here and not in the stage, which is made again with each song and could flash once more then.
+    motion: Motion,
+}
 
 impl Global for Shown {}
 
-/// An empty screen, with the picture on it when there is one.
+/// An empty screen, with the picture on it when there is one. The moving one is at rest.
 pub fn behind(cx: &App) -> Div {
-    let picture = shown(cx).map(|picture| {
+    screen(moving::REST, cx)
+}
+
+/// The same while a song is on. `strengths` says how strong the instruments are, and is only asked when that is
+/// seen.
+pub fn behind_song(strengths: impl FnOnce(&mut App) -> Strengths, cx: &mut App) -> Div {
+    if !Background::moves(cx) || cx.reduce_motion() {
+        return behind(cx);
+    }
+    let strengths = strengths(cx);
+    let now = cx.background_executor().now();
+    let motion = &mut cx.default_global::<Shown>().motion;
+    let levels = motion.follow(strengths, now);
+    screen(levels, cx)
+}
+
+fn screen(levels: Levels, cx: &App) -> Div {
+    let moving =
+        Background::moves(cx).then(|| moving::picture(levels, Theme::current(cx).colors()));
+    let picture = shown_picture(cx).map(|picture| {
         img(picture)
             .absolute()
             .inset_0()
@@ -37,10 +67,12 @@ pub fn behind(cx: &App) -> Div {
         .relative()
         .bg(theme::background(cx))
         .children(picture)
+        .children(moving)
 }
 
-fn shown(cx: &App) -> Option<Arc<RenderImage>> {
-    cx.try_global::<Shown>()?.0.clone()
+fn shown_picture(cx: &App) -> Option<Arc<RenderImage>> {
+    let shown = cx.try_global::<Shown>()?;
+    shown.picture.clone().filter(|_| !shown.moves)
 }
 
 type Done = Result<Option<RgbaImage>, Refusal>;
@@ -52,6 +84,8 @@ pub struct Background {
     refusal: Option<Refusal>,
     /// How many things are still to do.
     waiting: usize,
+    /// Nobody chose the moving picture after the last picture.
+    wants_picture: bool,
     last: Task<()>,
 }
 
@@ -62,10 +96,11 @@ impl Background {
             file: data_folder.join(FILE_NAME),
             refusal: None,
             waiting: 0,
+            wants_picture: false,
             last: Task::ready(()),
         };
         // Nobody asked for anything now. When the file is damaged, there is just no picture.
-        this.queue(|file| Ok(picture::read(file).ok()), cx);
+        this.queue(|file| Ok(picture::read(file).ok()), false, cx);
         this
     }
 
@@ -76,14 +111,29 @@ impl Background {
             picture::keep(&picture, file)?;
             Ok(Some(picture))
         };
-        self.queue(copy, cx);
+        self.wants_picture = true;
+        self.queue(copy, true, cx);
     }
 
     pub fn remove(&mut self, cx: &mut Context<Self>) {
-        self.queue(|file| picture::remove(file).map(|()| None), cx);
+        self.queue(|file| picture::remove(file).map(|()| None), false, cx);
     }
 
-    fn queue(&mut self, work: impl FnOnce(&Path) -> Done + Send + 'static, cx: &mut Context<Self>) {
+    /// Turns the picture that moves with the instruments on, or off again.
+    pub fn set_moving(&mut self, moves: bool, cx: &mut Context<Self>) {
+        self.wants_picture = false;
+        cx.default_global::<Shown>().moves = moves;
+        cx.refresh_windows();
+        cx.notify();
+    }
+
+    /// `is_chosen` is for a picture that takes the place of the moving one.
+    fn queue(
+        &mut self,
+        work: impl FnOnce(&Path) -> Done + Send + 'static,
+        is_chosen: bool,
+        cx: &mut Context<Self>,
+    ) {
         let before = std::mem::replace(&mut self.last, Task::ready(()));
         let file = self.file.clone();
         self.waiting += 1;
@@ -94,24 +144,37 @@ impl Background {
                 Ok(picture.map(|picture| Arc::new(picture::for_display(picture))))
             });
             let done = done.await;
-            let _ = this.update(cx, |this, cx| this.finish(done, cx));
+            let _ = this.update(cx, |this, cx| this.finish(done, is_chosen, cx));
         });
         cx.notify();
     }
 
-    fn finish(&mut self, done: Result<Option<Arc<RenderImage>>, Refusal>, cx: &mut Context<Self>) {
+    fn finish(
+        &mut self,
+        done: Result<Option<Arc<RenderImage>>, Refusal>,
+        is_chosen: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.waiting -= 1;
         self.refusal = done.as_ref().err().copied();
         if let Ok(picture) = done {
             // GPUI frees the one before when nobody has it any more.
-            cx.set_global(Shown(picture));
+            let shown = cx.default_global::<Shown>();
+            shown.picture = picture;
+            shown.moves &= !(is_chosen && self.wants_picture);
             cx.refresh_windows();
         }
         cx.notify();
     }
 
+    /// Whether a chosen picture is seen.
     pub fn has_picture(cx: &App) -> bool {
-        shown(cx).is_some()
+        shown_picture(cx).is_some()
+    }
+
+    /// Whether the picture is the one that moves with the instruments.
+    pub fn moves(cx: &App) -> bool {
+        cx.try_global::<Shown>().is_some_and(|shown| shown.moves)
     }
 
     pub fn is_busy(&self) -> bool {

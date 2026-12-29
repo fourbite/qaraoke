@@ -1,5 +1,7 @@
 //! Draws the stage off screen, with a clock that the test sets, and reads the picture.
 
+mod moving;
+
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{Size, TextRenderingMode, VisualTestContext, WindowHandle, font, px};

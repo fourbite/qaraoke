@@ -12,6 +12,7 @@ use gpui::{
     App, Bounds, Context, DecorationRun, Div, Hsla, LineLayout, Pixels, Render, Rgba, Size, Task,
     TextAlign, Window, canvas, div, fill, point, prelude::*, relative, size, transparent_black,
 };
+use qaraoke_engine::Strengths;
 use qaraoke_song::LyricLine;
 
 use crate::{
@@ -43,6 +44,7 @@ pub struct Stage {
     singer: Option<String>,
     lyrics: Vec<LyricLine>,
     place: Box<dyn Fn(&mut App) -> Place>,
+    strengths: Box<dyn Fn(&mut App) -> Strengths>,
     layout: Option<Layout>,
     /// The key for more, which shows together with the title.
     hint: Option<(&'static str, Text)>,
@@ -67,6 +69,7 @@ impl Stage {
             singer: None,
             lyrics,
             place: Box::new(place),
+            strengths: Box::new(|_| Strengths::default()),
             layout: None,
             hint: None,
             value: None,
@@ -78,6 +81,12 @@ impl Stage {
     /// Says whose song it is.
     pub fn with_singer(mut self, singer: Option<String>) -> Self {
         self.singer = singer;
+        self
+    }
+
+    /// `strengths` says how strong the instruments are at that place, for the picture that moves with them.
+    pub fn with_strengths(mut self, strengths: impl Fn(&mut App) -> Strengths + 'static) -> Self {
+        self.strengths = Box::new(strengths);
         self
     }
 
@@ -137,7 +146,7 @@ impl Render for Stage {
             )
         });
 
-        let screen = background::behind(cx);
+        let screen = background::behind_song(&self.strengths, cx);
         let text_size = theme::text_size(viewport);
         let top = match (&self.trouble, &self.value) {
             (Some(trouble), _) => Some(

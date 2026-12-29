@@ -1,7 +1,7 @@
 use qaraoke_song::{Channel, Message};
 
 use super::*;
-use crate::{player::Speed, sounds::midi};
+use crate::{instruments::Instruments, player::Speed, sounds::midi};
 
 const RATE: u32 = 48_000;
 
@@ -483,4 +483,125 @@ fn a_moment_before_a_jump_has_no_place_in_the_new_part() {
     for time in [0, 125, 165, 175, 185] {
         assert_eq!(controls.place_at(ms(time)), None);
     }
+}
+
+/// A hit of the drums at 1 second, a silent note of the piano around it, and the same hit much later.
+const HITS: [(u32, &[u8]); 6] = [
+    (0, &[0x90, 60, 1]),
+    (1000, &[0x99, 38, 127]),
+    (1100, &[0x89, 38, 0]),
+    (30_000, &[0x99, 38, 127]),
+    (30_100, &[0x89, 38, 0]),
+    (60_000, &[0x80, 60, 0]),
+];
+
+fn drums(controls: &mut Controls, place: Duration) -> f32 {
+    controls.strengths(place).of(Instruments::Drums)
+}
+
+/// The strength comes with the sound, whatever the delay of the speaker and the speed of the song, and as much
+/// later as the lyrics are.
+#[test]
+fn a_hit_is_strong_when_it_is_heard() {
+    for (delay, percent) in [(0, 100), (300, 150), (900, 50)] {
+        let (mut device, mut controls) = Device::new(ms(delay));
+        controls.send(load(&HITS)).unwrap();
+        controls.send(Command::Speed(Speed::new(percent))).unwrap();
+        controls.send(Command::Play).unwrap();
+        let mut hits = [None; 2];
+        for _ in 0..600 {
+            device.play(480);
+            let place = controls.position(device.now);
+            let shown = [place, place.saturating_sub(ms(1000))];
+            for (hit, shown) in hits.iter_mut().zip(shown) {
+                if hit.is_none() && drums(&mut controls, shown) > 0.5 {
+                    *hit = Some(place);
+                }
+            }
+        }
+        for (hit, expected) in hits.into_iter().zip([ms(1000), ms(2000)]) {
+            let hit = hit.expect("the hit is seen");
+            // One step of the ring, and what one buffer moves the song.
+            assert!(hit.abs_diff(expected) <= ms(35), "{hit:?} at {delay} ms");
+        }
+    }
+}
+
+/// A speaker that says it is slower than it is needs lyrics that are earlier than the clock.
+#[test]
+fn a_place_that_was_not_made_yet_is_as_the_last_one() {
+    let (mut device, mut controls) = Device::new(ms(200));
+    controls.send(load(&HITS)).unwrap();
+    controls.send(Command::Play).unwrap();
+    (0..101).for_each(|_| device.play(480));
+    let place = controls.position(device.now);
+    assert_eq!(drums(&mut controls, place), 0.0);
+    assert!(drums(&mut controls, ms(1000)) > 0.5);
+    assert!(drums(&mut controls, place + ms(1000)) > 0.5);
+}
+
+#[test]
+fn a_jump_a_new_song_and_silence_leave_no_strength() {
+    let (mut device, mut controls) = Device::new(ms(0));
+    controls.send(load(&HITS)).unwrap();
+    controls.send(Command::Play).unwrap();
+    (0..105).for_each(|_| device.play(480));
+    assert!(drums(&mut controls, ms(1000)) > 0.5);
+
+    // Nothing is known about the new place before the callback has taken it.
+    controls.send(Command::Seek(ms(1000))).unwrap();
+    assert_eq!(drums(&mut controls, ms(1000)), 0.0);
+    device.play(480);
+    assert!(drums(&mut controls, ms(1000)) > 0.5);
+    controls.send(Command::Seek(ms(500))).unwrap();
+    device.play(480);
+    assert_eq!(drums(&mut controls, ms(1000)), 0.0);
+
+    let drum_channel = Channel::DRUMS;
+    controls.send(Command::Mute(drum_channel, true)).unwrap();
+    (0..60).for_each(|_| device.play(480));
+    assert_eq!(drums(&mut controls, ms(1000)), 0.0);
+
+    controls.send(Command::Mute(drum_channel, false)).unwrap();
+    controls.send(Command::Seek(ms(30_000))).unwrap();
+    device.play(480);
+    assert!(drums(&mut controls, ms(30_000)) > 0.5);
+    controls.send(load(&HITS)).unwrap();
+    controls.send(Command::Play).unwrap();
+    device.play(480);
+    assert_eq!(drums(&mut controls, ms(0)), 0.0);
+}
+
+/// The notes are let go and fade then, but the lyrics stay at a moment at which they were strong.
+#[test]
+fn a_pause_keeps_the_strength_of_its_place() {
+    let (mut device, mut controls) = Device::new(ms(0));
+    controls.send(load(&HITS)).unwrap();
+    controls.send(Command::Play).unwrap();
+    (0..102).for_each(|_| device.play(480));
+    controls.send(Command::Pause).unwrap();
+    (0..200).for_each(|_| device.play(480));
+    let place = controls.position(device.now);
+    assert_eq!(place, ms(1020));
+    assert!(drums(&mut controls, place) > 0.5);
+}
+
+#[test]
+fn the_guide_melody_is_a_group_of_its_own_until_the_next_song() {
+    let (mut device, mut controls) = Device::new(ms(0));
+    let song = [(0, &[0x90, 60, 127][..]), (60_000, &[0x80, 60, 0])];
+    let melody = Channel::from_number(1);
+    for (channel, group) in [(melody, Instruments::Melody), (None, Instruments::Keys)] {
+        controls.send(load(&song)).unwrap();
+        controls.send(Command::Melody(channel)).unwrap();
+        controls.send(Command::Play).unwrap();
+        device.play(480);
+        let strong = Instruments::ALL.map(|group| controls.strengths(ms(0)).of(group) > 0.5);
+        assert_eq!(strong, Instruments::ALL.map(|it| it == group));
+    }
+    controls.send(Command::Melody(melody)).unwrap();
+    controls.send(load(&song)).unwrap();
+    controls.send(Command::Play).unwrap();
+    device.play(480);
+    assert!(controls.strengths(ms(0)).of(Instruments::Keys) > 0.5);
 }

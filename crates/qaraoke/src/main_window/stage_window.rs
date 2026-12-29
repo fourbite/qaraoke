@@ -128,7 +128,7 @@ impl MainWindow {
     }
 
     pub(super) fn new_idle(&self, cx: &mut Context<Self>) -> Entity<Idle> {
-        cx.set_reduce_motion((self.system.reduces_motion)());
+        self.follow_motion(cx);
         let clock = self.system.clock.clone();
         cx.new(|cx| Idle::new(clock, cx))
     }

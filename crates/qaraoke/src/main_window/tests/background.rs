@@ -9,7 +9,7 @@ use super::{
 use crate::background::Refusal;
 
 impl Folder {
-    fn picture(&self, name: &str, color: [u8; 3]) -> PathBuf {
+    pub(super) fn picture(&self, name: &str, color: [u8; 3]) -> PathBuf {
         let [red, green, blue] = color;
         let file = self.0.join(name);
         let picture = RgbaImage::from_pixel(32, 18, Rgba([red, green, blue, 255]));
@@ -17,7 +17,7 @@ impl Folder {
         file
     }
 
-    fn kept_picture(&self) -> PathBuf {
+    pub(super) fn kept_picture(&self) -> PathBuf {
         self.0.join("data").join("background.png")
     }
 }
@@ -27,16 +27,16 @@ impl Party {
         self.cx.read(Theme::current)
     }
 
-    fn has_picture(&mut self) -> bool {
+    pub(super) fn has_picture(&mut self) -> bool {
         self.cx.read(Background::has_picture)
     }
 
-    fn background(&mut self) -> Entity<Background> {
+    pub(super) fn background(&mut self) -> Entity<Background> {
         let window = self.window.clone();
         self.cx.read(|cx| window.read(cx).background.clone())
     }
 
-    fn wait_for_picture(&mut self) {
+    pub(super) fn wait_for_picture(&mut self) {
         let background = self.background();
         self.wait_until(|party| party.cx.read(|cx| !background.read(cx).is_busy()));
     }
@@ -51,20 +51,20 @@ impl Party {
         self.select_setting(text.thai);
     }
 
-    fn choose_picture(&mut self, file: PathBuf) {
+    pub(super) fn choose_picture(&mut self, file: PathBuf) {
         self.go_to_picture();
         self.press("enter");
         self.choose_file(file);
         self.wait_for_picture();
     }
 
-    fn settings_said(&mut self) -> Option<String> {
+    pub(super) fn settings_said(&mut self) -> Option<String> {
         let page = self.settings()?;
         self.cx.read(|cx| page.read(cx).trouble_text(cx))
     }
 }
 
-fn said(refusal: Refusal) -> Option<String> {
+pub(super) fn said(refusal: Refusal) -> Option<String> {
     Some(words::refused_picture(refusal).thai.to_owned())
 }
 

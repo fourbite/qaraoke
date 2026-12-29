@@ -8,7 +8,9 @@ use std::{
 };
 
 use gpui::{AppContext, Context, EventEmitter, Task};
-use qaraoke_engine::{Command, Key, OutputDevice, OutputError, SoundFont, Speed, State, Volume};
+use qaraoke_engine::{
+    Command, Key, OutputDevice, OutputError, SoundFont, Speed, State, Strengths, Volume,
+};
 use qaraoke_library::SongSettings;
 use qaraoke_song::{Channel, LyricLine, Music, Problem, Song, follow_melody};
 
@@ -154,6 +156,7 @@ impl SongOn {
 struct Tuning {
     key: Key,
     speed: Speed,
+    melody: Option<Channel>,
     /// The guide melody, when it is off.
     silent: Option<Channel>,
 }
@@ -164,6 +167,7 @@ impl Tuning {
         Self {
             key: Key::new(settings.key),
             speed: Speed::new(settings.speed),
+            melody: guide,
             silent: guide.filter(|_| !settings.has_guide_melody),
         }
     }
@@ -178,6 +182,7 @@ impl Tuning {
         let changes = [
             (self.key != before.key).then_some(Command::Key(self.key)),
             (self.speed != before.speed).then_some(Command::Speed(self.speed)),
+            (self.melody != before.melody).then_some(Command::Melody(self.melody)),
             mute(before.silent, false),
             mute(self.silent, true),
         ];
@@ -785,6 +790,17 @@ impl Player {
         Place {
             position: self.lyric_delay.apply(place.position),
             ..place
+        }
+    }
+
+    /// How strong the instruments are at the place that the lyrics show. A song that waits is silent.
+    pub fn strengths(&mut self) -> Strengths {
+        let place = self.lyric_place().position;
+        let song = self.song.as_ref();
+        let is_on = song.is_some_and(|song| song.waits_at.is_none());
+        match &mut self.sound {
+            Sound::Ready(speaker) if is_on => speaker.controls.strengths(place),
+            _ => Strengths::default(),
         }
     }
 

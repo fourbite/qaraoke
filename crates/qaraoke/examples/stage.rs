@@ -1,7 +1,8 @@
 //! Shows the stage with a made-up song and prints how steady the frames are.
 //!
 //! `cargo run --release -p qaraoke --example stage`, with `-- --full-screen` for the whole display and
-//! `-- --picture` for a made-up picture behind the lyrics.
+//! `-- --picture` for a made-up picture behind the lyrics, or `-- --moving` for the one that moves with the
+//! instruments, which are made up too.
 
 mod common;
 
@@ -15,6 +16,7 @@ use std::{
 use gpui::{App, AppContext, QuitMode};
 use image::{Rgb, RgbImage};
 use qaraoke::{background::Background, main_window, player::Place, stage::Stage};
+use qaraoke_engine::Strengths;
 use qaraoke_song::LyricLine;
 
 /// When each line starts and how long one character takes, in milliseconds.
@@ -30,6 +32,7 @@ const SONG: [(u64, u64, &str); 6] = [
 fn main() {
     let full_screen = std::env::args().any(|arg| arg == "--full-screen");
     let has_picture = std::env::args().any(|arg| arg == "--picture");
+    let moves = std::env::args().any(|arg| arg == "--moving");
     let folder = std::env::temp_dir().join("qaraoke-stage-picture");
     let lyrics: Vec<_> = SONG.into_iter().filter_map(made_up_line).collect();
     let end = lyrics.last().expect("the song has lines").last_start() + Duration::from_secs(1);
@@ -38,11 +41,14 @@ fn main() {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             // It has to live as long as the window.
-            let background = has_picture.then(|| {
-                let original = busy_picture(&folder);
-                let background = cx.new(|cx| Background::new(&folder, cx));
-                background.update(cx, |background, cx| background.choose(original, cx));
-                background
+            let background = cx.new(|cx| Background::new(&folder, cx));
+            background.update(cx, |background, cx| {
+                if has_picture {
+                    background.choose(busy_picture(&folder), cx);
+                }
+                if moves {
+                    background.set_moving(true, cx);
+                }
             });
             let frames = Rc::new(RefCell::new(Vec::new()));
             let drawn = frames.clone();
@@ -59,7 +65,11 @@ fn main() {
                 if full_screen {
                     window.toggle_fullscreen();
                 }
-                cx.new(|_| Stage::new("เพลงที่แต่งขึ้น".to_owned(), None, lyrics, place))
+                let strengths = move |_: &mut App| made_up_strengths(start.elapsed());
+                cx.new(|_| {
+                    Stage::new("เพลงที่แต่งขึ้น".to_owned(), None, lyrics, place)
+                        .with_strengths(strengths)
+                })
             });
             cx.spawn(async move |cx| {
                 let window = window.await.expect("the window opens");
@@ -68,10 +78,10 @@ fn main() {
                     (window.viewport_size(), window.scale_factor())
                 });
                 let is_shown = cx.update(|cx| Background::has_picture(cx));
-                assert_eq!(is_shown, has_picture);
+                assert_eq!(is_shown, has_picture && !moves);
                 drop(background);
                 let _ = std::fs::remove_dir_all(&folder);
-                println!("window: {shown:?}, picture: {is_shown}");
+                println!("window: {shown:?}, picture: {is_shown}, moving: {moves}");
                 common::report_frames(&frames.borrow());
                 cx.update(|cx| cx.quit());
             })
@@ -89,6 +99,15 @@ fn busy_picture(folder: &Path) -> PathBuf {
     let file = folder.join("original.png");
     picture.save(&file).expect("the picture is saved");
     file
+}
+
+/// Each group plays again and again, at its own pace.
+fn made_up_strengths(at: Duration) -> Strengths {
+    let strengths = [500, 750, 330, 2000, 1100].map(|every| {
+        let since = at.as_millis() % every;
+        1. - since as f32 / every as f32
+    });
+    Strengths::new(strengths)
 }
 
 fn made_up_line((start, step, text): (u64, u64, &str)) -> Option<LyricLine> {

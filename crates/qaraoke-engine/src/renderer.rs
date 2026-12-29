@@ -9,6 +9,7 @@ use rustysynth::SynthesizerError;
 use crate::{
     clock::{Clock, Report, ReportWriter, Stretch, report_channel},
     dropouts::{Dropouts, Watch},
+    instruments::{StrengthReader, StrengthWriter, Strengths, strength_channel},
     player::{Command, Player, State, Synth},
     sound_font::{SoundFont, Sounds},
     volume::{Fader, Knob, Volume, volume_channel},
@@ -45,6 +46,7 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
     // commands on their way.
     let (old_sender, old) = RingBuffer::new(COMMANDS);
     let (reports, clock) = report_channel();
+    let (strength_writer, strengths) = strength_channel();
     let (volume, fader) = volume_channel(sample_rate);
     let dropouts = Dropouts::default();
     let ends = Ends {
@@ -53,6 +55,7 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
         commands,
         old: old_sender,
         reports,
+        strengths: strength_writer,
         latest: Stretch::default(),
         before: Stretch::default(),
         has_moved: false,
@@ -68,6 +71,7 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
         commands: command_sender,
         old,
         clock,
+        strengths,
         volume,
         dropouts,
         loads: 0,
@@ -84,6 +88,7 @@ struct Ends<S> {
     commands: Consumer<Command>,
     old: Producer<Arc<Music>>,
     reports: ReportWriter,
+    strengths: StrengthWriter,
     latest: Stretch,
     before: Stretch,
     /// Whether the song moved in the buffer before.
@@ -117,6 +122,7 @@ impl<S: Synth> Ends<S> {
         let start = self.player.position();
         if self.jumps != self.player.jumps() {
             self.jumps = self.player.jumps();
+            self.strengths.clear();
             // The new place shows at once, and waits for its sound.
             self.latest = Stretch {
                 from: heard_at,
@@ -134,7 +140,13 @@ impl<S: Synth> Ends<S> {
         for part in samples.chunks_mut(CHUNK * channels) {
             let frames = part.len().div_ceil(channels);
             let (left, right) = (&mut self.left[..frames], &mut self.right[..frames]);
-            moved += self.player.render(left, right) as u64;
+            let from = self.player.position();
+            let part_moved = self.player.render(left, right) as u64;
+            if part_moved > 0 {
+                let (to, strengths) = (self.player.position(), self.player.strengths());
+                self.strengths.write(from, to, strengths);
+            }
+            moved += part_moved;
             self.fader.apply(left, right);
             for ((frame, left), right) in part.chunks_mut(channels).zip(left).zip(right) {
                 write_frame(frame, *left, *right);
@@ -189,7 +201,8 @@ fn moves_to(command: &Command) -> Option<Duration> {
         | Command::Pause
         | Command::Key(_)
         | Command::Speed(_)
-        | Command::Mute(..) => None,
+        | Command::Mute(..)
+        | Command::Melody(_) => None,
     }
 }
 
@@ -208,6 +221,7 @@ pub struct Controls {
     commands: Producer<Command>,
     old: Consumer<Arc<Music>>,
     clock: Clock,
+    strengths: StrengthReader,
     volume: Knob,
     dropouts: Dropouts,
     /// How many songs were sent. The report is about an older one until it has counted as many.
@@ -273,6 +287,16 @@ impl Controls {
             return None;
         }
         self.clock.report().place_at(time)
+    }
+
+    /// How strong the instruments are at this place in the song: the one of [`Controls::position`], or one up to a
+    /// second from it, as the lyrics have it. A place that was not made yet is as the last one that was.
+    pub fn strengths(&mut self, place: Duration) -> Strengths {
+        if self.is_waiting_for_move() {
+            return Strengths::default();
+        }
+        let made = self.clock.report().latest.position;
+        self.strengths.read(place.min(made))
     }
 
     /// The state after the last buffer. Paused for a song that was just sent.
