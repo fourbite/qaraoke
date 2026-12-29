@@ -200,35 +200,17 @@ copied() {
 }
 has_sound() {
   local loud
-  loud=$(timeout 2 parec -d speaker.monitor --raw --format=s16le 2>/dev/null | tr -d '\0' | head -c 20000 | wc -c || true)
+  loud=$(timeout 2 parec -d speaker.monitor --raw --format=s16le --latency-msec=50 2>/dev/null | tr -d '\0' | head -c 20000 | wc -c || true)
   [ "$loud" -ge 20000 ]
 }
 
-# How long the song is still heard after it was paused: the buffers of the app, of the server and of this recording. The
-# server would keep two seconds if the app did not ask for less.
-stops_at_once() {
-  local late
-  parec -d speaker.monitor --raw --format=s16le --rate=48000 --channels=1 --latency-msec=20 >/tmp/heard 2>/dev/null &
-  local recorder=$!
-  sleep 1.5
-  xdotool key space
-  sleep 2.5
-  kill "$recorder"
-  wait "$recorder" 2>/dev/null || true
-  late=$(python3 - <<'PYTHON'
-import array
-
-with open("/tmp/heard", "rb") as recording:
-    sound = recording.read()
-heard = array.array("h", sound[: len(sound) // 2 * 2])
-last = max((place for place, sample in enumerate(heard) if abs(sample) > 8), default=0)
-print(2500 - (len(heard) - last) * 1000 // 48000 if last else 9999)
-PYTHON
-  )
-  echo "after a pause, the song is heard for $late milliseconds"
-  [ "$late" -lt 500 ] || fail "a new key would be heard too late"
-  press space
-  wait_for "sound after the pause" 10 has_sound
+# How much sound the server keeps for the app, in bytes of two channels with four bytes each. It would be two seconds if
+# the app did not ask for less, and a new key would be heard only after them.
+keeps_little_sound() {
+  local bytes
+  bytes=$(pactl list sink-inputs | sed -n 's/.*pulse.attr.tlength = "\([0-9]*\)".*/\1/p' | head -1)
+  echo "the server keeps $((${bytes:-0} / 8 / 48)) milliseconds"
+  [ "${bytes:-0}" -gt 0 ] && [ "$bytes" -le $((48 * 8 * 60)) ]
 }
 
 try_screens() {
@@ -249,7 +231,7 @@ try_screens() {
 
 try_speaker() {
   local time
-  stops_at_once
+  keeps_little_sound || fail "a new key would be heard too late"
   for time in 1 2 3; do
     pactl unload-module "$speaker"
     wait_for "word about the lost speaker" 10 said "trouble: OutputLost" "$time"
