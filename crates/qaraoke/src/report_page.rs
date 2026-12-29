@@ -4,25 +4,22 @@
 use std::sync::Arc;
 
 use gpui::{
-    App, Bounds, ClipboardItem, ClipboardKind, Context, Pixels, Render, Task, Window, canvas, div,
-    fill, point, prelude::*, px, relative, rgb, size,
+    App, ClipboardItem, ClipboardKind, Context, Pixels, Render, Task, Window, div, prelude::*,
+    relative,
 };
-use qrcodegen::QrCode;
 
 use crate::{
     countdown,
     language::Language,
     picker::rows::{Look, Selection, hint, hints, narrow, row, wide},
-    report::{ADDRESS, HELP, KNOWN_PROBLEMS, Report, qr_code},
+    qr,
+    report::{ADDRESS, HELP, KNOWN_PROBLEMS, Report},
     theme,
     words::{self, Text},
 };
 
 /// Gives what there is to report. It reads files.
 pub type FindReport = Arc<dyn Fn() -> Report + Send + Sync>;
-
-/// The free squares around a QR code, without which a phone does not find it.
-const EDGE: i32 = 4;
 
 pub struct ReportPage {
     /// Not there for the moment in which the files are read.
@@ -179,14 +176,14 @@ impl ReportPage {
                     .bg(theme::surface(cx))
                     .children(lines),
             );
-        let code = qr_code(&report.email(language));
+        let code = qr::code(&report.email(language));
         place.child(left).children(code.map(|code| {
             div()
                 .flex_none()
                 .flex()
                 .flex_col()
                 .items_center()
-                .child(render_code(code, text_size, scale))
+                .child(qr::render(code, text_size * 11.5, scale))
                 .child(muted(words::SCAN.get(cx).to_owned()))
         }))
     }
@@ -215,28 +212,6 @@ impl ReportPage {
                 look.color(theme::muted(cx), cx),
             ))
     }
-}
-
-/// Dark on white, which every phone reads. Each square is a whole number of dots of the screen, so that all have
-/// the same size.
-fn render_code(code: QrCode, text_size: Pixels, scale: f32) -> impl IntoElement {
-    let squares = code.size() + 2 * EDGE;
-    let dots = (text_size * 11.5 / px(1.) * scale / squares as f32).floor();
-    let square = px(dots.max(1.) / scale);
-    let paint = move |bounds: Bounds<Pixels>, _: (), window: &mut Window, _: &mut App| {
-        window.paint_quad(fill(bounds, rgb(0xFFFFFF)));
-        for y in 0..code.size() {
-            for x in (0..code.size()).filter(|x| code.get_module(*x, y)) {
-                let place = point(square * (x + EDGE) as f32, square * (y + EDGE) as f32);
-                let square = Bounds::new(bounds.origin + place, size(square, square));
-                window.paint_quad(fill(square, rgb(0x000000)));
-            }
-        }
-    };
-    div()
-        .debug_selector(|| "code".to_owned())
-        .size(square * squares as f32)
-        .child(canvas(|_, _, _| (), paint).size_full())
 }
 
 /// What the tests of the window look at.

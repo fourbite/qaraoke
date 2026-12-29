@@ -29,10 +29,14 @@ fn songs_found_so_far_can_be_searched_during_the_scan() {
     library.wait_until(|library| library.scan_progress() == Some(progress(1, 1, 0)));
     assert_eq!(library.titles("moon"), ["Moon River"]);
 
+    // A copy stays as it was.
+    let copy = library.library.songs();
     turn.send(()).unwrap();
     assert_eq!(library.wait_for_scan(), progress(2, 2, 0));
     assert_eq!(library.library.scan_progress(), None);
     assert_eq!(library.titles("moon"), ["Moon River", "Moonlight"]);
+    assert_eq!(copy.search("moon", 9).len(), 1);
+    assert_eq!(library.library.songs().search("moon", 9).len(), 2);
 }
 
 #[test]

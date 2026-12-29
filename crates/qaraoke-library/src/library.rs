@@ -13,7 +13,7 @@ use std::{
 
 use crate::{
     folder::{self, Folder},
-    index::Index,
+    index::{Index, Songs},
     keeper::{Job, Keeper, Update, WatchJob},
     night::{Night, SungSong},
     queue::Queue,
@@ -152,6 +152,11 @@ impl Library {
     /// The same in one of the lists. Without a word, all of its songs in its order.
     pub fn search_in(&self, list: SongList, text: &str, now: Now) -> Vec<Arc<Song>> {
         self.index.search(list, &self.taste, text, now)
+    }
+
+    /// All songs as they are now, to search them on another thread.
+    pub fn songs(&self) -> Songs {
+        self.index.all().clone()
     }
 
     /// The line of a song to show when a search for this text finds it by its lyrics. `None` for a song that
@@ -347,7 +352,7 @@ impl Library {
     /// Says who sings an entry of the queue and the songs that are added next, at a time in seconds since
     /// 1970. A text without a name in it means nobody. Does nothing when the entry is gone.
     pub fn name_singer(&mut self, id: u64, name: &str, at: i64) {
-        let name = self.singers.spell(name);
+        let name = self.spell(name);
         if self.edit_queue(|queue| queue.name(id, name.clone()))
             && let Some(name) = name
         {
@@ -355,14 +360,20 @@ impl Library {
         }
     }
 
-    /// Puts a song at the end of the queue for somebody who asks from elsewhere, at a time in seconds since 1970,
-    /// and gives the id of its entry. The songs that are added here next keep the singer that they would have had.
-    pub fn add_for(&mut self, path: &Path, name: &str, at: i64) -> u64 {
-        let name = self.singers.spell(name);
-        if let Some(name) = &name {
-            self.use_name(name, at);
-        }
+    /// Puts a song at the end of the queue for somebody who asks from elsewhere, and gives the id of its entry. The
+    /// songs that are added here next keep the singer that they would have had.
+    ///
+    /// The name is offered here only after [`Library::add_sung`], so that nobody fills the names from elsewhere.
+    pub fn add_for(&mut self, path: &Path, name: &str) -> u64 {
+        let name = self.spell(name);
         self.edit_queue(|queue| queue.add_for(path, name))
+    }
+
+    /// A name as it is known, or as it waits in the queue already: there it is one singer who takes turns.
+    fn spell(&self, name: &str) -> Option<String> {
+        let entries = self.queue.entries().iter();
+        let waiting = entries.filter_map(|entry| entry.singer.as_deref());
+        self.singers.spell(name, waiting)
     }
 
     fn use_name(&mut self, name: &str, at: i64) {

@@ -153,6 +153,7 @@ impl Picker {
             HostEvent::LibraryOpened
             | HostEvent::LibraryNotOpened
             | HostEvent::Ended
+            | HostEvent::GuestWaits { .. }
             | HostEvent::WordsChanged
             | HostEvent::SingerForgotten
             | HostEvent::WordsNotRead => {}
@@ -188,6 +189,11 @@ impl Picker {
             self.has_keys = has_keys;
             cx.notify();
         }
+    }
+
+    /// Says that something is done which has no place of its own on this screen.
+    pub fn say(&mut self, text: Text<String>, cx: &mut Context<Self>) {
+        self.set_notice(text, false, cx);
     }
 
     /// Says once what is new in this version.

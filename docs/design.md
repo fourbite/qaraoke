@@ -229,16 +229,27 @@ In a large library where hardly a song has such a line, a minute can have only t
 - **The display stays on** for this. 15 minutes after somebody was there last, everything stands still, and the display
   may sleep. Only the line that asks for a name is left then: a clock that stands still would be wrong, and Enter must not
   sing what nobody sees. Any key brings the app back, and a letter also goes into the search.
+- **A song [from a phone](#phones)** ends the rest. `พี่เอ อยากร้อง Moon` or `พี่เอ wants to sing Moon` stands in the place of the
+  line to guess, and `กด Enter เพื่อเริ่มเพลง` or `Enter to start the song` below it. After another key it comes back a minute later,
+  as long as the song waits.
 - **`ทายเพลงบนหน้านาฬิกา`** or `Guess the song` in the settings turns it off. Then there is only the offer, the clock moves
   all night, and the display may sleep at any time.
 
 ![A song to guess, before and after its title is there](images/guess.png)
+
+![A song from a phone that waits for an Enter, in Thai and in English](images/song-waits.png)
 
 After a night with three songs or more, a line below that names the key for its [summary](#summary-of-the-night). It
 keeps its place while it does not show, for the same reason.
 
 Any other key or the mouse leaves the idle screen, and does nothing else. Only a letter also goes into the search. With "reduce
 motion" on, the clock changes its place once a minute.
+
+While [phones](#phones) can join, a small code for them is next to the clock, with `สแกนเพื่อจองเพลง` or `Scan to add a song`
+below it. It moves with the clock and goes with it after 15 minutes. The break has the same one in its lower right corner. The stage never
+has one. On a second display it is where the clock and the break are.
+
+![The code for phones next to the clock, and in the break](images/phones-invited.png)
 
 ![The idle screen, with the small time of the new year in its corner](images/idle.png)
 
@@ -292,7 +303,7 @@ flashes are dangerous to some people.
 ### Settings
 
 One page: folders, sound (device, microphone, volume, lyric timing, SoundFont), the display of the lyrics, theme, background
-picture, countdown, the song to guess, what was sung, language, updates, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
+picture, countdown, the song to guess, phones, what was sung, language, updates, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
 
 Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
 by 5%, the lyric timing by 0.05 seconds, the display of the lyrics between `จอเดียวกัน` or
@@ -328,7 +339,7 @@ keeps a copy, so the original may go away. A picture that is damaged or too big 
 
 `อัปเดตเอง` or `Update by itself` is on at first. Enter turns it off and on, and the row says what the app asks for, and
 where: `เปิด ถามแค่ GitHub ว่ามีรุ่นไหนบ้าง` or `On. Asks only GitHub for the list of versions`, and off
-`ปิด ไม่ใช้เน็ตเลย` or `Off. Nothing goes over the network`. Nothing else is said about an update until it is there.
+`ปิด ไม่ใช้อินเทอร์เน็ตเลย` or `Off. Nothing goes over the internet`. Nothing else is said about an update until it is there.
 
 An app that cannot update itself says so there instead, and Enter does nothing on that row:
 
@@ -359,6 +370,30 @@ down, so that no key answers its own question.
 The row of the language is `ภาษา / Language` in both, for somebody who cannot read the one that is on. Until
 somebody chooses, the language is the one of the system: Thai on a Thai system, and English on every other. A
 change shows at once on every screen, and the song goes on.
+
+#### Phones
+
+`ให้มือถือจองเพลง` or `Songs from phones` lets guests add songs from [their phones](#phone). It is off at every start. The first
+time, Enter shows who can use it, and a second Enter turns it on. After that, one Enter does. While it is on, this is above the rows:
+
+- **The code to scan,** dark on white in every theme, and the address to type, with its secret part in `accent`.
+- **What to check** when a phone cannot open it, as long as there is none: the same Wi-Fi, the firewall, and a VPN. The app
+  cannot see why a phone does not get through.
+- **The key for a new code.** Cmd + Shift + P works on every screen. All phones are out at once, and their songs stay. The
+  stage says so for 2 seconds, and so does the bottom of the picker.
+
+The row says how many phones are there. One that asked for nothing for two minutes is gone. When the network goes, phones are off,
+and the settings say why. They stay off, because the next network may be one with strangers in it.
+
+A song from a phone has the name of its guest in the queue, and goes like any other. When nobody sings and
+nothing waits that can be sung, it starts at once. Its stage opens unless somebody was at the computer in the last 10 seconds, is in
+the middle of a search, or touches the computer before the song is there. When a song does not open, the next one starts.
+
+When nobody touched the computer and no song was on for 15 minutes, a song from a phone makes no sound by itself: it may be the
+middle of the night, and a page can still be open on some phone. It goes into the queue, and the [idle screen](#idle-screen) comes
+back, also in the place of the settings, and says who wants to sing what. Enter starts it.
+
+![The settings while phones can join, in Thai and in English](images/settings-phones.png)
 
 Enter on the lyric timing starts its test. The song waits, a drum sounds every second, and a small light at
 the top goes on with the lyrics. It never flashes more than twice in a second.
@@ -478,6 +513,7 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Cmd + Shift + S | Summary of the night, and back, once however long it is held down. There, Enter saves it as a picture | |
 | Cmd + Shift + F | Lyrics on the next display, and back into the first window | The same |
 | Cmd + , | Settings, once however long it is held down | The same |
+| Cmd + Shift + P | While phones can join: all of them are out, and there is a new code, once however long it is held down | The same |
 | Cmd + R | Report a problem, and back, once however long it is held down | The same |
 | Cmd + Q, only on macOS | End the app, without a question | The same |
 | Cmd + W, only on macOS | Close the window, which ends the app | The same |
@@ -544,6 +580,14 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Not a picture | `เปิดภาพนี้ไม่ได้ ใช้พื้นหลังเดิมต่อ ลองไฟล์ JPEG, PNG หรือ WebP` | `This picture does not open. The background stays as it was. Try a JPEG, PNG or WebP file` |
 | A picture that is too big | `ภาพนี้ใหญ่เกินไป ใช้พื้นหลังเดิมต่อ ลองภาพที่ไม่เกิน 25 ล้านพิกเซล` | `This picture is too big. The background stays as it was. Try one with up to 25 megapixels` |
 | A picture that cannot be saved | `บันทึกพื้นหลังไม่ได้ ใช้แบบเดิมต่อ ลองดูว่าดิสก์ยังมีที่ว่าง` | `Cannot save the background. It stays as it was. See if the disk still has room` |
+| Before phones can join for the first time | `ทุกคนใน Wi-Fi เดียวกันที่มีโค้ดจองเพลงได้` | `For everyone in this Wi-Fi with the code` |
+| Phones can join | `เปิด มีมือถือ 3 เครื่อง` | `On, 3 phones` |
+| No phone has come | `มือถือเปิดไม่ได้? ดูว่าใช้ Wi-Fi เดียวกับคอมพิวเตอร์ ไฟร์วอลล์ให้ Qaraoke รับการเชื่อมต่อ และปิด VPN แล้ว` | `A phone cannot open it? See that it has the same Wi-Fi as this computer, that the firewall lets Qaraoke take connections, and that no VPN is on` |
+| A new code | `มือถือทุกเครื่องออกแล้ว มีโค้ดใหม่` | `All phones are out. There is a new code` |
+| No network for phones | `คอมพิวเตอร์ยังไม่ได้ต่อ Wi-Fi หรือเน็ตบ้าน ต่อแล้วเปิดให้มือถือจองอีกครั้ง` | `This computer is in no home network. Connect it to your Wi-Fi, then turn phones on again` |
+| No network that is surely the one at home | `ไม่แน่ใจว่าเน็ตไหนคือเน็ตบ้าน ปิด VPN แล้วต่อ Wi-Fi หรือสายแลนกับคอมพิวเตอร์โดยตรง จากนั้นเปิดอีกครั้ง` | `It is not clear which network is yours. Turn off any VPN, connect this computer itself to Wi-Fi or a cable, then turn phones on again` |
+| The system does not let phones in | `เปิดให้มือถือจองไม่ได้ ดูว่าไฟร์วอลล์ให้ Qaraoke รับการเชื่อมต่อ แล้วลองอีกครั้ง` | `Phones cannot join. See that the firewall lets Qaraoke take connections, then try again` |
+| The network goes while phones are there | `Wi-Fi หลุดหรือเปลี่ยนไป จึงปิดการจองจากมือถือ ต่อแล้วเปิดอีกครั้ง` | `The Wi-Fi went away or is another one, so phones are off. Connect it, then turn them on again` |
 | Test of the lyric timing | `กด Left/Right จนไฟกะพริบพร้อมเสียงกลอง` | `Press Left/Right until the light blinks with the drum` |
 | Only one display, in the settings | `จอเดียวกัน เพราะต่ออยู่จอเดียว` | `The same display, there is no other` |
 | Next song, on the picker | `เริ่มใน 8 วินาที` | `Starts in 8 seconds` |
@@ -555,6 +599,9 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Idle screen | `พิมพ์ชื่อเพลงเพื่อเริ่มร้อง` | `Type the name of a song to start singing` |
 | Under a line of a song, on the idle screen | `เพลงอะไรเอ่ย กด Enter เพื่อร้อง` | `Which song is this? Enter to sing it` |
 | A song on the idle screen | `กด Enter เพื่อร้อง Moon` | `Enter to sing Moon` |
+| A song from a phone after everything rested | `พี่เอ อยากร้อง Moon` | `พี่เอ wants to sing Moon` |
+| The same for a song without a singer | `Moon รออยู่ในคิว` | `Moon waits in the queue` |
+| Below that | `กด Enter เพื่อเริ่มเพลง` | `Enter to start the song` |
 | The key for the summary, on the idle screen | `กด Cmd+Shift+S เพื่อดูสรุปการร้อง` | `Cmd+Shift+S to look back at the night` |
 | Above the summary | `ค่ำคืนแห่งเสียงเพลง` | `A night of songs` |
 | The summary is saved as a picture | `บันทึกภาพแล้ว` | `The picture is saved` |

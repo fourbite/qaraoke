@@ -15,6 +15,7 @@ use qaraoke::{
     log,
     main_window::{self, MainWindow, Start},
     microphones::SystemMicrophones,
+    phones::HomeNetwork,
     speakers::SystemSpeakers,
     system::System,
     updates::{Found, Installed, NoUpdates, Source, Updates},
@@ -78,6 +79,7 @@ fn start(
         speakers: Arc::new(SystemSpeakers),
         microphones: Arc::new(SystemMicrophones),
         updates,
+        network: Arc::new(HomeNetwork),
         system: System::default(),
     })
 }

@@ -2,14 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
-/// What phones can do. The app does it, on the thread that has the library.
+/// What phones can do, apart from a search. The app does it, on the thread that has the library.
 ///
 /// The [`Remote`](crate::Remote) must not be dropped in here.
 pub trait Party {
-    /// The songs with this text that can be sung now, the best first, and not more than `most`. Without a
-    /// text, all songs.
-    fn search(&self, text: &str, most: usize) -> Vec<Song>;
-
     fn queue(&self) -> Queue;
 
     /// Puts a song at the end of the queue and gives the id of its place, or `None` when the song is gone.

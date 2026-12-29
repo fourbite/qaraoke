@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use gpui::{
@@ -34,12 +34,13 @@ use crate::{
     log::{Event, Unfinished},
     microphone::Microphone,
     microphones::Microphones,
+    phones::{Network, Phones},
     picker::{NameFieldChanged, Picker, SongChosen, rows::listening},
     player::{Place, Player, PlayerEvent, Trouble},
     report_page::ReportPage,
     search_box::{Edited, Move, SearchBox, take_typing},
     settings_page::{
-        AboutApp, BACKGROUND, COUNTDOWN, LANGUAGE, MOVING, OFF, ReportWanted, SettingsPage, Sound,
+        AboutApp, BACKGROUND, COUNTDOWN, LANGUAGE, MOVING, OFF, Parts, ReportWanted, SettingsPage,
         THEME, UPDATES,
     },
     song_page::SongPage,
@@ -100,6 +101,10 @@ const IDLE_AFTER: Duration = Duration::from_secs(60);
 
 /// How long nobody touches the app before the song to guess goes, and everything stands still.
 const REST_AFTER: Duration = Duration::from_secs(15 * 60);
+
+/// How long nobody touches the app before a song from a phone may open its stage. The keys do something else there,
+/// so it must not come under the hands of somebody who is looking for a song.
+const HANDS_OFF: Duration = Duration::from_secs(10);
 
 /// Percent for one press of the keys for the speed.
 const SPEED_STEP: i8 = 5;
@@ -258,12 +263,19 @@ fn bind_keys(cx: &mut App) {
 enum OncePressed {
     Skip,
     Remove,
-    ToggleSettings,
-    ToggleSummary,
+    Toggle(Page),
     TryCountdown,
     MoveLyrics,
-    ToggleReport,
     OpenNews,
+    ChangeCode,
+}
+
+/// What opens on top of the screens, and closes with the same key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Page {
+    Settings,
+    Report,
+    Summary,
 }
 
 impl OncePressed {
@@ -271,13 +283,16 @@ impl OncePressed {
         ("right", Self::Skip),
         ("backspace", Self::Remove),
         ("t", Self::TryCountdown),
-        ("r", Self::ToggleReport),
+        ("r", Self::Toggle(Page::Report)),
         ("u", Self::OpenNews),
     ];
 
     /// Without Shift, these keys look for something and save it in other apps.
-    const KEYS_WITH_SHIFT: [(&str, Self); 2] =
-        [("f", Self::MoveLyrics), ("s", Self::ToggleSummary)];
+    const KEYS_WITH_SHIFT: [(&str, Self); 3] = [
+        ("f", Self::MoveLyrics),
+        ("s", Self::Toggle(Page::Summary)),
+        ("p", Self::ChangeCode),
+    ];
 
     fn new(event: &KeyDownEvent, cx: &App) -> Option<Self> {
         let key = event.keystroke.key.as_str();
@@ -290,7 +305,7 @@ impl OncePressed {
             |keys: &[(&str, Self)]| keys.iter().find(|(name, _)| *name == key).map(|it| it.1);
         match event.keystroke.modifiers {
             it if it == shifted => find(&Self::KEYS_WITH_SHIFT),
-            it if it == main && is_comma(key) => Some(Self::ToggleSettings),
+            it if it == main && is_comma(key) => Some(Self::Toggle(Page::Settings)),
             it if it == main => find(&Self::KEYS),
             _ => None,
         }
@@ -322,7 +337,13 @@ pub struct MainWindow {
     /// On top of the picker while nobody touches the app. Made again each time it comes.
     idle: Option<Entity<Idle>>,
     /// The song that the idle screen offered when it went, for the key that made it go.
-    offered: Option<PathBuf>,
+    offered: Option<Offered>,
+    /// When somebody was there last.
+    touched_at: Instant,
+    /// When somebody was there or a song was on last.
+    busy_at: Instant,
+    /// Somebody asked for a song from a phone while everything rested. It waits for an Enter on the idle screen.
+    has_wish: bool,
     /// Waits for the idle screen, while no song is on and none waits.
     idling: Option<Task<()>>,
     mouse: Option<Point<Pixels>>,
@@ -334,10 +355,11 @@ pub struct MainWindow {
     unfinished: Option<Unfinished>,
     /// The same for the last night. The settings can be on top of it.
     summary: Option<Entity<Summary>>,
-    /// Somebody chose a song and did not type since, so its stage opens when it starts.
-    awaits_stage: bool,
+    /// Who chose the song that opens its stage when it starts. `None` when somebody types since then.
+    awaits_stage: Option<Chooser>,
     countdown: Entity<Countdown>,
     updater: Entity<Updater>,
+    phones: Entity<Phones>,
     system: System,
     licenses: Option<PathBuf>,
     logs: Option<PathBuf>,
@@ -370,6 +392,8 @@ pub struct Start {
     pub microphones: Arc<dyn Microphones>,
     /// Why not, for an app that cannot be replaced.
     pub updates: Result<Arc<dyn Updates>, NoUpdates>,
+    /// Where phones are.
+    pub network: Arc<dyn Network>,
     pub system: System,
 }
 
@@ -397,6 +421,7 @@ impl MainWindow {
         let background = cx.new(|cx| Background::new(&data_folder, cx));
         let microphone =
             cx.new(|cx| Microphone::new(start.microphones, host.clone(), player.clone(), cx));
+        let phones = cx.new(|cx| Phones::new(host.clone(), start.network, cx));
         let picker = cx.new(|cx| Picker::new(host.clone(), search.clone(), player.clone(), cx));
 
         let display = window.display(cx).map(|display| display.id());
@@ -412,7 +437,7 @@ impl MainWindow {
             // Someone types on the stage: the song goes on, and the text is in the search already.
             cx.subscribe(&search, |this, _, _: &Edited, cx| {
                 this.touched(cx);
-                this.awaits_stage = false;
+                this.awaits_stage = None;
                 this.close_report(cx);
                 this.close_settings(cx);
                 this.summary = None;
@@ -440,7 +465,7 @@ impl MainWindow {
                 this.on_host(event, cx);
             }),
             cx.subscribe(&picker, |this, _, _: &SongChosen, _| {
-                this.awaits_stage = true
+                this.awaits_stage = Some(Chooser::Host)
             }),
             // The window of the lyrics has the same keys.
             cx.subscribe(&picker, |_, _, _: &NameFieldChanged, cx| cx.notify()),
@@ -496,15 +521,19 @@ impl MainWindow {
             invitation: None,
             idle: None,
             offered: None,
+            touched_at: cx.background_executor().now(),
+            busy_at: cx.background_executor().now(),
+            has_wish: false,
             idling: None,
             mouse: None,
             settings: None,
             report: None,
             unfinished: start.unfinished,
             summary: None,
-            awaits_stage: false,
+            awaits_stage: None,
             countdown,
             updater,
+            phones,
             system,
             licenses: start.licenses,
             logs: start.logs,
@@ -616,29 +645,14 @@ impl MainWindow {
     fn on_host(&mut self, event: &HostEvent, cx: &mut Context<Self>) {
         self.log(event, cx);
         match event {
-            HostEvent::LibraryOpened => {
-                self.offer_report(cx);
-                self.place_lyrics(cx);
-                let chosen = self.host.read(cx).setting(LANGUAGE);
-                if let Some(language) = chosen.and_then(Language::from_code) {
-                    language.show(cx);
-                }
-                let chosen = self.host.read(cx).setting(THEME);
-                if let Some(theme) = chosen.and_then(Theme::from_code) {
-                    theme.show(cx);
-                }
-                self.restore_background(cx);
-                if self.host.read(cx).setting(COUNTDOWN) == Some(OFF) {
-                    self.countdown
-                        .update(cx, |countdown, cx| countdown.set_on(false, cx));
-                }
-                let updates = self.host.read(cx).setting(UPDATES) != Some(OFF);
-                self.updater
-                    .update(cx, |updater, cx| updater.set_on(updates, cx));
-                self.tell_update(cx);
+            HostEvent::LibraryOpened => self.library_opened(cx),
+            HostEvent::GuestWaits { is_next } => self.guest_waits(*is_next, cx),
+            HostEvent::Started => {
+                self.has_wish = false;
+                self.open_stage(cx);
             }
-            HostEvent::Started => self.open_stage(cx),
             HostEvent::Ended => {
+                self.busy_at = cx.background_executor().now();
                 self.begin_break(cx);
                 self.leave_stage(cx);
             }
@@ -648,7 +662,32 @@ impl MainWindow {
             HostEvent::LibraryNotOpened => self.offer_report(cx),
             HostEvent::SongsChanged | HostEvent::News(_) | HostEvent::WordsNotRead => {}
         }
-        self.awaits_stage &= self.host.read(cx).opening_title().is_some();
+        if self.host.read(cx).opening_title().is_none() {
+            self.awaits_stage = None;
+        }
+    }
+
+    /// From now on, everything is as somebody chose it last time.
+    fn library_opened(&mut self, cx: &mut Context<Self>) {
+        self.offer_report(cx);
+        self.place_lyrics(cx);
+        let chosen = self.host.read(cx).setting(LANGUAGE);
+        if let Some(language) = chosen.and_then(Language::from_code) {
+            language.show(cx);
+        }
+        let chosen = self.host.read(cx).setting(THEME);
+        if let Some(theme) = chosen.and_then(Theme::from_code) {
+            theme.show(cx);
+        }
+        self.restore_background(cx);
+        if self.host.read(cx).setting(COUNTDOWN) == Some(OFF) {
+            self.countdown
+                .update(cx, |countdown, cx| countdown.set_on(false, cx));
+        }
+        let updates = self.host.read(cx).setting(UPDATES) != Some(OFF);
+        self.updater
+            .update(cx, |updater, cx| updater.set_on(updates, cx));
+        self.tell_update(cx);
     }
 
     /// Whoever has another version than last time hears about it, and nobody at the very first start.
@@ -702,7 +741,7 @@ impl MainWindow {
         self.end_break(cx);
         self.set_stage(cx);
         self.song_page = None;
-        if std::mem::take(&mut self.awaits_stage) {
+        if self.awaits_stage.take().is_some() {
             // What is typed next is a new search.
             self.search.update(cx, SearchBox::select_all);
             // On another display they are in sight already, and the next key is for the next song.
@@ -773,8 +812,8 @@ impl MainWindow {
         let host = self.host.read(cx);
         if host.is_silent() && host.next_song().is_some() {
             let (host, player) = (self.host.clone(), self.player.clone());
-            let countdown = self.countdown.clone();
-            let new = cx.new(|cx| Break::new(host, player, countdown, cx));
+            let (countdown, phones) = (self.countdown.clone(), self.phones.clone());
+            let new = cx.new(|cx| Break::new(host, player, countdown, phones, cx));
             cx.observe(&new, |this, _, cx| this.keep_display_on(cx))
                 .detach();
             self.set_break(Some(new), cx);
@@ -807,46 +846,92 @@ impl MainWindow {
 
     /// Somebody is there. The idle screen goes, and does not come for another minute.
     fn touched(&mut self, cx: &mut Context<Self>) {
+        self.touched_at = cx.background_executor().now();
+        self.busy_at = self.touched_at;
+        // The stage would come under the hands of somebody who did not ask for it.
+        self.awaits_stage.take_if(|who| *who == Chooser::Guest);
         self.leave_idle(cx);
         self.wait_for_idle(cx);
+    }
+
+    /// Whether nobody at the computer is doing something that a stage would interrupt.
+    fn is_left_alone(&self, cx: &App) -> bool {
+        cx.background_executor().now() - self.touched_at >= HANDS_OFF
+            && !self.search.read(cx).is_searching()
+            && self.picker.read(cx).name_field().is_none()
+    }
+
+    /// Whether everything rests, or would if nothing were on top of it or typed. It may be the middle of the night.
+    fn is_asleep(&self, cx: &App) -> bool {
+        cx.background_executor().now() - self.busy_at >= REST_AFTER
+    }
+
+    /// A song from a phone starts by itself when it is the next one. When everything rests it never makes a sound:
+    /// a page can still be open on a phone in the bedroom.
+    fn guest_waits(&mut self, is_next: bool, cx: &mut Context<Self>) {
+        if self.is_asleep(cx) && self.between_songs.is_none() {
+            self.has_wish = true;
+            // Nobody used these for as long, and they would hide who wants to sing.
+            self.close_settings(cx);
+            self.summary = None;
+            self.leave_idle(cx);
+            self.begin_idling(Duration::ZERO, cx);
+        } else if is_next {
+            self.awaits_stage = self.is_left_alone(cx).then_some(Chooser::Guest);
+            self.host.update(cx, Host::sing_next);
+        }
     }
 
     fn leave_idle(&mut self, cx: &mut Context<Self>) {
         self.idling = None;
         self.offered = None;
         if let Some(idle) = self.idle.take() {
+            let has_wish = idle.read(cx).wish(cx).is_some();
             // The clock may stay on another display, where Enter is not for this song any more.
-            self.offered = idle.update(cx, Idle::end_offers);
+            let song = idle.update(cx, Idle::end_offers);
+            self.offered = if has_wish {
+                Some(Offered::Wish)
+            } else {
+                song.map(Offered::Song)
+            };
             self.keep_display_on(cx);
             cx.notify();
         }
     }
 
     fn sing_offered(&mut self, cx: &mut Context<Self>) {
-        if let Some(path) = self.offered.take() {
-            self.host.update(cx, |host, cx| host.sing(&path, cx));
-            self.awaits_stage = true;
-        }
+        let Some(offered) = self.offered.take() else {
+            return;
+        };
+        self.host.update(cx, |host, cx| match offered {
+            Offered::Song(path) => host.sing(&path, cx),
+            Offered::Wish => host.sing_next(cx),
+        });
+        self.awaits_stage = Some(Chooser::Host);
     }
 
     /// The minute starts when the last song is over, or when somebody was there last.
     fn wait_for_idle(&mut self, cx: &mut Context<Self>) {
-        if !self.host.read(cx).is_idle() {
-            return self.leave_idle(cx);
+        let host = self.host.read(cx);
+        let has_wish = self.has_wish && host.is_silent() && host.next_song().is_some();
+        if !host.is_idle() && !has_wish {
+            self.leave_idle(cx);
+        } else if self.idling.is_none() {
+            self.begin_idling(IDLE_AFTER, cx);
         }
-        if self.idling.is_none() {
-            self.idling = Some(cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(IDLE_AFTER).await;
-                    if !matches!(this.update(cx, Self::show_idle), Ok(false)) {
-                        break;
-                    }
-                }
-                let rest = cx.background_executor().timer(REST_AFTER - IDLE_AFTER);
-                rest.await;
-                let _ = this.update(cx, Self::rest);
-            }));
-        }
+    }
+
+    /// Brings the idle screen after this time, or as soon as nothing is in its way.
+    fn begin_idling(&mut self, after: Duration, cx: &mut Context<Self>) {
+        self.idling = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(after).await;
+            while let Ok(false) = this.update(cx, Self::show_idle) {
+                cx.background_executor().timer(IDLE_AFTER).await;
+            }
+            let rest = cx.background_executor().timer(REST_AFTER - IDLE_AFTER);
+            rest.await;
+            let _ = this.update(cx, Self::rest);
+        }));
     }
 
     /// Without the song to guess, the clock moves all night.
@@ -862,7 +947,7 @@ impl MainWindow {
     fn show_idle(&mut self, cx: &mut Context<Self>) -> bool {
         // Somebody may hold a phone to the report.
         let is_free = !self.has_page()
-            && !self.search.read(cx).is_searching()
+            && (self.has_wish || !self.search.read(cx).is_searching())
             && self.player.read(cx).trouble().is_none()
             && self.host.read(cx).has_songs();
         if is_free {
@@ -906,7 +991,8 @@ impl MainWindow {
         on_open(&self.between_songs, Break::start_now, cx);
         // Somebody who types a name keeps the picker.
         let is_naming = self.picker.read(cx).name_field().is_some();
-        self.awaits_stage = !is_naming && self.host.read(cx).opening_title().is_some();
+        let is_awaited = !is_naming && self.host.read(cx).opening_title().is_some();
+        self.awaits_stage = is_awaited.then_some(Chooser::Host);
     }
 
     fn remove(&mut self, cx: &mut Context<Self>) {
@@ -927,6 +1013,16 @@ impl MainWindow {
         }
     }
 
+    /// All phones are out from now on. Says so where the new code does not show.
+    fn change_code(&mut self, cx: &mut Context<Self>) {
+        if self.phones.update(cx, Phones::change_code) {
+            self.show_value(words::CODE_CHANGED.into(), cx);
+            self.picker.update(cx, |picker, cx| {
+                picker.say(words::CODE_CHANGED.into(), cx);
+            });
+        }
+    }
+
     /// Keys that do nothing while they are held down.
     fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let Some(key) = OncePressed::new(event, cx) else {
@@ -937,14 +1033,21 @@ impl MainWindow {
             _ if event.is_held => {}
             OncePressed::Skip => self.skip(cx),
             OncePressed::Remove => self.remove(cx),
-            OncePressed::ToggleSettings => self.toggle_settings(cx),
-            OncePressed::ToggleReport => self.toggle_report(cx),
-            OncePressed::ToggleSummary => self.toggle_summary(cx),
+            OncePressed::Toggle(page) => self.toggle(page, cx),
             OncePressed::OpenNews => self.open_news(cx),
+            OncePressed::ChangeCode => self.change_code(cx),
             OncePressed::TryCountdown => self.countdown.update(cx, Countdown::toggle_try),
             OncePressed::MoveLyrics => {
                 self.displays.update(cx, |it, cx| it.move_lyrics(1, cx));
             }
+        }
+    }
+
+    fn toggle(&mut self, page: Page, cx: &mut Context<Self>) {
+        match page {
+            Page::Settings => self.toggle_settings(cx),
+            Page::Report => self.toggle_report(cx),
+            Page::Summary => self.toggle_summary(cx),
         }
     }
 
@@ -968,7 +1071,7 @@ impl MainWindow {
         let screen = on::<NameSinger>(screen, cx, |this, cx| {
             // What is typed next is the name, also when a song that was chosen starts now.
             if this.picker.update(cx, Picker::name_singer) {
-                this.awaits_stage = false;
+                this.awaits_stage = None;
             }
         });
         let takes_turns = acts(|picker, cx| picker.toggle_turns(cx));
@@ -1137,23 +1240,22 @@ impl MainWindow {
         if self.settings.is_some() {
             return self.close_settings(cx);
         }
-        let host = self.host.clone();
-        let sound = Sound {
+        let parts = Parts {
+            host: self.host.clone(),
             player: self.player.clone(),
             microphone: self.microphone.clone(),
+            countdown: self.countdown.clone(),
+            displays: self.displays.clone(),
+            background: self.background.clone(),
+            phones: self.phones.clone(),
         };
-        let (countdown, displays) = (self.countdown.clone(), self.displays.clone());
-        let background = self.background.clone();
         let about = AboutApp {
             updater: self.updater.clone(),
             licenses: self.licenses.clone(),
             logs: self.logs.clone(),
             delete_log: self.system.delete_log.clone(),
         };
-        let new = |cx: &mut Context<_>| {
-            SettingsPage::new(host, sound, countdown, displays, background, about, cx)
-        };
-        let settings = cx.new(new);
+        let settings = cx.new(|cx| SettingsPage::new(parts, about, cx));
         cx.subscribe(&settings, |this, _, _: &ReportWanted, cx| {
             this.toggle_report(cx);
         })
@@ -1166,6 +1268,7 @@ impl MainWindow {
         if self.settings.take().is_some() {
             self.player.update(cx, Player::end_test);
             self.background.update(cx, Background::forget_refusal);
+            self.phones.update(cx, Phones::forget_trouble);
             cx.notify();
         }
     }
@@ -1419,6 +1522,22 @@ pub fn open<V: Render>(
         ..Default::default()
     };
     cx.open_window(options, root)
+}
+
+/// Who chose a song.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Chooser {
+    /// Somebody at the computer.
+    Host,
+    /// Somebody with a phone.
+    Guest,
+}
+
+/// What Enter sings when it makes the idle screen go.
+enum Offered {
+    Song(PathBuf),
+    /// The song that somebody asked for from a phone.
+    Wish,
 }
 
 /// The part of the app that the keys are for, in whichever window they are pressed.

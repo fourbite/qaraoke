@@ -9,6 +9,7 @@ use crate::{
     countdown::Countdown,
     countdown::corner,
     host::Host,
+    phones::Phones,
     picker::rows::hint,
     player::Player,
     theme,
@@ -26,6 +27,7 @@ pub struct Break {
     host: Entity<Host>,
     player: Entity<Player>,
     countdown: Entity<Countdown>,
+    phones: Entity<Phones>,
     /// Seconds.
     left: u32,
     /// Somebody needs more time.
@@ -38,12 +40,16 @@ impl Break {
         host: Entity<Host>,
         player: Entity<Player>,
         countdown: Entity<Countdown>,
+        phones: Entity<Phones>,
         cx: &mut Context<Self>,
     ) -> Self {
+        // An old code goes at once.
+        cx.observe(&phones, |_, _, cx| cx.notify()).detach();
         Self {
             host,
             player,
             countdown,
+            phones,
             left: LENGTH,
             is_waiting: false,
             _ticks: Self::tick(cx),
@@ -191,5 +197,9 @@ impl Render for Break {
                     .child(hint(words::ENTER_KEY, words::START_NOW.get(cx), cx))
                     .child(hint(wait_key, wait.get(cx), cx)),
             )
+            .children(self.phones.read(cx).invite(window, cx).map(|phones| {
+                let edge = viewport.height * 0.03;
+                phones.absolute().right(edge).bottom(edge)
+            }))
     }
 }

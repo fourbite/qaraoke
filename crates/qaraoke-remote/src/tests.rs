@@ -26,7 +26,7 @@ pub(crate) fn open(songs: usize) -> (Remote, SharedParty) {
     let party = Arc::new(Mutex::new(TestParty::new(songs)));
     let remote = Remote::start_alone({
         let party = party.clone();
-        move |ask| ask.answer(&mut *lock(&party))
+        move |ask| lock(&party).answer(ask)
     });
     (remote.unwrap(), party)
 }
@@ -248,7 +248,7 @@ fn nothing_is_open_after_it_is_turned_off() {
     search
         .write_all(request(&host, &line, 1, "").as_bytes())
         .unwrap();
-    asks.recv_timeout(LONG).unwrap().answer(&mut party);
+    party.answer(asks.recv_timeout(LONG).unwrap());
     assert!(read(&mut search).contains("Song 0"));
 
     let mut waiting = connect(&host);
@@ -265,9 +265,93 @@ fn nothing_is_open_after_it_is_turned_off() {
     drop(remote);
     assert!(start.elapsed() < Duration::from_secs(2));
     assert!(TcpStream::connect(&host).is_err());
-    ask.answer(&mut party);
+    party.answer(ask);
     assert!(party.titles().is_empty());
     assert!(read(&mut waiting).contains("busy"));
+}
+
+#[test]
+fn a_new_code_sends_everybody_away_at_once() {
+    let (remote, asks) = open_unanswered();
+    let (host, code) = parts(&remote);
+    let mut party = TestParty::new(1);
+    party.add_at_computer("Song 0");
+    let mut waiting = connect(&host);
+    let look = request(&host, &format!("GET /{code}/api/queue"), 1, "");
+    waiting.write_all(look.as_bytes()).unwrap();
+    let late = asks.recv_timeout(LONG).unwrap();
+    assert_eq!(remote.phones(), 1);
+
+    remote.change_code().unwrap();
+    assert_eq!(remote.phones(), 0);
+    party.answer(late);
+    assert!(read(&mut waiting).contains("busy"));
+    // The port is the same, so a phone still knows the name of its guest there.
+    let (same_host, new_code) = parts(&remote);
+    assert_eq!(same_host, host);
+    assert_ne!(new_code, code);
+    assert!(send(&host, look.as_bytes()).contains("404 Not Found"));
+    let page = send_for_bytes(
+        &host,
+        look.replace(&code, &new_code)
+            .replace("/api/queue", "/")
+            .as_bytes(),
+    );
+    assert!(page.starts_with(b"HTTP/1.1 200 OK"));
+}
+
+#[test]
+fn nothing_is_granted_after_it_is_closed_and_before_it_is_gone() {
+    let (remote, asks) = open_unanswered();
+    let (host, code) = parts(&remote);
+    let mut waiting = connect(&host);
+    let look = request(&host, &format!("GET /{code}/api/queue"), 1, "");
+    waiting.write_all(look.as_bytes()).unwrap();
+    let late = asks.recv_timeout(LONG).unwrap();
+    remote.close();
+    TestParty::new(1).answer(late);
+    assert!(read(&mut waiting).contains("busy"));
+    drop(remote);
+    assert!(TcpStream::connect(&host).is_err());
+}
+
+/// A search can take longer than a frame of the lyrics, so it must not hold up what the app answers next to it.
+#[test]
+fn the_queue_is_answered_while_a_search_goes_on() {
+    let (remote, asks) = open_unanswered();
+    let (host, code) = parts(&remote);
+    let begin = |line: &str| {
+        let mut stream = connect(&host);
+        let request = request(&host, &format!("GET /{code}/api/{line}"), 1, "");
+        stream.write_all(request.as_bytes()).unwrap();
+        (stream, asks.recv_timeout(LONG).unwrap())
+    };
+    let (mut searching, search) = begin("songs?search=Song");
+    let (mut looking, queue) = begin("queue");
+    let (Ask::Search(search), Ask::Party(queue)) = (search, queue) else {
+        panic!("these are a search and a look at the queue");
+    };
+    let mut party = TestParty::new(3);
+    let songs = party.search("");
+    let (done, is_done) = mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        search.answer(|text, most| {
+            assert_eq!((text, most), ("Song", 50));
+            is_done.recv_timeout(LONG).unwrap();
+            songs
+        });
+    });
+    queue.answer(&mut party);
+    assert!(read(&mut looking).contains("waiting"));
+    done.send(()).unwrap();
+    thread.join().unwrap();
+    assert!(read(&mut searching).contains("Song 2"));
+}
+
+#[test]
+fn it_knows_its_network() {
+    let (remote, _party) = open(0);
+    assert_eq!(remote.home(), Home::ALONE);
 }
 
 #[test]
@@ -282,7 +366,7 @@ fn a_song_is_not_added_for_a_phone_that_stopped_waiting() {
     use crate::{
         guests::Guests,
         http::Request,
-        wish::{Key, Wish},
+        wish::{Key, PartyWish, Wish},
     };
 
     let mut party = TestParty::new(1);
@@ -293,18 +377,26 @@ fn a_song_is_not_added_for_a_phone_that_stopped_waiting() {
         address: Ipv4Addr::LOCALHOST,
     };
     let open = Arc::new(Mutex::new(Some(Guests::default())));
+    let (nobody, answer) = Ask::new(Wish::Search(String::new()), guest, open.clone());
+    drop(answer);
+    let Ask::Search(nobody) = nobody else {
+        panic!("this is a search");
+    };
+    nobody.answer(|_, _| panic!("nobody waits for these songs"));
     let (search, _answer) = Ask::new(Wish::Search(String::new()), guest, open.clone());
-    search.answer(&mut party);
-    let add = || Wish::Add {
-        song: 0,
-        singer: "A".to_owned(),
+    party.answer(search);
+    let add = || {
+        Wish::Party(PartyWish::Add {
+            song: 0,
+            singer: "A".to_owned(),
+        })
     };
     let (late, answer) = Ask::new(add(), guest, open.clone());
     drop(answer);
-    late.answer(&mut party);
+    party.answer(late);
     assert!(party.titles().is_empty());
     let (again, _answer) = Ask::new(add(), guest, open);
-    again.answer(&mut party);
+    party.answer(again);
     assert_eq!(party.titles(), ["Song 0"]);
 }
 
@@ -358,9 +450,10 @@ fn a_port_that_is_taken_is_no_problem() {
 
 #[test]
 fn an_error_says_what_is_wrong() {
-    let none = Remote::start_in(None, 0, drop).err().unwrap();
-    assert!(matches!(none, StartError::NoHomeNetwork));
-    assert_eq!(none.to_string(), "this computer is in no home network");
+    let none = StartError::NoHomeNetwork.to_string();
+    assert_eq!(none, "this computer is in no home network");
+    let unknown = StartError::UnknownNetwork.to_string();
+    assert_eq!(unknown, "no network is known to be the one at home");
     let system = StartError::from(std::io::Error::other("no room"));
     assert_eq!(system.to_string(), "no room");
 }

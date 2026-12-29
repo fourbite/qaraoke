@@ -10,8 +10,8 @@ use qaraoke_library::{News, OpenError, ScanProgress};
 use qaraoke_song::Channel;
 
 use crate::{
-    background::Refusal, language::Language, microphone::Deaf, player::Trouble, reader,
-    theme::Theme, updates::NoUpdates,
+    background::Refusal, language::Language, microphone::Deaf, phones::NoPhones, player::Trouble,
+    reader, theme::Theme, updates::NoUpdates,
 };
 
 /// One text in every language. Leaving one out does not compile.
@@ -204,7 +204,7 @@ pub const UPDATES_ON: Text = text(
     "เปิด ถามแค่ GitHub ว่ามีรุ่นไหนบ้าง",
     "On. Asks only GitHub for the list of versions",
 );
-pub const UPDATES_OFF: Text = text("ปิด ไม่ใช้เน็ตเลย", "Off. Nothing goes over the network");
+pub const UPDATES_OFF: Text = text("ปิด ไม่ใช้อินเทอร์เน็ตเลย", "Off. Nothing goes over the internet");
 /// Whether the app updates itself, or why it cannot, and what to do then.
 pub fn updates(is_on: Result<bool, NoUpdates>) -> Text {
     match is_on {
@@ -262,6 +262,67 @@ pub const YOUR_PICTURE: Text = text("ภาพของคุณ", "Your own pic
 pub const COUNTDOWN: Text = text("นับถอยหลังปีใหม่", "New year countdown");
 pub const TRY: Text = text("ลองดูการนับถอยหลัง", "Try the countdown");
 pub const GUESS: Text = text("ทายเพลงบนหน้านาฬิกา", "Guess the song");
+/// The switch for phones, and what it asks the first time.
+pub const PHONES: Text = text("ให้มือถือจองเพลง", "Songs from phones");
+pub const PHONES_QUESTION: Text = text(
+    "ทุกคนใน Wi-Fi เดียวกันที่มีโค้ดจองเพลงได้",
+    "For everyone in this Wi-Fi with the code",
+);
+pub const TURN_ON: Text = text("Enter เปิดเลย", "Enter to turn on");
+pub const PHONES_INVITED: Text = text("สแกนเพื่อจองเพลง", "Scan to add a song");
+pub const SCAN_OR_TYPE: Text = text(
+    "สแกนด้วยมือถือ หรือพิมพ์ที่อยู่นี้ในเบราว์เซอร์",
+    "Scan it with a phone, or type this into its browser",
+);
+/// Nobody can say from here why a phone does not get through.
+pub const NO_PHONE_YET: Text = text(
+    "มือถือเปิดไม่ได้? ดูว่าใช้ Wi-Fi เดียวกับคอมพิวเตอร์ ไฟร์วอลล์ให้ Qaraoke รับการเชื่อมต่อ และปิด VPN แล้ว",
+    "A phone cannot open it? See that it has the same Wi-Fi as this computer, that the firewall lets Qaraoke take connections, and that no VPN is on",
+);
+pub const CHANGE_CODE: Text = text(
+    "ให้มือถือทุกเครื่องออก แล้วใช้โค้ดใหม่",
+    "Send all phones away and make a new code",
+);
+pub const CODE_CHANGED: Text = text(
+    "มือถือทุกเครื่องออกแล้ว มีโค้ดใหม่",
+    "All phones are out. There is a new code",
+);
+/// Whether phones can join, and how many are there. `None` for the moment before they can.
+pub fn phones(count: Option<usize>) -> Text<String> {
+    match count {
+        None => OPENING.into(),
+        Some(0) => text("เปิด ยังไม่มีมือถือ", "On, no phones yet").into(),
+        Some(count) => Text {
+            thai: format!("เปิด มีมือถือ {count} เครื่อง"),
+            english: format!("On, {}", self::count(count, "phone", "phones")),
+        },
+    }
+}
+const NO_NETWORK: Text = text(
+    "คอมพิวเตอร์ยังไม่ได้ต่อ Wi-Fi หรือเน็ตบ้าน ต่อแล้วเปิดให้มือถือจองอีกครั้ง",
+    "This computer is in no home network. Connect it to your Wi-Fi, then turn phones on again",
+);
+const UNKNOWN_NETWORK: Text = text(
+    "ไม่แน่ใจว่าเน็ตไหนคือเน็ตบ้าน ปิด VPN แล้วต่อ Wi-Fi หรือสายแลนกับคอมพิวเตอร์โดยตรง จากนั้นเปิดอีกครั้ง",
+    "It is not clear which network is yours. Turn off any VPN, connect this computer itself to Wi-Fi or a cable, then turn phones on again",
+);
+const PHONES_REFUSED: Text = text(
+    "เปิดให้มือถือจองไม่ได้ ดูว่าไฟร์วอลล์ให้ Qaraoke รับการเชื่อมต่อ แล้วลองอีกครั้ง",
+    "Phones cannot join. See that the firewall lets Qaraoke take connections, then try again",
+);
+const NETWORK_LOST: Text = text(
+    "Wi-Fi หลุดหรือเปลี่ยนไป จึงปิดการจองจากมือถือ ต่อแล้วเปิดอีกครั้ง",
+    "The Wi-Fi went away or is another one, so phones are off. Connect it, then turn them on again",
+);
+/// Why phones cannot join, and what to do.
+pub fn no_phones(why: NoPhones) -> Text {
+    match why {
+        NoPhones::NoNetwork => NO_NETWORK,
+        NoPhones::Unknown => UNKNOWN_NETWORK,
+        NoPhones::Refused => PHONES_REFUSED,
+        NoPhones::Lost => NETWORK_LOST,
+    }
+}
 pub const HISTORY: Text = text("ประวัติการร้อง", "What was sung");
 pub const CLEAR_HISTORY: Text = text("ล้างประวัติ", "Clear the history");
 pub const CLEAR_HISTORY_QUESTION: Text = text(
@@ -350,6 +411,23 @@ pub fn offer(title: &str) -> Text<String> {
     }
 }
 
+/// In the place of the line to guess, for a song that somebody asked for from a phone while everything rested.
+pub fn wish(singer: Option<&str>, title: &str) -> Text<String> {
+    match singer {
+        Some(singer) => Text {
+            thai: format!("{singer} อยากร้อง {title}"),
+            english: format!("{singer} wants to sing {title}"),
+        },
+        None => Text {
+            thai: format!("{title} รออยู่ในคิว"),
+            english: format!("{title} waits in the queue"),
+        },
+    }
+}
+
+/// Below that.
+pub const START_WISH: Text = text("กด Enter เพื่อเริ่มเพลง", "Enter to start the song");
+
 /// The page about the last night of singing, which can be some days old.
 pub const SUMMARY: Text = text("ค่ำคืนแห่งเสียงเพลง", "A night of songs");
 pub const TOP_SINGER: Text = text("ร้องเยอะที่สุด", "Top singer");
@@ -411,6 +489,7 @@ pub const SONG_SETTINGS_KEY: &str = with_command!("I");
 pub const SETTINGS_KEY: &str = with_command!(",");
 pub const TRY_KEY: &str = with_command!("T");
 pub const REPORT_KEY: &str = with_command!("R");
+pub const CHANGE_CODE_KEY: &str = with_command!("Shift+P");
 pub const ARROW_KEYS: &str = "Left/Right";
 pub const KEY_KEYS: &str = "Up/Down";
 
@@ -1012,6 +1091,14 @@ mod tests {
             refused_picture(Refusal::Broken).into(),
             refused_picture(Refusal::TooLarge).into(),
             refused_picture(Refusal::NotSaved).into(),
+            PHONES_QUESTION.into(),
+            phones(Some(3)),
+            NO_PHONE_YET.into(),
+            CODE_CHANGED.into(),
+            no_phones(NoPhones::NoNetwork).into(),
+            no_phones(NoPhones::Unknown).into(),
+            no_phones(NoPhones::Refused).into(),
+            no_phones(NoPhones::Lost).into(),
             TEST_HINT.into(),
             ONLY_DISPLAY.into(),
             starts_in(8),
@@ -1023,6 +1110,9 @@ mod tests {
             INVITATION.into(),
             WHICH_SONG.into(),
             offer("Moon"),
+            wish(Some("พี่เอ"), "Moon"),
+            wish(None, "Moon"),
+            START_WISH.into(),
             LOOK_BACK.into(),
             SUMMARY.into(),
             PICTURE_SAVED.into(),
