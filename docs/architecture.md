@@ -85,6 +85,9 @@ guide melody. It is for a picture that moves with them.
 
 `lyric time = time of the last sample sent - output delay - the user's setting`
 
+The delay and the setting are time of the speaker. At half speed the song comes only half as far in it, so both count half
+there.
+
 After each buffer, the callback publishes the place in the song after its last frame and when that
 frame is heard. The output delay is part of that time, when the audio system reports one. The
 interface counts back from there, so it never runs ahead of the audio, and it never moves backwards
@@ -186,6 +189,28 @@ nothing that happens to a microphone can stop a song.
   opens.
 
 `cargo run --release -p qaraoke-engine --example listen` prints the notes of a real voice.
+
+## Words on a MIDI file
+
+`TappedLyrics` has the words in pieces and the times that were tapped for them. `TapPage` is the page, and does nothing
+but turn keys into its steps.
+
+- **The time of a tap** is the place that the lyrics show at that moment, so the delay of the speaker, the user's setting
+  and the speed are out of it already. A key counts only while the music moves.
+- **Times always grow**, by 50 ms at least, because two pieces on one tick become one in a `.kar` file. A tap takes away
+  the times further on that are not later any more. That is how a line in the middle can be done again.
+- **A key that is down for 0.3 seconds or more** also gives the piece an end. A `.kar` file has no place for it.
+- **Undo** keeps the state before each step. The lines that a step leaves alone are the same ones in memory.
+- **The music is no song.** `Player::try_out` plays it on the way of a song, so a lost speaker, the test of the lyric
+  timing and the new year work as always. But `Player::song` does not give it, and no event tells of it, so it never gets
+  into the queue, the history or the stage. At its end it stands still.
+- **Kept** as one text in a setting of the library, under the path of the file, after each step. So a crash loses nothing,
+  and every file has its own work. The page does not open without a library. When something could not be saved, the library
+  saves all settings together every three seconds until that works, because a later change that is saved does not bring back
+  the one that was refused. The page tells of the trouble until then.
+- **Only two lines are shaped** for a frame, the one with the next piece and the one after it, because a text can have ten
+  thousand. Their size is the one at which the widest line of all fits. It is worked out once, and again when the words or
+  the window change.
 
 ## Speaker
 
@@ -672,10 +697,22 @@ found or gone within 10 seconds. A seed decides when, so that a run can be done 
 `target/long-play.txt` and ends with yes or no. A report without its last line is from a run that crashed.
 With `--microphone NAME` it listens to that one too, and the report says for how much of the songs it was open.
 
-- **A dropout is counted in the audio callback**, where the sound is made: a buffer that is heard more than half
-  a buffer after the end of the one before, one that took longer to make than it lasts, one that is silent
-  because the player has failed, and one that the system reports. One hole can count in more than one way. The
-  player counts for every speaker, also for one that plays to memory.
+- **`--speaker NAME`** opens only that speaker, whatever the system uses. Without one of that name, the run does
+  not start. When it goes away during the run, that is an error, and no other one opens. The report names
+  each speaker that opens.
+- **`--launches no`** opens no window at the start, so a run can go on beside other work. The report says that
+  launches were not measured, and that is no failure.
+- **A dropout is counted in the audio callback**, where the sound is made: a buffer that is late, one that took
+  longer to make than it lasts, one that is silent because the player has failed, and one that the system
+  reports. One hole can count in more than one way. The player counts for every speaker, also for one that
+  plays to memory.
+- **Late** means both: the buffer is heard more than half a buffer after the end of the one before, and the device
+  asked for it more than 1 ms later than it should have. The clock of Bluetooth headphones moves by up to 10 ms to and
+  fro while the device goes on asking at the same pace, and nothing is missing then. In measurements it asked at most
+  0.4 ms late when only the clock moved, and at least 1.7 ms late when sound was missing. The time it asked is from the
+  clock of the computer, because the one that comes with the sound moves too.
+- **The length of each gap** is in the report, on the line of its dropout. It is known only for the late ones. The
+  callback keeps the last 32 in memory that is there from the start, and the run looks four times a second.
 - A callback that never comes counts nothing. So a song that does not move for a second is an error, and so are
   a speaker that is lost by itself, a panic, and a computer that slept.
 - **Memory** is what the system counts for the process, with what is compressed. The first quarter of the run
@@ -684,7 +721,7 @@ With `--microphone NAME` it listens to that one too, and the report says for how
   the first. In a first start after a while the second is some seconds longer on macOS, because the system has
   stopped its service for audio components and looks for all of them again.
 - Launch, search and memory are measured before the run with 10,000 songs, and the search also
-  while 1,000 more come in. The window is only open for that, so the screen has to be on, and may be locked
+  while 1,000 more come in. The window is only open for the launches, so the screen has to be on, and may be locked
   when the songs play. The numbers are from a build with the test code of GPUI, as all examples are.
 
 ## Packaging

@@ -274,6 +274,7 @@ fn hints_in_sight(party: &mut Party, screen: &mut OffScreenApp) -> usize {
         words::LIST_KEYS,
         words::SONG_SETTINGS_KEY,
         words::SETTINGS_KEY,
+        words::PUT_WORDS_KEY,
         words::ARROW_KEYS,
         words::KEY_KEYS,
     ];
@@ -300,8 +301,8 @@ fn no_key_at_the_bottom_is_cut_off_in_the_smallest_window() {
         let (mut party, mut screen) = drawn_party_in(folder, room(language));
         party.use_sound_font();
         party.add_folder();
-        // Enter, favourites, the lists, a folder, the settings and the skipped files.
-        assert_eq!(hints_in_sight(&mut party, &mut screen), 6);
+        // Enter, favourites, the lists, a folder, words on a file, the settings and the skipped files.
+        assert_eq!(hints_in_sight(&mut party, &mut screen), 7);
         party.end_song_before(&["Star", "Rain"]);
         assert!(party.sees_break());
         assert_eq!(hints_in_sight(&mut party, &mut screen), 2);

@@ -24,6 +24,7 @@ mod score;
 mod singers;
 mod speaker;
 mod summary;
+mod taps;
 mod taste;
 mod title_bar;
 mod updates;

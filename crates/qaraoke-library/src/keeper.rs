@@ -29,11 +29,17 @@ pub(crate) enum Job {
     Watch(WatchJob),
     /// Reads one song again.
     Read(PathBuf),
-    Save(Change),
+    Save(SaveJob),
     Found(Finding),
     /// Answers when every change by the user before it is saved.
     Flush(#[expect(dead_code, reason = "dropping it is the answer")] Sender<()>),
     Close,
+}
+
+pub(crate) enum SaveJob {
+    One(Change),
+    /// All settings with their names, after some of them could not be saved.
+    Settings(HashMap<String, String>),
 }
 
 pub(crate) enum WatchJob {
@@ -59,6 +65,8 @@ pub(crate) enum Update {
     Gone(Vec<PathBuf>),
     /// `None` when no scan runs.
     Progress(Option<ScanProgress>),
+    /// Every setting that was there when somebody asked for that is on disk.
+    SettingsSaved,
     News(News),
 }
 
@@ -128,10 +136,25 @@ impl Keeper {
             }
             Job::Watch(job) => self.watch(job),
             Job::Read(path) => self.request(Target::Song(path)),
-            Job::Save(change) => self.save(&[change]),
+            Job::Save(job) => self.save_job(job),
             Job::Found(finding) => self.take(finding),
             // Whoever waits hears that the job is dropped.
             Job::Flush(_) | Job::Close => {}
+        }
+    }
+
+    fn save_job(&mut self, job: SaveJob) {
+        match job {
+            SaveJob::One(change) => _ = self.save(&[change]),
+            SaveJob::Settings(settings) => {
+                let changes = settings.into_iter();
+                let changes: Vec<_> = changes
+                    .map(|(name, value)| Change::Setting(name, value))
+                    .collect();
+                if self.save(&changes) {
+                    self.tell(Update::SettingsSaved);
+                }
+            }
         }
     }
 
@@ -326,11 +349,13 @@ impl Keeper {
         self.or_report(known)
     }
 
-    fn save(&mut self, changes: &[Change]) {
+    /// Gives whether that worked.
+    fn save(&mut self, changes: &[Change]) -> bool {
         let result = self.store.save(changes);
         let is_saved = result.is_ok();
         self.or_report(result);
         self.is_broken &= !is_saved;
+        is_saved
     }
 
     /// The party goes on with what is in memory when the disk is full. The user hears it once.
@@ -447,7 +472,10 @@ mod tests {
     fn trouble_with_saving_is_told_once_until_it_works_again() {
         let folder = data_folder("saving");
         let (mut keeper, _tasks, updates) = keeper_in(&folder);
-        let set = || Job::Save(Change::Setting("volume".to_owned(), "80".to_owned()));
+        let set = || {
+            let change = Change::Setting("volume".to_owned(), "80".to_owned());
+            Job::Save(SaveJob::One(change))
+        };
 
         for _ in 0..2 {
             keeper.store.refuse_changes(true);

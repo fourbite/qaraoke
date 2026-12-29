@@ -113,6 +113,46 @@ fn closing_saves_everything() {
     check_things(&TestLibrary::open(&folder, &TestReader::default()).library);
 }
 
+/// A change that was refused is not lost when something else can be saved after it.
+#[test]
+fn settings_that_were_not_saved_are_saved_later() {
+    let folder = TestFolder::new();
+    drop(TestLibrary::open(&folder, &TestReader::default()));
+    let database = rusqlite::Connection::open(folder.data().join(DATABASE)).unwrap();
+    // There is no room for a setting until this one is there.
+    database
+        .execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON settings
+             WHEN NEW.name <> 'room' AND NOT EXISTS (SELECT 1 FROM settings WHERE name = 'room')
+             BEGIN SELECT RAISE(ABORT, 'full'); END",
+        )
+        .unwrap();
+    drop(database);
+
+    let mut library = TestLibrary::open(&folder, &TestReader::default());
+    assert!(library.library.is_saved());
+    // There is nothing to do yet, so nobody hears of it.
+    library.library.save_again();
+    library.library.flush();
+    assert!(!library.take_signals());
+    library.library.set_setting("volume", "80");
+    assert!(matches!(library.wait_for_news(), News::NotSaved(_)));
+    assert!(!library.library.is_saved());
+    library.library.save_again();
+    library.library.set_setting("room", "yes");
+    library.library.flush();
+    library.library.update();
+    assert!(
+        !library.library.is_saved(),
+        "the other one is not there yet"
+    );
+    library.library.save_again();
+    library.wait_until(Library::is_saved);
+    drop(library);
+    let library = TestLibrary::open(&folder, &TestReader::default());
+    assert_eq!(library.library.setting("volume"), Some("80"));
+}
+
 /// Damages the database of a library with a song, and checks that it is moved and replaced.
 fn check_replaced(damage: impl Fn(&Path)) {
     let folder = TestFolder::new();

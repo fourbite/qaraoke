@@ -142,17 +142,20 @@ fn build_stream(
 ) -> Result<Stream, cpal::Error> {
     let (signs, listener) = (signs.clone(), signs.clone());
     let reported = dropouts.clone();
+    let opened = Instant::now();
     device.build_output_stream(
         config,
         move |samples: &mut [f32], info| {
+            // The time of the call that comes with the sound cannot say this. On macOS it is the one at which the
+            // sound is heard, less a fixed delay, so it moves with the clock of the device.
+            let asked_at = opened.elapsed();
             let heard_at = since_start(info.timestamp().playback);
             signs.had_sound(heard_at);
             let length = length_of(samples.len(), config);
-            let start = Instant::now();
             fill(samples, &signs, &dropouts, |samples| {
-                renderer.render(samples, config.channels, heard_at);
+                renderer.render_asked(samples, config.channels, asked_at, heard_at);
             });
-            dropouts.made(length, start.elapsed());
+            dropouts.made(length, opened.elapsed().saturating_sub(asked_at));
         },
         move |error| hear_error(error.kind(), &listener, &reported),
         None,

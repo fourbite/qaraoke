@@ -10,7 +10,7 @@ use std::{
 use qaraoke_remote::{Ask, Home, Remote, StartError};
 use serde_json::{Value, json};
 
-use super::{offers::at, report::read_codes, *};
+use super::{offers::at, report::read_codes, taps::with_music, *};
 use crate::phones::{NoPhones, Phones};
 
 /// The network of the test. It is there and lets the app listen, until the test says something else.
@@ -393,6 +393,41 @@ fn a_song_from_a_phone_makes_no_sound_while_everything_rests() {
         assert!(party.is_on_stage());
         assert_eq!(party.queue(), ["Sun"]);
     }
+}
+
+/// The music of that page is no song, so the host is silent, but somebody works with it.
+#[test]
+fn a_song_from_a_phone_waits_until_the_page_for_words_is_closed() {
+    // Also after somebody only listened for a long time.
+    for (wait, close) in [(ms(5000), "escape escape"), (REST_AFTER, &command("k"))] {
+        let mut party = Party::new(with_music(60_000));
+        party.open_words();
+        party.press("enter enter");
+        assert!(party.is_music_on());
+        party.leave_alone(wait);
+        party.add_at_once("Moon", "Aek");
+        party.add_at_once("Sun", "Bee");
+        assert!(party.is_silent());
+        assert!(party.step().is_some() && party.is_music_on());
+        assert_eq!(party.queue(), ["Moon", "Sun"]);
+        party.press("escape");
+        assert!(party.step().is_some() && party.is_silent());
+        party.press(close);
+        assert_eq!(party.step(), None);
+        party.wait_for("Moon");
+        assert_eq!(party.queue(), ["Sun"]);
+    }
+
+    // What waited before the page was there still waits for somebody at the computer.
+    let mut party = Party::new(with_music(60_000));
+    party.leave_alone(REST_AFTER);
+    party.add_at_once("Moon", "Aek");
+    party.press("down");
+    party.press(&command("k"));
+    assert!(party.step().is_some());
+    party.press(&command("k"));
+    assert_eq!(party.step(), None);
+    assert!(party.is_silent());
 }
 
 #[test]

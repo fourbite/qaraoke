@@ -23,6 +23,7 @@ Look here before you report a problem. Not sure that it is one? Ask on [Discord]
 |---|---|
 | ไม่รู้ว่าใช้รุ่นไหนอยู่ | ตั้งแต่รุ่น 0.2 กด Cmd + , แล้วลงไปที่ `เกี่ยวกับ Qaraoke` ใกล้ท้ายสุด กด Enter เพื่อคัดลอกรุ่นและระบบ ในรุ่น 0.1 ดูจากชื่อไฟล์ที่ดาวน์โหลด เช่น `Qaraoke-0.1.0` |
 | เนื้อเพลงมาก่อนเสียง เมื่อใช้ลำโพงไร้สาย | กด Cmd + , เลือก `จังหวะเนื้อเพลง` แล้วกด Enter จากนั้นกดซ้ายหรือขวาจนไฟกะพริบพร้อมเสียงกลอง แอปจำค่าแยกตามลำโพง |
+| เสียงจากหูฟังหรือลำโพง Bluetooth ขาดหายไปได้นานถึงครึ่งวินาที โดยเฉพาะตอนที่เครื่องทำงานหนัก | ต่อลำโพงด้วยสาย หรือใช้ลำโพงในเครื่อง สองแบบนี้ไม่มีปัญหานี้ |
 | ตัวอักษรในเนื้อเพลงเพี้ยน | เปิดเพลงนั้น กด Cmd + I แล้วเลือกแบบอื่นใต้ `ตัวอักษร` |
 | ปิดเสียงนำแล้วทำนองยังดัง หรือเครื่องดนตรีอื่นหายไป | เปิดเพลงนั้น กด Cmd + I แล้วเลือกช่องอื่นใต้ `เสียงนำ` |
 | บางไฟล์ไม่ขึ้นในรายการเพลง | กด Cmd + E เพื่อดูไฟล์ที่ข้ามพร้อมเหตุผล แอปอ่าน `.kar` และเพลง NCN (`.mid` + `.lyr` + `.cur`) อ่าน EMK, MP3 และวิดีโอไม่ได้ |
@@ -45,6 +46,7 @@ Look here before you report a problem. Not sure that it is one? Ask on [Discord]
 |---|---|
 | You do not know which version you have | From 0.2 on, press Cmd + , and go down to `About Qaraoke`, near the end. Enter copies the version and the system. In 0.1, look at the name of the file you downloaded, such as `Qaraoke-0.1.0` |
 | With a wireless speaker, the words come before the sound | Press Cmd + , and choose `จังหวะเนื้อเพลง` (lyric timing), then Enter. Press left or right until the light goes on with the drum. The app keeps this for each speaker |
+| The sound of Bluetooth headphones or speakers stops for up to half a second, above all on a busy computer | Use a cable or the built-in speaker, which do not have this |
 | The lyrics are garbled | Open the song, press Cmd + I and choose another one under `ตัวอักษร` (text) |
 | The melody plays on with the guide melody off, or another instrument is gone | Open the song, press Cmd + I and choose another channel under `เสียงนำ` (guide melody) |
 | Some files are not in the list | Press Cmd + E to see the skipped files and why. The app reads `.kar` and NCN songs (`.mid` + `.lyr` + `.cur`). It does not read EMK, MP3 or video |

@@ -158,7 +158,10 @@ impl Host {
                 cx.background_executor().timer(LOOK_PAUSE).await;
                 let now = cx.background_executor().now();
                 let looked = this.update(cx, |this, _| {
-                    this.library().inspect(|library| library.look(now, false));
+                    this.library().inspect(|library| {
+                        library.look(now, false);
+                        library.save_again();
+                    });
                 });
                 if looked.is_err() {
                     return;
@@ -211,6 +214,12 @@ impl Host {
 
     pub fn has_library(&self) -> bool {
         self.library().is_some()
+    }
+
+    /// Whether every setting would still be there after the app ends, which the words for a MIDI file are too. It says
+    /// nothing about the rest of the library: a favourite or the queue that was refused is not saved again.
+    pub fn is_saved(&self) -> bool {
+        self.library().is_some_and(Library::is_saved)
     }
 
     /// Why there are no songs, for as long as the app runs.

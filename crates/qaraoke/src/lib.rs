@@ -32,6 +32,7 @@ pub mod speakers;
 pub mod stage;
 pub mod summary;
 pub mod system;
+pub mod tap_page;
 pub mod theme;
 mod title_bar;
 pub mod updates;

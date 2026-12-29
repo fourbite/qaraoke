@@ -882,6 +882,9 @@ impl Picker {
                             .child(add_folder_hint(cx))
                             .child(hint(words::SETTINGS_KEY, words::SETTINGS.get(cx), cx))
                     })
+                    .when(self.offers_taps(cx), |foot| {
+                        foot.child(hint(words::PUT_WORDS_KEY, words::PUT_WORDS.get(cx), cx))
+                    })
                     .when(self.offers_lists(cx), |foot| {
                         foot.child(hint(words::LIST_KEYS, words::LISTS.get(cx), cx))
                     })
@@ -961,6 +964,12 @@ impl Picker {
     /// Nobody sings or waits yet, so there is room to say more.
     fn is_quiet(&self, cx: &App) -> bool {
         self.list == List::Songs && self.host.read(cx).is_idle()
+    }
+
+    /// Also for somebody who has only files without words, and so no songs. Without sound, there is nothing to hear.
+    fn offers_taps(&self, cx: &App) -> bool {
+        let has_sound = self.player.read(cx).trouble().is_none();
+        self.is_quiet(cx) && has_sound && self.host.read(cx).has_library()
     }
 
     /// Also in an empty list, where no other key does something.

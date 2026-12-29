@@ -5,7 +5,6 @@ use std::ops::Range;
 use gpui::{
     Pixels, Point, ShapedLine, Size, TextRun, WindowTextSystem, font, point, px, transparent_black,
 };
-use qaraoke_song::LyricLine;
 
 use crate::theme;
 
@@ -40,31 +39,25 @@ pub struct PlacedRow {
 }
 
 impl Layout {
-    pub fn new(lyrics: &[LyricLine], window: Size<Pixels>, text_system: &WindowTextSystem) -> Self {
+    pub fn new<'a>(
+        texts: impl Iterator<Item = &'a str>,
+        window: Size<Pixels>,
+        text_size: Pixels,
+        text_system: &WindowTextSystem,
+    ) -> Self {
         let room = window.width * ROOM;
-        let largest = window.height * LARGEST;
-        let shaped: Vec<_> = lyrics
-            .iter()
-            .map(|line| shape(line.text(), largest, text_system))
-            .collect();
-
-        let widest = shaped
-            .iter()
-            .map(|line| line.width())
-            .fold(px(0.), Pixels::max);
-        let size = size_that_fits(widest, largest, room).max(window.height * SMALLEST);
-        let lines = shaped
-            .into_iter()
-            .map(|line| {
+        let lines = texts
+            .map(|text| {
+                let line = shape(text, text_size, text_system);
                 // Only this line gets smaller when one stretch of it has no space to break at.
-                let widest = words(&line.text)
+                let widest = words(text)
                     .map(|word| width(&line, &word))
                     .fold(px(0.), Pixels::max);
-                let size = size.min(size_that_fits(widest, largest, room));
-                let shaped = if size == largest {
+                let size = size_that_fits(widest, text_size, room);
+                let shaped = if size == text_size {
                     line
                 } else {
-                    shape(&line.text, size, text_system)
+                    shape(text, size, text_system)
                 };
                 let rows = rows(&shaped, room);
                 Line { shaped, rows }
@@ -108,6 +101,19 @@ impl Line {
         };
         self.rows.iter().enumerate().map(place).collect()
     }
+}
+
+/// The one text size for all of these lines, at which the widest of them fits. Never too small to read from far away.
+pub fn text_size<'a>(
+    texts: impl Iterator<Item = &'a str>,
+    window: Size<Pixels>,
+    text_system: &WindowTextSystem,
+) -> Pixels {
+    let largest = window.height * LARGEST;
+    let widest = texts
+        .map(|text| shape(text, largest, text_system).width())
+        .fold(px(0.), Pixels::max);
+    size_that_fits(widest, largest, window.width * ROOM).max(window.height * SMALLEST)
 }
 
 fn shape(text: &str, size: Pixels, text_system: &WindowTextSystem) -> ShapedLine {

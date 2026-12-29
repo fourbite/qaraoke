@@ -6,11 +6,12 @@ mod timing;
 #[cfg(test)]
 mod tests;
 
-use std::time::Duration;
+use std::{ops::Range, time::Duration};
 
 use gpui::{
-    App, Bounds, Context, DecorationRun, Div, Hsla, LineLayout, Pixels, Render, Rgba, Size, Task,
-    TextAlign, Window, canvas, div, fill, point, prelude::*, relative, size, transparent_black,
+    App, Bounds, Context, DecorationRun, Div, Hsla, LineLayout, Pixels, Render, Rgba, ShapedLine,
+    Size, Task, TextAlign, Window, canvas, div, fill, point, prelude::*, relative, size,
+    transparent_black,
 };
 use qaraoke_engine::Strengths;
 use qaraoke_song::LyricLine;
@@ -22,11 +23,15 @@ use crate::{
     theme, title_bar,
     words::{self, Text},
 };
-use layout::{Layout, PlacedRow};
+use layout::PlacedRow;
+pub use layout::{Layout, text_size};
 use timing::moment;
 
 /// Diameter of a count-in dot, for one unit of text size. The space between two is the same.
 const DOT: f32 = 0.25;
+
+/// How thick the line below a marked piece is, for one unit of text size.
+const MARK: f32 = 0.06;
 
 /// How long the title and the artist show.
 const TITLE_TIME: Duration = Duration::from_secs(5);
@@ -128,21 +133,22 @@ impl Render for Stage {
         }
         let viewport = title_bar::room(window);
         let layout = match self.layout.take() {
+            // untested: without this, the same words are only shaped once more
             Some(layout) if layout.window == viewport => layout,
-            _ => Layout::new(&self.lyrics, viewport, window.text_system()),
+            _ => {
+                let texts = || self.lyrics.iter().map(LyricLine::text);
+                let size = text_size(texts(), viewport, window.text_system());
+                Layout::new(texts(), viewport, size, window.text_system())
+            }
         };
         let layout = self.layout.insert(layout);
 
-        let scene = moment(&self.lyrics, position).map(|moment| {
-            let sung_bytes = self.lyrics[moment.line].sung_bytes(position);
-            let (current, next) = layout.place(moment.line);
-            let line = |line: usize| layout.lines[line].shaped.clone();
-            (
-                line(moment.line),
-                current,
-                sung_bytes,
-                (!next.is_empty()).then(|| (line(moment.line + 1), next)),
-                moment.dots,
+        let scene = moment(&self.lyrics, position).map(|moment| Scene {
+            dots: moment.dots,
+            ..Scene::new(
+                layout,
+                moment.line,
+                self.lyrics[moment.line].sung_bytes(position),
             )
         });
 
@@ -161,24 +167,62 @@ impl Render for Stage {
             ),
             (None, None) => (position < TITLE_TIME).then(|| self.render_title(viewport, cx)),
         };
+        let lyrics = scene.map(|scene| scene.paint(cx));
+        screen.children(top).children(lyrics)
+    }
+}
+
+/// The current line and the next one, at a moment.
+pub struct Scene {
+    current: ShapedLine,
+    rows: Vec<PlacedRow>,
+    sung_bytes: usize,
+    next: Option<(ShapedLine, Vec<PlacedRow>)>,
+    /// The part of the current line that is underlined.
+    mark: Range<usize>,
+    dots: u32,
+}
+
+impl Scene {
+    pub fn new(layout: &Layout, line: usize, sung_bytes: usize) -> Self {
+        let (rows, next) = layout.place(line);
+        let shaped = |line: usize| layout.lines[line].shaped.clone();
+        Self {
+            current: shaped(line),
+            rows,
+            sung_bytes,
+            next: (!next.is_empty()).then(|| (shaped(line + 1), next)),
+            mark: 0..0,
+            dots: 0,
+        }
+    }
+
+    pub fn with_mark(mut self, mark: Range<usize>) -> Self {
+        self.mark = mark;
+        self
+    }
+
+    /// Draws it on the window, wherever the element is.
+    pub fn paint(self, cx: &App) -> impl IntoElement + use<> {
         let (text, muted) = (theme::text(cx), theme::muted(cx));
-        screen.children(top).child(
-            canvas(
-                |_, _, _| (),
-                move |bounds, _, window, cx| {
-                    let Some((current, rows, sung_bytes, next, dots)) = scene else {
-                        return;
-                    };
-                    let top = rows[0].origin.y;
-                    paint_dots(dots, current.font_size, top, bounds, window, cx);
-                    paint_line(&current, &rows, sung_bytes, text, window, cx);
-                    if let Some((next, rows)) = next {
-                        paint_line(&next, &rows, 0, muted, window, cx);
-                    }
-                },
-            )
-            .size_full(),
-        )
+        let paint = move |bounds: Bounds<Pixels>, _: (), window: &mut Window, cx: &mut App| {
+            let Self {
+                current,
+                rows,
+                sung_bytes,
+                next,
+                mark,
+                dots,
+            } = self;
+            let top = rows[0].origin.y;
+            paint_dots(dots, current.font_size, top, bounds, window, cx);
+            paint_line(&current, &rows, sung_bytes, text, window, cx);
+            paint_mark(&current, &rows, &mark, window, cx);
+            if let Some((next, rows)) = next {
+                paint_line(&next, &rows, 0, muted, window, cx);
+            }
+        };
+        canvas(|_, _, _| (), paint).size_full()
     }
 }
 
@@ -278,6 +322,25 @@ fn paint_line(
         );
         // A letter that the system cannot draw must not end the song.
         painted.ok();
+    }
+}
+
+/// Underlines a part of a line, below the marks of its letters.
+fn paint_mark(
+    line: &ShapedLine,
+    rows: &[PlacedRow],
+    mark: &Range<usize>,
+    window: &mut Window,
+    cx: &App,
+) {
+    let thick = line.font_size * MARK;
+    for PlacedRow { origin, bytes } in rows {
+        let [start, end] = [mark.start, mark.end].map(|at| at.clamp(bytes.start, bytes.end));
+        let left = line.x_for_index(start);
+        let width = line.x_for_index(end) - left;
+        let below = line.font_size * theme::LINE_HEIGHT - thick;
+        let bounds = Bounds::new(*origin + point(left, below), size(width, thick));
+        window.paint_quad(fill(bounds, theme::accent(cx)));
     }
 }
 
