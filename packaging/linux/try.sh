@@ -279,13 +279,12 @@ try_thai() {
   picture settings-with-thai-keys
   looks_like settings settings-with-thai-keys || fail "Ctrl and the comma do not open the settings in Thai"
   press ctrl+59
-  # น้ำใจ ที่รัก, by the places of the keys.
-  press 32 43 26 60 40 65 46 32 30
+  # By the places of the keys.
+  press 32 43 26 60 46 65 41 30
   picture typed-thai
   press ctrl+38 ctrl+54
   text=$(copied)
-  echo "typed: $text"
-  [[ $text =~ ^[ก-๛\ ]{7,}$ ]] || fail "what was typed is not Thai: $text"
+  [ "$text" = "น้ำใส ดี" ] || fail "typed Thai and got $text"
   echo "yes: Thai letters are in the search"
 }
 
