@@ -165,6 +165,7 @@ fn options(display: &Display) -> WindowOptions {
         is_movable: false,
         is_resizable: false,
         is_minimizable: false,
+        app_id: Some(super::APP_ID.to_owned()),
         // The keys are mostly in the first window, and GPUI would draw this one 30 times a second then.
         inactive_frame_interval: None,
         ..Default::default()

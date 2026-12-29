@@ -12,7 +12,7 @@ use crate::{
     phones::Phones,
     picker::rows::hint,
     player::Player,
-    theme,
+    theme, title_bar,
     words::{self, Text},
 };
 
@@ -122,7 +122,7 @@ impl Break {
 
 impl Render for Break {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let viewport = window.viewport_size();
+        let viewport = title_bar::room(window);
         let text_size = theme::text_size(viewport);
         let host = self.host.read(cx);
         let next = host.next_song();

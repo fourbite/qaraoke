@@ -36,6 +36,14 @@ objc2.workspace = true
 objc2-app-kit.workspace = true
 objc2-foundation.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Without these two, GPUI has no windows on Linux.
+gpui_platform = { workspace = true, features = ["wayland", "x11"] }
+libc.workspace = true
+pollster.workspace = true
+serde.workspace = true
+zbus.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true
 
@@ -48,6 +56,9 @@ gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["headless-renderer", "text-system"] }
 rqrr.workspace = true
 rusqlite.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+zbus = { workspace = true, features = ["p2p"] }
 
 # Cargo builds the tests of an example only when it is told to run them.
 [[example]]

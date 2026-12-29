@@ -26,6 +26,7 @@ impl Home {
     fn app(&self) -> Found {
         Found {
             root: self.0.join("Qaraoke.app"),
+            program: self.0.join("Qaraoke.app/qaraoke"),
             updater: self.0.join("updater"),
             packages: self.0.join("packages"),
             version: Version::new(0, 0, 1),
@@ -411,11 +412,17 @@ fn the_updater_starts_at_the_end_and_only_with_something_to_install() {
     }
     let package = home.for_updater();
     assert!(package.exists());
-    let expected = format!(
-        "apply --silent --norestart --waitPid {} --package {}\n",
+    let mut expected = format!(
+        "apply --silent --norestart --waitPid {} --package {}",
         std::process::id(),
         package.display()
     );
+    if cfg!(target_os = "linux") {
+        let (root, packages) = (home.app().root, home.app().packages);
+        let (root, packages) = (root.display(), packages.display());
+        expected += &format!(" --rootDir {root} --packageDir {packages} --log {packages}/log");
+    }
+    expected.push('\n');
     assert_eq!(fs::read_to_string(told).unwrap(), expected);
 }
 
@@ -464,12 +471,8 @@ fn an_app_in_a_folder_that_cannot_be_written_does_not_ask() {
         root: root.clone(),
         ..home.app()
     };
-    // The updater moves the whole app on macOS, and what is inside its folder on other systems.
-    let locked = if cfg!(target_os = "macos") {
-        &place
-    } else {
-        &root
-    };
+    // The updater moves the whole app, and on Windows what is inside its folder.
+    let locked = if cfg!(windows) { &root } else { &place };
     let set = |mode| fs::set_permissions(locked, fs::Permissions::from_mode(mode)).unwrap();
     set(0o555);
     let opened = Installed::new(app.clone(), Source::default());
@@ -489,24 +492,24 @@ fn an_app_in_a_folder_that_cannot_be_written_does_not_ask() {
     assert!(Installed::new(app, Source::default()).is_ok());
 }
 
+#[cfg(not(target_os = "linux"))]
 #[test]
 fn velopack_says_which_app_this_is() {
     let home = Home::new();
-    let about = "<package><metadata>\n<id>dev.fourbite.qaraoke</id>\n<version>0.2.0</version>\n\
-        <channel>osx</channel></metadata></package>";
     let (program, updater, beside) = if cfg!(target_os = "macos") {
         let program = home.0.join("Two.app/Contents/MacOS/qaraoke");
         (program, "UpdateMac", "../Resources")
     } else {
         (home.0.join("two/current/qaraoke.exe"), "../Update.exe", "")
     };
+    let find = |program: &Path| Found::new(program, |_| None);
     let folder = program.parent().unwrap();
     fs::create_dir_all(folder.join(beside)).unwrap();
-    assert_eq!(Found::new(&program), None);
+    assert_eq!(find(&program), None);
     fs::write(folder.join(updater), "").unwrap();
-    assert_eq!(Found::new(&program), None);
-    fs::write(folder.join(beside).join("sq.version"), about).unwrap();
-    let app = Found::new(&program).unwrap();
+    assert_eq!(find(&program), None);
+    fs::write(folder.join(beside).join("sq.version"), ABOUT).unwrap();
+    let app = find(&program).unwrap();
     assert_eq!(app.version, Version::new(0, 2, 0));
     assert_eq!(app.channel, "osx");
     let root = if cfg!(target_os = "macos") {
@@ -515,6 +518,84 @@ fn velopack_says_which_app_this_is() {
         "two"
     };
     assert_eq!(app.root, home.0.join(root));
+    assert_eq!(app.program(), program);
     assert!(app.packages.ends_with("packages"));
-    assert_eq!(Found::new(Path::new("qaraoke")), None);
+    assert_eq!(find(Path::new("qaraoke")), None);
+}
+
+const ABOUT: &str = "<package><metadata>\n<id>dev.fourbite.qaraoke</id>\n<version>0.2.0</version>\n\
+    <channel>osx</channel></metadata></package>";
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_app_is_the_file_that_it_came_out_of() {
+    let home = Home::new();
+    let (open_at, image) = (home.0.join("mount"), home.0.join("Qaraoke.AppImage"));
+    let bin = open_at.join("usr/bin");
+    let program = bin.join("qaraoke");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(&image, "").unwrap();
+    for file in ["qaraoke", "UpdateNix"] {
+        fs::write(bin.join(file), "").unwrap();
+    }
+    let find = |open_at: &Path, image: &Path| {
+        let variables = [("APPDIR", open_at), ("APPIMAGE", image)];
+        Found::new(&program, |name| {
+            let found = variables.iter().find(|(known, _)| *known == name);
+            found.map(|(_, path)| path.as_os_str().to_owned())
+        })
+    };
+    assert_eq!(find(&open_at, &image), None, "Velopack did not make it");
+    fs::write(bin.join("sq.version"), ABOUT).unwrap();
+    let app = find(&open_at, &image).unwrap();
+    assert_eq!(app.version, Version::new(0, 2, 0));
+    assert_eq!((app.root.as_path(), app.program()), (&*image, &*image));
+    assert_eq!(app.updater, bin.join("UpdateNix"));
+    assert!(
+        app.packages
+            .ends_with("velopack/dev.fourbite.qaraoke/packages")
+    );
+
+    // The variables are there, but from another AppImage that started this program.
+    let other = home.0.join("other");
+    fs::create_dir_all(&other).unwrap();
+    assert_eq!(find(&other, &image), None);
+    assert_eq!(find(&open_at, &home.0.join("gone")), None);
+    assert_eq!(
+        find(&open_at, Path::new("Cargo.toml")),
+        None,
+        "not a whole path"
+    );
+    assert_eq!(Found::new(&program, |_| None), None);
+}
+
+/// The updater locks with `lockf`, as Python does. A lock of the same kind as ours in this process would prove nothing.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_updater_and_the_app_see_the_locks_of_each_other() {
+    let home = Home::new();
+    let script = "import fcntl, sys\nfile = open(sys.argv[1], 'a')\n\
+        fcntl.lockf(file, fcntl.LOCK_EX | fcntl.LOCK_NB)\nprint('locked', flush=True)\nsys.stdin.read()";
+    let updater = || {
+        let mut updater = Command::new("python3");
+        updater.args(["-c", script]);
+        updater.arg(home.app().packages.join(".velopack_lock"));
+        updater.stdin(Stdio::piped()).stdout(Stdio::piped());
+        updater.stderr(Stdio::null()).spawn().unwrap()
+    };
+    let app = home.app().lock().unwrap();
+    assert!(!updater().wait().unwrap().success());
+    drop(app);
+    let mut working = updater();
+    let mut said = [0; 6];
+    working
+        .stdout
+        .as_mut()
+        .unwrap()
+        .read_exact(&mut said)
+        .unwrap();
+    assert!(home.app().lock().is_none());
+    drop(working.stdin.take());
+    assert!(working.wait().unwrap().success());
+    assert!(home.app().lock().is_some());
 }

@@ -239,10 +239,10 @@ fn the_picker_has_lists_and_searches_in_the_open_one() {
     assert!(party.picker(Picker::skipped_files).is_none());
 }
 
-/// What `MapVirtualKeyExW` gives for the keys 1 to 6 on the two Thai layouts.
-#[cfg(windows)]
+/// What `MapVirtualKeyExW` gives for the keys 1 to 6 on the two Thai layouts. Linux has the ones that are no letters.
+#[cfg(not(target_os = "macos"))]
 #[test]
-fn the_lists_open_with_a_thai_layout_on_windows() {
+fn the_lists_open_with_a_thai_layout() {
     let mut party = Party::new(two_songs());
     for keys in [["ๅ", "/", "-", "ภ", "ถ", "ุ"], ["=", "๒", "๓", "๔", "๕", "ู"]] {
         for (key, list) in keys.into_iter().zip(SongList::ALL) {

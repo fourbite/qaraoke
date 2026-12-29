@@ -17,7 +17,7 @@ use crate::{
     ending,
     host::Host,
     picker::rows::{hint, hints},
-    theme,
+    theme, title_bar,
     words::{self, Text},
 };
 use card::Card;
@@ -157,7 +157,7 @@ fn write(file: &Path, bytes: &[u8]) -> io::Result<()> {
 
 impl Render for Summary {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let text_size = theme::text_size(window.viewport_size());
+        let text_size = theme::text_size(title_bar::room(window));
         let image = self.drawn(cx);
         let has_card = image.is_some();
         let page = div().flex_1().min_h_0().relative();

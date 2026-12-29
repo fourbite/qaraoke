@@ -19,7 +19,7 @@ use gpui::{
 };
 use jiff::{SignedDuration, Timestamp, ZonedDateTime, tz::TimeZone};
 
-use crate::{theme, words};
+use crate::{theme, title_bar, words};
 use fireworks::Fireworks;
 use moment::{Moment, moment, until_numbers};
 use number::number;
@@ -153,7 +153,7 @@ fn until_full_second(now: ZonedDateTime) -> Duration {
 
 impl Render for Countdown {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let window = window.viewport_size();
+        let window = title_bar::room(window);
         match self.shown {
             None => div(),
             Some(Moment::Small { seconds }) => small(seconds, window, cx),

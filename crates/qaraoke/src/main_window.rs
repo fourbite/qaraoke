@@ -49,6 +49,7 @@ use crate::{
     summary::Summary,
     system::{System, VERSION, is_comma},
     theme::{self, Theme},
+    title_bar,
     updates::{NoUpdates, Updater, Updates},
     words::{self, Text},
 };
@@ -56,6 +57,9 @@ use stage_window::StageWindow;
 
 /// The setting with the path of the SoundFont that worked last.
 const SOUND_FONT: &str = "sound_font";
+
+/// What Linux knows the windows of the app by. `packaging/linux` has a file with this name, for the icon.
+pub(crate) const APP_ID: &str = "dev.fourbite.qaraoke";
 
 /// The setting with the version of the app that ran last.
 const LAST_VERSION: &str = "version";
@@ -77,7 +81,7 @@ macro_rules! command {
     };
 }
 
-/// On Windows, Ctrl cannot take the place of both keys.
+/// On the other systems, Ctrl cannot take the place of both keys.
 const FULL_SCREEN: &str = if cfg!(target_os = "macos") {
     "cmd-ctrl-f"
 } else {
@@ -240,8 +244,9 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new(command!("x"), Cut, typing),
         KeyBinding::new(command!("v"), Paste, typing),
     ]);
-    // Windows names a key for a number by what it writes: here on the two Thai layouts, Kedmanee and Pattachote.
-    #[cfg(windows)]
+    // Windows names a key for a number by what it writes: here on the two Thai layouts, Kedmanee and Pattachote. Linux
+    // does that when it is no letter, such as the `/` and `-` of Kedmanee.
+    #[cfg(not(target_os = "macos"))]
     for [all, favourites, lately, most, never, long_ago] in [
         ["ctrl-ๅ", "ctrl-/", "ctrl--", "ctrl-ภ", "ctrl-ถ", "ctrl-ุ"],
         ["ctrl-=", "ctrl-๒", "ctrl-๓", "ctrl-๔", "ctrl-๕", "ctrl-ู"],
@@ -1515,6 +1520,7 @@ pub fn open<V: Render>(
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(960.), px(600.))),
+        app_id: Some(APP_ID.to_owned()),
         titlebar: Some(TitlebarOptions {
             title: Some(words::APP_NAME.into()),
             ..Default::default()
@@ -1645,7 +1651,7 @@ impl MainWindow {
         cx: &Context<Self>,
     ) -> gpui::Div {
         let is_listening = self.microphone.read(cx).is_listening();
-        let sign = is_listening.then(|| self.render_sign(window.viewport_size(), cx));
+        let sign = is_listening.then(|| self.render_sign(title_bar::room(window), cx));
         let window = div().size_full().relative();
         #[cfg(target_os = "macos")]
         let window = Self::menu_actions(window, cx);
@@ -1685,7 +1691,7 @@ impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let screen = self.render_screen(cx);
         let screen = screen.capture_any_mouse_down(cx.listener(|this, _, _, cx| this.clicked(cx)));
-        self.with_window_keys(screen, window, cx)
+        title_bar::above(self.with_window_keys(screen, window, cx), window, cx)
     }
 }
 

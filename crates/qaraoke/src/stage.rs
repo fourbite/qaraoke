@@ -19,7 +19,7 @@ use crate::{
     background, countdown,
     picker::rows::hint,
     player::Place,
-    theme,
+    theme, title_bar,
     words::{self, Text},
 };
 use layout::{Layout, PlacedRow};
@@ -126,7 +126,7 @@ impl Render for Stage {
         if is_moving {
             window.request_animation_frame();
         }
-        let viewport = window.viewport_size();
+        let viewport = title_bar::room(window);
         let layout = match self.layout.take() {
             Some(layout) if layout.window == viewport => layout,
             _ => Layout::new(&self.lyrics, viewport, window.text_system()),

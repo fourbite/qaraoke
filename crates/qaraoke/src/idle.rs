@@ -16,7 +16,7 @@ use crate::{
     background,
     host::Host,
     phones::Phones,
-    theme,
+    theme, title_bar,
     words::{self, Text},
 };
 
@@ -246,7 +246,7 @@ fn place(since: Duration, stands_still: bool) -> (f32, f32) {
 
 impl Render for Idle {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let height = window.viewport_size().height;
+        let height = title_bar::room(window).height;
         let (x, y) = self.place(cx);
         let time = (self.clock)().map(|now| words::clock(now.hour(), now.minute()));
         let wish = self.wish(cx).map(|wish| wish.get(cx).to_owned());
@@ -283,7 +283,7 @@ impl Render for Idle {
             .items_center()
             .whitespace_nowrap()
             .when(has_line, |content| {
-                content.min_w(window.viewport_size().width * WIDTH)
+                content.min_w(title_bar::room(window).width * WIDTH)
             })
             .children(time.map(|time| {
                 div()

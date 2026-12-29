@@ -8,7 +8,7 @@ use gpui::{
 };
 
 use super::{Clock, moment::since_new_year};
-use crate::theme;
+use crate::{theme, title_bar};
 
 /// How long the sparks of a burst are seen, in seconds.
 const LIFE: f32 = 2.;
@@ -77,7 +77,7 @@ impl Render for Fireworks {
         if !stands_still {
             window.request_animation_frame();
         }
-        let sparks = self.sparks(stands_still, window.viewport_size(), theme::fireworks(cx));
+        let sparks = self.sparks(stands_still, title_bar::room(window), theme::fireworks(cx));
         canvas(
             |_, _, _| (),
             move |_, _, window, _| {
