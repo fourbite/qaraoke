@@ -301,7 +301,8 @@ removed files in all of them. That row says how many songs it has seen so far, a
 Left and right on `ธีม` or `Theme` go through the four themes, and round again. Enter on `ภาพพื้นหลัง` or
 `Background picture` asks for a picture, and Cmd + Backspace takes it away. Left and right on that row change between that
 picture, or none, and `ขยับตามเพลง` or `Moves with the music`. The own picture is kept for later then, and one that is chosen
-there takes its place. All of this shows at once in every window. The app
+there takes its place. The end of the row names both, `Left/Right, เลือกไฟล์` or `Left/Right, choose a file`.
+All of this shows at once in every window. The app
 keeps a copy, so the original may go away. A picture that is damaged or too big changes nothing, and the page says so.
 
 ![The rows of the theme and the picture, after a file that is no picture](images/settings-background.png)
