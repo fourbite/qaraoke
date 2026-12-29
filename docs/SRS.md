@@ -74,7 +74,7 @@ people who want to mix: other players already serve musicians well.
 | Q-1 | Add, remove and reorder songs while another song plays |
 | Q-2 | The queue survives closing the app and a crash. The song that was playing is first in the queue, stopped |
 | Q-3 | Between songs, a break shows the next song and counts down 10 seconds. It can start now or wait longer |
-| Q-4 | After one minute with an empty queue and nobody touching the app, the idle screen shows a clock and invites people to sing. It offers a song that nobody sang, or not for 30 days, another one each minute |
+| Q-4 | After one minute with an empty queue and nobody touching the app, the idle screen shows a clock and invites people to sing. It offers a song that nobody sang, or not for 30 days, another one each minute. A line of its lyrics comes 10 seconds before its title, so that people can guess it. This can be turned off |
 | Q-5 | Any key leaves the idle screen. A typed letter also goes into the search box, and Enter sings the song that is offered |
 | Q-6 | On 31 December, a small countdown shows from 23:55 on every screen. For the last 10 seconds it fills the screen, also during a song: the song pauses, and goes on by itself 15 seconds after midnight |
 | Q-7 | The countdown can be turned off, and can be tried at any time from settings |
@@ -90,7 +90,7 @@ people who want to mix: other players already serve musicians well.
 | A-2 | Move the lyrics earlier or later, up to 1 second, for each output device. Wireless speakers need this |
 | A-3 | When the output device disappears, the song pauses with a message and can go on with another device. The app never crashes |
 | A-4 | Use another SoundFont from a file. A bad one leaves the working one in place |
-| A-5 | The display does not sleep during a song, a break or the last five minutes of the countdown |
+| A-5 | The display does not sleep during a song, a break or the last five minutes of the countdown, nor while people guess songs on the idle screen. That ends 15 minutes after somebody was there last, and then nothing is drawn |
 | A-6 | Everything works from the keyboard alone, with a Thai or an English layout |
 | A-7 | Messages appear inside the app and never cover the lyrics |
 | A-8 | The interface is in Thai and English. It follows the system until the user picks one, and a change shows at once. Titles, artists and lyrics are never translated |

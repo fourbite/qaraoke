@@ -19,6 +19,9 @@ const SARA_AM: char = '\u{0E33}';
 const SARA_E: char = '\u{0E40}';
 const SARA_AE: char = '\u{0E41}';
 
+/// In how many songs of a list to look for a line to guess, at most. The thread that draws waits for it.
+const MOST_LOOKS: usize = 50;
+
 #[derive(Default)]
 pub(crate) struct Index {
     songs: HashMap<PathBuf, Arc<Entry>>,
@@ -53,6 +56,12 @@ impl Entry {
         [&self.title, &self.artist, &self.code]
             .iter()
             .any(|text| text.contains(word))
+    }
+
+    fn lines_to_guess(&self) -> impl Iterator<Item = &str> {
+        #[cfg(test)]
+        tests::LOOKS.set(tests::LOOKS.get() + 1);
+        self.lyrics.lines_to_guess(&self.title)
     }
 
     /// The words that only the lyrics can have.
@@ -178,19 +187,47 @@ impl Index {
 
     /// In turns from the songs that were never sung and those that were not sung for long.
     pub fn suggestion(&self, taste: &Taste, number: usize, now: Now) -> Option<Arc<Song>> {
-        let [never, long_ago] = [SongList::Never, SongList::LongAgo].map(|list| {
-            let mut songs = self.listed(list, taste, now);
-            songs.retain(|entry| entry.song.is_available);
-            songs
-        });
-        let (songs, number) = match (never.is_empty(), long_ago.is_empty()) {
-            (false, false) if number.is_multiple_of(2) => (never, number / 2),
-            (false, false) => (long_ago, number / 2),
-            (true, _) => (long_ago, number),
-            (_, true) => (never, number),
-        };
+        let lists = [SongList::Never, SongList::LongAgo];
+        let lists = lists.map(|list| self.available(list, taste, now));
+        let (songs, number) = in_turns(lists, number);
         let place = number.checked_rem(songs.len())?;
         Some(songs[place].song.clone())
+    }
+
+    /// A song with one of its lines that somebody can guess it by, in the same turns. When every song was sung
+    /// lately, it is one of all of them. A song that comes again has its next line. `None` also when a large
+    /// library has no such line in the songs it looks at.
+    pub fn puzzle(&self, taste: &Taste, number: usize, now: Now) -> Option<(Arc<Song>, &str)> {
+        let to_guess = |list| {
+            let mut songs = self.available(list, taste, now);
+            // In a small list each song has as many turns as the others. A large one has no time for that.
+            if songs.len() <= MOST_LOOKS {
+                songs.retain(|entry| entry.lines_to_guess().next().is_some());
+            }
+            songs
+        };
+        let mut lists = [SongList::Never, SongList::LongAgo].map(to_guess);
+        if lists.iter().all(Vec::is_empty) {
+            lists[0] = to_guess(SongList::All);
+        }
+        let (songs, number) = in_turns(lists, number);
+        // Not the next song: it has the next turn, and would be there twice in a row.
+        let far = songs.len().div_ceil(MOST_LOOKS).max(1);
+        let mut looks = (number..number + songs.len()).step_by(far).enumerate();
+        looks.find_map(|(look, place)| {
+            let entry = songs[place % songs.len()];
+            let lines: Vec<_> = entry.lines_to_guess().collect();
+            // Another line than in the song's own turn, which comes soon.
+            let line = (number / songs.len() + look).checked_rem(lines.len())?;
+            Some((entry.song.clone(), lines[line]))
+        })
+    }
+
+    /// The songs of a list that can be sung now.
+    fn available(&self, list: SongList, taste: &Taste, now: Now) -> Vec<&Entry> {
+        let mut songs = self.listed(list, taste, now);
+        songs.retain(|entry| entry.song.is_available);
+        songs
     }
 
     fn listed(&self, list: SongList, taste: &Taste, now: Now) -> Vec<&Entry> {
@@ -209,6 +246,16 @@ impl Index {
             SongList::Never => mixed(now, by_title, |path| taste.was_never_sung(path)),
             SongList::LongAgo => mixed(now, by_title, |path| taste.was_sung_long_ago(path, now)),
         }
+    }
+}
+
+/// The list whose turn it is, and which of its turns this is. An empty list has none.
+fn in_turns<T>([first, second]: [Vec<T>; 2], number: usize) -> (Vec<T>, usize) {
+    match (first.is_empty(), second.is_empty()) {
+        (false, false) if number.is_multiple_of(2) => (first, number / 2),
+        (false, false) => (second, number / 2),
+        (true, _) => (second, number),
+        (_, true) => (first, number),
     }
 }
 
@@ -272,8 +319,15 @@ fn push_sara_aa(folded: &mut String) {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
     use crate::{song::SongDetails, taste::LONG_AGO};
+
+    thread_local! {
+        /// At how many songs this test looked for a line to guess.
+        pub static LOOKS: Cell<usize> = const { Cell::new(0) };
+    }
 
     const NOW: Now = Now { seconds: 0, day: 0 };
 
@@ -552,6 +606,129 @@ mod tests {
     }
 
     #[test]
+    fn songs_to_guess_come_in_turns_and_each_time_with_another_line() {
+        let index = with_lyrics(&[
+            ("Zero", "", "a b c d\ne f g h"),
+            ("One", "", "too short\na line about one day"),
+            ("Two", "", "i j k l"),
+            ("Three", "", "m n o p"),
+            ("Four", "", ""),
+        ]);
+        let mut taste = Taste::default();
+        taste.add(Path::new("3"), 0);
+        let guess = |taste: &Taste, number, now| {
+            let (song, line) = index.puzzle(taste, number, now)?;
+            Some((song.title.clone(), line.to_owned()))
+        };
+        // The one that was sung, and those without a good line, are never there.
+        let all: Vec<_> = (0..6).map(|n| guess(&taste, n, NOW).unwrap()).collect();
+        let lines_of = |title: &str| {
+            let lines = all.iter().filter(|(one, _)| one == title);
+            lines.map(|(_, line)| line.as_str()).collect::<Vec<_>>()
+        };
+        assert_eq!(lines_of("Zero"), ["a b c d", "e f g h", "a b c d"]);
+        assert_eq!(lines_of("Two"), ["i j k l"; 3]);
+
+        let later = Now {
+            seconds: LONG_AGO,
+            ..NOW
+        };
+        assert_eq!(guess(&taste, 1, later).unwrap().0, "Three");
+
+        // Nothing is left to suggest, and people can still guess.
+        for path in ["0", "1", "2", "4"] {
+            taste.add(Path::new(path), LONG_AGO);
+        }
+        taste.add(Path::new("3"), LONG_AGO);
+        assert!(index.suggestion(&taste, 0, later).is_none());
+        let titles = (0..3).map(|n| guess(&taste, n, later).unwrap().0);
+        let mut titles: Vec<_> = titles.collect();
+        titles.sort();
+        assert_eq!(titles, ["Three", "Two", "Zero"]);
+    }
+
+    /// Songs with these lyrics in turns.
+    fn many_songs(count: usize, lyrics: &[&str]) -> Index {
+        let titles: Vec<_> = (0..count).map(|number| format!("Song {number}")).collect();
+        let songs = titles.iter().zip(lyrics.iter().cycle());
+        let songs: Vec<_> = songs
+            .map(|(title, text)| (title.as_str(), "", *text))
+            .collect();
+        with_lyrics(&songs)
+    }
+
+    /// The puzzle, and how many songs were looked at for it.
+    fn guess(index: &Index, number: usize) -> (Option<(PathBuf, String)>, usize) {
+        LOOKS.set(0);
+        let puzzle = index.puzzle(&Taste::default(), number, NOW);
+        let puzzle = puzzle.map(|(song, line)| (song.path.clone(), line.to_owned()));
+        (puzzle, LOOKS.get())
+    }
+
+    #[test]
+    fn in_a_large_library_one_look_is_enough_for_a_song_to_guess() {
+        let index = many_songs(1000, &["a b c d\ne f g h"]);
+        for number in [0, 1, 999, 1000] {
+            let (puzzle, looks) = guess(&index, number);
+            assert_eq!(looks, 1);
+            // The song whose turn it is.
+            let song = index.suggestion(&Taste::default(), number, NOW).unwrap();
+            let line = ["a b c d", "e f g h"][number / 1000];
+            assert_eq!(puzzle, Some((song.path.clone(), line.to_owned())));
+        }
+    }
+
+    #[test]
+    fn the_search_for_a_song_to_guess_ends() {
+        for count in [MOST_LOOKS, MOST_LOOKS + 1, 1000] {
+            let index = many_songs(count, &["too short"]);
+            let (puzzle, looks) = guess(&index, 0);
+            assert_eq!(puzzle, None);
+            // A small library is looked through as a list of its own, and as all songs.
+            assert!((1..=2 * MOST_LOOKS).contains(&looks), "{looks} of {count}");
+        }
+        assert_eq!(guess(&many_songs(1000, &["too short"]), 0).1, MOST_LOOKS);
+    }
+
+    #[test]
+    fn songs_without_a_good_line_do_not_make_another_one_come_twice_in_a_row() {
+        for count in [MOST_LOOKS, MOST_LOOKS + 1, 1000] {
+            let index = many_songs(count, &["a b c d\ne f g h", "too short", ""]);
+            let songs: Vec<_> = (0..count).map(|n| guess(&index, n).0.unwrap().0).collect();
+            assert!(songs.windows(2).all(|two| two[0] != two[1]), "{count}");
+        }
+    }
+
+    #[test]
+    fn a_song_that_steps_in_for_another_has_another_line() {
+        let index = many_songs(1000, &["a b c d\ne f g h", "too short"]);
+        // How far the next look is from the one before.
+        let far = 1000 / MOST_LOOKS;
+        let stepped_in = (0..1000 - far).filter_map(|number| {
+            let (first, looks) = guess(&index, number);
+            let (own, _) = guess(&index, number + far);
+            (looks == 2).then_some((first.unwrap(), own.unwrap()))
+        });
+        let pairs: Vec<_> = stepped_in.collect();
+        assert!(!pairs.is_empty());
+        for ((song, line), (own_song, own_line)) in pairs {
+            assert_eq!(song, own_song);
+            assert_ne!(line, own_line);
+        }
+    }
+
+    #[test]
+    fn without_a_good_line_or_its_file_no_song_is_to_guess() {
+        let mut index = with_lyrics(&[("One", "", "too short"), ("Two", "", "a b c d")]);
+        let taste = Taste::default();
+        assert!(index.puzzle(&taste, 0, NOW).is_some());
+        index.set_available(Path::new("1"), false);
+        index.sort();
+        assert!(index.puzzle(&taste, 0, NOW).is_none());
+        assert!(index.suggestion(&taste, 0, NOW).is_some());
+    }
+
+    #[test]
     fn thai_can_be_typed_in_two_ways() {
         assert_eq!(fold("เเม่"), "แม่");
         assert_eq!(fold("คํา"), "คำ");
@@ -661,6 +838,30 @@ mod tests {
                 println!("{text:?} in {list:?}: {count} songs in {time:?}");
                 assert!(time < Duration::from_millis(50));
             }
+        }
+    }
+
+    /// Runs with the thread that draws. Only a release build says something about the time:
+    /// `cargo test --release -p qaraoke-library -- --ignored --nocapture ten_thousand`
+    #[test]
+    #[ignore = "measures time in a release build"]
+    fn a_song_to_guess_is_found_among_ten_thousand_in_10_ms() {
+        use std::time::{Duration, Instant};
+
+        let good = format!("a line about one day{}", "\nla la la".repeat(40));
+        let short = ["la la la"; 60].join("\n");
+        for (name, lyrics) in [("good line first", good), ("no good line", short)] {
+            let index = many_songs(10_000, &[&lyrics]);
+            let time = |number| {
+                let start = Instant::now();
+                let is_there = index.puzzle(&Taste::default(), number, NOW).is_some();
+                assert_eq!(is_there, name == "good line first");
+                start.elapsed()
+            };
+            let times: Vec<_> = (0..20).map(time).collect();
+            let [least, most] = [times.iter().min(), times.iter().max()].map(Option::unwrap);
+            println!("{name}: {least:?} to {most:?}");
+            assert!(*most < Duration::from_millis(10));
         }
     }
 }

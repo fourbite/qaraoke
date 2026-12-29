@@ -130,7 +130,8 @@ impl MainWindow {
     pub(super) fn new_idle(&self, cx: &mut Context<Self>) -> Entity<Idle> {
         self.follow_motion(cx);
         let clock = self.system.clock.clone();
-        cx.new(|cx| Idle::new(clock, cx))
+        let lets_guess = self.host.read(cx).lets_guess();
+        cx.new(|cx| Idle::new(clock, lets_guess, cx))
     }
 
     /// Does something with the first window. It may be the one whose key asks for that, and is busy then.

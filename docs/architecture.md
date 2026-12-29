@@ -231,6 +231,9 @@ again, and so does the end of the last song. Trouble with the sound takes the sc
 says what to do. `Idle` draws at most 30 times a second, from a timer and not
 from the frames of the display. The place of its clock comes from the time since it opened.
 
+The same task of the window ends the game after 15 minutes. `Idle::rest` drops the timer that draws and the song, and
+keeps the moment, so the clock on another display goes on from the same place after a key.
+
 ## Two windows
 
 `MainWindow` is the view of the first window and also decides what the second one shows. `Displays` knows which
@@ -255,8 +258,8 @@ of these, so nothing depends on the order in which the system tells them.
 `system.rs` has what the app asks of the computer apart from sound: its language, the time, whether the user wants
 less motion, what a display is called, and to keep the display on. Tests hand in their own. GPUI does not read the setting for motion, and
 what it has against sleep keeps the computer awake but not the display. The setting is read whenever the
-countdown changes. The display stays on while a song plays, a break counts or the countdown shows, and may sleep
-otherwise, also behind the idle screen.
+countdown changes. The display stays on while a song plays, a break counts, the countdown shows or the idle screen has a
+song to guess, and may sleep otherwise, also behind the idle screen after its 15 minutes.
 
 ## Language
 
@@ -407,8 +410,14 @@ restart, and a new song leaves the others in their places. The app hands in the 
 
 `Library::suggestion` goes through both lists in turns, without the songs that are away. The number is the minute of the
 clock. The idle screen keeps the song until the next minute, whatever a scan finds, so that Enter sings the one that
-people read. Every key makes the idle screen go before the key does anything, so the window remembers the song for this
-one key.
+people read. `Library::puzzle` takes the same turns through the songs with a line to guess them by, and a song that comes
+again has its next line. Every key makes the idle screen go before the key does anything, so the window remembers the
+song for this one key.
+
+Nothing is kept for the songs to guess: the lines are looked at when a song is chosen, once a minute, by the thread that
+draws. So a list with more than 50 songs is not looked through. The search starts at the song whose turn it is, which is
+nearly always enough, and looks at 50 of them at most, spread over the whole list. After that there is only the offer until the
+next minute.
 
 ### Songs that come and go
 

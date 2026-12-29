@@ -12,7 +12,12 @@ use jiff::ZonedDateTime;
 
 use qaraoke_library::{Night, Song};
 
-use crate::{background, host::Host, theme, words};
+use crate::{
+    background,
+    host::Host,
+    theme,
+    words::{self, Text},
+};
 
 /// Between two pictures, a little more than a thirtieth of a second.
 const FRAME: Duration = Duration::from_millis(34);
@@ -28,6 +33,15 @@ const STILL: u64 = 60;
 const ACROSS: f32 = 211.;
 const DOWN: f32 = 137.;
 
+/// How long people can guess before the title is there.
+const TITLE_AFTER: Duration = Duration::from_secs(10);
+
+/// How long a song to guess stays.
+const GUESS_FOR: Duration = Duration::from_secs(60);
+
+/// The least width for a song to guess, as a part of the window. The place that is left is for moving.
+const WIDTH: f32 = 0.6;
+
 /// After fewer songs there is nothing to look back at.
 const SONGS_TO_LOOK_BACK_AT: usize = 3;
 
@@ -37,8 +51,13 @@ pub struct Idle {
     clock: Rc<dyn Fn() -> Option<ZonedDateTime>>,
     /// While Enter sings the song in it.
     offer: Option<Offer>,
+    /// Whether people guess songs here. A line has its place then, also while there is none.
+    lets_guess: bool,
     since: Instant,
-    _frames: Task<()>,
+    /// Since when it stands still.
+    rests: Option<Instant>,
+    /// `None` while it stands still.
+    frames: Option<Task<()>>,
 }
 
 struct Offer {
@@ -47,11 +66,29 @@ struct Offer {
     minute: i64,
     /// There is none when every song was sung lately.
     song: Option<Arc<Song>>,
+    /// What people guess it by. `None` when no song has a line that says enough, or nobody wants to guess.
+    line: Option<String>,
+    since: Instant,
 }
 
 impl Idle {
-    pub fn new(clock: Rc<dyn Fn() -> Option<ZonedDateTime>>, cx: &mut Context<Self>) -> Self {
-        let frames = cx.spawn(async move |this, cx| {
+    pub fn new(
+        clock: Rc<dyn Fn() -> Option<ZonedDateTime>>,
+        lets_guess: bool,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self {
+            clock,
+            offer: None,
+            lets_guess,
+            since: cx.background_executor().now(),
+            rests: None,
+            frames: Some(Self::keep_drawing(cx)),
+        }
+    }
+
+    fn keep_drawing(cx: &Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
             // Not with the frames of the display, which can be 120 a second for a whole night.
             while let Ok(pause) = this.update(cx, |this, cx| {
                 this.renew_offer(cx);
@@ -64,26 +101,63 @@ impl Idle {
             }) {
                 cx.background_executor().timer(pause).await;
             }
-        });
-        Self {
-            clock,
-            offer: None,
-            since: cx.background_executor().now(),
-            _frames: frames,
-        }
+        })
     }
 
     /// Offers a song of this host, another one each minute.
     pub fn begin_offers(&mut self, host: Entity<Host>, cx: &mut Context<Self>) {
+        self.lets_guess = host.read(cx).lets_guess();
         self.offer = Some(Offer::new(host, cx));
         cx.notify();
     }
 
-    /// Gives the song that was offered.
+    /// Gives the song that was offered. After a rest there is none, and the clock moves again.
     pub fn end_offers(&mut self, cx: &mut Context<Self>) -> Option<PathBuf> {
         cx.notify();
+        if let Some(rest) = self.rests.take() {
+            // It goes on from where it is.
+            self.since += cx.background_executor().now() - rest;
+            self.frames = Some(Self::keep_drawing(cx));
+        }
         let song = self.offer.take()?.song?;
         Some(song.path.clone())
+    }
+
+    /// Whether there is something to play. People look at it without touching the computer.
+    pub fn is_played(&self) -> bool {
+        self.lets_guess && self.rests.is_none()
+    }
+
+    /// Nobody plays any more, so nothing is drawn from now on. The time goes too, because a clock that stands
+    /// still is wrong, and so does the song, because Enter must not sing what nobody sees.
+    pub fn rest(&mut self, cx: &mut Context<Self>) {
+        self.offer = None;
+        self.rests = Some(cx.background_executor().now());
+        self.frames = None;
+        cx.notify();
+    }
+
+    /// The line of the song to guess.
+    pub fn line(&self) -> Option<&str> {
+        self.offer.as_ref()?.line.as_deref()
+    }
+
+    /// What it says about the song that Enter sings: its title, or a question while people guess.
+    pub fn about_song(&self, cx: &App) -> Option<Text<String>> {
+        let offer = self.offer.as_ref()?;
+        let song = offer.song.as_ref()?;
+        let is_asked = offer.line.is_some() && offer.age(cx) < TITLE_AFTER;
+        Some(if is_asked {
+            words::WHICH_SONG.into()
+        } else {
+            words::offer(&song.title)
+        })
+    }
+
+    /// Where the clock is now, as [`place`] has it.
+    pub fn place(&self, cx: &App) -> (f32, f32) {
+        let now = self.rests.unwrap_or(cx.background_executor().now());
+        place(now - self.since, cx.reduce_motion())
     }
 
     /// Whether it says how to see the summary of the night. Somebody has to be able to read what the keys
@@ -108,16 +182,36 @@ impl Idle {
 
 impl Offer {
     fn new(host: Entity<Host>, cx: &App) -> Self {
-        let (minute, song) = (host.read(cx).minute(), host.read(cx).suggestion());
-        Self { host, minute, song }
+        let songs = host.read(cx);
+        let puzzle = songs.lets_guess().then(|| songs.puzzle()).flatten();
+        let (song, line) = match puzzle {
+            Some((song, line)) => (Some(song), Some(line.to_owned())),
+            None => (songs.suggestion(), None),
+        };
+        Self {
+            minute: songs.minute(),
+            song,
+            line,
+            since: cx.background_executor().now(),
+            host,
+        }
+    }
+
+    fn age(&self, cx: &App) -> Duration {
+        cx.background_executor().now() - self.since
     }
 
     /// In the next minute, or when the song cannot be sung any more. Until then it stays, whatever comes into
-    /// the library, so that Enter sings the one that was read.
+    /// the library, so that Enter sings the one that was read. A song to guess has a minute of its own, because
+    /// one that came just before the next minute would go without its title.
     fn is_over(&self, cx: &App) -> bool {
         let host = self.host.read(cx);
         let is_away = |song: &Arc<Song>| host.song(&song.path).is_none_or(|it| !it.is_available);
-        self.minute != host.minute() || self.song.as_ref().is_some_and(is_away)
+        let is_old = match self.line {
+            Some(_) => self.age(cx) >= GUESS_FOR,
+            None => self.minute != host.minute(),
+        };
+        is_old || self.song.as_ref().is_some_and(is_away)
     }
 }
 
@@ -136,10 +230,27 @@ fn place(since: Duration, stands_still: bool) -> (f32, f32) {
 impl Render for Idle {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let height = window.viewport_size().height;
-        let since = cx.background_executor().now() - self.since;
-        let (x, y) = place(since, cx.reduce_motion());
+        let (x, y) = self.place(cx);
         let time = (self.clock)().map(|now| words::clock(now.hour(), now.minute()));
-        let offer = self.offered().map(|song| words::offer(&song.title));
+        let about_song = self.about_song(cx);
+        // It always has this place and never makes the text wider, because the clock would jump then.
+        let one_line = |size: f32| {
+            div()
+                .relative()
+                .w_full()
+                .h(height * size * theme::LINE_HEIGHT)
+                .text_size(height * size)
+        };
+        let inside = |name: &'static str, text: String| {
+            div()
+                .debug_selector(move || name.to_owned())
+                .absolute()
+                .inset_0()
+                .truncate()
+                .text_center()
+                .child(text)
+        };
+        let line = self.line().map(|line| inside("line", line.to_owned()));
         let space = |part: f32| div().flex_basis(relative(0.)).flex_grow(part);
         let content = div()
             .debug_selector(|| "idle".to_owned())
@@ -148,8 +259,12 @@ impl Render for Idle {
             .flex_col()
             .items_center()
             .whitespace_nowrap()
+            .when(self.lets_guess, |content| {
+                content.min_w(window.viewport_size().width * WIDTH)
+            })
             .children(time.map(|time| {
                 div()
+                    .when(self.rests.is_some(), |time| time.invisible())
                     .text_size(height * 0.25)
                     .line_height(relative(1.2))
                     .child(time)
@@ -160,22 +275,14 @@ impl Render for Idle {
                     .text_color(theme::muted(cx))
                     .child(words::INVITATION.get(cx)),
             )
+            .children(
+                self.lets_guess
+                    .then(|| one_line(0.045).mt(height * 0.02).children(line)),
+            )
             .child(
-                // It always has this place and never makes the text wider, because the clock would jump then.
-                div()
-                    .relative()
-                    .w_full()
+                one_line(0.035)
                     .h(height * 0.05 * theme::LINE_HEIGHT)
-                    .text_size(height * 0.035)
-                    .children(offer.map(|offer| {
-                        div()
-                            .debug_selector(|| "offer".to_owned())
-                            .absolute()
-                            .inset_0()
-                            .truncate()
-                            .text_center()
-                            .child(offer.get(cx))
-                    })),
+                    .children(about_song.map(|text| inside("offer", text.get(cx)))),
             )
             .child(
                 // It has its place also when it does not show, for the same reason.
@@ -222,7 +329,7 @@ mod tests {
     use super::*;
 
     /// How often it is drawn in ten seconds, on a display with a thousand frames a second.
-    fn frames(reduces_motion: bool) -> usize {
+    fn frames(reduces_motion: bool, rests: bool) -> usize {
         let cx = TestAppContext::builder()
             .with_text_system(gpui_platform::current_text_system())
             .build();
@@ -233,13 +340,15 @@ mod tests {
             None
         });
         cx.update(|cx| cx.set_reduce_motion(reduces_motion));
-        let window = cx.update(|cx| {
-            cx.open_window(Default::default(), |_, cx| {
-                cx.new(|cx| Idle::new(clock, cx))
-            })
-        });
+        let idle = cx.update(|cx| cx.new(|cx| Idle::new(clock, true, cx)));
+        let shown = idle.clone();
+        let window = cx.update(|cx| cx.open_window(Default::default(), move |_, _| shown));
         for millisecond in 0..11_000 {
             if millisecond == 1000 {
+                if rests {
+                    cx.update(|cx| idle.update(cx, Idle::rest));
+                    cx.run_until_parked_with_frame();
+                }
                 drawn.set(0);
             }
             cx.advance_clock(Duration::from_millis(1));
@@ -251,9 +360,14 @@ mod tests {
 
     #[test]
     fn it_is_drawn_at_most_thirty_times_a_second() {
-        let moving = frames(false);
+        let moving = frames(false, false);
         assert!((250..=300).contains(&moving), "{moving}");
-        assert_eq!(frames(true), 10);
+        assert_eq!(frames(true, false), 10);
+    }
+
+    #[test]
+    fn it_is_not_drawn_while_it_rests() {
+        assert_eq!([false, true].map(|reduces| frames(reduces, true)), [0, 0]);
     }
 
     fn at(seconds: f32) -> (f32, f32) {

@@ -208,3 +208,15 @@ fn a_song_that_is_away_is_never_suggested() {
     assert_eq!(library.listed(SongList::Never).len(), 3);
     assert_eq!(library.library.suggestion(0, NOW), None);
 }
+
+#[test]
+fn a_song_to_guess_has_one_of_its_own_lines() {
+    let folder = three_songs();
+    let mut library = TestLibrary::with_songs(&folder, &TestReader::default());
+    assert_eq!(library.library.puzzle(0, NOW), None);
+    folder.write_words("b", "too short\nHow I wonder what you are");
+    library.scan();
+    let (song, line) = library.library.puzzle(0, NOW).unwrap();
+    assert_eq!(song.path, folder.songs().join("b.song"));
+    assert_eq!(line, "How I wonder what you are");
+}

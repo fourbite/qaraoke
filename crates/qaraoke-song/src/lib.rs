@@ -24,4 +24,4 @@ pub use music::{Channel, Event, Message, MidiError, Music, Note};
 pub use new_kar::{Language, NewKar};
 pub use song::{Part, Problem, Song, SongError};
 pub use split::{SplitLine, SplitLyrics};
-pub use text::Encoding;
+pub use text::{Encoding, count_words};

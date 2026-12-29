@@ -8,6 +8,7 @@ mod background;
 mod displays;
 mod first_run;
 mod folders;
+mod guess;
 mod language;
 mod lyrics;
 #[cfg(target_os = "macos")]

@@ -209,6 +209,22 @@ Under that line it offers a song from the last two lists of the picker, in turns
 A long title is cut off, and the clock never moves because of it. On a second display the offer is there only while Enter
 is for it, and not while somebody uses the picker.
 
+The song is one to guess when it has a line that says enough. The line stands between the two, in `text` and larger than
+the offer, with `เพลงอะไรเอ่ย กด Enter เพื่อร้อง` or `Which song is this? Enter to sing it` below it. After 10 seconds the
+offer with the title takes the place of the question. Enter sings the song before that too. Each one stays for a whole
+minute, also when the minute of the clock ends earlier. When every song was sung lately, one of all songs is to guess.
+In a large library where hardly a song has such a line, a minute can have only the offer.
+
+- **A line says enough** with four words or more. It never has the title in it. Thai has no spaces between words, so a
+  dictionary in the app finds them. A line that is too long is cut off.
+- **The display stays on** for this. 15 minutes after somebody was there last, everything stands still, and the display
+  may sleep. Only the line that asks for a name is left then: a clock that stands still would be wrong, and Enter must not
+  sing what nobody sees. Any key brings the app back, and a letter also goes into the search.
+- **`ทายเพลงบนหน้านาฬิกา`** or `Guess the song` in the settings turns it off. Then there is only the offer, the clock moves
+  all night, and the display may sleep at any time.
+
+![A song to guess, before and after its title is there](images/guess.png)
+
 After a night with three songs or more, a line below that names the key for its [summary](#summary-of-the-night). It
 keeps its place while it does not show, for the same reason.
 
@@ -267,7 +283,7 @@ flashes are dangerous to some people.
 ### Settings
 
 One page: folders, sound (device, volume, lyric timing, SoundFont), the display of the lyrics, theme, background
-picture, countdown, what was sung, language, updates, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
+picture, countdown, the song to guess, what was sung, language, updates, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
 
 Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
 by 5%, the lyric timing by 0.05 seconds, the display of the lyrics between `จอเดียวกัน` or
@@ -474,6 +490,7 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Before the log is deleted | `ลบทั้งหมดไหม รหัสปัญหาจะหายไปด้วย` | `Delete all of it? Problem codes go too` |
 | Above a report | `ทั้งหมดที่จะส่ง แอปไม่ส่งเอง คุณเป็นคนส่ง` | `This is all of it. Qaraoke sends nothing, you do` |
 | Idle screen | `พิมพ์ชื่อเพลงเพื่อเริ่มร้อง` | `Type the name of a song to start singing` |
+| Under a line of a song, on the idle screen | `เพลงอะไรเอ่ย กด Enter เพื่อร้อง` | `Which song is this? Enter to sing it` |
 | A song on the idle screen | `กด Enter เพื่อร้อง Moon` | `Enter to sing Moon` |
 | The key for the summary, on the idle screen | `กด Cmd+Shift+S เพื่อดูสรุปการร้อง` | `Cmd+Shift+S to look back at the night` |
 | Above the summary | `ค่ำคืนแห่งเสียงเพลง` | `A night of songs` |

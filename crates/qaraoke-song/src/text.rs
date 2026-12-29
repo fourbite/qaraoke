@@ -1,4 +1,6 @@
-//! Turns the bytes of a song into text.
+//! Turns the bytes of a song into text, and counts its words.
+
+use icu_segmenter::{WordSegmenter, options::WordBreakInvariantOptions};
 
 /// How the text of a song is stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -59,9 +61,34 @@ pub(crate) fn name(text: &str) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// How many words a text has, also in Thai, which has no spaces between them.
+pub fn count_words(text: &str) -> usize {
+    let words = WordSegmenter::new_dictionary(WordBreakInvariantOptions::default());
+    let pieces = words.segment_str(text).iter_with_word_type();
+    // Spaces and signs are pieces too.
+    pieces.filter(|(_, kind)| kind.is_word_like()).count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counts_words_and_not_what_is_between_them() {
+        for (text, words) in [
+            ("", 0),
+            (" - ... * ", 0),
+            ("One two,  three FOUR!", 4),
+            ("don't 1 2", 3),
+            ("ฉันรักเธอ", 3),
+            ("ฉัน รัก เธอ", 3),
+            ("ฉันรักเธอมาก", 4),
+            ("สวัสดีครับ", 2),
+            ("รักเธอ yes", 3),
+        ] {
+            assert_eq!(count_words(text), words, "{text}");
+        }
+    }
 
     /// สวัสดี in Windows-874.
     const HELLO: &[u8] = b"\xCA\xC7\xD1\xCA\xB4\xD5";
