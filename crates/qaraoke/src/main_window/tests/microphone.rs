@@ -648,6 +648,8 @@ fn files(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     found
 }
 
+/// There is no new file, and none has the samples. What is in the library differs by itself, because the choice and
+/// the times are there.
 #[test]
 fn the_voice_is_in_no_file_and_not_in_the_speaker() {
     // No other number has these bytes.

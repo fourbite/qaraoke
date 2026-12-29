@@ -140,8 +140,8 @@ nothing that happens to a microphone can stop a song.
   they are.
 - **What happens to it:** `take_in` in `microphone.rs` empties the queue every 50 ms, in the background, and keeps how
   loud it was. That is the only place in the app that sees the sound, so it is the one to look at for the promise that it
-  is never saved, sent or played. A test compares the files of the app and the sound of the speaker with and without a
-  microphone.
+  is never saved, sent or played. A test looks for the samples in every file of the app, and compares which files there
+  are and the sound of the speaker with and without a microphone.
 - **When it listens:** while `Player::wants_voice` says so. The song is on, and is not paused, held by the
   countdown, or behind the timing test. It is opened in the background, and starts only after the interface thread has looked
   again whether it is still wanted and has put up the sign. The thread for the sound looks once more before it starts. The
