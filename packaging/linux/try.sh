@@ -24,7 +24,7 @@ fail() {
   echo "FAILED: $1" >&2
   import -window root "$pictures/failed.png" 2>/dev/null || true
   tail -n 40 "$log" /tmp/app.log /tmp/weston.log >&2 2>/dev/null || true
-  { pactl list short sinks; pactl list sink-inputs; pw-link -l; } >&2 2>/dev/null || true
+  { pactl list short sinks; pactl list short clients; pactl list sink-inputs; pw-link -l; } >&2 2>/dev/null || true
   exit 1
 }
 
@@ -92,7 +92,12 @@ start_desktop() {
   pipewire >/tmp/pipewire.log 2>&1 &
   sleep 0.5
   wireplumber >/tmp/wireplumber.log 2>&1 &
-  pipewire-pulse >/tmp/pulse.log 2>&1 &
+  start_server
+}
+
+start_server() {
+  pipewire-pulse >>/tmp/pulse.log 2>&1 &
+  server_pid=$!
   wait_for "sound server" 20 has_server
   add_speaker
 }
@@ -217,6 +222,15 @@ has_sound() {
   [ "$loud" -ge 20000 ]
 }
 
+# PipeWire and PulseAudio take 64 connections for all programs together.
+connections() {
+  pactl list clients | grep -c 'application.name = "cpal-pulseaudio' || true
+}
+is_connected_once() {
+  echo "the app has $(connections) connections and $(find "/proc/$app_pid/task" -mindepth 1 -maxdepth 1 | wc -l) threads"
+  [ "$(connections)" -eq 1 ]
+}
+
 # How much sound the server keeps for the app, in bytes of two channels with four bytes each. It would be two seconds if
 # the app did not ask for less, and a new key would be heard only after them.
 keeps_little_sound() {
@@ -257,9 +271,33 @@ try_speaker() {
     wait_for "sound again" 10 has_sound
   done
   picture speaker-back
+  try_new_server
   press space
   wait_for "display that may go dark in a pause" 10 display_is over
   press Escape
+}
+
+# The app looks for its speaker twice a second, and the settings list all devices every two seconds.
+try_looks() {
+  is_connected_once || fail "the app needs one connection to the sound server"
+  press ctrl+59
+  sleep 60
+  is_connected_once || fail "each look takes another connection to the sound server"
+  press ctrl+59
+}
+
+# The connection that the app keeps ends with the server, and it needs a new one.
+try_new_server() {
+  local lost opened
+  lost=$(grep -c "trouble: OutputLost" "$log")
+  opened=$(grep -c "a speaker is open" "$log")
+  kill "$server_pid"
+  wait "$server_pid" 2>/dev/null || true
+  wait_for "word about the lost server" 10 said "trouble: OutputLost" $((lost + 1))
+  start_server
+  wait_for "speaker of the new server" 20 said "a speaker is open" $((opened + 1))
+  wait_for "sound of the new server" 10 has_sound
+  is_connected_once || fail "the app needs one connection to the new sound server"
 }
 
 try_thai() {
@@ -310,6 +348,7 @@ add_desktop
 start_desktop
 try_screens
 try_speaker
+try_looks
 try_thai
 close_app
 if [ "$desktop" = x11 ]; then
