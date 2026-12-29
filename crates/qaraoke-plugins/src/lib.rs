@@ -5,6 +5,7 @@
 
 mod about;
 mod api;
+mod limits;
 mod plugin;
 #[cfg(test)]
 mod random_tests;

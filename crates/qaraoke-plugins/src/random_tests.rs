@@ -10,7 +10,7 @@ use fastrand::Rng;
 use crate::{
     Failure, Plugin,
     api::write_parts,
-    test_plugins::{MEMORY, SPACE, answering, read_call, text_with, wasm},
+    test_plugins::{MEMORY, SPACE, WANTED, answering, read_call, text_with, wasm},
 };
 
 const TIME: Duration = Duration::from_secs(2);
@@ -45,7 +45,7 @@ fn random_plugins_never_panic() {
         damage(&mut file, &mut random);
         let plugin = Plugin::new(&file);
         plugin.is_ok_and(|plugin| {
-            let reading = plugin.read_within(STEPS, &[("lrc", b"words")]);
+            let reading = plugin.read_within(STEPS, &[("lrc", b"words")], &WANTED);
             assert!(reading.steps <= STEPS);
             true
         })
@@ -73,7 +73,7 @@ fn random_answers_never_panic() {
         let parts: Vec<_> = names.map(|name| (*name, &b"content"[..])).collect();
         let mut answer = write_parts(&parts).unwrap();
         damage(&mut answer, &mut random);
-        let result = answering(&answer).read_within(STEPS, &[]).result;
+        let result = answering(&answer).read_within(STEPS, &[], &WANTED).result;
         let expected = |failure| matches!(failure, Failure::WrongParts | Failure::Refused(_));
         result.map_err(|failure| assert!(expected(failure))).is_ok()
     });

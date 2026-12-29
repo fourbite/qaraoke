@@ -1,17 +1,21 @@
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 use crate::{
     Failure, Files, Part, Plugin, Reading, Refusal,
     api::write_parts,
     test_plugins::{
-        ABOUT, MEMORY, SPACE, answering, plugin_with, read_call, reader, section, text_with, wasm,
+        ABOUT, MEMORY, SPACE, WANTED, answering, plugin_with, read_call, reader, section,
+        text_with, wasm,
     },
 };
 
 const FILE: &[Part] = &[("lrc", b"[00:01.00]la"), ("mid", b"MThd")];
 
 fn read(plugin: &Plugin) -> Result<Files, Failure> {
-    plugin.read(FILE).result
+    plugin.read(FILE, &WANTED).result
 }
 
 fn refused(text: &str) -> Refusal {
@@ -65,9 +69,6 @@ fn what_is_not_webassembly_is_refused() {
     for file in [&b""[..], b"MThd", &good[..good.len() - 1], text.as_bytes()] {
         assert_eq!(Plugin::new(file).unwrap_err(), Refusal::NotWebAssembly);
     }
-    // The section can be read, but what comes after it is of a wrong kind.
-    let wrong = [&good[..], b"\x63\x01\0"].concat();
-    assert_eq!(Plugin::new(&wrong).unwrap_err(), Refusal::NotWebAssembly);
 }
 
 #[test]
@@ -133,6 +134,29 @@ fn a_file_that_cannot_run_in_the_box_is_refused() {
     assert_eq!(refused(&text), Refusal::Unsupported);
     let memories = text_with(&[MEMORY, "(memory 1)", SPACE, &read]);
     assert_eq!(refused(&memories), Refusal::Unsupported);
+}
+
+#[test]
+fn a_file_with_what_wasmi_does_not_know_is_unsupported() {
+    // Good WebAssembly, so its author has to hear something else than that it is none.
+    for body in [
+        "(drop (v128.const i64x2 0 0)) i64.const 0",
+        "(block $end (try_table (catch_all $end))) i64.const 0",
+        "(block (result i32 i32) i32.const 0 i32.const 0) drop drop i64.const 0",
+    ] {
+        let text = text_with(&[MEMORY, SPACE, &read_call(body)]);
+        assert_eq!(refused(&text), Refusal::Unsupported, "{body}");
+    }
+    let large = text_with(&[
+        r#"(memory (export "memory") i64 2)"#,
+        SPACE,
+        &read_call("i64.const 0"),
+    ]);
+    assert_eq!(refused(&large), Refusal::Unsupported);
+    // A section of a kind that nobody knows yet.
+    let mut next = wasm(&text_with(&[MEMORY, SPACE, &read_call("i64.const 0")]));
+    next.extend(b"\x63\x01\0");
+    assert_eq!(Plugin::new(&next).unwrap_err(), Refusal::Unsupported);
 }
 
 #[test]
@@ -245,12 +269,53 @@ fn a_place_for_the_file_outside_of_the_memory_is_an_error() {
 #[test]
 fn a_loop_without_an_end_is_stopped() {
     let endless = "(loop $again (br $again)) unreachable";
-    let reading = reader(endless).read(FILE);
+    let reading = reader(endless).read(FILE, &WANTED);
     assert_eq!(reading.result, Err(Failure::TooManySteps));
     // In the other call too.
     let space = SPACE.replace("i32.const 65536", endless);
     let plugin = plugin_with(&[MEMORY, &space, &read_call("i64.const 0")]);
     assert_eq!(read(&plugin), Err(Failure::TooManySteps));
+}
+
+#[test]
+fn a_plugin_is_stopped_when_nobody_wants_its_answer() {
+    let plugin = Arc::new(reader("(loop $again (br $again)) unreachable"));
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let reading = std::thread::spawn({
+        let (plugin, cancelled) = (plugin.clone(), cancelled.clone());
+        // It would take years.
+        move || plugin.read_within(u64::MAX, FILE, &cancelled)
+    });
+    cancelled.store(true, Ordering::Relaxed);
+    assert_eq!(reading.join().unwrap().result, Err(Failure::Cancelled));
+    // Also before it starts.
+    let expected = Reading {
+        result: Err(Failure::Cancelled),
+        steps: 0,
+    };
+    assert_eq!(plugin.read(FILE, &cancelled), expected);
+}
+
+#[test]
+fn steps_that_run_out_while_something_grows_are_the_reason() {
+    let table = "(table 1 funcref)";
+    for grow in [
+        "(drop (memory.grow (i32.const 1022)))",
+        "(drop (table.grow (ref.null func) (i32.const 99999)))",
+    ] {
+        let plugin = plugin_with(&[
+            MEMORY,
+            table,
+            SPACE,
+            &read_call(&format!("{grow} i64.const 0")),
+        ]);
+        let steps = plugin.read(FILE, &WANTED).steps;
+        assert!(steps > 1000, "{grow} took {steps}");
+        let stopped = plugin.read_within(steps - 1, FILE, &WANTED);
+        assert_eq!(stopped.result, Err(Failure::TooManySteps), "{grow}");
+        let whole = plugin.read_within(steps, FILE, &WANTED);
+        assert_eq!(whole.result, Err(Failure::WrongParts), "{grow}");
+    }
 }
 
 #[test]
@@ -265,7 +330,7 @@ fn many_steps_never_fill_the_stack() {
     ] {
         let body = format!("(loop $again {step} (br $again)) unreachable");
         let plugin = plugin_with(&[MEMORY, SPACE, table, &read_call(&body)]);
-        let result = plugin.read_within(10_000_000, FILE).result;
+        let result = plugin.read_within(10_000_000, FILE, &WANTED).result;
         assert_eq!(result, Err(Failure::TooManySteps), "{step}");
     }
 }
@@ -277,12 +342,12 @@ fn both_calls_share_their_steps() {
     let space = SPACE.replace("i32.const 65536", &format!("{count} i32.const 65536"));
     let read = read_call(&format!("{count} i64.const 0"));
     let plugin = plugin_with(&[MEMORY, &space, &read]);
-    let steps = plugin.read(FILE).steps;
+    let steps = plugin.read(FILE, &WANTED).steps;
     assert_eq!(
-        plugin.read_within(steps, FILE).result,
+        plugin.read_within(steps, FILE, &WANTED).result,
         Err(Failure::WrongParts)
     );
-    let stopped = plugin.read_within(steps - 1, FILE);
+    let stopped = plugin.read_within(steps - 1, FILE, &WANTED);
     assert_eq!(stopped.result, Err(Failure::TooManySteps));
     assert!(stopped.steps < steps);
 }
@@ -330,7 +395,7 @@ fn a_plugin_that_traps_is_an_error() {
 
 #[test]
 fn a_name_that_does_not_fit_in_the_list_is_an_error() {
-    let reading = echo().read(&[(&"a".repeat(256), b"")]);
+    let reading = echo().read(&[(&"a".repeat(256), b"")], &WANTED);
     assert_eq!(reading.result, Err(Failure::TooMuchMemory));
 }
 
@@ -376,19 +441,19 @@ fn the_same_file_gives_the_same_answer_and_steps_on_every_computer() {
         steps: 19021,
     };
     let plugin = reader(MIX);
-    assert_eq!(plugin.read(FILE), expected);
-    assert_eq!(plugin.read(FILE), expected);
-    assert_eq!(reader(MIX).read(FILE), expected);
+    assert_eq!(plugin.read(FILE, &WANTED), expected);
+    assert_eq!(plugin.read(FILE, &WANTED), expected);
+    assert_eq!(reader(MIX).read(FILE, &WANTED), expected);
 }
 
 #[test]
 fn a_plugin_reads_from_many_threads_at_once() {
     let plugin = Arc::new(echo());
-    let expected = plugin.read(FILE);
+    let expected = plugin.read(FILE, &WANTED);
     let threads: Vec<_> = (0..4)
         .map(|_| {
             let plugin = plugin.clone();
-            std::thread::spawn(move || plugin.read(FILE))
+            std::thread::spawn(move || plugin.read(FILE, &WANTED))
         })
         .collect();
     for thread in threads {

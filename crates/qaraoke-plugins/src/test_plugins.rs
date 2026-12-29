@@ -1,6 +1,11 @@
 //! Plugins made for the tests, from text, so that nobody has to trust a binary.
 
+use std::sync::atomic::AtomicBool;
+
 use crate::Plugin;
+
+/// Nobody cancels these.
+pub static WANTED: AtomicBool = AtomicBool::new(false);
 
 pub const ABOUT: &str = r#"{"api": 1, "name": "Test", "version": "1", "by": "Us", "page": "",
     "opens": ["lrc"], "with": ["mid"]}"#;
