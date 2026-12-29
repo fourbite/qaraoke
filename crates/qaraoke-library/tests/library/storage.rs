@@ -131,6 +131,10 @@ fn settings_that_were_not_saved_are_saved_later() {
 
     let mut library = TestLibrary::open(&folder, &TestReader::default());
     assert!(library.library.is_saved());
+    // There is nothing to do yet, so nobody hears of it.
+    library.library.save_again();
+    library.library.flush();
+    assert!(!library.take_signals());
     library.library.set_setting("volume", "80");
     assert!(matches!(library.wait_for_news(), News::NotSaved(_)));
     assert!(!library.library.is_saved());
