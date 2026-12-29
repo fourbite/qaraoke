@@ -24,8 +24,8 @@ function makeServer() {
   const it = {
     queue: { on: null, waiting: [] } as Queue,
     refusal: undefined as Reason | undefined,
-    /** The answer to a change gets lost, and the change is made. */
-    isLost: false,
+    /** The answer to a change, which is made all the same. */
+    lost: undefined as Reason | undefined,
     asked: [] as Array<string>,
     /** Requests wait here while `isHeld`. */
     isHeld: false,
@@ -47,14 +47,17 @@ function makeServer() {
         const waiting = [...it.queue.waiting, place(100 + number, true)]
         return (it.queue = { ...it.queue, waiting })
       })
-      if (it.isLost) throw new Refused("away")
+      if (it.lost) throw new Refused(it.lost)
       return queue
     },
-    takeBack: (id) =>
-      answer(`take back ${id}`, () => {
+    takeBack: async (id) => {
+      const queue = await answer(`take back ${id}`, () => {
         const waiting = it.queue.waiting.filter((one) => one.id !== id)
         return (it.queue = { ...it.queue, waiting })
-      }),
+      })
+      if (it.lost) throw new Refused(it.lost)
+      return queue
+    },
   }
   return { it, server }
 }
@@ -69,6 +72,13 @@ function open(queue?: Queue) {
 
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
+
+/** What was asked, without looks at the queue and searches. */
+const changes = (asked: Array<string>) =>
+  asked.filter((what) => /^(add|take back) /.test(what))
+
+const adding = (party: Party) =>
+  party.state.taps.flatMap((tap) => (tap.kind === "add" ? [tap.song] : []))
 
 describe("looking", () => {
   test("shows songs and the queue, and goes on while somebody sees it", async () => {
@@ -125,6 +135,12 @@ describe("looking", () => {
     it.refusal = undefined
     await later(3000)
     expect(party.state.trouble).toBeUndefined()
+    expect(party.state.notice).toBeUndefined()
+    it.refusal = "away"
+    await later(3000)
+    it.refusal = "not found"
+    await later(3000)
+    expect(party.state.trouble).toBe("away")
   })
 })
 
@@ -173,9 +189,9 @@ describe("adding", () => {
     const { it, party } = open({ on: place(1), waiting })
     await later(0)
     it.isHeld = true
-    void party.add(7, "Aek")
-    void party.add(8, "Aek")
-    expect(party.state.adding).toBe(7)
+    party.add(7, "Aek")
+    party.add(7, "Aek")
+    expect(adding(party)).toEqual([7])
     // Nothing else is on its way that could bring an older queue.
     await later(5000)
     party.show(true)
@@ -183,11 +199,20 @@ describe("adding", () => {
     it.isHeld = false
     it.held.forEach((go) => go())
     await later(0)
-    expect(party.state.adding).toBeUndefined()
+    expect(adding(party)).toEqual([])
     expect(party.state.added).toEqual(new Map([[7, 107]]))
     expect(party.state.queue?.waiting).toHaveLength(3)
+    expect(it.asked.at(-1)).toBe("add 7 Aek")
     await later(3000)
     expect(it.asked.at(-1)).toBe("queue")
+  })
+
+  test("a tap before the first look waits for it", async () => {
+    const { it, party } = open({ on: null, waiting: [place(3, true)] })
+    party.add(7, "Aek")
+    await later(0)
+    expect(changes(it.asked)).toEqual(["add 7 Aek"])
+    expect(party.state.added).toEqual(new Map([[7, 107]]))
   })
 
   test("a look from before does not hide the new song", async () => {
@@ -196,7 +221,7 @@ describe("adding", () => {
     it.isHeld = true
     await later(3000)
     it.isHeld = false
-    void party.add(7, "Aek")
+    party.add(7, "Aek")
     await later(0)
     it.held.forEach((go) => go())
     await later(0)
@@ -209,18 +234,16 @@ describe("adding", () => {
     for (const [reason, notice] of [
       ["songs", "songs"],
       ["often", "often"],
-      ["busy", "notAdded"],
       ["not found", "gone"],
       ["broken", "name"],
     ] as const) {
       it.refusal = reason
-      const adding = party.add(7, "Aek")
+      party.add(7, "Aek")
       it.refusal = undefined
-      await adding
       await later(0)
       expect(party.state.notice).toBe(notice)
       expect(party.state.trouble).toBeUndefined()
-      expect(party.state.adding).toBeUndefined()
+      expect(adding(party)).toEqual([])
     }
     // A list with a song that is gone is an old one.
     expect(it.asked.filter((what) => what === "search ")).toHaveLength(2)
@@ -228,47 +251,311 @@ describe("adding", () => {
     expect(party.state.notice).toBeUndefined()
   })
 
-  test("a lost answer is not a lost song", async () => {
-    const { it, party } = open()
-    await later(0)
-    it.isLost = true
-    await party.add(7, "Aek")
-    await later(0)
-    expect(it.asked.filter((what) => what.startsWith("add"))).toHaveLength(1)
-    expect(party.state.added.get(7)).toBe(107)
-    expect(party.state.notice).toBeUndefined()
-  })
+  test.each(["away", "busy"] as const)(
+    "a song that is there after %s is not lost, and not added twice",
+    async (reason) => {
+      const { it, party } = open()
+      await later(0)
+      it.lost = reason
+      party.add(7, "Aek")
+      await later(0)
+      expect(party.state.added.get(7)).toBe(107)
+      expect(party.state.notice).toBeUndefined()
+      expect(party.state.trouble).toBeUndefined()
+      await later(10_000)
+      expect(changes(it.asked)).toEqual(["add 7 Aek"])
+    }
+  )
 
   test("a song that never arrived can be tapped again", async () => {
+    for (const reason of ["away", "busy", "phones"] as const) {
+      const { it, party } = open()
+      await later(0)
+      it.refusal = reason
+      party.add(7, "Aek")
+      await later(0)
+      // Nobody knows yet.
+      expect(party.state.notice).toBeUndefined()
+      expect(adding(party)).toEqual([7])
+      it.refusal = undefined
+      await later(3000)
+      expect(party.state.notice).toBe("notAdded")
+      expect(adding(party)).toEqual([])
+      expect(changes(it.asked)).toHaveLength(1)
+      party.add(7, "Aek")
+      expect(party.state.notice).toBeUndefined()
+      await later(0)
+      expect(party.state.added.get(7)).toBe(107)
+      party.show(false)
+    }
+  })
+})
+
+describe("no tap is lost", () => {
+  test.each([
+    ["away", "away"],
+    ["busy", "away"],
+    ["phones", "phones"],
+    ["not found", undefined],
+  ] as const)("after %s, the next look decides", async (reason, trouble) => {
+    const { it, party } = open({ on: null, waiting: [place(3, true)] })
+    await later(0)
+    it.refusal = reason
+    party.takeBack(3)
+    it.refusal = undefined
+    it.isHeld = true
+    await later(0)
+    expect(it.asked.at(-1)).toBe("queue")
+    expect(party.state.trouble).toBe(trouble)
+    expect(party.state.notice).toBeUndefined()
+    expect(party.state.taps).toHaveLength(1)
+  })
+
+  test("two songs taken back one right after the other", async () => {
+    const waiting = [place(3, true), place(4, true)]
+    const { it, party } = open({ on: null, waiting })
+    await later(0)
+    party.takeBack(3)
+    party.takeBack(4)
+    await later(0)
+    expect(party.state.queue?.waiting).toEqual([])
+    // Somebody who comes back to the page sees the queue of now.
+    party.show(false)
+    party.show(true)
+    expect(it.asked.at(-1)).toBe("queue")
+  })
+
+  test("a song tapped while another one is taken back", async () => {
+    const { it, party } = open({ on: null, waiting: [place(3, true)] })
+    await later(0)
+    it.isHeld = true
+    party.takeBack(3)
+    party.takeBack(3)
+    party.add(7, "Aek")
+    party.add(8, "Aek")
+    expect(adding(party)).toEqual([7, 8])
+    expect(changes(it.asked)).toEqual(["take back 3"])
+    it.isHeld = false
+    it.held.forEach((go) => go())
+    await later(0)
+    expect(changes(it.asked)).toEqual(["take back 3", "add 7 Aek", "add 8 Aek"])
+    expect(party.state.queue?.waiting.map(({ id }) => id)).toEqual([107, 108])
+    expect(party.state.taps).toEqual([])
+    // Nothing looked in between, and afterwards it goes on.
+    expect(it.asked.at(-1)).toBe("add 8 Aek")
+    await later(3000)
+    expect(it.asked.at(-1)).toBe("queue")
+  })
+
+  test("songs tapped while the computer is away", async () => {
     const { it, party } = open()
     await later(0)
     it.refusal = "away"
-    await party.add(7, "Aek")
-    expect(party.state.trouble).toBe("away")
+    await later(3000)
+    party.add(7, "Aek")
+    party.add(8, "Aek")
+    await later(3000)
+    expect(changes(it.asked)).toEqual([])
+    expect(adding(party)).toEqual([7, 8])
+    it.refusal = undefined
+    await later(3000)
+    expect(party.state.added).toEqual(
+      new Map([
+        [7, 107],
+        [8, 108],
+      ])
+    )
     expect(party.state.notice).toBeUndefined()
-    // Not while the computer is away.
-    await party.add(8, "Aek")
-    expect(it.asked).not.toContain("add 8 Aek")
+  })
+
+  test("a song that was refused does not hide the others, nor they its line", async () => {
+    const { it, party } = open()
+    await later(0)
+    it.isHeld = true
+    it.refusal = "not found"
+    party.add(7, "Aek")
+    party.add(8, "Aek")
+    it.refusal = undefined
+    it.isHeld = false
+    it.held.forEach((go) => go())
+    await later(0)
+    expect(party.state.added).toEqual(new Map([[8, 108]]))
+    expect(party.state.notice).toBe("gone")
+  })
+
+  test("a song tapped before it is known what became of the last one", async () => {
+    const { it, party } = open()
+    await later(0)
+    it.lost = "away"
+    party.add(7, "Aek")
+    it.isHeld = true
+    it.held.forEach((go) => go())
+    await later(0)
+    it.held.forEach((go) => go())
+    await later(0)
+    // The look that says it is on its way.
+    expect(it.asked.at(-1)).toBe("queue")
+    it.lost = undefined
+    party.add(8, "Aek")
+    it.isHeld = false
+    it.held.forEach((go) => go())
+    await later(0)
+    expect(changes(it.asked)).toEqual(["add 7 Aek", "add 8 Aek"])
+    expect(party.state.added).toEqual(
+      new Map([
+        [7, 107],
+        [8, 108],
+      ])
+    )
+  })
+
+  test("a page that nobody sees sends nothing until it looked again", async () => {
+    const { it, party } = open()
+    await later(0)
+    it.refusal = "away"
+    await later(3000)
+    party.add(7, "Aek")
+    party.show(false)
+    it.refusal = undefined
+    it.asked = []
+    await later(60_000)
+    expect(it.asked).toEqual([])
+    party.show(true)
+    await later(0)
+    expect(it.asked).toEqual(["queue", "add 7 Aek"])
+  })
+
+  test("nothing waits for a link that is over", async () => {
+    const { it, party } = open()
+    await later(0)
+    it.refusal = "away"
+    // One that was sent, and one that waits for it.
+    party.add(6, "Aek")
+    await later(0)
+    it.asked = []
+    party.add(7, "Aek")
+    it.refusal = "not found"
+    await later(6000)
+    expect(party.state.trouble).toBe("ended")
+    party.add(8, "Aek")
+    expect(party.state.taps).toEqual([])
+    // It can still turn out that the link is good.
     it.refusal = undefined
     await later(3000)
     expect(party.state.notice).toBe("notAdded")
-    await party.add(7, "Aek")
-    expect(party.state.added.get(7)).toBe(107)
+    expect(changes(it.asked)).toEqual([])
+  })
+})
+
+describe("taking back", () => {
+  test("a song goes, or the queue shows why not", async () => {
+    const { it, party } = open({ on: null, waiting: [place(3, true)] })
+    await later(0)
+    party.takeBack(3)
+    await later(0)
+    expect(party.state.queue?.waiting).toEqual([])
+    it.queue = { on: place(4, true), waiting: [] }
+    it.refusal = "not found"
+    party.takeBack(4)
+    it.refusal = undefined
+    await later(0)
+    expect(party.state.queue).toEqual(it.queue)
+    expect(party.state.notice).toBeUndefined()
+    expect(party.state.taps).toEqual([])
+  })
+
+  test.each(["away", "busy", "phones", "not found"] as const)(
+    "says after %s when the song still waits, for as long as it does",
+    async (reason) => {
+      const { it, party } = open({ on: null, waiting: [place(3, true)] })
+      await later(0)
+      it.refusal = reason
+      party.takeBack(3)
+      it.refusal = undefined
+      await later(0)
+      expect(party.state.notice).toBe("notTakenBack")
+      expect(party.state.taps).toEqual([])
+      await later(6000)
+      expect(party.state.notice).toBe("notTakenBack")
+      it.queue = { on: place(3, true), waiting: [] }
+      await later(3000)
+      expect(party.state.notice).toBeUndefined()
+    }
+  )
+
+  test("a lost answer is not a lost tap", async () => {
+    const { it, party } = open({ on: null, waiting: [place(3, true)] })
+    await later(0)
+    it.lost = "away"
+    party.takeBack(3)
+    await later(0)
+    expect(party.state.queue?.waiting).toEqual([])
+    expect(party.state.notice).toBeUndefined()
+    expect(changes(it.asked)).toHaveLength(1)
+  })
+
+  test("says that it was too often", async () => {
+    const { it, party } = open({ on: null, waiting: [place(3, true)] })
+    await later(0)
+    it.refusal = "often"
+    party.takeBack(3)
+    it.refusal = undefined
+    await later(0)
+    expect(party.state.notice).toBe("often")
+    expect(party.state.taps).toEqual([])
+    it.queue = { on: place(3, true), waiting: [] }
+    await later(3000)
     expect(party.state.notice).toBeUndefined()
   })
 })
 
-test("a song is taken back, or the queue shows why not", async () => {
-  const { it, party } = open({ on: null, waiting: [place(3, true)] })
-  await later(0)
-  await party.takeBack(3)
-  expect(party.state.queue?.waiting).toEqual([])
-  it.queue = { on: place(4, true), waiting: [] }
-  it.refusal = "not found"
-  const taking = party.takeBack(4)
-  it.refusal = undefined
-  await taking
-  await later(0)
-  expect(party.state.queue).toEqual(it.queue)
-  expect(party.state.notice).toBeUndefined()
+describe("a red line goes away", () => {
+  async function full() {
+    const queue = { on: place(1), waiting: [2, 3, 4].map((id) => place(id)) }
+    const { it, party } = open(queue)
+    await later(0)
+    it.refusal = "songs"
+    party.add(7, "Aek")
+    it.refusal = undefined
+    return { it, party }
+  }
+
+  test("when a song that waited does not wait any more", async () => {
+    const { it, party } = await full()
+    await later(6000)
+    expect(party.state.notice).toBe("songs")
+    it.queue = { ...it.queue, waiting: [...it.queue.waiting, place(5)] }
+    await later(3000)
+    expect(party.state.notice).toBe("songs")
+    const [on, ...waiting] = it.queue.waiting
+    it.queue = { on, waiting }
+    await later(3000)
+    expect(party.state.notice).toBeUndefined()
+  })
+
+  test("but not at once: when one left just then, there can be room", async () => {
+    const { it, party } = await full()
+    it.queue = { on: place(2), waiting: [place(3), place(4)] }
+    await later(0)
+    expect(party.state.notice).toBe("notAdded")
+    await later(6000)
+    expect(party.state.notice).toBe("notAdded")
+  })
+
+  test("when the name is a new one", async () => {
+    const { it, party } = open()
+    await later(0)
+    it.refusal = "broken"
+    party.add(7, "Aek")
+    it.refusal = undefined
+    await later(0)
+    party.rename()
+    expect(party.state.notice).toBeUndefined()
+    it.refusal = "not found"
+    party.add(7, "Bee")
+    it.refusal = undefined
+    await later(0)
+    party.rename()
+    expect(party.state.notice).toBe("gone")
+  })
 })

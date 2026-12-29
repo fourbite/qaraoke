@@ -23,7 +23,11 @@ import type { Words } from "@/words"
 /** The server gives no more than this at once. */
 const most = 50
 
-type Props = { state: State; words: Words; onAdd: (song: Song) => void }
+type Props = {
+  state: State
+  words: Words
+  onAdd: (song: Song, row: HTMLElement) => void
+}
 
 export function SongList({ state, words, onAdd }: Props) {
   const { songs, searched } = state
@@ -41,27 +45,33 @@ export function SongList({ state, words, onAdd }: Props) {
         ))}
       </ItemGroup>
       {songs.length >= most && (
-        <p className="p-4 text-center text-sm text-muted-foreground">
-          {words.moreSongs(songs.length)}
-        </p>
+        <Empty className="p-4">
+          <EmptyDescription>{words.moreSongs(songs.length)}</EmptyDescription>
+        </Empty>
       )}
     </>
   )
 }
 
+/** The place of a song that was added here, while it has one. */
+function placeOfSong({ added, queue }: State, song: number) {
+  const id = added.get(song)
+  return id !== undefined && queue ? placeOf(queue, id) : undefined
+}
+
 /** The whole row is the button. A song that waits already cannot be added again by a second tap. */
 function SongRow({ song, state, words, onAdd }: Props & { song: Song }) {
-  const id = state.added.get(song.song)
-  const place =
-    id !== undefined && state.queue ? placeOf(state.queue, id) : undefined
-  const isAdding = state.adding === song.song
-  const canAdd = place === undefined && state.adding === undefined
+  const place = placeOfSong(state, song.song)
+  const isAdding = state.taps.some(
+    (tap) => tap.kind === "add" && tap.song === song.song
+  )
+  const canAdd = place === undefined && !isAdding
   return (
     <Item asChild size="xs" className="flex-nowrap">
       <button
         type="button"
         aria-disabled={!canAdd}
-        onClick={() => canAdd && onAdd(song)}
+        onClick={(event) => canAdd && onAdd(song, event.currentTarget)}
       >
         <ItemContent className="min-w-0">
           <ItemTitle className="line-clamp-none text-left wrap-anywhere">

@@ -1,7 +1,9 @@
 import { useState } from "react"
+import type { RefObject } from "react"
 import { Button } from "@/components/ui/button"
 import {
   Drawer,
+  DrawerClose,
   DrawerContent,
   DrawerDescription,
   DrawerFooter,
@@ -20,15 +22,22 @@ type Props = {
   /** The song that is added after the name is there. */
   song?: Song
   words: Words
+  /** It has the focus again after the drawer. */
+  opener: RefObject<HTMLElement | null>
   onClose: () => void
   onName: (name: string) => void
 }
 
 export function NameDrawer(props: Props) {
-  const { isOpen, words, onClose } = props
+  const { isOpen, words, opener, onClose } = props
   return (
     <Drawer open={isOpen} onOpenChange={(open) => !open && onClose()} autoFocus>
-      <DrawerContent>
+      <DrawerContent
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          opener.current?.focus()
+        }}
+      >
         {/* With large text on a small phone, it is higher than the screen. */}
         <div className="overflow-y-auto">
           <DrawerHeader>
@@ -67,6 +76,11 @@ function NameForm({ name, song, words, onName }: Props) {
         <Button type="submit" size="lg" disabled={!newName}>
           {song ? words.name.addAndSing : words.name.save}
         </Button>
+        <DrawerClose asChild>
+          <Button type="button" variant="outline" size="lg">
+            {words.name.cancel}
+          </Button>
+        </DrawerClose>
       </DrawerFooter>
     </form>
   )

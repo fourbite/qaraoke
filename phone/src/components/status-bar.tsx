@@ -12,7 +12,7 @@ export function StatusBar({ state, words }: { state: State; words: Words }) {
   // When the computer is away, nobody knows whose turn it is.
   const now = !trouble && queue ? turn(queue, words) : undefined
   return (
-    <footer className="bottom-0 z-10 mt-auto flex flex-col gap-2 p-2 tall:sticky">
+    <footer className="bottom-0 z-10 mt-auto flex flex-col gap-2 bg-background p-2 tall:sticky">
       {problem && (
         <Alert variant="destructive">
           <AlertTitle>{problem}</AlertTitle>

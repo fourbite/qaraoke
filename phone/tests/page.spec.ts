@@ -9,6 +9,11 @@ const song = (page: Page, number: number) =>
   page.getByRole("button", { name: new RegExp(`^เพลงที่ ${number}(?!\\d)`) })
 const status = (page: Page) => page.getByRole("status").last()
 
+/** For a page with a clock of the test. In steps, so that an answer can come in between. */
+async function tenSeconds(page: Page) {
+  for (let second = 0; second < 10; second++) await page.clock.runFor(1000)
+}
+
 /** As long as a name can be, without a place to break it. */
 const longName = "ชื่อที่ยาวมากและไม่มีช่องว่างเลยสักที่เดียว".slice(0, 40)
 
@@ -130,23 +135,130 @@ test("a phone has three songs, and hears why not more", async ({
     [4, /No\. 3$/],
   ] as const) {
     await song(page, number).tap()
-    await expect(song(page, number)).toHaveAccessibleName(name)
+    // The fourth is too much at once for the server, so the page waits a while and asks again.
+    await expect(song(page, number)).toHaveAccessibleName(name, {
+      timeout: 20_000,
+    })
   }
   await song(page, 5).tap()
-  await expect(page.getByRole("alert")).toHaveText(/Enough songs/, {
-    timeout: 20_000,
+  const alert = page.getByRole("alert")
+  await expect(alert).toHaveText(/Enough songs/, { timeout: 20_000 })
+  await page.waitForResponse(
+    (answer) => answer.request().method() === "GET" && answer.ok()
+  )
+  await expect(alert).toHaveText(/Enough songs/)
+  // It is over as soon as one of them is on the stage.
+  party.endSong()
+  await expect(status(page)).toHaveText("It is your turn")
+  await expect(song(page, 2)).toHaveAccessibleName(/On stage$/)
+  await expect(alert).toHaveCount(0)
+})
+
+test("two songs tapped one right after the other are both added", async ({
+  page,
+  party,
+}) => {
+  await open(page, party.address, "Aek")
+  // Both before the first answer.
+  await page.evaluate(() => {
+    const rows = document.querySelectorAll<HTMLElement>(
+      "[role=listitem] button"
+    )
+    rows[0].click()
+    rows[1].click()
   })
+  await expect(song(page, 1)).toHaveAccessibleName(/On stage$/)
+  await expect(song(page, 2)).toHaveAccessibleName(/No\. 1$/)
+})
+
+test("the drawer for the name can be left, and gives the focus back", async ({
+  page,
+  party,
+}) => {
+  const added: Array<string> = []
+  page.on("request", (request) => {
+    if (request.method() === "POST") added.push(request.url())
+  })
+  await open(page, party.address)
+  const dialog = page.getByRole("dialog")
+  const name = page.getByRole("textbox", { name: "Name" })
+  const cancel = page.getByRole("button", { name: "Cancel" })
+
+  await test.step("without a song and without a name", async () => {
+    await song(page, 4).tap()
+    await name.fill("Aek")
+    await cancel.tap()
+    await expect(dialog).toHaveCount(0)
+    await expect(song(page, 4)).toBeFocused()
+    await expect(song(page, 4)).toHaveAccessibleName(/Add to the queue$/)
+    expect(added).toEqual([])
+    await song(page, 4).tap()
+    await expect(name).toHaveValue("")
+  })
+
+  await test.step("on the song that was added", async () => {
+    await name.fill("Aek")
+    await page.keyboard.press("Enter")
+    await expect(dialog).toHaveCount(0)
+    await expect(song(page, 4)).toHaveAccessibleName(/On stage$/)
+    await expect(song(page, 4)).toBeFocused()
+  })
+
+  await test.step("on the button that changes the name", async () => {
+    await page.getByRole("tab", { name: "Queue" }).tap()
+    const change = page.getByRole("button", { name: "Change" })
+    await change.tap()
+    await name.fill("Bee")
+    await cancel.tap()
+    await expect(dialog).toHaveCount(0)
+    await expect(change).toBeFocused()
+    await expect(page.getByText("You sing as Aek")).toBeVisible()
+  })
+})
+
+test("a first song waits for the computer, and nothing shows below the line", async ({
+  page,
+  party,
+}) => {
+  await page.clock.install()
+  await open(page, party.address)
+  await song(page, 6).tap()
+  party.sleep()
+  await tenSeconds(page)
+  const alert = page.getByRole("alert")
+  // The rest of the page is hidden from a screen reader while the drawer is open.
+  await expect(page.getByText(/Cannot reach/)).toBeVisible()
+  await page.getByRole("textbox", { name: "Name" }).fill("Aek")
+  await page.keyboard.press("Enter")
+  await expect(alert).toHaveText(/Cannot reach/)
+  await expect(song(page, 6)).toHaveAccessibleName(/Adding$/)
+  party.wake()
+  await expect(async () => {
+    await page.clock.runFor(1000)
+    await expect(song(page, 6)).toHaveAccessibleName(/On stage$/, {
+      timeout: 100,
+    })
+  }).toPass()
+  await expect(alert).toHaveCount(0)
+  await page.getByRole("tab", { name: "Queue" }).tap()
+  await expect(page.getByRole("listitem")).toHaveCount(1)
+  await page.getByRole("tab", { name: "Songs" }).tap()
+
+  const line = await page.locator("footer").evaluate((footer) => ({
+    toTheEdge: footer.getBoundingClientRect().bottom - window.innerHeight,
+    colour: getComputedStyle(footer).backgroundColor,
+    page: getComputedStyle(document.documentElement).backgroundColor,
+  }))
+  expect(line.toTheEdge).toBeCloseTo(0)
+  expect(line.colour).toBe(line.page)
 })
 
 test("the computer sleeps, wakes up and goes away", async ({ page, party }) => {
   await page.clock.install()
   await open(page, party.address, "Aek")
-  const later = async () => {
-    for (let second = 0; second < 10; second++) await page.clock.runFor(1000)
-  }
   party.sleep()
   await search(page).fill("ที่ 200")
-  await later()
+  await tenSeconds(page)
   await expect(page.getByRole("alert")).toHaveText(/Cannot reach/)
   party.wake()
   await expect(async () => {
@@ -156,7 +268,7 @@ test("the computer sleeps, wakes up and goes away", async ({ page, party }) => {
   await expect(song(page, 200)).toBeVisible()
   await expect(page.getByRole("alert")).toHaveCount(0)
   party.close()
-  await later()
+  await tenSeconds(page)
   await expect(page.getByRole("alert")).toHaveText(/Cannot reach/)
 })
 

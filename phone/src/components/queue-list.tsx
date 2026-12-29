@@ -10,6 +10,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item"
+import type { Tap } from "@/party"
 import type { Place, Queue } from "@/server"
 import type { Words } from "@/words"
 
@@ -18,12 +19,13 @@ type Props = {
   queue?: Queue
   words: Words
   name: string
-  onChangeName: () => void
+  taps: ReadonlyArray<Tap>
+  onChangeName: (button: HTMLElement) => void
   onTakeBack: (id: number) => void
 }
 
 export function QueueList(props: Props) {
-  const { queue, words, name, onChangeName, onTakeBack } = props
+  const { queue, words, name, taps, onChangeName, onTakeBack } = props
   return (
     <>
       {name && (
@@ -33,7 +35,11 @@ export function QueueList(props: Props) {
               {words.name.singAs} {name}
             </ItemDescription>
           </ItemContent>
-          <Button variant="outline" size="lg" onClick={onChangeName}>
+          <Button
+            variant="outline"
+            size="lg"
+            onClick={(event) => onChangeName(event.currentTarget)}
+          >
             {words.name.change}
           </Button>
         </Item>
@@ -55,6 +61,9 @@ export function QueueList(props: Props) {
               place={place}
               number={index + 1}
               words={words}
+              isLeaving={taps.some(
+                (tap) => tap.kind === "takeBack" && tap.id === place.id
+              )}
               onTakeBack={onTakeBack}
             />
           ))}
@@ -68,11 +77,14 @@ type RowProps = {
   place: Place
   number?: number
   words: Words
+  /** Somebody tapped to take it back. */
+  isLeaving?: boolean
   onTakeBack?: (id: number) => void
   children?: React.ReactNode
 }
 
-function Row({ place, number, words, onTakeBack, children }: RowProps) {
+function Row(props: RowProps) {
+  const { place, number, words, isLeaving, onTakeBack, children } = props
   return (
     <Item role="listitem" size="xs">
       {number !== undefined && (
@@ -84,7 +96,9 @@ function Row({ place, number, words, onTakeBack, children }: RowProps) {
       <ItemContent className="min-w-0 basis-32">
         {children}
         {place.singer && (
-          <span className="wrap-anywhere text-primary">{place.singer}</span>
+          <ItemTitle className="line-clamp-none wrap-anywhere text-primary">
+            {place.singer}
+          </ItemTitle>
         )}
         <ItemTitle className="line-clamp-none wrap-anywhere">
           {place.title}
@@ -100,6 +114,7 @@ function Row({ place, number, words, onTakeBack, children }: RowProps) {
           <Button
             variant="outline"
             size="lg"
+            disabled={isLeaving}
             aria-label={words.takeBackSong(place.title)}
             onClick={() => onTakeBack(place.id)}
           >
