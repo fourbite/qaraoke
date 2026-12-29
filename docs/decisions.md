@@ -300,5 +300,8 @@ is ALSA.
 - **25 milliseconds, twice.** The server keeps two seconds when nobody asks for less.
 - **The app looks for its speaker** every half second. The server moves the sound of one that went to another, or to a
   speaker that is none, and says nothing.
+- **One connection for the whole app.** The server has 64 for all programs, and the client in `cpal` does not end its own when
+  nobody needs it any more. So the speaker, the microphone, the looks and the lists share one, and it is opened again only
+  when the server has ended it. Its thread also asks our callback for sound, so an answer to a look is read between two calls.
 - **A lock next to the callback.** After each call, `cpal` takes one for a moment, to wake the thread that measures the delay.
   That is outside of our code, and the thread holds it only to read a flag.

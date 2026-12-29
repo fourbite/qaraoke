@@ -8,7 +8,7 @@ use cpal::{
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use crate::device::{Signs, SoundDevice, is_microphone, since_start, stream_config};
+use crate::device::{Signs, SoundDevice, host, is_microphone, since_start, stream_config};
 
 /// Samples that travel together.
 const PIECE: usize = 256;
@@ -127,7 +127,7 @@ fn device_id(id: &str) -> Option<DeviceId> {
 /// The microphones that are connected now. Nobody has to allow this, and none of them listens.
 // untested: the computers of the tests may have none
 pub fn input_devices() -> Vec<SoundDevice> {
-    let mut devices = SoundDevice::all(cpal::default_host().input_devices());
+    let mut devices = SoundDevice::all(host().input_devices());
     devices.retain(|device| is_microphone(&device.id));
     devices
 }
@@ -137,7 +137,7 @@ impl Input {
     /// yet.
     // untested: only a real microphone opens
     pub fn open(id: &str) -> Result<(Self, Heard), InputError> {
-        let host = cpal::default_host();
+        let host = host();
         let device = device_id(id).and_then(|id| host.device_by_id(&id));
         // A speaker would give the sound that it plays.
         let device = device.filter(DeviceTrait::supports_input);

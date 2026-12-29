@@ -11,6 +11,7 @@ on:
       - packaging/**
       - "!packaging/**/*.md"
       - .cargo/**
+      - .github/actions/linux-packages/**
       - .github/workflows/packages.yml
       - .github/workflows/release.yml
       - Cargo.lock
@@ -20,6 +21,8 @@ on:
       - crates/qaraoke/src/main.rs
       - crates/qaraoke/src/system/linux.rs
       - crates/qaraoke-engine/src/device.rs
+      - crates/qaraoke-engine/src/input.rs
+      - crates/qaraoke-engine/src/output.rs
       - crates/qaraoke-engine/Cargo.toml
       - crates/qaraoke/src/updates.rs
       - crates/qaraoke/src/updates/**

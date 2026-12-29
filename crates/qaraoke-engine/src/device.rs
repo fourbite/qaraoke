@@ -2,7 +2,7 @@
 
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, RecvTimeoutError, Sender},
     },
@@ -10,7 +10,10 @@ use std::{
     time::Duration,
 };
 
-use cpal::{BufferSize, Device, ErrorKind, StreamConfig, StreamInstant, traits::DeviceTrait};
+use cpal::{
+    BufferSize, Device, ErrorKind, Host, StreamConfig, StreamInstant,
+    traits::{DeviceTrait, HostTrait},
+};
 
 /// A device works many times a second. One that has not for this long is gone, also when the system never
 /// says so. A wireless one may take a second or two to start.
@@ -21,6 +24,41 @@ const SERVER: &str = "pulseaudio:";
 
 /// The time between two looks whether a device of the server is still there.
 const LOOK: Duration = Duration::from_millis(500);
+
+static HOST: Kept<Host> = Kept(Mutex::new(None));
+
+/// What everybody here asks for devices. A host of the server is a connection that stays when the host is dropped, and
+/// the server has 64 for all programs. So there is one for the whole process. This can take a moment.
+pub(crate) fn host() -> Arc<Host> {
+    HOST.get(is_connected, cpal::default_host)
+}
+
+/// Only the server has a connection, and it ends when the server does. The other systems are asked anew each time.
+fn is_connected(host: &Host) -> bool {
+    // untested: the computers of the tests have no server, `packaging/linux/try.sh` has one and starts it again
+    is_server(&format!("{}:", host.id())) && !host.devices().is_err_and(|error| is_gone(&error))
+}
+
+/// Another error, such as a device that nobody can read, would come again with the next connection.
+fn is_gone(error: &cpal::Error) -> bool {
+    error.kind() == ErrorKind::StreamInvalidated
+}
+
+/// Something that is opened again only when it does not work any more.
+struct Kept<T>(Mutex<Option<Arc<T>>>);
+
+impl<T> Kept<T> {
+    /// Holds the lock all the time, so that two threads never open two.
+    fn get(&self, works: impl FnOnce(&T) -> bool, open: impl FnOnce() -> T) -> Arc<T> {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let old = kept.take().filter(|it| works(it));
+        kept.insert(old.unwrap_or_else(|| Arc::new(open()))).clone()
+    }
+}
+
+fn is_server(id: &str) -> bool {
+    id.starts_with(SERVER)
+}
 
 /// A speaker or a microphone.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,7 +93,7 @@ impl SoundDevice {
         is_there: impl Fn(&str) -> bool + Send + 'static,
     ) -> Option<Sender<()>> {
         let (id, signs) = (self.id.clone(), signs.clone());
-        self.id.starts_with(SERVER).then(|| {
+        is_server(&self.id).then(|| {
             let (open, closed) = mpsc::channel();
             thread::spawn(move || {
                 while closed.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout) {
@@ -79,7 +117,7 @@ impl SoundDevice {
 
 /// The server also lists what each speaker plays as something to listen to. Nobody sings there.
 pub(crate) fn is_microphone(id: &str) -> bool {
-    !(id.starts_with(SERVER) && id.ends_with(".monitor"))
+    !(is_server(id) && id.ends_with(".monitor"))
 }
 
 // untested: only a real device has a stream
@@ -91,7 +129,7 @@ pub(crate) fn stream_config(device: &Device, config: StreamConfig) -> StreamConf
 /// The server would keep two seconds of sound when nobody asks for less, and a new key would be heard only after
 /// them. This is 25 milliseconds, twice.
 fn with_buffer_for(id: &str, mut config: StreamConfig) -> StreamConfig {
-    if id.starts_with(SERVER) {
+    if is_server(id) {
         config.buffer_size = BufferSize::Fixed((config.sample_rate / 40).max(1));
     }
     config
@@ -177,6 +215,30 @@ mod tests {
             id: id.to_owned(),
             name: String::new(),
         }
+    }
+
+    #[test]
+    fn what_works_is_kept_and_what_does_not_is_opened_again() {
+        let kept = Kept(Mutex::new(None));
+        let never = |_: &i32| panic!("there is nothing to ask yet");
+        assert_eq!(*kept.get(never, || 1), 1);
+        assert_eq!(*kept.get(|it| *it == 1, || panic!("it works")), 1);
+        assert_eq!(*kept.get(|it| *it != 1, || 2), 2);
+        assert_eq!(*kept.get(|it| *it == 2, || panic!("it works")), 2);
+    }
+
+    #[test]
+    fn a_panic_while_it_opens_does_not_stop_the_next_one() {
+        let kept = Kept(Mutex::new(None));
+        let open = || kept.get(|_| true, || panic!("made by the test"));
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(open)).is_err());
+        assert_eq!(*kept.get(|_| true, || 1), 1);
+    }
+
+    #[test]
+    fn only_a_connection_that_ended_is_gone() {
+        assert!(is_gone(&ErrorKind::StreamInvalidated.into()));
+        assert!(!is_gone(&ErrorKind::InvalidInput.into()));
     }
 
     #[test]

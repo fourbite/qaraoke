@@ -206,7 +206,7 @@ A speaker counts as gone when the audio system says so, and when it has not aske
 seconds. It also counts as gone when the system moves the sound to another device. On macOS the stream
 would play on there by itself, but nobody would know that the delay is another one. Windows ends the
 stream at that moment. The sound server of Linux says nothing, so there the engine looks every half second whether the
-speaker is still in its list. It also has a speaker that is none, for when the last one goes, and that does not count.
+speaker is still in its list, over the one connection that the whole app has. It also has a speaker that is none, for when the last one goes, and that does not count.
 
 Windows can refuse its default speaker from the moment one was away, although it is back. Then the app opens the
 device that the default one stands for. Windows does not tell that stream when the sound moves to another device, so
