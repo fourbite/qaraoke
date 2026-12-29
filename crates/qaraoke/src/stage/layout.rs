@@ -46,16 +46,15 @@ impl Layout {
         text_system: &WindowTextSystem,
     ) -> Self {
         let room = window.width * ROOM;
-        let largest = window.height * LARGEST;
         let lines = texts
             .map(|text| {
-                let line = shape(text, largest, text_system);
+                let line = shape(text, text_size, text_system);
                 // Only this line gets smaller when one stretch of it has no space to break at.
                 let widest = words(text)
                     .map(|word| width(&line, &word))
                     .fold(px(0.), Pixels::max);
-                let size = text_size.min(size_that_fits(widest, largest, room));
-                let shaped = if size == largest {
+                let size = size_that_fits(widest, text_size, room);
+                let shaped = if size == text_size {
                     line
                 } else {
                     shape(text, size, text_system)
