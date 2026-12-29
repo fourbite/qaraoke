@@ -8,6 +8,8 @@ allow = [
     "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
+    # Gives up all rights. Only a package that works while the app is built has it, for typing on X11.
+    "CC0-1.0",
     # The list of who may vouch for a web address, in webpki-roots. Asks only that its text goes along.
     "CDLA-Permissive-2.0",
     # What loads an update needs it, and a part of the QR code reader, which only the tests have.

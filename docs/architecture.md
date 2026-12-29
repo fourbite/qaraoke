@@ -176,7 +176,8 @@ A song waits in three cases:
 A speaker counts as gone when the audio system says so, and when it has not asked for sound for five
 seconds. It also counts as gone when the system moves the sound to another device. On macOS the stream
 would play on there by itself, but nobody would know that the delay is another one. Windows ends the
-stream at that moment.
+stream at that moment. The sound server of Linux says nothing, so there the engine looks every half second whether the
+speaker is still in its list. It also has a speaker that is none, for when the last one goes, and that does not count.
 
 Windows can refuse its default speaker from the moment one was away, although it is back. Then the app opens the
 device that the default one stands for. Windows does not tell that stream when the sound moves to another device, so
@@ -279,8 +280,9 @@ of these, so nothing depends on the order in which the system tells them.
   and each window follows its own display.
 - **On macOS** it is a window without a frame over the whole display, because the full screen of the system is a space
   of its own. The Dock and the menu bar hide while it is there.
+- **On Linux** this needs Wayland. On X11, GPUI knows all displays only as one, so there is no other one to choose.
 - **Which display it is:** the UUID on macOS. On Windows, GPUI only knows the place of a display, so the path of the
-  monitor is asked from Windows, with its name.
+  monitor is asked from Windows, with its name. On Wayland it is the UUID that GPUI makes from the connector, and there is no name.
 
 ## System
 
@@ -523,8 +525,12 @@ Velopack did not install, or that is in a place where it cannot be replaced, the
   app waits before it opens a window or its library, and then starts again as the new version. On Windows the updater may
   close it in that time, and it has to be opened once more.
 - **What goes wrong** is only in the log, as its kind. This version stays, and the next look tries again.
+- **On Linux** the app is one file. The start program of the AppImage says which one in `APPIMAGE`, and hands that to every
+  program that the app starts. So it only counts when this program came out of that file, or an update could replace an editor
+  whose terminal started Qaraoke. The program that runs is inside the old file, so what starts again is the file.
 - **When Windows shuts down**, nothing is installed. The updater moves two folders there, one after the other, and would leave no
-  app when it is ended between them. On macOS the two apps change places in one step.
+  app when it is ended between them. On macOS the two apps change places in one step. On Linux one file takes the place of the
+  other, which is one step on the same drive, and on another drive the app does not update itself.
 - **To try it**, `--updates FOLDER` takes a folder in the place of GitHub, with the same checks.
 
 The version that ran last is a setting. When it is another one, the picker says once what is new.
@@ -532,7 +538,7 @@ The version that ran last is a setting. When it is another one, the picker says 
 ## Log and problem files
 
 They are plain text in the place the system has for logs: `~/Library/Logs/Qaraoke` on macOS and
-`%LOCALAPPDATA%\Qaraoke\logs` on Windows. SRS D-1 to D-5 say what goes in.
+`%LOCALAPPDATA%\Qaraoke\logs` on Windows, and `~/.local/state/Qaraoke` on Linux. SRS D-1 to D-5 say what goes in.
 
 | File | Holds |
 |---|---|
@@ -653,21 +659,21 @@ With `--microphone NAME` it listens to that one too, and the report says for how
 
 ## Packaging
 
-The app is a bundle on macOS and a folder on Windows, and Velopack makes packages from both. The SoundFont is not
+The app is a bundle on macOS and a folder on Windows and Linux, and Velopack makes packages from all three. The SoundFont is not
 in Git: a script downloads it from a fixed commit, checks its SHA-256, and puts it in the app.
 
-| | macOS | Windows |
-|---|---|---|
-| Makes the app | `packaging/macos/build.sh` | `packaging/windows/build.sh` |
-| Makes the packages, called by it | `packaging/macos/pack.sh` | `packaging/windows/pack.sh` |
-| What people download | A zip with `Qaraoke.app` | A setup for one person, without an administrator |
-| Where it goes | Where people put it | `%LOCALAPPDATA%\dev.fourbite.qaraoke` |
-| SoundFont and licenses | `Contents/Resources` | Next to the program |
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| Makes the app | `packaging/macos/build.sh` | `packaging/windows/build.sh` | `packaging/linux/build.sh` |
+| Makes the packages, called by it | `packaging/macos/pack.sh` | `packaging/windows/pack.sh` | `packaging/linux/pack.sh` |
+| What people download | A zip with `Qaraoke.app` | A setup for one person, without an administrator | An AppImage |
+| Where it goes | Where people put it | `%LOCALAPPDATA%\dev.fourbite.qaraoke` | Where people put it |
+| SoundFont and licenses | `Contents/Resources` | Next to the program | Next to the program, in the AppImage |
 
 The font is inside the program, and on Windows the icon and the C runtime are too.
 
 - **Updates:** Velopack puts its updater into the app. It replaces the whole app, and never touches the library,
-  which is somewhere else. `packaging/try-update.sh` shows that with the real app on both systems. [Updates](#updates) says what the app
+  which is somewhere else. `packaging/try-update.sh` shows that with the real app on every system. [Updates](#updates) says what the app
   does.
 - **When the setup calls:** on Windows, Velopack starts the app with `--veloapp-install` and three others like it,
   and warns people when that fails. The app ends at once and opens nothing. Before it is removed, it deletes its
@@ -677,6 +683,11 @@ The font is inside the program, and on Windows the icon and the C runtime are to
   language into the closed library, and it fails when the settings look the same as in English. Its pictures of
   each screen are in the run. The machine has an ARM processor and cannot sleep, so a person tries a PC and sleep.
   ![On Windows 11: the first start, a lost speaker, a search in Thai and the settings](images/windows.png)
+- **Tried on Ubuntu and Fedora:** `packaging/linux/try.sh` runs in clean containers of both in CI. It first gives them only
+  what every desktop has and looks for missing libraries. Then it opens the AppImage on X11 and on Wayland, presses keys
+  with a Thai layout, and takes the speaker of a real PipeWire away three times. The display is a virtual one, and Weston
+  stands in for GNOME, so a person tries a real desktop.
+  ![On Fedora: the first start, a lost speaker, a search in Thai and the settings](images/linux.png)
 - **Which SoundFont plays:** the file after `--sound-font`, then the one that worked last, then the one in the
   app. When the one from last time does not open, the one in the app takes its place, and the choice is
   kept for the next start. A bad file after `--sound-font` is told and not replaced. The path in the app is

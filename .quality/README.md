@@ -31,7 +31,7 @@ result.
 
 - **Its tests run apart.** They run much of the other crates too, but only the tests of a crate count for it.
 - **Code of another system is not checked.** The job runs on Ubuntu, which never compiles what is behind
-  `#[cfg(windows)]` or `#[cfg(target_os = "macos")]`. The report names such changed lines. The tests on macOS and
+  `#[cfg(windows)]` or `#[cfg(target_os = "macos")]`. What is for Linux is checked like the rest. The report names such changed lines. The tests on macOS and
   Windows in the CI are all there is for them, so keep these parts small.
 - **`cfg!(...)` is different.** Both sides are compiled, and Ubuntu runs only one of them. The other one
   needs a reason that says where it is tested, such as `// untested: here, the CI on macOS runs it`.

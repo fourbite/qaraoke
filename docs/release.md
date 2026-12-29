@@ -1,7 +1,7 @@
 # Release
 
 Each version has its own branch, so that work on the next one goes on in `main`. A tag makes a draft with
-the packages of macOS and Windows, which are not signed. A maintainer replaces the ones of macOS with signed ones
+the packages of macOS, Windows and Linux, which are not signed. A maintainer replaces the ones of macOS with signed ones
 and publishes the draft. Nothing is published by itself.
 
 ## The branch
@@ -35,7 +35,7 @@ git tag v0.2.0 origin/release/0.2
 git push origin v0.2.0
 ```
 
-This makes the packages of both systems, tries an update with them, and makes a draft release. Its notes say how
+This makes the packages of all systems, tries an update with them, and makes a draft release. Its notes say how
 to open an app without a signature, and have the SHA-256 of each file:
 
 | File | What it is |
@@ -43,11 +43,13 @@ to open an app without a signature, and have the SHA-256 of each file:
 | `Qaraoke-0.2.0-macos-arm64-unsigned.zip` | The app for macOS |
 | `Qaraoke-0.2.0-windows-x64-setup.exe` | The setup for Windows |
 | `dev.fourbite.qaraoke-0.2.0-full.nupkg` | The app for Windows, for an update |
+| `Qaraoke-0.2.0-linux-x64.AppImage` | The app for Linux |
+| `dev.fourbite.qaraoke-0.2.0-linux-full.nupkg` | The app for Linux, for an update |
 | `dev.fourbite.qaraoke-0.2.0-osx-unsigned-full.nupkg` | The app for macOS, for an update |
 | `releases.<channel>.json` | The list in which the app looks for a new version |
 | `Qaraoke-0.2.0-<system>.sha256` | The SHA-256 of the files of one system |
 
-The channel is `win`, `osx` for a signed app, or `osx-unsigned`. An app only updates itself inside its own channel,
+The channel is `win`, `linux`, `osx` for a signed app, or `osx-unsigned`. An app only updates itself inside its own channel,
 so a signed app never becomes an unsigned one. The app looks only at the release that GitHub calls the latest.
 
 ## Sign
@@ -86,7 +88,8 @@ Then look at the app itself:
 3. Add a folder and sing a song. Listen to it.
 
 There is no certificate for Windows yet, so its setup stays as the tag made it. The pictures of its screens on
-Windows 11 are in the run of the tag, under `pictures-…`. Look at them.
+Windows 11 are in the run of the tag, under `pictures-…`. Look at them, and at the ones of Ubuntu and Fedora next to them. Linux needs no signature. Open its
+AppImage once on a real desktop with GNOME, because CI has none.
 
 ## Publish
 
@@ -101,7 +104,7 @@ gh release upload v0.2.0 target/packaging/release/*
 
 Write the notes of the draft again: what is new, links to the [known problems](known-problems.md) and to
 [Get help](../SUPPORT.md), and the SHA-256 of the files that are in the draft now. Take out the part about macOS,
-which is for an app without a signature, and keep the one about Windows. Without the certificate, the app from the
+which is for an app without a signature, and keep the ones about Windows and Linux. Without the certificate, the app from the
 draft works too, and both parts stay. The web page offers only the signed app, so it then stays as it was.
 
 Then publish it, with a post in the Announcements of Discussions:
@@ -128,5 +131,5 @@ Afterwards:
 
 ## Try the packages without a release
 
-`packaging/macos/build.sh`, or `packaging/windows/build.sh` in the Git Bash of Windows, makes the packages, and
+`packaging/macos/build.sh`, `packaging/linux/build.sh`, or `packaging/windows/build.sh` in the Git Bash of Windows, makes the packages, and
 `packaging/try-update.sh` tries them. A pull request that changes how they are made does the same on GitHub.
