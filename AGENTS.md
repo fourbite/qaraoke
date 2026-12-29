@@ -23,6 +23,7 @@ change makes a document wrong, fix the document in the same pull request.
 
 - A bug you find and do not fix gets an issue with the type Bug and a priority from `docs/bugs.md`.
 - One issue, one pull request, titled with Conventional Commits, with `Closes #N`.
+- A branch that only tries something is called `try/...`. Delete it when its pull request is merged or closed.
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and
   `cargo test --workspace` pass.
 - The Quality job passes on code you change in the crates. `.quality/README.md` has its rules, and says

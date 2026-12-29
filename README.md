@@ -1,51 +1,56 @@
+<a href="https://qaraoke.fourbite.dev"><img src="docs/images/readme.gif" width="100%" alt="A family sings in front of the television. The line คาราโอเกะที่บ้าน, and then Karaoke at home, fills with colour as it is sung."></a>
+
 # Qaraoke
 
-Karaoke for a party at home. Open it, find a song, sing. Qaraoke plays MIDI karaoke files, works
-fully offline, and is written in Rust with [GPUI](https://github.com/zed-industries/gpui).
+**คาราโอเกะที่บ้าน เปิดแล้วร้องได้เลย** ฟรี โอเพนซอร์ส และตอนร้องไม่ต้องต่อเน็ต
+[ลองร้องในเว็บก่อนได้](https://qaraoke.fourbite.dev) อ่าน[คู่มือ](docs/guide/th.md) หรือมาคุยกันใน [Discord](https://discord.gg/EfhAApyK5p)
 
-โปรแกรมคาราโอเกะ MIDI สำหรับปาร์ตี้ที่บ้าน เปิดแล้วร้องได้เลย ทำงานแบบออฟไลน์ ฟรีและโอเพนซอร์ส
+**Karaoke at home. Open it and sing.** Free, open source, and singing needs no network.
+[Sing a few lines in your browser](https://qaraoke.fourbite.dev/en), read the [guide](docs/guide/en.md), or talk to us on
+[Discord](https://discord.gg/EfhAApyK5p).
 
-> **Status:** early development. There is nothing to download yet. See the
-> [roadmap](docs/roadmap.md).
+> **รุ่นแรกมาภายในวันที่ 31 ธันวาคมนี้** สำหรับ Mac ที่ใช้ชิป Apple ตอนนี้ยังไม่มีตัวให้ดาวน์โหลด
+>
+> **The first version comes by 31 December 2026,** for a Mac with Apple silicon. There is nothing to download yet.
 
-## What it does (0.1, in progress)
+## What it looks like
 
-- Plays `.kar` files and NCN songs (`.mid` + `.lyr` + `.cur`)
-- Shows Thai lyrics that fill in time with the music
-- Finds songs by title, artist or code, and keeps a queue
-- Changes key and speed, turns the guide melody off, and remembers it for each song
-- Counts down to the new year
+<p>
+  <img src="docs/images/released/picker.png" width="270" alt="The songs on the left, the queue on the right, and the search at the top">
+  <img src="docs/images/released/key.png" width="270" alt="The line that is sung fills with colour, and the next one waits below it">
+  <img src="docs/images/readme-new-year.png" width="270" alt="Happy New Year 2570 in Thai, with fireworks">
+</p>
 
-How to use it is in the [guide](docs/guide/en.md). วิธีใช้อยู่ใน[คู่มือ](docs/guide/th.md)
+หน้าหาเพลง หน้าร้อง และนับถอยหลังปีใหม่ / Finding a song, singing, and the countdown to the new year.
+
+## What it does
+
+- Plays `.kar` files and NCN songs (`.mid` + `.lyr` + `.cur`). The instruments are in the app
+- Fills Thai lyrics as they are sung: each letter together with its vowels and tone marks
+- Finds a song by title, artist or code, also while somebody sings
+- Changes the key and the speed in the middle of a song, and remembers both for that song
+- Counts down to the new year. Whoever was singing goes on after midnight
+
+Next, in 0.2: Windows, the lyrics on the television while you look for songs on the laptop, and turns for everybody who
+sings. The [roadmap](docs/roadmap.md) has the rest.
 
 ## Songs
 
-Qaraoke comes with no commercial songs and never links to any. You point it at a folder of songs
-you already have the right to use. See [decision 4](docs/decisions.md#4-songs-and-copyright).
+No commercial songs come with it, and we never link to any. It plays files that you already have the right to use.
+[Decision 4](docs/decisions.md#4-songs-and-copyright) says why.
 
-## Report a problem
+## Get help
 
-Look at the [known problems](docs/known-problems.md) first. Then write to
-[qaraoke@fourbite.dev](mailto:qaraoke@fourbite.dev), or
-[open an issue](https://github.com/fourbite/qaraoke/issues/new/choose), which everyone can read. Say
-what you did, what happened, and which computer you use. Please do not attach songs. If a song file
-makes the app close, report it [privately](SECURITY.md). Not sure that it is a problem? Ask on
-[Discord](https://discord.gg/EfhAApyK5p).
+ถามวิธีใช้ แจ้งปัญหา หรือเสนอไอเดีย [ดูที่นี่ว่าไปตรงไหน](SUPPORT.md) ไม่มีบัญชี GitHub ก็เขียนถึง
+[qaraoke@fourbite.dev](mailto:qaraoke@fourbite.dev) ได้ และไม่ต้องแนบไฟล์เพลง
 
-ดู [ปัญหาที่รู้แล้ว](docs/known-problems.md) ก่อน ถ้าไม่มีในนั้น แจ้งได้ที่ [qaraoke@fourbite.dev](mailto:qaraoke@fourbite.dev)
-เขียนภาษาไทยได้ ไม่ต้องมีบัญชี GitHub และไม่ต้องแนบไฟล์เพลง แอปไม่ส่งข้อมูลอะไรออกจากเครื่องเอง
-ไม่แน่ใจว่าเป็นปัญหาไหม ถามใน [Discord](https://discord.gg/EfhAApyK5p) ก่อนได้
-
-## Ideas and questions
-
-Ideas live in [Discussions](https://github.com/fourbite/qaraoke/discussions), where everyone can vote on them. For
-a quick question or a chat, come to [Discord](https://discord.gg/EfhAApyK5p). Thai and English are both fine.
-
-เสนอไอเดียและโหวตได้ที่ [Discussions](https://github.com/fourbite/qaraoke/discussions) ถามวิธีใช้หรือคุยกันได้ใน [Discord](https://discord.gg/EfhAApyK5p)
+[This page](SUPPORT.md) says where to ask, where to report a problem and where to leave an idea. Without a GitHub account,
+write to [qaraoke@fourbite.dev](mailto:qaraoke@fourbite.dev). Please never attach songs.
 
 ## Build it
 
-You need [Rust](https://rustup.rs); it installs the version in `rust-toolchain.toml` by itself.
+Qaraoke is written in Rust, with [GPUI](https://github.com/zed-industries/gpui). You need [Rust](https://rustup.rs); it
+installs the version in `rust-toolchain.toml` by itself.
 
 - **macOS:** Xcode, and its Metal compiler: `xcodebuild -downloadComponent MetalToolchain`
 - **Windows:** Visual Studio Build Tools with the C++ workload and the Windows SDK
@@ -62,19 +67,9 @@ any other SoundFont (`.sf2`) works too. The app remembers one that works, so giv
 `packaging/windows/build.sh` makes the setup for Windows, in Git Bash. The files are in
 `target/packaging/release`. [Release](docs/release.md) says how to sign them.
 
-## Documents
+## How it is made
 
-For people who sing:
-
-| Document | What is in it |
-|---|---|
-| [Guide](docs/guide/en.md), [คู่มือ](docs/guide/th.md) | From the download to a party, on one page |
-| [Known problems](docs/known-problems.md) | What we know already, in Thai and English, and what you can do about it |
-| [Get help](SUPPORT.md) | Every way to ask or to report, in Thai and English |
-| [qaraoke.fourbite.dev](https://qaraoke.fourbite.dev) | The page to download it from, made from [`site`](site/README.md) |
-| [Accessibility](ACCESSIBILITY.md) | What we aim for, and what is missing |
-
-For people who build it:
+The documents live here, so that they change together with the app.
 
 | Document | What it settles |
 |---|---|
@@ -87,6 +82,8 @@ For people who build it:
 | [Release](docs/release.md) | How to make a version that people can download |
 | [Bugs](docs/bugs.md) | How urgent a bug is, and what must be fixed before a release |
 | [Contributing](CONTRIBUTING.md) | How to help, build and send a change |
+| [Accessibility](ACCESSIBILITY.md) | What we aim for, and what is missing |
+| [Web page](site/README.md) | How [qaraoke.fourbite.dev](https://qaraoke.fourbite.dev) is made |
 
 ## License
 
