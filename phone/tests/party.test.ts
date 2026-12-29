@@ -135,6 +135,12 @@ describe("looking", () => {
     it.refusal = undefined
     await later(3000)
     expect(party.state.trouble).toBeUndefined()
+    expect(party.state.notice).toBeUndefined()
+    it.refusal = "away"
+    await later(3000)
+    it.refusal = "not found"
+    await later(3000)
+    expect(party.state.trouble).toBe("away")
   })
 })
 
@@ -286,6 +292,39 @@ describe("adding", () => {
 })
 
 describe("no tap is lost", () => {
+  test.each([
+    ["away", "away"],
+    ["busy", "away"],
+    ["phones", "phones"],
+    ["not found", undefined],
+  ] as const)("after %s, the next look decides", async (reason, trouble) => {
+    const { it, party } = open({ on: null, waiting: [place(3, true)] })
+    await later(0)
+    it.refusal = reason
+    party.takeBack(3)
+    it.refusal = undefined
+    it.isHeld = true
+    await later(0)
+    expect(it.asked.at(-1)).toBe("queue")
+    expect(party.state.trouble).toBe(trouble)
+    expect(party.state.notice).toBeUndefined()
+    expect(party.state.taps).toHaveLength(1)
+  })
+
+  test("two songs taken back one right after the other", async () => {
+    const waiting = [place(3, true), place(4, true)]
+    const { it, party } = open({ on: null, waiting })
+    await later(0)
+    party.takeBack(3)
+    party.takeBack(4)
+    await later(0)
+    expect(party.state.queue?.waiting).toEqual([])
+    // Somebody who comes back to the page sees the queue of now.
+    party.show(false)
+    party.show(true)
+    expect(it.asked.at(-1)).toBe("queue")
+  })
+
   test("a song tapped while another one is taken back", async () => {
     const { it, party } = open({ on: null, waiting: [place(3, true)] })
     await later(0)
@@ -494,11 +533,13 @@ describe("a red line goes away", () => {
     expect(party.state.notice).toBeUndefined()
   })
 
-  test("but not at once when the queue moved just before", async () => {
+  test("but not at once: when one left just then, there can be room", async () => {
     const { it, party } = await full()
     it.queue = { on: place(2), waiting: [place(3), place(4)] }
-    await later(3000)
-    expect(party.state.notice).toBe("songs")
+    await later(0)
+    expect(party.state.notice).toBe("notAdded")
+    await later(6000)
+    expect(party.state.notice).toBe("notAdded")
   })
 
   test("when the name is a new one", async () => {

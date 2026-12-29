@@ -384,12 +384,17 @@ made for one hand and for somebody who has never seen Qaraoke.
 
 - **Two views and no menu:** songs and queue. The search is above both, and typing always leads to the songs. The first 50
   are there before somebody types.
-- **One tap on a song adds it.** Its row then has its place, `คิวที่ 3`, in `accent`, and a second tap does nothing. The first
-  time, a drawer asks for the name and adds the song after that. The queue has the name and a button to change it.
+- **One tap on a song adds it.** Its row then has its place, `คิวที่ 3`, in `accent`, and a second tap does nothing for
+  as long as the page stays open. A page that was opened again does not know which of the songs in the queue it was. The
+  first time, a drawer asks for the name and adds the song after that, or goes away with `ยกเลิก`. The queue has the name and
+  a button to change it.
+- **No tap is lost.** Somebody can tap on the next song while one is on its way, or while the computer is away. Its row shows
+  that it waits, and it is added in its turn. When that does not work, the line above the last one says so.
 - **The line at the bottom** says what a guest wants to know most: `เพลงของคุณอยู่คิวที่ 3`, `ใกล้ถึงคิวคุณแล้ว` when one song is
   before theirs, `เพลงต่อไปเป็นของคุณ`, and `ถึงคิวคุณแล้ว`. A screen reader says it when it changes.
 - **When something is wrong,** a line above that says what to do, in `danger`. When the computer is away, the page goes on by
-  itself once it is back.
+  itself once it is back. The line goes away when it is no longer true, such as `มีเพลงรอร้องเต็มแล้ว` once one of the songs
+  that waited is on the stage.
 - **Thai on a phone in Thai**, and English on every other. The text grows with the one of the phone, and fits at 320 pixels.
 
 ![The songs, the drawer for the name, and the queue](images/phone.png)

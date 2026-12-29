@@ -8,6 +8,7 @@ export type Tap =
   | { kind: "takeBack"; id: number }
 
 type Notice = keyof Words["notice"]
+type NoticeAt = (queue: Queue) => Notice | undefined
 
 export type State = {
   /** `undefined` until the first answer. */
@@ -48,7 +49,8 @@ export class Party {
   private unknown = 0
   /** The first tap was sent, and these places were there before it. */
   private before?: Set<number>
-  private isNoticeTrue: (queue: Queue) => boolean = () => true
+  /** What is still true of the notice once the queue is this one. */
+  private noticeAt: NoticeAt = () => undefined
   private typing?: ReturnType<typeof setTimeout>
   private nextLook?: ReturnType<typeof setTimeout>
   private search?: AbortController
@@ -72,7 +74,7 @@ export class Party {
 
   type(text: string) {
     this.text = text.trim()
-    this.set({ notice: undefined })
+    this.say(undefined)
     clearTimeout(this.typing)
     this.typing = setTimeout(() => void this.searchNow(), typingPause)
   }
@@ -87,13 +89,14 @@ export class Party {
 
   /** The guest has a new name, so nothing is wrong with it yet. */
   rename() {
-    if (this.state.notice === "name") this.set({ notice: undefined })
+    if (this.state.notice === "name") this.say(undefined)
   }
 
   private tap(tap: Tap) {
     const { taps, trouble } = this.state
     if (trouble === "ended" || taps.some((one) => isSame(one, tap))) return
-    this.set({ notice: undefined, taps: [...taps, tap] })
+    this.say(undefined)
+    this.set({ taps: [...taps, tap] })
     if (this.isReady()) void this.change()
   }
 
@@ -131,8 +134,9 @@ export class Party {
         : notices[reason]
     if (notice) {
       this.settle()
-      if (tap.kind === "takeBack") this.say(notice, (now) => waits(now, tap.id))
-      else this.say(notice, reason === "songs" ? untilOneLeaves() : undefined)
+      if (tap.kind === "takeBack") this.say(notice, whileWaits(tap.id, notice))
+      else if (notice !== "songs") this.say(notice)
+      else this.say(notice, untilOneLeaves(this.state.queue))
       if (notice === "gone") this.set({ searched: undefined })
     } else if (reason !== "not found") {
       this.set({ trouble: reason === "phones" ? "phones" : "away" })
@@ -167,7 +171,6 @@ export class Party {
 
   private stopLooking() {
     clearTimeout(this.nextLook)
-    this.nextLook = undefined
     this.look?.abort()
   }
 
@@ -188,7 +191,8 @@ export class Party {
   private take(queue: Queue) {
     this.unknown = 0
     this.set({ queue, trouble: undefined })
-    if (!this.isNoticeTrue(queue)) this.say(undefined)
+    const notice = this.noticeAt(queue)
+    if (notice !== this.state.notice) this.say(notice)
     if (this.before) this.decide(this.state.taps[0], this.before, queue)
   }
 
@@ -196,8 +200,8 @@ export class Party {
   private decide(tap: Tap, before: Set<number>, queue: Queue) {
     this.settle()
     if (tap.kind === "takeBack") {
-      const isThere = (now: Queue) => waits(now, tap.id)
-      if (isThere(queue)) this.say("notTakenBack", isThere)
+      const noticeAt = whileWaits(tap.id, "notTakenBack")
+      this.say(noticeAt(queue), noticeAt)
       return
     }
     const place = this.ownPlaces(queue).find((id) => !before.has(id))
@@ -211,11 +215,8 @@ export class Party {
     this.set({ taps: this.state.taps.slice(1) })
   }
 
-  private say(
-    notice: Notice | undefined,
-    isTrue: (queue: Queue) => boolean = () => true
-  ) {
-    this.isNoticeTrue = isTrue
+  private say(notice: Notice | undefined, noticeAt: NoticeAt = () => notice) {
+    this.noticeAt = noticeAt
     this.set({ notice })
   }
 
@@ -259,12 +260,19 @@ function waits(queue: Queue, id: number) {
   return queue.waiting.some((place) => place.id === id)
 }
 
+function whileWaits(id: number, notice: Notice): NoticeAt {
+  return (queue) => (waits(queue, id) ? notice : undefined)
+}
+
 /** Phones behind one router share a limit, so the page cannot count to it. But then there is room for one more. */
-function untilOneLeaves() {
-  let there: Array<number> | undefined
-  return (queue: Queue) => {
-    there ??= queue.waiting.map(({ id }) => id)
-    return there.every((id) => waits(queue, id))
+function untilOneLeaves(before?: Queue): NoticeAt {
+  let isFirst = true
+  return (queue) => {
+    const isFull = before?.waiting.every(({ id }) => waits(queue, id))
+    // One that left around the refusal can have made room or not. So the line changes, and does not vanish at once.
+    const notice = isFull ? "songs" : isFirst ? "notAdded" : undefined
+    isFirst = false
+    return notice
   }
 }
 

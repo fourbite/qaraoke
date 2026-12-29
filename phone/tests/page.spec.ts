@@ -135,11 +135,18 @@ test("a phone has three songs, and hears why not more", async ({
     [4, /No\. 3$/],
   ] as const) {
     await song(page, number).tap()
-    await expect(song(page, number)).toHaveAccessibleName(name)
+    // The fourth is too much at once for the server, so the page waits a while and asks again.
+    await expect(song(page, number)).toHaveAccessibleName(name, {
+      timeout: 20_000,
+    })
   }
   await song(page, 5).tap()
   const alert = page.getByRole("alert")
   await expect(alert).toHaveText(/Enough songs/, { timeout: 20_000 })
+  await page.waitForResponse(
+    (answer) => answer.request().method() === "GET" && answer.ok()
+  )
+  await expect(alert).toHaveText(/Enough songs/)
   // It is over as soon as one of them is on the stage.
   party.endSong()
   await expect(status(page)).toHaveText("It is your turn")

@@ -53,11 +53,15 @@ export function SongList({ state, words, onAdd }: Props) {
   )
 }
 
+/** The place of a song that was added here, while it has one. */
+function placeOfSong({ added, queue }: State, song: number) {
+  const id = added.get(song)
+  return id !== undefined && queue ? placeOf(queue, id) : undefined
+}
+
 /** The whole row is the button. A song that waits already cannot be added again by a second tap. */
 function SongRow({ song, state, words, onAdd }: Props & { song: Song }) {
-  const id = state.added.get(song.song)
-  const place =
-    id !== undefined && state.queue ? placeOf(state.queue, id) : undefined
+  const place = placeOfSong(state, song.song)
   const isAdding = state.taps.some(
     (tap) => tap.kind === "add" && tap.song === song.song
   )
