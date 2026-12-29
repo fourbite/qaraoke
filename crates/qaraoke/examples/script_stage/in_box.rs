@@ -133,8 +133,9 @@ impl Engine for InBox {
     }
 }
 
-/// The error of `wasmi` says nothing to the person who sings.
-fn broken(_: Error) -> Failure {
+/// The error of `wasmi` says nothing to the person who sings, but something to who makes the engine.
+fn broken(error: Error) -> Failure {
+    eprintln!("the closed box: {error}");
     Failure::Broken
 }
 
@@ -145,8 +146,8 @@ pub fn module() -> &'static Module {
         let mut config = Config::default();
         config
             .consume_fuel(true)
-            // The file is ours, so how long a function takes to translate is known. A third of them are never called.
-            .compilation_mode(CompilationMode::LazyTranslation)
+            // Any other way counts the translation as steps, and a call that has none left for that cannot go on.
+            .compilation_mode(CompilationMode::Eager)
             .set_max_recursion_depth(10_000);
         Module::new(&Wasm::new(&config), QUICKJS).expect("the engine is translated")
     })
