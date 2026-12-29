@@ -23,7 +23,7 @@ chmod +x "$app"
 fail() {
   echo "FAILED: $1" >&2
   import -window root "$pictures/failed.png" 2>/dev/null || true
-  cat "$log" /tmp/app.log 2>/dev/null >&2 || true
+  tail -n 40 "$log" /tmp/app.log /tmp/weston.log >&2 2>/dev/null || true
   { pactl list short sinks; pactl list sink-inputs; pw-link -l; } >&2 2>/dev/null || true
   exit 1
 }
@@ -130,12 +130,20 @@ open_app() {
   sleep 1
 }
 
+is_running() {
+  local result=0
+  kill -0 "$app_pid" 2>/dev/null || {
+    wait "$app_pid" || result=$?
+    fail "the app ended by itself with $result"
+  }
+}
+
 # The app is dark, and all around it is pink.
 colour() {
   import -window root -crop "1x1+$1+$2" -depth 8 txt:- | grep -o '#[0-9A-F]\{6\}' | head -1
 }
 has_window() {
-  kill -0 "$app_pid" 2>/dev/null || fail "the app ended by itself"
+  is_running
   [ "$(colour 800 700)" != "#FF00FF" ] && [ "$(colour 800 700)" != "#000000" ]
 }
 fills_display() {
@@ -169,7 +177,7 @@ press() {
 }
 
 picture() {
-  kill -0 "$app_pid" 2>/dev/null || fail "the app ended by itself"
+  is_running
   import -window root "$pictures/$1.png"
   echo "picture: $1"
 }
