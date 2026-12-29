@@ -390,6 +390,35 @@ fn a_file_that_does_not_open_says_why() {
     assert_eq!(party.step(), Some(Step::Song));
 }
 
+/// Each step has its own keys, and one of another step must not change what nobody sees.
+#[test]
+fn a_key_of_another_step_does_nothing() {
+    let mut party = Party::with_words(with_music(60_000), WORDS);
+    party.press("enter");
+    party.play(ms(1000));
+    party.tap(ms(0));
+    let before = (party.pieces(), party.tapped_times());
+    let others = |keys: &[&str]| keys.iter().map(|key| command(key)).collect::<Vec<_>>();
+
+    party.put_on_clipboard("oh");
+    party.press(&others(&["v", "o", "backspace"]).join(" "));
+    assert!(!party.cx.platform().did_prompt_for_paths());
+    assert_eq!(party.step(), Some(Step::Taps));
+    party.press("escape backspace tab");
+    party.press(&command("o"));
+    assert!(!party.cx.platform().did_prompt_for_paths());
+    assert_eq!(party.step(), Some(Step::Words));
+    party.press("escape up down left right space tab backspace");
+    party.press(&others(&["v", "z", "backspace"]).join(" "));
+    assert_eq!(party.step(), Some(Step::Song));
+    assert_eq!((party.pieces(), party.tapped_times()), before);
+    party.press("enter enter");
+    assert_eq!(
+        party.taps(TapPage::texts).unwrap()[2].as_deref(),
+        Some("ความเร็ว 100%  หยุดอยู่ 0:00 / 1:00")
+    );
+}
+
 /// It opens from the picker alone, and only while nobody sings.
 #[test]
 fn nobody_who_sings_is_disturbed() {
