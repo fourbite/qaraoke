@@ -125,6 +125,7 @@ impl Plugin {
                 let result = ask(&mut store, instance, files);
                 (result, store.get_fuel().unwrap_or(0))
             }
+            // untested: it started when it was added, so only a computer without free memory gets here
             Err(error) => (Err(failure(&error)), steps),
         };
         Reading {
