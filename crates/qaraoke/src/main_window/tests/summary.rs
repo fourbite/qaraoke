@@ -19,7 +19,7 @@ impl Party {
     }
 
     /// The songs from now on are for this singer. It takes a song in the queue to say so.
-    fn hand_over_to(&mut self, name: &str) {
+    pub(super) fn hand_over_to(&mut self, name: &str) {
         self.sing("Rest");
         self.add_to_queue(&["Rest"]);
         self.press("escape tab");
@@ -40,7 +40,7 @@ impl Party {
     }
 
     /// Opens the page, reads it and closes it.
-    fn look_back(&mut self) -> Vec<String> {
+    pub(super) fn look_back(&mut self) -> Vec<String> {
         self.press(&key_for_it());
         let texts = self.summary().expect("the page is open");
         self.press("escape");

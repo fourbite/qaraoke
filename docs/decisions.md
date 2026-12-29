@@ -228,3 +228,16 @@ listening to one that nobody chose would be wrong. So there is no default, and t
 - **They give back `.kar` or NCN,** no form of their own. Nothing behind the reader changes, and there is no second way into
   the player.
 - **No store and no list.** Somebody would have to look after it, and the app would need the network for one more thing.
+
+## 19. The score knows what the speaker plays
+
+2026-12-29. A microphone beside a speaker hears the guide melody, and would give a good score to nobody. So the score learns how
+loud the music alone is in the microphone, and counts only what is louder.
+
+- **Leaving out the notes that the music has too** is simpler, but takes nearly all points from somebody who sings along with the
+  guide melody, which is what it is for.
+- **Taking the music out of the sound**, as in a phone call, needs a time that is right to a fraction of a millisecond. A
+  wireless speaker is late by a time that nobody knows, and a filter that learns while somebody sings the same note as the
+  music takes out the singer.
+- **No score in the place of a low one.** Under 25 of 100 the number says more about the room than about a person. Nobody is told
+  a number that hurts, and one that is not known is not there.

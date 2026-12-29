@@ -21,6 +21,7 @@ use crate::{
     demo,
     player::{Player, PlayerEvent, SongOn, Trouble},
     reader::{self, Melody, Reader},
+    score::SCORE,
     settings_page::{GUESS, OFF},
 };
 
@@ -330,6 +331,11 @@ impl Host {
         self.setting(GUESS) != Some(OFF)
     }
 
+    /// Whether songs get a score when there is a microphone, which is so until somebody turns it off.
+    pub fn wants_score(&self) -> bool {
+        self.setting(SCORE) != Some(OFF)
+    }
+
     pub fn set_setting(&mut self, name: &str, value: &str) {
         if let Some(library) = self.library_mut() {
             library.set_setting(name, value);
@@ -400,6 +406,11 @@ impl Host {
         self.keep_heard(heard);
     }
 
+    /// Keeps the score of the song that has just come to its end, when somebody is named as its singer.
+    pub fn keep_score(&mut self, score: u8) {
+        self.change_sung(|library, id| library.set_score(id, score));
+    }
+
     /// For the song that is cut off by the end of the app.
     fn keep_heard_so_far(&mut self, cx: &App) {
         if let Some(heard) = self.player.read(cx).song().map(SongOn::heard) {
@@ -409,9 +420,15 @@ impl Host {
 
     /// How much of the song that is on was heard so far. One that does not count yet has no entry for it.
     fn keep_heard(&mut self, heard: Duration) {
+        let seconds = heard.as_secs().try_into().unwrap_or(u32::MAX);
+        self.change_sung(|library, id| library.set_heard(id, seconds));
+    }
+
+    /// Does something with the entry in the history of the song that is on, once there is one.
+    fn change_sung(&mut self, change: impl FnOnce(&mut Library, i64)) {
         let sung = self.sung;
         if let Some((library, id)) = self.library_mut().zip(sung) {
-            library.set_heard(id, heard.as_secs().try_into().unwrap_or(u32::MAX));
+            change(library, id);
         }
     }
 }
@@ -780,6 +797,7 @@ impl Host {
         match event {
             PlayerEvent::SoundFontOpened(_)
             | PlayerEvent::SoundFontRefused
+            | PlayerEvent::Finished
             | PlayerEvent::SpeakerLost => {}
             PlayerEvent::SpeakerOpened => self.restore_lyric_delay(cx),
             PlayerEvent::Started => self.started(cx),

@@ -80,7 +80,7 @@ people who want to mix: other players already serve musicians well.
 | Q-7 | The countdown can be turned off, and can be tried at any time from settings |
 | Q-8 | A song in the queue can have the name of who sings it. The names of the last months are offered, and the last one stays for the next songs. The break and the start of the song say it |
 | Q-9 | Singers can take turns: the queue alternates between them. The songs of one singer keep their order, and a song that was moved by hand stays where it was put |
-| Q-10 | A summary of the last night: how many songs, how long people sang, who sang the most and the song that was sung most. A night begins with the first song after six hours without one. It can be saved as a picture, which has only what the page shows |
+| Q-10 | A summary of the last night: how many songs, how long people sang, who sang the most, the song that was sung most, and the best score of each singer with a name (M-6). A night begins with the first song after six hours without one. It can be saved as a picture, which has only what the page shows |
 
 ### Sound and system
 
@@ -109,6 +109,8 @@ people who want to mix: other players already serve musicians well.
 | M-2 | It listens only while a song plays. Without a speaker the song waits in silence, and the microphone goes on for up to 5 seconds, because that of a wireless headset takes its speaker away for a moment. A song that a guest starts from a phone counts like any other. A sign is there on every screen and in both windows for as long as it listens |
 | M-3 | A microphone that goes away never stops the song, and is used again when it is back |
 | M-4 | What it hears stays in memory for a moment and is never saved, sent or played |
+| M-5 | A song that comes to its end gives an experimental score, for 5 seconds after it: a number up to 100, a kind sentence, and what the number depends on. It compares the voice with the guide melody, in any octave and in the key of the song, and a little early or late costs little. Without a guide melody, or when nobody sang, there is none. Nothing about it shows while somebody sings |
+| M-6 | Without a microphone there is no score, and it can be turned off by itself. It is kept only next to the name of a singer, and goes away with the name and with the history |
 
 ### First run
 
@@ -195,6 +197,7 @@ for that, to the place that they choose. From then on it is their file: the app 
 From 0.3 on, the app can listen to a microphone. It does so only after somebody chose one, and only while a song plays, or
 for up to 5 seconds while a song waits because its speaker is gone. A sign is on every screen for as long as it listens. The
 sound is worked on in memory and thrown away: it is never saved, sent or played. The settings keep which microphone it is.
+What is left of a song is its score, and that is kept only when the song has a singer with a name.
 
 A person can choose to report a problem. They see the whole report first and send it themselves, from
 their own mail program or browser.

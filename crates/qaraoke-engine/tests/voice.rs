@@ -4,36 +4,15 @@ mod common;
 
 use std::{f32::consts::TAU, sync::Arc, time::Duration};
 
-use common::{RATE, midi, sound_font_bytes};
-use qaraoke_engine::{Command, NoteFinder, SoundFont, Speed, SungNote, connect, listen};
+use common::{
+    RATE, midi, sound_font_bytes,
+    voices::{LOUD, Noise, VOWELS, at, frequency, mix, sing},
+};
+use qaraoke_engine::{Command, NoteFinder, Singer, SoundFont, Speed, SungNote, connect, listen};
 use qaraoke_song::Music;
 
 /// A microphone gives buffers of about 10 ms, and their length does not fit the rhythm of the finder.
 const BUFFER: usize = 441;
-/// The loudness of a voice near the microphone: the square root of the mean square.
-const LOUD: f32 = 0.1;
-/// Where the mouth makes a vowel louder, in Hz, and how much.
-const AH: [(f32, f32); 3] = [(750.0, 1.0), (1200.0, 0.6), (2600.0, 0.2)];
-const EE: [(f32, f32); 3] = [(300.0, 1.0), (2300.0, 0.3), (3000.0, 0.2)];
-const OO: [(f32, f32); 3] = [(350.0, 1.0), (800.0, 0.2), (2400.0, 0.03)];
-const VOWELS: [[(f32, f32); 3]; 3] = [AH, EE, OO];
-
-/// The same numbers each time, evenly from -1 to 1.
-struct Noise(u32);
-
-impl Noise {
-    fn next(&mut self) -> f32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 17;
-        self.0 ^= self.0 << 5;
-        self.0 as f32 / u32::MAX as f32 * 2.0 - 1.0
-    }
-}
-
-fn frequency(note: f32) -> f32 {
-    440.0 * ((note - 69.0) / 12.0).exp2()
-}
-
 fn note(frequency: f32) -> f32 {
     69.0 + 12.0 * (frequency / 440.0).log2()
 }
@@ -42,57 +21,6 @@ fn tone(frequency: f32, rate: u32, seconds: f32) -> Vec<f32> {
     let turn = |i: usize| (i as f64 * f64::from(frequency) / f64::from(rate)).fract() as f32;
     let length = (seconds * rate as f32) as usize;
     (0..length).map(|i| (turn(i) * TAU).sin() * LOUD).collect()
-}
-
-fn loudness(samples: &[f32]) -> f32 {
-    (samples.iter().map(|sample| sample * sample).sum::<f32>() / samples.len() as f32).sqrt()
-}
-
-/// Makes the sound this loud.
-fn at(loud: f32, mut samples: Vec<f32>) -> Vec<f32> {
-    let gain = loud / loudness(&samples);
-    samples.iter_mut().for_each(|sample| *sample *= gain);
-    samples
-}
-
-fn mix(one: &[f32], other: &[f32]) -> Vec<f32> {
-    one.iter().zip(other).map(|(a, b)| a + b).collect()
-}
-
-/// How loud a vowel makes each overtone up to 5,000 Hz.
-fn strengths(frequency: f32, vowel: [(f32, f32); 3]) -> Vec<f32> {
-    let overtones = (1..=(5000.0 / frequency) as usize).map(|number| {
-        let at = frequency * number as f32;
-        let near = |(formant, loud): (f32, f32)| loud / (1.0 + ((at - formant) / 120.0).powi(2));
-        (vowel.into_iter().map(near).sum::<f32>() + 0.05) / number as f32
-    });
-    overtones.collect()
-}
-
-/// A voice that sings the note `melody` gives for each second. Its rounds are never quite alike, and there is
-/// breath in it.
-fn sing(seconds: f32, vowel: [(f32, f32); 3], melody: impl Fn(f32) -> f32) -> Vec<f32> {
-    let mut noise = Noise(1);
-    let (mut turn, mut waver) = (0.0_f32, 0.0_f32);
-    let mut overtones = Vec::new();
-    let samples = (0..(seconds * RATE as f32) as usize).map(|i| {
-        waver += (noise.next() - waver) * 0.01;
-        let frequency = frequency(melody(i as f32 / RATE as f32) + waver);
-        if i % 48 == 0 {
-            overtones = strengths(frequency, vowel);
-        }
-        turn = (turn + frequency / RATE as f32).fract();
-        // Each overtone follows from the two before it, which is quicker than asking for its sine.
-        let (sine, cosine) = (turn * TAU).sin_cos();
-        let (mut before, mut now) = (0.0, sine);
-        let mut sample = noise.next() * 0.03;
-        for strength in &overtones {
-            sample += now * strength;
-            (before, now) = (now, 2.0 * cosine * now - before);
-        }
-        sample
-    });
-    at(LOUD, samples.collect())
 }
 
 fn hear(samples: &[f32], rate: u32) -> Vec<SungNote> {
@@ -482,10 +410,21 @@ fn the_sound_of_a_microphone_gives_notes_with_their_times() {
 #[test]
 #[ignore = "measures time in a release build"]
 fn uses_less_than_a_twentieth_of_a_core() {
-    let voice = sing(60.0, AH, tune);
+    let voice = sing(60.0, VOWELS[0], tune);
     let start = std::time::Instant::now();
     let notes = hear(&voice, RATE).len();
     let share = start.elapsed().as_secs_f64() / 60.0 * 100.0;
     println!("{notes} notes in a minute, with {share:.3}% of one core");
+    assert!(share < 5.0);
+
+    let mut singer = Singer::new(RATE);
+    let start = std::time::Instant::now();
+    for (i, buffer) in voice.chunks(BUFFER).enumerate() {
+        let at = Duration::from_secs_f64((i * BUFFER) as f64 / f64::from(RATE));
+        singer.hear_music(buffer, RATE, at);
+        singer.hear(buffer, at);
+    }
+    let share = start.elapsed().as_secs_f64() / 60.0 * 100.0;
+    println!("with the music beside it, {share:.3}% of one core");
     assert!(share < 5.0);
 }
