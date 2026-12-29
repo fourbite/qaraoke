@@ -116,6 +116,9 @@ open_app() {
       >/tmp/weston.log 2>&1 &
     weston_pid=$!
     wait_for "Wayland" 10 test -S "$XDG_RUNTIME_DIR/wayland-7"
+    # The socket is there before Weston has started all of itself.
+    sleep 2
+    kill -0 "$weston_pid" || fail "Weston ended by itself"
     WAYLAND_DISPLAY=wayland-7 "$app" >/tmp/app.log 2>&1 &
   else
     [ -n "${openbox_started:-}" ] || {
@@ -138,13 +141,13 @@ is_running() {
   }
 }
 
-# The app is dark, and all around it is pink.
+# The background of the app is `0B0B12`, and all around it is pink.
 colour() {
   import -window root -crop "1x1+$1+$2" -depth 8 txt:- | grep -o '#[0-9A-F]\{6\}' | head -1
 }
 has_window() {
   is_running
-  [ "$(colour 800 700)" != "#FF00FF" ] && [ "$(colour 800 700)" != "#000000" ]
+  [ "$(colour 800 700)" = "#0B0B12" ]
 }
 fills_display() {
   local place
@@ -259,6 +262,9 @@ try_speaker() {
 
 try_thai() {
   local text
+  # Two starts that differ only in the keyboard.
+  close_app
+  open_app us
   press ctrl+2
   picture favourites
   press ctrl+1 ctrl+59
