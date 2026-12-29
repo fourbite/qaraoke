@@ -230,6 +230,7 @@ impl Run<'_> {
         }
         let portion = needed.max(PORTION).min(left);
         self.waiting = left - portion;
+        // untested: this fails only where steps are not counted
         self.store
             .set_fuel(portion)
             .map_err(|error| failure(&error))
