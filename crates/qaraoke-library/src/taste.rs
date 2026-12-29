@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{night::SungSong, queue::Queue};
+use crate::{digest::Digest, night::SungSong, queue::Queue};
 
 /// Which songs to look through.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -92,6 +92,10 @@ pub(crate) enum TasteChange {
     Singer(String, i64),
     /// Takes the name out of everything, with the queue as it is without it.
     ForgetSinger(String, Queue),
+    /// Somebody made this song here.
+    MadeHere(PathBuf),
+    /// What was kept for a song that was not here belongs to this path now.
+    Found(PathBuf, Digest),
 }
 
 impl Taste {
@@ -121,6 +125,20 @@ impl Taste {
         sung.last = self.last_id;
         sung.at = at;
         self.last_id
+    }
+
+    /// What was kept for a song that was not here belongs to this path now, without the entries that were there
+    /// already.
+    pub fn found(&mut self, waiting: &Path, path: &Path, twice: u32) {
+        if self.favourites.remove(waiting) {
+            self.favourites.insert(path.to_owned());
+        }
+        if let Some(before) = self.sung.remove(waiting) {
+            let sung = self.sung.entry(path.to_owned()).or_default();
+            sung.times += before.times.saturating_sub(twice);
+            // The one with the higher id is later.
+            (sung.last, sung.at) = (sung.last, sung.at).max((before.last, before.at));
+        }
     }
 
     /// The songs that were sung, the last one first.
@@ -171,5 +189,28 @@ mod tests {
             at: 300,
         };
         assert_eq!(taste.sung[song], sung);
+    }
+
+    #[test]
+    fn a_song_that_is_found_has_what_was_sung_before_and_after() {
+        let [waiting, song] = ["waiting", "song"].map(Path::new);
+        let found = |before: Sung, here: Option<Sung>, twice| {
+            let before = (waiting.to_owned(), before);
+            let here = here.map(|here| (song.to_owned(), here));
+            let sung = [before].into_iter().chain(here).collect();
+            let mut taste = Taste::new(HashSet::from([waiting.to_owned()]), sung);
+            taste.found(waiting, song, twice);
+            assert_eq!(taste.favourites, HashSet::from([song.to_owned()]));
+            assert!(taste.was_never_sung(waiting));
+            let sung = taste.sung[song];
+            (sung.times, sung.last, sung.at)
+        };
+        let sung = |times, last, at| Sung { times, last, at };
+        assert_eq!(found(sung(2, 7, 100), None, 0), (2, 7, 100));
+        let later = sung(3, 9, 50);
+        assert_eq!(found(sung(2, 7, 100), Some(later), 0), (5, 9, 50));
+        assert_eq!(found(sung(2, 7, 100), Some(later), 1), (4, 9, 50));
+        let earlier = sung(3, 5, 300);
+        assert_eq!(found(sung(2, 7, 100), Some(earlier), 2), (3, 7, 100));
     }
 }

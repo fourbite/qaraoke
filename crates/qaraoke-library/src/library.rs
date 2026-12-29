@@ -12,9 +12,10 @@ use std::{
 };
 
 use crate::{
+    backup::BackupOnItsWay,
     folder::{self, Folder},
     index::{Index, Songs},
-    keeper::{Job, Keeper, Update, WatchJob},
+    keeper::{Job, Keeper, Question, Update, WatchJob},
     night::{Night, SungSong},
     queue::Queue,
     scan,
@@ -70,7 +71,8 @@ impl Library {
             let _ = looks.send(Job::Watch(WatchJob::Looked(looked)));
         });
         let folders = saved.folders.clone();
-        let keeper = Keeper::new(store, folders, tasks, updates, watches, notify);
+        let waiting = saved.waiting.clone();
+        let keeper = Keeper::new(store, folders, waiting, tasks, updates, watches, notify);
         let keeper = thread::spawn(move || keeper.run(job_list));
         let findings = jobs.clone();
         // It ends by itself when the storage thread does. Nobody waits for it, because a network
@@ -117,28 +119,49 @@ impl Library {
     pub fn update(&mut self) -> Vec<News> {
         let mut news = Vec::new();
         let mut has_new_songs = false;
-        for update in self.updates.try_iter() {
-            match update {
-                Update::Folders { all, away } => (self.folders, self.folders_away) = (all, away),
-                Update::Progress(progress) => self.scan_progress = progress,
-                Update::News(one) => news.push(one),
-                Update::Scanned(scanned) => {
-                    self.index.put(scanned);
-                    has_new_songs = true;
-                }
-                Update::Available(path, is_available) => {
-                    has_new_songs |= self.index.set_available(&path, is_available);
-                }
-                Update::Gone(paths) => {
-                    has_new_songs |= !paths.is_empty();
-                    paths.iter().for_each(|path| self.index.remove(path));
-                }
-            }
+        let updates: Vec<_> = self.updates.try_iter().collect();
+        for update in updates {
+            has_new_songs |= self.take(update, &mut news);
         }
         if has_new_songs {
             self.index.sort();
         }
         news
+    }
+
+    /// Gives whether the songs have to be put in order again.
+    fn take(&mut self, update: Update, news: &mut Vec<News>) -> bool {
+        match update {
+            Update::Folders { all, away } => (self.folders, self.folders_away) = (all, away),
+            Update::Progress(progress) => self.scan_progress = progress,
+            Update::Scanned(scanned) => {
+                self.index.put(scanned);
+                return true;
+            }
+            Update::Found {
+                digest,
+                path,
+                twice,
+            } => self.found(&digest.waiting_path(), path, twice),
+            Update::Available(path, is_available) => {
+                return self.index.set_available(&path, is_available);
+            }
+            Update::Gone(paths) => {
+                paths.iter().for_each(|path| self.index.remove(path));
+                return !paths.is_empty();
+            }
+            Update::News(one) => news.push(one),
+        }
+        false
+    }
+
+    /// What was kept for a song that was not here belongs to this path now.
+    fn found(&mut self, waiting: &Path, path: PathBuf, twice: u32) {
+        self.night.found(waiting, &path);
+        self.taste.found(waiting, &path, twice);
+        if let Some(settings) = self.song_settings.remove(waiting) {
+            self.song_settings.entry(path).or_insert(settings);
+        }
     }
 
     /// The songs that have every word of the text, the best first. The ones that need their lyrics for that
@@ -214,12 +237,12 @@ impl Library {
 
     /// Adds a folder and scans it. One that is already there is scanned again.
     pub fn add_folder(&self, folder: &Path) {
-        self.send(Job::AddFolder(tidy(folder)));
+        self.send(Job::Folder(tidy(folder), true));
     }
 
     /// Forgets the folder and its songs. Its files, and the settings of its songs, stay.
     pub fn remove_folder(&self, folder: &Path) {
-        self.send(Job::RemoveFolder(tidy(folder)));
+        self.send(Job::Folder(tidy(folder), false));
     }
 
     /// Looks for new, changed and removed files in every folder.
@@ -342,6 +365,12 @@ impl Library {
         &self.queue
     }
 
+    /// Takes the queue from before the library was closed and opened again. It is the same one, but its entries have
+    /// the ids that others know them by.
+    pub fn go_on_with_queue(&mut self, queue: Queue) {
+        self.queue = queue;
+    }
+
     /// Changes the queue and saves it.
     pub fn edit_queue<T>(&mut self, edit: impl FnOnce(&mut Queue) -> T) -> T {
         let result = edit(&mut self.queue);
@@ -396,9 +425,21 @@ impl Library {
         self.save_taste(change);
     }
 
+    /// Remembers that somebody made this song here, so that its file goes into a backup.
+    pub fn mark_made_here(&self, path: &Path) {
+        self.save_taste(TasteChange::MadeHere(path.to_owned()));
+    }
+
+    /// Everything of a moment, with the changes made here until now. It has no song from elsewhere in it.
+    pub fn back_up(&self) -> BackupOnItsWay {
+        let (answer, kept) = mpsc::channel();
+        self.send(Job::Answer(Question::Kept(answer)));
+        BackupOnItsWay(kept)
+    }
+
     /// Waits until every change made here is saved. What a scan found may still be waiting. For the moment before the app ends.
     pub fn flush(&self) {
-        self.wait(Job::Flush);
+        self.wait(|done| Job::Answer(Question::IsDone(done)));
     }
 
     fn wait(&self, job: impl FnOnce(Sender<()>) -> Job) {
@@ -424,7 +465,7 @@ impl Drop for Library {
 }
 
 /// One way to write the path of a folder, so that it is not added twice.
-fn tidy(folder: &Path) -> PathBuf {
+pub(crate) fn tidy(folder: &Path) -> PathBuf {
     let absolute = std::path::absolute(folder);
     absolute.as_deref().unwrap_or(folder).components().collect()
 }

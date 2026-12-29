@@ -10,7 +10,7 @@ use crate::player::LyricDelay;
 const SPEAKER: &str = "speaker";
 
 /// In percent.
-const VOLUME: &str = "volume";
+pub(super) const VOLUME: &str = "volume";
 
 /// In milliseconds, for each device: a wireless speaker is later than the one of the computer.
 fn lyric_delay(device: &str) -> String {
@@ -69,6 +69,10 @@ impl Host {
     /// Before the first speaker opens.
     pub(super) fn restore_sound(&self, cx: &mut Context<Self>) {
         self.use_chosen_speaker(cx);
+        self.restore_volume(cx);
+    }
+
+    pub(super) fn restore_volume(&self, cx: &mut Context<Self>) {
         if let Some(volume) = self.number(VOLUME) {
             self.player.update(cx, |player, cx| {
                 player.set_volume(Volume::new(volume), cx);

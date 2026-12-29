@@ -3,9 +3,12 @@
 //! [`Library`] is for the interface thread. The files are read by a [`SongReader`] that the caller
 //! hands in.
 
+mod backup;
+mod digest;
 mod folder;
 mod index;
 mod keeper;
+mod kept;
 mod library;
 mod lyrics;
 mod night;
@@ -17,6 +20,7 @@ mod store;
 mod taste;
 mod watch;
 
+pub use backup::{Backup, BackupContents, BackupError, BackupOnItsWay};
 pub use folder::Folder;
 pub use index::Songs;
 pub use library::Library;

@@ -223,7 +223,7 @@ fn a_database_with_an_error_that_is_no_damage_stays() {
     let error = TestLibrary::try_open(&folder.data(), &TestReader::default()).err();
     assert!(matches!(error, Some(OpenError::Database(_))), "{error:?}");
     assert!(!folder.data().join("library-damaged-1.db").exists());
-    set_version(5);
+    set_version(6);
     check_things(&TestLibrary::open(&folder, &TestReader::default()).library);
 }
 
@@ -286,6 +286,8 @@ fn forget_lyrics(folder: &TestFolder) {
     let sql = "
         ALTER TABLE scanned DROP COLUMN lyrics;
         ALTER TABLE history DROP COLUMN seconds;
+        DROP TABLE digests;
+        DROP TABLE made_here;
         PRAGMA user_version = 3;";
     connection.execute_batch(sql).unwrap();
 }

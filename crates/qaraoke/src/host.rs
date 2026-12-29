@@ -12,16 +12,16 @@ use std::{
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Subscription, Task};
 use jiff::{Timestamp, ZonedDateTime, civil::Date};
 use qaraoke_library::{
-    Folder, Library, News, Night, Now, OpenError, Queue, QueueEntry, ScanProgress, Song, SongList,
-    SongSettings, Songs,
+    Backup, BackupError, BackupOnItsWay, Folder, Library, News, Night, Now, OpenError, Queue,
+    QueueEntry, ScanProgress, Song, SongList, SongSettings, Songs,
 };
 use qaraoke_song::{Problem, SongError};
 
 use crate::{
-    demo,
+    demo, ending,
     player::{Player, PlayerEvent, SongOn, Trouble},
     reader::{self, Melody, Reader},
-    settings_page::{GUESS, OFF},
+    settings_page::{BACKGROUND, COUNTDOWN, GUESS, LANGUAGE, OFF, THEME},
 };
 
 /// The shortest time between two looks at what a scan found. Thousands of songs come one by one, and
@@ -31,10 +31,22 @@ const NEWS_PAUSE: Duration = Duration::from_millis(100);
 /// The time between two looks for songs that came or went. A song is there after two of them.
 const LOOK_PAUSE: Duration = Duration::from_secs(3);
 
+/// Whether a setting goes into a backup and comes out of it. The speaker, the display and the files of this computer
+/// mean nothing on another one. Whether the app updates itself is for each computer to say: a file from somebody else
+/// must not turn that off.
+pub fn goes_along(setting: &str) -> bool {
+    let all = [BACKGROUND, COUNTDOWN, GUESS, LANGUAGE, THEME, sound::VOLUME];
+    all.contains(&setting)
+}
+
 pub struct Host {
     /// `None` while it opens.
     library: Option<Result<Library, OpenError>>,
+    /// The queue while a backup goes into the library. Its entries keep their ids, by which phones know them.
+    queue_meanwhile: Option<Queue>,
     player: Entity<Player>,
+    /// The one with the library.
+    data_folder: PathBuf,
     /// The folder for the song that comes with the app.
     demo_folder: PathBuf,
     /// For the history, and for the lists that have another order each day.
@@ -64,6 +76,8 @@ struct Opening {
 
 pub enum HostEvent {
     LibraryOpened,
+    /// The library is open again, with what was in a backup when that worked.
+    BroughtBack(Result<(), BackupError>),
     /// [`Host::library_trouble`] says why.
     LibraryNotOpened,
     /// Songs came, went or changed, or one of the lists did.
@@ -116,31 +130,43 @@ impl Host {
         ];
         Self {
             library: None,
+            queue_meanwhile: None,
             player,
             demo_folder: data_folder.join("Songs"),
+            data_folder: data_folder.clone(),
             clock,
             on: None,
             sung: None,
             opening: None,
             tried: Vec::new(),
             reading_words: None,
-            _library_news: Self::open_library(data_folder, cx),
+            _library_news: Self::open_library(data_folder, || None, cx),
             _looks: Self::keep_looking(cx),
             _subscriptions: subscriptions,
         }
     }
 
-    fn open_library(data_folder: PathBuf, cx: &Context<Self>) -> Task<()> {
+    /// `before` is done first, in the background too. It may bring back a backup and say how that went.
+    fn open_library(
+        data_folder: PathBuf,
+        before: impl FnOnce() -> Option<Result<(), BackupError>> + Send + 'static,
+        cx: &Context<Self>,
+    ) -> Task<()> {
         // One signal is enough, however many things are new.
         let (signal, news) = async_channel::bounded(1);
         let opened = cx.background_spawn(async move {
-            Library::open(&data_folder, Reader::default(), move || {
+            let brought_back = before();
+            let library = Library::open(&data_folder, Reader::default(), move || {
                 let _ = signal.try_send(());
-            })
+            });
+            (library, brought_back)
         });
         cx.spawn(async move |this, cx| {
-            let library = opened.await;
-            let _ = this.update(cx, |this, cx| this.library_opened(library, cx));
+            let (library, brought_back) = opened.await;
+            let _ = this.update(cx, |this, cx| match brought_back {
+                Some(result) => this.library_is_back(library, result, cx),
+                None => this.library_opened(library, cx),
+            });
             while let Ok(()) = news.recv().await {
                 if this.update(cx, Self::take_news).is_err() {
                     return;
@@ -192,6 +218,55 @@ impl Host {
         cx.notify();
     }
 
+    fn library_is_back(
+        &mut self,
+        mut library: Result<Library, OpenError>,
+        result: Result<(), BackupError>,
+        cx: &mut Context<Self>,
+    ) {
+        let queue = self.queue_meanwhile.take();
+        if let Ok(library) = &mut library {
+            library.go_on_with_queue(queue.unwrap_or_default());
+            library.scan();
+        } else {
+            // untested: another Qaraoke has to take it in this moment
+            cx.emit(HostEvent::LibraryNotOpened);
+        }
+        self.library = Some(library);
+        self.restore_volume(cx);
+        cx.emit(HostEvent::SongsChanged);
+        cx.emit(HostEvent::BroughtBack(result));
+        cx.notify();
+    }
+
+    /// Everything for a backup, as it is now. `None` without a library.
+    pub fn back_up(&self) -> Option<BackupOnItsWay> {
+        self.library().map(Library::back_up)
+    }
+
+    /// Puts a backup together with what is here, and [`HostEvent::BroughtBack`] says how it went. The library is closed
+    /// meanwhile, so nothing happens while a song is on or on its way, and this gives `false`. What is only in memory
+    /// would be lost, so [`Host::back_up`] has to have worked just before.
+    pub fn bring_back(&mut self, backup: Backup, cx: &mut Context<Self>) -> bool {
+        if !self.is_silent() || !self.has_library() {
+            return false;
+        }
+        self.queue_meanwhile = self.library().map(|library| library.queue().clone());
+        let library = self.library.take();
+        self.sung = None;
+        let (data, songs) = (self.data_folder.clone(), self.demo_folder.clone());
+        let working = ending::begin(cx);
+        let merge = move || {
+            let _working = working;
+            // This saves what is not saved yet.
+            drop(library);
+            Some(backup.bring_back(&data, &songs))
+        };
+        self._library_news = Self::open_library(self.data_folder.clone(), merge, cx);
+        cx.notify();
+        true
+    }
+
     fn take_news(&mut self, cx: &mut Context<Self>) {
         let news = self.library_mut().map(Library::update);
         for news in news.unwrap_or_default() {
@@ -204,7 +279,7 @@ impl Host {
         self.library.as_ref()?.as_ref().ok()
     }
 
-    fn library_mut(&mut self) -> Option<&mut Library> {
+    pub(crate) fn library_mut(&mut self) -> Option<&mut Library> {
         self.library.as_mut()?.as_mut().ok()
     }
 
@@ -381,6 +456,10 @@ impl Host {
         (night.songs() > 0).then_some(night)
     }
 
+    pub fn today(&self) -> Date {
+        (self.clock)().date()
+    }
+
     /// The day of a moment in seconds since 1970, where the user is.
     pub fn day_of(&self, seconds: i64) -> Date {
         let zone = (self.clock)().time_zone().clone();
@@ -479,9 +558,9 @@ impl Host {
     /// The songs that are not on yet, the next one first. After a restart that is the song that was
     /// cut off.
     pub fn waiting(&self) -> &[QueueEntry] {
-        let entries = self
-            .library()
-            .map_or(&[][..], |library| library.queue().entries());
+        let queue = self.library().map(Library::queue);
+        let queue = queue.or(self.queue_meanwhile.as_ref());
+        let entries = queue.map_or(&[][..], Queue::entries);
         entries.get(self.first_waiting()..).unwrap_or_default()
     }
 

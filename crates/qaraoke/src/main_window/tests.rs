@@ -5,6 +5,7 @@
 mod sounds;
 
 mod background;
+mod backups;
 mod displays;
 mod first_run;
 mod folders;

@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
+
 /// Reads the files of songs, in the background.
 ///
 /// A panic in it skips the file with the reason `panic`, and the scan goes on with the same reader.
@@ -50,7 +52,7 @@ pub struct Song {
 }
 
 /// What is remembered for one song.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SongSettings {
     /// In semitones.
     pub key: i8,

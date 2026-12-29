@@ -2,11 +2,7 @@
 
 mod card;
 
-use std::{
-    env, fs, io,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::sync::Arc;
 
 use gpui::{
     App, Context, Entity, ObjectFit, Pixels, Render, RenderImage, Subscription, Window, div, img,
@@ -17,7 +13,7 @@ use crate::{
     ending,
     host::Host,
     picker::rows::{hint, hints},
-    theme,
+    saving, theme,
     words::{self, Text},
 };
 use card::Card;
@@ -56,7 +52,7 @@ impl Summary {
         let host = self.host.downgrade();
         (self.is_asking, self.was_saved) = (true, None);
         let name = format!("Qaraoke {}.png", card.day());
-        let asked = cx.prompt_for_new_path(&pictures(), Some(&name));
+        let asked = cx.prompt_for_new_path(&saving::home_folder("Pictures"), Some(&name));
         cx.spawn(async move |this, cx| {
             let was_saved = match asked.await {
                 Ok(Ok(Some(file))) => {
@@ -64,18 +60,14 @@ impl Summary {
                     let drawing = host.read_with(cx, |host, cx| {
                         Some(Card::new(host, cx)?.draw(cx.svg_renderer()))
                     });
-                    let (done, is_done) = async_channel::bounded::<()>(1);
+                    let working = cx.update(|cx| ending::begin(cx));
                     let saved = cx.background_spawn(async move {
-                        // Dropped at the end, also by a panic.
-                        let _done = done;
+                        let _working = working;
                         let png = drawing.ok().flatten().and_then(|drawing| drawing.png());
-                        png.is_some_and(|png| write(&as_png(file), &png).is_ok())
+                        png.is_some_and(|png| {
+                            saving::write(&saving::with_ending(file, "png"), &png).is_ok()
+                        })
                     });
-                    // The page and the window may be gone when the app ends.
-                    let is_done = async move {
-                        let _ = is_done.recv().await;
-                    };
-                    let _wait = cx.update(|cx| ending::wait_for(is_done, cx));
                     Some(saved.await)
                 }
                 // There was no way to ask.
@@ -123,36 +115,6 @@ impl Summary {
                     .children(said),
             )
     }
-}
-
-/// Where people look for a picture first.
-fn pictures() -> PathBuf {
-    let home = env::home_dir().unwrap_or_default();
-    let pictures = home.join("Pictures");
-    if pictures.is_dir() { pictures } else { home }
-}
-
-/// A file without an ending does not open with a double click. One that is there already was not asked about, so
-/// it is left alone.
-fn as_png(file: PathBuf) -> PathBuf {
-    let named = file.with_extension("png");
-    if file.extension().is_none() && !named.exists() {
-        named
-    } else {
-        file
-    }
-}
-
-/// Puts a file there as a whole. The one that somebody replaces stays when that does not work.
-fn write(file: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut name = file.as_os_str().to_owned();
-    name.push(".qaraoke");
-    let unfinished = PathBuf::from(name);
-    let written = fs::write(&unfinished, bytes).and_then(|()| fs::rename(&unfinished, file));
-    if written.is_err() {
-        let _ = fs::remove_file(&unfinished);
-    }
-    written
 }
 
 impl Render for Summary {

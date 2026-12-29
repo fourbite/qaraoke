@@ -14,6 +14,7 @@ use qaraoke_library::{Folder, News, ScanProgress};
 
 use crate::{
     background::Background,
+    backups::Backups,
     beat::Flash,
     countdown::{self, Countdown},
     displays::Displays,
@@ -100,6 +101,7 @@ pub struct SettingsPage {
     displays: Entity<Displays>,
     background: Entity<Background>,
     phones: Entity<Phones>,
+    backups: Entity<Backups>,
     about: AboutApp,
     selected: Selection,
     folders: Vec<Folder>,
@@ -121,7 +123,7 @@ pub struct SettingsPage {
     is_log_gone: Option<bool>,
     _looks: Task<()>,
     _levels: Task<()>,
-    _subscriptions: [Subscription; 10],
+    _subscriptions: [Subscription; 11],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,6 +144,8 @@ enum Choice {
     Guess,
     Phones,
     ClearHistory,
+    SaveBackup,
+    BringBack,
     Language,
     Updates,
     Version,
@@ -188,7 +192,9 @@ impl SettingsPage {
             background,
             phones,
         } = parts;
+        let backups = cx.new(|cx| Backups::new(host.clone(), cx));
         let subscriptions = [
+            cx.observe(&backups, |_, _, cx| cx.notify()),
             cx.observe(&host, |_, _, cx| cx.notify()),
             cx.observe(&player, |_, _, cx| cx.notify()),
             cx.observe(&microphone, |_, _, cx| cx.notify()),
@@ -239,6 +245,7 @@ impl SettingsPage {
             displays,
             background,
             phones,
+            backups,
             about,
             selected: Selection::default(),
             found: None,
@@ -331,6 +338,8 @@ impl SettingsPage {
             Choice::Guess,
             Choice::Phones,
             Choice::ClearHistory,
+            Choice::SaveBackup,
+            Choice::BringBack,
             Choice::Language,
             Choice::Updates,
             Choice::Version,
@@ -351,9 +360,17 @@ impl SettingsPage {
 
     /// Moves the selection by some places, down when positive, and stops at both ends.
     pub fn move_selection(&mut self, by: isize, cx: &mut Context<Self>) {
-        self.go_on();
+        self.go_on_with(None, cx);
         self.selected.move_by(by, self.choices(cx).len());
         cx.notify();
+    }
+
+    /// Goes on with this row. Whatever another one asked has no for an answer.
+    fn go_on_with(&mut self, choice: Option<&Choice>, cx: &mut Context<Self>) {
+        self.go_on();
+        if choice != Some(&Choice::BringBack) {
+            self.backups.update(cx, |backups, _| backups.go_on());
+        }
     }
 
     /// What the last key did has been seen, and a question has no for an answer.
@@ -370,7 +387,7 @@ impl SettingsPage {
         let was_asked = self.asks.is_some() && self.asks == choice;
         self.has_failed = false;
         self.background.update(cx, Background::forget_refusal);
-        self.go_on();
+        self.go_on_with(choice.as_ref(), cx);
         match choice {
             Some(Choice::Folder(folder)) if was_asked => self.remove_folder(&folder, cx),
             Some(Choice::Folder(folder)) => self.asks = Some(Choice::Folder(folder)),
@@ -391,17 +408,31 @@ impl SettingsPage {
             }
             Some(Choice::Phones) => self.toggle_phones(was_asked, cx),
             Some(Choice::TryCountdown) => self.countdown.update(cx, Countdown::toggle_try),
-            Some(Choice::ClearHistory) if was_asked => {
-                self.host.update(cx, Host::clear_history);
-            }
-            Some(Choice::ClearHistory) => {
-                let has_history = self.host.read(cx).has_history();
-                self.asks = has_history.then_some(Choice::ClearHistory);
-            }
+            Some(Choice::SaveBackup | Choice::BringBack) => self.use_backup(choice.as_ref(), cx),
+            Some(Choice::ClearHistory) => self.clear_history(was_asked, cx),
             Some(Choice::Volume | Choice::LyricsDisplay | Choice::Theme | Choice::Language)
             | None => {}
         }
         cx.notify();
+    }
+
+    fn use_backup(&mut self, choice: Option<&Choice>, cx: &mut Context<Self>) {
+        let is_new = choice == Some(&Choice::SaveBackup);
+        let does = if is_new {
+            Backups::save
+        } else {
+            Backups::bring_back
+        };
+        self.backups.update(cx, does);
+    }
+
+    fn clear_history(&mut self, was_asked: bool, cx: &mut Context<Self>) {
+        if was_asked {
+            self.host.update(cx, Host::clear_history);
+        } else {
+            let has_history = self.host.read(cx).has_history();
+            self.asks = has_history.then_some(Choice::ClearHistory);
+        }
     }
 
     /// Makes the value of the selected row bigger, or smaller when negative, by some steps.
@@ -633,6 +664,7 @@ impl SettingsPage {
                 self.background_text(cx).get(cx).to_owned(),
                 words::CHANGE_OR_CHOOSE_FILE.get(cx),
             ),
+            Choice::SaveBackup | Choice::BringBack => self.describe_backup(choice, cx),
             Choice::Countdown | Choice::Guess => self.describe_switch(choice, cx),
             Choice::Phones => self.describe_phones(cx),
             Choice::Updates => {
@@ -640,21 +672,32 @@ impl SettingsPage {
                 line(words::UPDATES, text.get(cx).to_owned(), "")
             }
             Choice::TryCountdown => Line::new("", words::TRY.get(cx), words::TRY_KEY),
-            Choice::ClearHistory => {
-                let (text, status) = if !self.host.read(cx).has_history() {
-                    (words::NO_HISTORY, "")
-                } else if self.asks == Some(Choice::ClearHistory) {
-                    (words::CLEAR_HISTORY_QUESTION, words::CLEAR.get(cx))
-                } else {
-                    (words::CLEAR_HISTORY, "")
-                };
-                line(words::HISTORY, text.get(cx).to_owned(), status)
-            }
+            Choice::ClearHistory => self.describe_history(cx),
             Choice::Language => {
                 let language = words::language(Language::current(cx));
                 Line::new(words::LANGUAGE, language, words::ARROW_KEYS)
             }
         }
+    }
+
+    fn describe_backup(&self, choice: &Choice, cx: &App) -> Line {
+        let backups = self.backups.read(cx);
+        let (heading, (text, status)) = match choice {
+            Choice::SaveBackup => (words::BACKUP.get(cx), backups.save_text()),
+            _ => ("", backups.bring_back_text()),
+        };
+        Line::new(heading, text.get(cx), status.get(cx))
+    }
+
+    fn describe_history(&self, cx: &App) -> Line {
+        let (text, status) = if !self.host.read(cx).has_history() {
+            (words::NO_HISTORY, "")
+        } else if self.asks == Some(Choice::ClearHistory) {
+            (words::CLEAR_HISTORY_QUESTION, words::CLEAR.get(cx))
+        } else {
+            (words::CLEAR_HISTORY, "")
+        };
+        Line::new(words::HISTORY.get(cx), text.get(cx), status)
     }
 
     fn describe_switch(&self, choice: &Choice, cx: &App) -> Line {
@@ -916,7 +959,7 @@ impl SettingsPage {
         let click = |this: &mut Self, place, cx: &mut Context<Self>| {
             // A double click starts with this, and may be the answer.
             if place != this.selected.place() {
-                this.go_on();
+                this.go_on_with(None, cx);
             }
             this.selected.select(place);
             cx.notify();
@@ -976,7 +1019,10 @@ impl SettingsPage {
         let no_phones = no_phones.map(|why| words::no_phones(why).get(cx).to_owned());
         let deaf = self.microphone.read(cx).deaf().map(words::deaf);
         let deaf = deaf.map(|deaf| deaf.get(cx).to_owned());
-        trouble.or(refused).or(refusal).or(no_phones).or(deaf)
+        let backup = self.backups.read(cx).trouble();
+        let backup = backup.map(|backup| backup.get(cx));
+        let of_devices = no_phones.or(deaf);
+        trouble.or(refused).or(refusal).or(of_devices).or(backup)
     }
 
     /// How phones join, while they can: the code, the same as text, and what to check when one does not get here.
@@ -1027,9 +1073,16 @@ impl SettingsPage {
         is_about.then(|| words::WHEN_IT_LISTENS.get(cx))
     }
 
+    /// More about the selected row than it has room for.
+    fn about_choice(&self, cx: &App) -> Option<String> {
+        let listens = self.when_it_listens(cx).map(str::to_owned);
+        let backup = self.backups.read(cx).hint();
+        listens.or_else(|| backup.map(|backup| backup.get(cx)))
+    }
+
     fn render_foot(&self, text_size: Pixels, cx: &App) -> impl IntoElement + use<> {
         let trouble = self.trouble(cx);
-        let about = self.when_it_listens(cx).filter(|_| trouble.is_none());
+        let about = self.about_choice(cx).filter(|_| trouble.is_none());
         let enter = match self.selected_choice(cx) {
             Some(Choice::Folder(_)) => words::REMOVE,
             _ => words::CHOOSE,
@@ -1086,6 +1139,14 @@ impl SettingsPage {
 
     pub fn about_microphones(&self, cx: &App) -> Option<&'static str> {
         self.when_it_listens(cx)
+    }
+
+    pub fn backups(&self) -> Entity<Backups> {
+        self.backups.clone()
+    }
+
+    pub fn hint_text(&self, cx: &App) -> Option<String> {
+        self.about_choice(cx)
     }
 
     pub fn trouble_text(&self, cx: &App) -> Option<String> {

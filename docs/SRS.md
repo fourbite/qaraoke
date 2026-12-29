@@ -53,6 +53,7 @@ people who want to mix: other players already serve musicians well.
 | L-7 | Qaraoke never changes, moves or deletes a song file |
 | L-8 | The user marks favourites. The picker lists all songs, the favourites, what was sung lately, what was sung most, what was never sung and what was not sung for 30 days, and searches inside the open list. The last two have another order each day |
 | L-9 | A song counts as sung when it came to its end or more than half of it was heard. The history keeps the song, the time, how much of it was heard and who sang it, and the user can clear it. The favourites and the names stay then |
+| L-10 | Everything that a scan cannot find again goes into one file and comes back on another computer: the favourites, the history, the names, the settings of each song and of the app, and the songs made here. Songs from elsewhere are not in it, and are found by what is in their files, also under another name and when they come later. What is there already stays. A broken or newer file changes nothing and says why. The file says in words what is in it |
 
 ### Singing
 
@@ -177,6 +178,9 @@ the night too.
 
 The summary of a night is made from the history and goes away with it. A picture of it is written only when somebody asks
 for that, to the place that they choose. From then on it is their file: the app does not know it and does not delete it.
+
+A backup is written in the same way. It has names of people in it, and its first lines say so. It is a text file that is not
+encrypted. A name that is deleted later is still in it, and comes back with it.
 
 From 0.3 on, the app can listen to a microphone. It does so only after somebody chose one, and only while a song plays, or
 for up to 5 seconds while a song waits because its speaker is gone. A sign is on every screen for as long as it listens. The

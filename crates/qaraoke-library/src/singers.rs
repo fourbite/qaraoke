@@ -47,6 +47,14 @@ impl Singers {
         Some(known.unwrap_or_else(tidy))
     }
 
+    pub fn used_at(&self, name: &str) -> Option<i64> {
+        self.0.get(name).copied()
+    }
+
+    pub fn into_names(self) -> HashMap<String, i64> {
+        self.0
+    }
+
     pub fn use_name(&mut self, name: &str, at: i64) {
         self.0.insert(name.to_owned(), at);
     }
