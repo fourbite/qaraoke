@@ -330,7 +330,8 @@ impl Party {
     ) -> Self {
         // The library works on threads of its own.
         cx.executor().allow_parking();
-        // The room is locked only for this line, because the system looks into it too.
+        // The room is locked only for one line at a time, because the system looks into it too.
+        let network = room.lock().unwrap().network.clone();
         let updates = room.lock().unwrap().updates.clone();
         let unfinished = room.lock().unwrap().unfinished.take();
         let start = Start {
@@ -342,7 +343,7 @@ impl Party {
             unfinished,
             speakers: Arc::new(TestSpeakers(room.clone())),
             updates,
-            network: Arc::new(room.lock().unwrap().network.clone()),
+            network: Arc::new(network),
             system: system(&room),
         };
         let opening = cx.update(|cx| {
