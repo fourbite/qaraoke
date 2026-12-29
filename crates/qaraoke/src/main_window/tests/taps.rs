@@ -251,7 +251,10 @@ fn a_tap_is_a_place_in_the_song_at_half_speed_too() {
 #[test]
 fn it_can_start_from_any_line() {
     let mut party = Party::with_words(with_music(60_000), WORDS);
-    party.press("down enter");
+    // Nothing is heard yet, so there is nowhere to go but to a line.
+    party.press("right left down");
+    assert_eq!((party.next(), party.is_music_on()), (Some((1, 0)), false));
+    party.press("enter");
     party.play(ms(5000));
     party.tap(ms(0));
     assert_eq!(party.tapped_times()[3], (5000, 0));

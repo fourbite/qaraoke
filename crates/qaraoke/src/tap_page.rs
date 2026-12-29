@@ -198,11 +198,11 @@ impl TapPage {
     }
 
     fn play_from(&mut self, at: Duration, cx: &mut Context<Self>) {
-        if let Some(song) = &self.song {
-            let (music, speed) = (song.music.clone(), self.speed);
-            self.player
-                .update(cx, |player, cx| player.try_out(music, speed, at, cx));
-        }
+        // untested: the last step is only there after a file was opened
+        let Some(song) = &self.song else { return };
+        let (music, speed) = (song.music.clone(), self.speed);
+        self.player
+            .update(cx, |player, cx| player.try_out(music, speed, at, cx));
     }
 
     /// Nobody holds a key for a piece while the music stands still.
