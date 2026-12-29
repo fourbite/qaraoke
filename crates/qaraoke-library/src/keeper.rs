@@ -672,6 +672,53 @@ mod tests {
         fs::remove_dir_all(folder).unwrap();
     }
 
+    /// Each song that comes looks for what was kept for it, and must not go through the whole history for that.
+    #[test]
+    fn many_songs_that_were_awaited_come_in_a_time_that_nobody_notices() {
+        const SONGS: usize = 3000;
+        let folder = data_folder("awaited");
+        let (mut keeper, _tasks, updates) = keeper_in(&folder);
+        keeper.folders.push("/songs".into());
+        let digests: Vec<_> = (0..SONGS)
+            .map(|number| Digest::of_bytes(&number.to_le_bytes()))
+            .collect();
+        let sung = |at: usize| SungSong {
+            id: 0,
+            path: digests[at % SONGS].waiting_path(),
+            singer: None,
+            at: at as i64,
+            seconds: 0,
+            score: None,
+        };
+        let kept = Kept {
+            history: (0..100_000).map(sung).collect(),
+            ..Kept::default()
+        };
+        keeper.store.replace_kept(&kept, None).unwrap();
+        keeper.waiting = digests.iter().cloned().collect();
+        let begin = Instant::now();
+        for (number, digest) in digests.iter().enumerate() {
+            keeper.handle(Job::Found(Finding::Changed {
+                scanned: Scanned {
+                    path: format!("/songs/{number}.kar").into(),
+                    fingerprint: String::new(),
+                    is_available: true,
+                    content: Content::Skipped(String::new()),
+                },
+                digest: Some(digest.clone()),
+                is_new_song: false,
+            }));
+        }
+        // It takes minutes when each of them reads all entries, also on a fast computer.
+        assert!(begin.elapsed() < std::time::Duration::from_secs(30));
+        let is_found = |update: &Update| matches!(update, Update::Found { .. });
+        assert_eq!(updates.try_iter().filter(is_found).count(), SONGS);
+        let history = keeper.store.kept().unwrap().history;
+        assert!(history.iter().all(|sung| sung.path.starts_with("/songs")));
+        drop(keeper);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
     #[test]
     fn entries_that_are_there_twice_are_counted() {
         let folder = data_folder("twice");

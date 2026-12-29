@@ -3,9 +3,10 @@
 use super::{
     new_year::{eve, room_at},
     summary::short_songs,
+    taps::with_music,
     *,
 };
-use crate::{backups::Failure, theme::Theme, words::Text};
+use crate::{backups::Failure, tap_page::Step, theme::Theme, words::Text};
 
 const SAVE: Text = words::SAVE_BACKUP;
 const BRING: Text = words::BRING_BACK;
@@ -326,4 +327,40 @@ fn songs_in_the_queue_stay_the_ones_that_phones_know() {
     assert_eq!(meanwhile, before[0].0);
     party.wait_until(Party::has_library);
     assert_eq!(waiting(&mut party), before);
+}
+
+/// The library is closed for a moment then, and the page for words stays open under the settings.
+#[test]
+fn work_on_words_goes_on_while_a_backup_goes_in() {
+    let (_from, file) = with_backup();
+    let mut party = Party::new(with_music(60_000));
+    party.open_words();
+    let before = party.pieces();
+    let backup = qaraoke_library::Backup::open(&file, |_| true).unwrap();
+    let host = party.host();
+    let kept = party
+        .cx
+        .read(|cx| host.read(cx).setting("tapped").map(str::to_owned));
+    assert!(kept.is_some());
+    party.cx.update(|_, cx| {
+        let begins = host.update(cx, |host, cx| host.bring_back(backup, cx));
+        assert!(begins && !host.read(cx).has_library());
+        // A file that is opened now still finds its words.
+        assert_eq!(host.read(cx).setting("tapped"), kept.as_deref());
+    });
+    // Nothing ran since then, so the library is still closed.
+    party.taps(|page, cx| {
+        assert!(!host.read(cx).has_library());
+        page.press_space(cx);
+    });
+    let after = party.pieces();
+    assert_ne!(after, before);
+    party.wait_until(Party::has_library);
+    assert_eq!(party.songs_sung(), 1);
+    drop_party(party, |folder| {
+        let mut party = Party::start(folder, None, Arc::default());
+        party.open_taps();
+        party.wait_until(|party| party.step() == Some(Step::Words));
+        assert_eq!(party.pieces(), after);
+    });
 }

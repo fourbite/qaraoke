@@ -3,6 +3,7 @@
 mod sound;
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
@@ -51,8 +52,7 @@ pub fn goes_along(setting: &str) -> bool {
 pub struct Host {
     /// `None` while it opens.
     library: Option<Result<Library, OpenError>>,
-    /// The queue while a backup goes into the library. Its entries keep their ids, by which phones know them.
-    queue_meanwhile: Option<Queue>,
+    meanwhile: Option<Meanwhile>,
     player: Entity<Player>,
     /// The one with the library.
     data_folder: PathBuf,
@@ -72,6 +72,16 @@ pub struct Host {
     _library_news: Task<()>,
     _looks: Task<()>,
     _subscriptions: [Subscription; 3],
+}
+
+/// What there is of the library while it is closed for a backup.
+struct Meanwhile {
+    /// Its entries keep their ids, by which phones know them.
+    queue: Queue,
+    settings: HashMap<String, String>,
+    /// The settings that were changed since then, such as the words that somebody taps. The library gets them when it
+    /// is open again.
+    changed: HashMap<String, String>,
 }
 
 /// A song on its way to the stage. The queue changes when it is there.
@@ -139,7 +149,7 @@ impl Host {
         ];
         Self {
             library: None,
-            queue_meanwhile: None,
+            meanwhile: None,
             player,
             demo_folder: data_folder.join("Songs"),
             data_folder: data_folder.clone(),
@@ -233,9 +243,12 @@ impl Host {
         result: Result<(), BackupError>,
         cx: &mut Context<Self>,
     ) {
-        let queue = self.queue_meanwhile.take();
-        if let Ok(library) = &mut library {
-            library.go_on_with_queue(queue.unwrap_or_default());
+        let meanwhile = self.meanwhile.take();
+        if let (Ok(library), Some(meanwhile)) = (&mut library, meanwhile) {
+            library.go_on_with_queue(meanwhile.queue);
+            for (name, value) in meanwhile.changed {
+                library.set_setting(&name, &value);
+            }
             library.scan();
         } else {
             // untested: another Qaraoke has to take it in this moment
@@ -260,7 +273,11 @@ impl Host {
         if !self.is_silent() || !self.has_library() {
             return false;
         }
-        self.queue_meanwhile = self.library().map(|library| library.queue().clone());
+        self.meanwhile = self.library().map(|library| Meanwhile {
+            queue: library.queue().clone(),
+            settings: library.settings().clone(),
+            changed: HashMap::new(),
+        });
         let library = self.library.take();
         self.sung = None;
         let (data, songs) = (self.data_folder.clone(), self.demo_folder.clone());
@@ -269,7 +286,7 @@ impl Host {
             let _working = working;
             // This saves what is not saved yet.
             drop(library);
-            Some(backup.bring_back(&data, &songs))
+            Some(backup.bring_back(&data, &songs, goes_along))
         };
         self._library_news = Self::open_library(self.data_folder.clone(), merge, cx);
         cx.notify();
@@ -411,6 +428,10 @@ impl Host {
     }
 
     pub fn setting(&self, name: &str) -> Option<&str> {
+        if let Some(meanwhile) = &self.meanwhile {
+            let value = meanwhile.changed.get(name);
+            return value.or(meanwhile.settings.get(name)).map(String::as_str);
+        }
         self.library()?.setting(name)
     }
 
@@ -425,7 +446,10 @@ impl Host {
     }
 
     pub fn set_setting(&mut self, name: &str, value: &str) {
-        if let Some(library) = self.library_mut() {
+        if let Some(meanwhile) = &mut self.meanwhile {
+            let (name, value) = (name.to_owned(), value.to_owned());
+            meanwhile.changed.insert(name, value);
+        } else if let Some(library) = self.library_mut() {
             library.set_setting(name, value);
         }
     }
@@ -589,7 +613,7 @@ impl Host {
     /// cut off.
     pub fn waiting(&self) -> &[QueueEntry] {
         let queue = self.library().map(Library::queue);
-        let queue = queue.or(self.queue_meanwhile.as_ref());
+        let queue = queue.or(self.meanwhile.as_ref().map(|meanwhile| &meanwhile.queue));
         let entries = queue.map_or(&[][..], Queue::entries);
         entries.get(self.first_waiting()..).unwrap_or_default()
     }

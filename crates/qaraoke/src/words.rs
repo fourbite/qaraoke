@@ -819,8 +819,8 @@ pub fn no_backup(failure: Failure) -> Text {
             "Not now, the last changes are not on the disk. See if it still has room",
         ),
         Failure::TooLarge => text(
-            "ไฟล์ใหญ่เกิน 100 MB ไม่มีอะไรเปลี่ยน",
-            "The file is over 100 MB. Nothing changed",
+            "มากเกินกว่าที่ไฟล์สำรองไฟล์เดียวจะเก็บได้ ไม่มีอะไรเปลี่ยน",
+            "This is more than one backup can hold. Nothing changed",
         ),
         Failure::Broken => text(
             "ไฟล์นี้ไม่ใช่ไฟล์สำรองของ Qaraoke หรือเสียหาย ไม่มีอะไรเปลี่ยน",

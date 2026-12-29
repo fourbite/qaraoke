@@ -278,6 +278,7 @@ fn on_the_way_back(error: &BackupError) -> Failure {
     match error {
         // A song in the file is no song.
         BackupError::Broken => Failure::Broken,
+        BackupError::TooLarge => Failure::TooLarge,
         _ => Failure::NotBroughtBack,
     }
 }
@@ -304,6 +305,7 @@ mod tests {
         }
         let back = [
             (BackupError::Broken, Failure::Broken),
+            (BackupError::TooLarge, Failure::TooLarge),
             (io(), Failure::NotBroughtBack),
             (library(), Failure::NotBroughtBack),
         ];

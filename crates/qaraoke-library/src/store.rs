@@ -83,10 +83,11 @@ const STEPS: &[&str] = &[
     ALTER TABLE history ADD COLUMN score INTEGER;
 ",
     // What is in the files of a song, and the songs that somebody made here. The next scan reads every song again
-    // for the first of them.
+    // for the first of them. Without the index, each song that comes later goes through the whole history.
     "
     CREATE TABLE digests (path TEXT PRIMARY KEY, digest TEXT NOT NULL) STRICT;
     CREATE TABLE made_here (path TEXT PRIMARY KEY) STRICT;
+    CREATE INDEX history_by_path ON history (path);
     UPDATE scanned SET fingerprint = '';
 ",
 ];

@@ -37,7 +37,7 @@ fn made_songs(folder: &TestFolder) -> PathBuf {
 /// Brings it back while the library is closed.
 fn bring_back(backup: Backup, folder: &TestFolder) {
     backup
-        .bring_back(&folder.data(), &made_songs(folder))
+        .bring_back(&folder.data(), &made_songs(folder), goes_along)
         .unwrap();
 }
 
@@ -435,11 +435,11 @@ fn a_small_file_cannot_ask_for_all_memory() {
     assert_eq!(sung_often(&longest, 1).unwrap().contents().sung, 1);
     // Each entry has the path of its song, so all of them together have a limit too.
     let path = "a".repeat(4000);
-    assert_eq!(sung_often(&path, 25_000).unwrap().contents().sung, 25_000);
-    for (path, times) in [(format!("{longest}a"), 1), (path, 25_001)] {
-        let is_broken = matches!(sung_often(&path, times), Err(BackupError::Broken));
-        assert!(is_broken, "{times}");
-    }
+    assert_eq!(sung_often(&path, 2000).unwrap().contents().sung, 2000);
+    let too_many = sung_often(&path, 2001);
+    assert!(matches!(too_many, Err(BackupError::TooLarge)));
+    let too_long = sung_often(&format!("{longest}a"), 1);
+    assert!(matches!(too_long, Err(BackupError::Broken)));
 }
 
 #[test]
@@ -501,7 +501,7 @@ fn a_library_in_use_or_of_a_newer_version_stays_as_it_is() {
     let backup = back_up(&library);
     let error = backup
         .clone()
-        .bring_back(&folder.data(), &made_songs(&folder));
+        .bring_back(&folder.data(), &made_songs(&folder), goes_along);
     let error = error.unwrap_err();
     assert!(matches!(error, BackupError::Library(OpenError::InUse)));
     let on_its_way = library.library.back_up();
@@ -625,7 +625,9 @@ fn a_song_that_cannot_be_written_or_read_changes_nothing() {
     drop(open_with_kar(&folder));
     let songs = made_songs(&folder);
     fs::write(&songs, "a file").unwrap();
-    let error = backup.clone().bring_back(&folder.data(), &songs);
+    let error = backup
+        .clone()
+        .bring_back(&folder.data(), &songs, goes_along);
     assert!(matches!(error, Err(BackupError::Io(_))));
     fs::remove_file(&songs).unwrap();
     assert!(!open_with_kar(&folder).has_favourites());
@@ -644,7 +646,7 @@ fn a_song_that_cannot_be_written_or_read_changes_nothing() {
         "favourite": true, "settings": null, "made_here": {{"name": "x", "base64": "YWJj"}}}}]}}"#
     );
     let broken = open_text(&folder, &text).unwrap();
-    let error = broken.bring_back(&folder.data(), &songs);
+    let error = broken.bring_back(&folder.data(), &songs, goes_along);
     assert!(matches!(error, Err(BackupError::Broken)));
     assert_eq!(files_in(&songs), Vec::<String>::new());
     assert!(!open_with_kar(&folder).has_favourites());
@@ -664,7 +666,7 @@ fn a_database_that_fails_in_the_middle_is_as_before() {
     let refuse =
         "CREATE TRIGGER full BEFORE INSERT ON history BEGIN SELECT RAISE(FAIL, 'full'); END";
     database().execute_batch(refuse).unwrap();
-    let error = backup.bring_back(&folder.data(), &made_songs(&folder));
+    let error = backup.bring_back(&folder.data(), &made_songs(&folder), goes_along);
     let error = error.unwrap_err();
     assert!(
         matches!(error, BackupError::Library(OpenError::Database(_))),
@@ -690,7 +692,7 @@ fn a_folder_that_takes_no_file_changes_nothing() {
     let songs = made_songs(&folder);
     fs::create_dir_all(&songs).unwrap();
     fs::set_permissions(&songs, fs::Permissions::from_mode(0o555)).unwrap();
-    let error = backup.bring_back(&folder.data(), &songs);
+    let error = backup.bring_back(&folder.data(), &songs, goes_along);
     fs::set_permissions(&songs, fs::Permissions::from_mode(0o755)).unwrap();
     assert!(matches!(error, Err(BackupError::Io(_))));
     assert!(!open_with_kar(&folder).has_favourites());
@@ -787,7 +789,7 @@ fn a_damaged_library_is_left_for_the_one_who_tells_about_it() {
     let folder = second();
     drop(TestLibrary::with_songs(&folder, &TestReader::default()));
     fs::write(folder.data().join("library.db"), "no database").unwrap();
-    let error = backup.bring_back(&folder.data(), &made_songs(&folder));
+    let error = backup.bring_back(&folder.data(), &made_songs(&folder), goes_along);
     let is_told = matches!(error, Err(BackupError::Library(OpenError::Database(_))));
     assert!(is_told, "{error:?}");
     let mut library = TestLibrary::open(&folder, &TestReader::default());
@@ -906,4 +908,61 @@ fn many_songs_that_were_made_with_one_name_all_come_back() {
         bring_back(backup.clone(), &folder);
         assert_eq!(files_in(&songs), ["mine 2.kar", "mine.kar", "yours.kar"]);
     }
+}
+
+/// What came in has to go out again, or no backup would work any more.
+#[test]
+fn two_files_that_are_too_much_together_change_nothing() {
+    let folder = TestFolder::new();
+    let sung_often = |letter: &str| {
+        let sung = vec![r#"{"song":0,"at":AT,"singer":null,"seconds":0}"#; 1500].into_iter();
+        let sung = sung.zip(0..);
+        let sung: Vec<_> = sung
+            .map(|(sung, at)| sung.replace("AT", &at.to_string()))
+            .collect();
+        let (sung, path) = (sung.join(","), letter.repeat(4000));
+        let text = format!(
+            r#"{{"format": 1, "settings": {{}}, "names": {{}}, "history": [{sung}],
+            "songs": [{{"song": "{path}", "favourite": true, "settings": null, "made_here": null}}]}}"#
+        );
+        open_text(&folder, &text).unwrap()
+    };
+    bring_back(sung_often("a"), &folder);
+    let error = sung_often("b").bring_back(&folder.data(), &made_songs(&folder), goes_along);
+    assert!(matches!(error, Err(BackupError::TooLarge)));
+    let library = TestLibrary::open(&folder, &TestReader::default());
+    let contents = carry(&back_up(&library), &folder).contents();
+    assert_eq!((contents.sung, contents.favourites), (1500, 1));
+}
+
+/// Songs have their bytes in a backup, so the ones from both sides count.
+#[test]
+fn songs_that_are_too_much_together_are_not_written() {
+    let backup = |letter: &str| {
+        let from = TestFolder::new();
+        let library = open_with_kar(&from);
+        for number in 0..10 {
+            let made = from.songs().join(format!("{letter}{number}.kar"));
+            let mut song = kar(&format!("{letter}{number}"));
+            // A reader goes over a part that it does not know.
+            song.extend(b"XTRA");
+            song.extend(3_900_000u32.to_be_bytes());
+            song.resize(song.len() + 3_900_000, 0);
+            fs::write(&made, song).unwrap();
+            library.mark_made_here(&made);
+        }
+        let backup = library.back_up().wait(goes_along).unwrap();
+        assert_eq!(backup.contents().made, 10);
+        backup
+    };
+    let folder = TestFolder::new();
+    bring_back(backup("a"), &folder);
+    let library = open_with_kar(&folder);
+    library.scan();
+    library.wait_for_looks();
+    drop(library);
+    let songs = made_songs(&folder);
+    let error = backup("b").bring_back(&folder.data(), &songs, goes_along);
+    assert!(matches!(error, Err(BackupError::TooLarge)));
+    assert_eq!(files_in(&songs).len(), 10);
 }

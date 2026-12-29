@@ -27,6 +27,10 @@ const FORMAT: u32 = 1;
 /// The most bytes in a file. All of it is in memory at once.
 const LONGEST: u64 = 100_000_000;
 
+/// The most bytes in the paths of the whole history, which has one for each entry. A song from another computer takes
+/// 71, so this is enough for 30 years with 10 songs each day.
+const LONGEST_HISTORY: u64 = 8_000_000;
+
 /// The end of the year 9999, in seconds since 1970. Later times, and ones before 1970, are no times of a song.
 const LAST_TIME: i64 = 253_402_300_799;
 
@@ -46,6 +50,7 @@ pub enum BackupError {
     Broken,
     /// A newer Qaraoke made it.
     Newer,
+    /// It is more than one backup can hold, alone or together with what is here.
     TooLarge,
     /// The file cannot be read, or a song in it cannot be written.
     Io(io::Error),
@@ -254,19 +259,30 @@ impl Backup {
             return Err(BackupError::Newer);
         }
         let written: Written = serde_json::from_slice(bytes).map_err(broken)?;
-        written.check(goes_along).ok_or(BackupError::Broken)
+        written.check(goes_along)
     }
 
     /// Puts it together with the library in the data folder of the app, which must be closed. The songs go into the
-    /// folder `songs`. When something fails, everything is as before.
-    pub fn bring_back(self, data: &Path, songs: &Path) -> Result<(), BackupError> {
+    /// folder `songs`. When something fails, everything is as before. `goes_along` is the one for the next backup: when
+    /// all of it together would not go into one any more, nothing comes in.
+    pub fn bring_back(
+        self,
+        data: &Path,
+        songs: &Path,
+        goes_along: impl Fn(&str) -> bool,
+    ) -> Result<(), BackupError> {
         let mut store = Store::open_sound(data)?;
         let (here, files) = (store.kept()?, store.files()?);
         let known = files.here.iter().map(|path| files.identity(path));
         let known: HashSet<_> = known.collect();
+        let kept = here.put_together(self.kept, &files);
+        let mut next = Self::new(kept.clone(), files, goes_along);
+        let made_here = next.made.len();
+        next.made.extend(self.made);
+        next.to_bytes(Vec::new())?;
         let is_new =
             |made: &&MadeSong| !known.contains(&Digest::of_bytes(&made.bytes).waiting_path());
-        let new: Vec<_> = self.made.iter().filter(is_new).collect();
+        let new: Vec<_> = next.made[made_here..].iter().filter(is_new).collect();
         let folder = (!new.is_empty()).then(|| crate::library::tidy(songs));
 
         let mut written = NewFiles::default();
@@ -276,22 +292,21 @@ impl Backup {
         for made in new {
             written.add(made, songs)?;
         }
-        store.replace_kept(&here.put_together(self.kept, &files), folder.as_deref())?;
+        store.replace_kept(&kept, folder.as_deref())?;
         written.stay();
         Ok(())
     }
 }
 
 impl Written {
-    /// `None` when something in it cannot be.
-    fn check(self, goes_along: impl Fn(&str) -> bool) -> Option<Backup> {
+    fn check(self, goes_along: impl Fn(&str) -> bool) -> Result<Backup, BackupError> {
         let mut kept = Kept {
             settings: self.settings,
             ..Kept::default()
         };
         kept.settings.retain(|name, _| goes_along(name));
         if !are_short(&kept.settings, &self.songs) {
-            return None;
+            return Err(BackupError::Broken);
         }
         kept.history = history(self.history, &self.songs)?;
         let names = self.names.into_iter();
@@ -305,16 +320,17 @@ impl Written {
                 kept.song_settings.insert(song.song.clone(), settings);
             }
             if let Some(file) = song.made_here {
-                let bytes = BASE64_STANDARD.decode(file.base64).ok()?;
-                let is_it = Digest::of_bytes(&bytes).waiting_path() == song.song;
-                made.push(is_it.then_some(MadeSong {
-                    name: file.name,
-                    bytes,
-                })?);
+                let bytes = BASE64_STANDARD.decode(file.base64);
+                let bytes = bytes.map_err(|_| BackupError::Broken)?;
+                if Digest::of_bytes(&bytes).waiting_path() != song.song {
+                    return Err(BackupError::Broken);
+                }
+                let name = file.name;
+                made.push(MadeSong { name, bytes });
                 kept.made_here.insert(song.song);
             }
         }
-        Some(Backup {
+        Ok(Backup {
             kept,
             made,
             unread: 0,
@@ -333,12 +349,14 @@ fn are_short(settings: &BTreeMap<String, String>, songs: &[WrittenSong]) -> bool
 }
 
 /// The history with the path of its song in each entry. The file has each path only once, so a small one could ask for
-/// any amount of memory. `None` when it does, and when a song is not there.
-fn history(history: Vec<WrittenSung>, songs: &[WrittenSong]) -> Option<Vec<SungSong>> {
+/// any amount of memory.
+fn history(history: Vec<WrittenSung>, songs: &[WrittenSong]) -> Result<Vec<SungSong>, BackupError> {
     let path = |sung: &WrittenSung| Some(&songs.get(sung.song)?.song);
     let length = |sung| Some(path(sung)?.as_os_str().len() as u64);
     let lengths: Option<u64> = history.iter().map(length).sum();
-    lengths.filter(|all| *all <= LONGEST)?;
+    if lengths.ok_or(BackupError::Broken)? > LONGEST_HISTORY {
+        return Err(BackupError::TooLarge);
+    }
     let entry = |sung: WrittenSung| {
         Some(SungSong {
             id: 0,
@@ -349,7 +367,8 @@ fn history(history: Vec<WrittenSung>, songs: &[WrittenSong]) -> Option<Vec<SungS
             score: sung.score.filter(|score| (1..=100).contains(score)),
         })
     };
-    history.into_iter().map(entry).collect()
+    let entries: Option<_> = history.into_iter().map(entry).collect();
+    entries.ok_or(BackupError::Broken)
 }
 
 /// Without signs that nobody sees. Spaces of every kind are for [`Spellings`](crate::singers::Spellings).

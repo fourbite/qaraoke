@@ -474,7 +474,8 @@ it opens in any editor, with some lines for people first and a format number.
 - **The library is closed while a backup goes in**, and only while no song is on or on its way. One transaction puts both
   together, and the library opens as at the start. So the ids of the history can be given anew, and nothing changes in
   between. It is refused while a change is not on the disk, because closing would lose it. `Host` keeps the queue
-  meanwhile and gives it back, because phones know its entries by their ids.
+  meanwhile and gives it back, because phones know its entries by their ids. It keeps the settings too, with the changes that
+  are made in that moment: the page for words can be open, and saves each tap as a setting.
 - **What is here wins.** `Kept::put_together` is a pure function. Two entries of the history are one when they have the same
   song and second, so a file can go in twice. The two histories come together by time, each in its own order.
 - **Settings of the app** go through `goes_along` in both directions. A speaker or the path of a file means nothing on
@@ -484,7 +485,8 @@ it opens in any editor, with some lines for people first and a format number.
   made, so that it does not spoil the rest.
 - **A file is untrusted input.** At most 100 MB are read, and all of it is checked before anything changes. Paths and values
   have a longest length, and so have the paths of the whole history together, because a small file can name one long path
-  many times. A backup is checked in the same way before it is written.
+  many times. A backup is checked in the same way before it is written, and so is everything together before a file goes in:
+  otherwise no later backup would work.
 - **A score goes along** only next to a name, and only to an entry with the same name.
 - **A damaged database is not replaced here.** That is an error, and opening the library after it replaces the database and
   says so.
