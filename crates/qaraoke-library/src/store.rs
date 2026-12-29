@@ -20,7 +20,8 @@ use crate::{
 };
 
 /// Each step brings the database from the version of its place to the next. Never change one that was
-/// released. When a new reader understands more, add a step that empties the fingerprints.
+/// released. When a new reader understands more, add a step that empties the fingerprints of the files it
+/// may read in another way.
 const STEPS: &[&str] = &[
     "
     CREATE TABLE folders (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE) STRICT;
@@ -70,6 +71,10 @@ const STEPS: &[&str] = &[
     // How much of the song was heard. Nobody knows that of the entries from before.
     "
     ALTER TABLE history ADD COLUMN seconds INTEGER NOT NULL DEFAULT 0;
+",
+    // The next scan reads the skipped files again. The reader takes more NCN songs now.
+    "
+    UPDATE scanned SET fingerprint = '' WHERE skip_reason IS NOT NULL;
 ",
 ];
 
