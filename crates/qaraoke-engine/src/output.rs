@@ -114,8 +114,22 @@ impl Output {
         sound_font: &SoundFont,
     ) -> Result<(Self, Controls), OutputError> {
         let (renderer, controls) = connect(sound_font, config.sample_rate)?;
-        let signs = Signs::default();
         let dropouts = controls.dropouts().clone();
+        let started = Self::start(device, about, config, renderer, dropouts);
+        started
+            .map(|output| (output, controls))
+            .map_err(OutputError::from)
+    }
+
+    // untested: only a real speaker starts
+    fn start(
+        device: &Device,
+        about: SoundDevice,
+        config: StreamConfig,
+        renderer: Renderer,
+        dropouts: Dropouts,
+    ) -> Result<Self, cpal::Error> {
+        let signs = Signs::default();
         let output = Self {
             stream: build_stream(device, config, renderer, &signs, dropouts)?,
             _watch: about.watch(&signs, is_there),
@@ -123,8 +137,8 @@ impl Output {
             signs,
         };
         output.signs.had_sound(output.now());
-        output.stream.play()?;
-        Ok((output, controls))
+        let started = output.stream.play();
+        started.map(|()| output)
     }
 
     /// The one that plays, which may not be the one that was asked for.
