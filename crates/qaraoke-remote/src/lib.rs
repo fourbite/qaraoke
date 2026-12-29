@@ -1,8 +1,8 @@
 //! Lets phones on the home network search, see the queue, add songs and take back their own.
 //!
 //! [`Remote`] is the server. It is there from [`Remote::start`] until it is dropped. Its threads refuse what is
-//! not allowed, and hand everything else over as an [`Ask`], which the app answers on the thread that has
-//! its [`Party`]. `docs/remote.md` says who could do harm and what stops them.
+//! not allowed, and hand everything else over as an [`Ask`], which the app answers: a search on any thread, and the rest on the
+//! one that has its [`Party`]. `docs/remote.md` says who could do harm and what stops them.
 
 mod ask;
 mod code;
@@ -23,6 +23,7 @@ mod test_party;
 #[cfg(test)]
 mod tests;
 
-pub use ask::Ask;
+pub use ask::{Ask, PartyAsk, Search};
+pub use home::Home;
 pub use party::{Party, Place, Queue, Song};
 pub use server::{Remote, StartError};

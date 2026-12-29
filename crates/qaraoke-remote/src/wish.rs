@@ -13,6 +13,12 @@ const WORDS: usize = 8;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Wish {
     Search(String),
+    Party(PartyWish),
+}
+
+/// What only the thread of the party can do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum PartyWish {
     Queue,
     /// The number is one that a search gave.
     Add {
@@ -41,13 +47,15 @@ impl Wish {
         let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
         match (&*request.method, path) {
             ("GET", "api/songs") => read_search(query),
-            ("GET", "api/queue") => Ok(Self::Queue),
+            ("GET", "api/queue") => Ok(Self::Party(PartyWish::Queue)),
             ("POST", "api/queue") => read_song(&request.body),
             ("DELETE", _) => {
                 let id = path
                     .strip_prefix("api/queue/")
                     .and_then(|id| id.parse().ok());
-                id.map(Self::TakeBack).ok_or(Refusal::NotFound)
+                id.map(PartyWish::TakeBack)
+                    .map(Self::Party)
+                    .ok_or(Refusal::NotFound)
             }
             _ => Err(Refusal::NotFound),
         }
@@ -57,9 +65,9 @@ impl Wish {
     /// written to the disk.
     pub fn cost(&self) -> u32 {
         match self {
-            Self::Queue => 1,
+            Self::Party(PartyWish::Queue) => 1,
             Self::Search(_) => 4,
-            Self::Add { .. } | Self::TakeBack(_) => 10,
+            Self::Party(PartyWish::Add { .. } | PartyWish::TakeBack(_)) => 10,
         }
     }
 }
@@ -77,7 +85,7 @@ fn read_song(body: &[u8]) -> Result<Wish, Refusal> {
     let song = body["song"].as_u64().and_then(|song| song.try_into().ok());
     let singer = body["singer"].as_str().and_then(read_name);
     let (song, singer) = song.zip(singer).ok_or(Refusal::Broken)?;
-    Ok(Wish::Add { song, singer })
+    Ok(Wish::Party(PartyWish::Add { song, singer }))
 }
 
 /// A name for the screen. Signs that nobody can see are left out: some of them turn around the text behind
@@ -136,15 +144,17 @@ mod tests {
     fn there_are_four_wishes() {
         assert_eq!(read("GET", "api/songs?search=a", ""), search("a"));
         assert_eq!(read("GET", "api/songs", ""), search(""));
-        assert_eq!(read("GET", "api/queue", ""), Ok(Wish::Queue));
-        assert_eq!(read("GET", "api/queue?now=1", ""), Ok(Wish::Queue));
-        let add = Wish::Add {
+        let queue = Ok(Wish::Party(PartyWish::Queue));
+        assert_eq!(read("GET", "api/queue", ""), queue);
+        assert_eq!(read("GET", "api/queue?now=1", ""), queue);
+        let add = Wish::Party(PartyWish::Add {
             song: 7,
             singer: "พี่เอ".to_owned(),
-        };
+        });
         let body = r#"{"song": 7, "singer": "พี่เอ"}"#;
         assert_eq!(read("POST", "api/queue", body), Ok(add));
-        assert_eq!(read("DELETE", "api/queue/12", ""), Ok(Wish::TakeBack(12)));
+        let take_back = Wish::Party(PartyWish::TakeBack(12));
+        assert_eq!(read("DELETE", "api/queue/12", ""), Ok(take_back));
         for (method, rest) in [
             ("GET", ""),
             ("GET", "api"),

@@ -93,7 +93,10 @@ fn answer(
         key: Key::read(&request)?,
         address: Ipv4Addr::new(192, 168, 1, request.body.len() as u8 % 2),
     };
-    guests.grant(&Wish::read(&request, rest)?, guest, party)
+    match Wish::read(&request, rest)? {
+        Wish::Search(text) => Ok(guests.show_songs(&party.search(&text))),
+        Wish::Party(wish) => guests.grant(&wish, guest, party),
+    }
 }
 
 fn request(host: &str, code: &str, random: &mut Rng) -> Vec<u8> {

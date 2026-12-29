@@ -9,33 +9,47 @@ use if_addrs::{IfAddr, Interface};
 
 /// The place of this computer in its network.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Home {
-    pub address: Ipv4Addr,
+pub struct Home {
+    pub(crate) address: Ipv4Addr,
     mask: Ipv4Addr,
 }
 
 impl Home {
     /// Only this computer. For tests, and to try the page without a network.
-    pub const ALONE: Self = Self {
+    pub(crate) const ALONE: Self = Self {
         address: Ipv4Addr::LOCALHOST,
         mask: Ipv4Addr::new(255, 0, 0, 0),
     };
 
     #[cfg(test)]
-    pub fn new(address: Ipv4Addr, mask: Ipv4Addr) -> Self {
+    pub(crate) fn new(address: Ipv4Addr, mask: Ipv4Addr) -> Self {
         Self { address, mask }
     }
 
     /// The network that phones are in. `None` when there is none, as without Wi-Fi.
-    pub fn find() -> io::Result<Option<Self>> {
+    pub(crate) fn find() -> io::Result<Option<Self>> {
         // untested: depends on the networks of the computer that runs the test
         Ok(choose(&if_addrs::get_if_addrs()?, way_out()))
     }
 
     /// Whether somebody is in the same network. A router can let others in from outside, and they
     /// keep their own address.
-    pub fn has(&self, other: Ipv4Addr) -> bool {
+    pub(crate) fn has(&self, other: Ipv4Addr) -> bool {
         other & self.mask == self.address & self.mask && is_private(other)
+    }
+
+    /// Whether this computer still has this place. Not so after the Wi-Fi went, or when it is another one.
+    pub fn is_there(&self) -> bool {
+        // A system that does not say it is no reason to send everybody away.
+        if_addrs::get_if_addrs().map_or(true, |interfaces| self.is_in(&interfaces))
+    }
+
+    fn is_in(&self, interfaces: &[Interface]) -> bool {
+        let is_ours = |interface: &Interface| match &interface.addr {
+            IfAddr::V4(it) => (it.ip, it.netmask) == (self.address, self.mask),
+            IfAddr::V6(_) => false,
+        };
+        interfaces.iter().any(is_ours)
     }
 
     /// The network of an interface, when it can be one at home.
@@ -183,6 +197,24 @@ mod tests {
         let other = Some("172.17.0.1".to_owned());
         assert_eq!(choose(&interfaces, Some("172.17.0.1")), other);
         assert_eq!(choose(&interfaces[..4], Some("10.8.0.2")), None);
+    }
+
+    #[test]
+    fn the_network_is_gone_when_the_address_or_the_mask_is_another_one() {
+        let home = home("192.168.1.5", "255.255.255.0");
+        let wide = Home {
+            mask: Ipv4Addr::new(255, 255, 0, 0),
+            ..home
+        };
+        let interfaces = [v4("127.0.0.1", false), v4("192.168.1.5", false)];
+        assert!(home.is_in(&interfaces));
+        assert!(!wide.is_in(&interfaces));
+        assert!(!home.is_in(&interfaces[..1]));
+        assert!(!home.is_in(&[v4("192.168.1.6", false)]));
+        // Really asked: this computer has itself, and not an address for examples.
+        assert!(Home::ALONE.is_there());
+        let example = Ipv4Addr::new(192, 0, 2, 1);
+        assert!(!Home::new(example, home.mask).is_there());
     }
 
     #[test]

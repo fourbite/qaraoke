@@ -18,6 +18,7 @@ mod taste;
 mod watch;
 
 pub use folder::Folder;
+pub use index::Songs;
 pub use library::Library;
 pub use night::Night;
 pub use queue::{Queue, QueueEntry};

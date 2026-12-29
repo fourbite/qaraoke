@@ -13,7 +13,7 @@ use std::{
 
 use crate::{
     folder::{self, Folder},
-    index::Index,
+    index::{Index, Songs},
     keeper::{Job, Keeper, Update, WatchJob},
     night::{Night, SungSong},
     queue::Queue,
@@ -152,6 +152,11 @@ impl Library {
     /// The same in one of the lists. Without a word, all of its songs in its order.
     pub fn search_in(&self, list: SongList, text: &str, now: Now) -> Vec<Arc<Song>> {
         self.index.search(list, &self.taste, text, now)
+    }
+
+    /// All songs as they are now, to search them on another thread.
+    pub fn songs(&self) -> Songs {
+        self.index.all().clone()
     }
 
     /// The line of a song to show when a search for this text finds it by its lyrics. `None` for a song that

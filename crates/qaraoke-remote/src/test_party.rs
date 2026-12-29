@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::{Party, Place, Queue, Song};
+use crate::{Ask, Party, Place, Queue, Song};
 
 pub(crate) struct TestParty {
     pub songs: Vec<Song>,
@@ -44,6 +44,22 @@ impl TestParty {
         self.queue.on = Some(self.queue.waiting.remove(0));
     }
 
+    pub fn search(&self, text: &str) -> Vec<Song> {
+        let songs = self.songs.iter();
+        songs
+            .filter(|song| song.title.starts_with(text))
+            .cloned()
+            .collect()
+    }
+
+    pub fn answer(&mut self, ask: Ask) {
+        match ask {
+            // Gives more than was asked for, because the server must not count on that.
+            Ask::Search(search) => search.answer(|text, _| self.search(text)),
+            Ask::Party(ask) => ask.answer(self),
+        }
+    }
+
     /// The song on the stage first.
     pub fn titles(&self) -> Vec<&str> {
         let places = self.queue.on.iter().chain(&self.queue.waiting);
@@ -52,15 +68,6 @@ impl TestParty {
 }
 
 impl Party for TestParty {
-    /// Gives more than was asked for, because the server must not count on that.
-    fn search(&self, text: &str, _: usize) -> Vec<Song> {
-        let songs = self.songs.iter();
-        songs
-            .filter(|song| song.title.starts_with(text))
-            .cloned()
-            .collect()
-    }
-
     fn queue(&self) -> Queue {
         self.queue.clone()
     }
