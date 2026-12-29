@@ -38,20 +38,20 @@ When something is refused, the answer is `{"error": "…"}`:
 
 | Who | What they could try | What stops them |
 |---|---|---|
-| Somebody on the internet | Reach the server through the router | It listens only on the address of this computer in the home network. Who is not in the same network, by its mask, does not get a single byte. A VPN is never taken for the home network |
+| Somebody on the internet | Reach the server through the router | It listens only on the address of this computer in the home network. Who is not in the same network, by its mask, does not get a single byte. On Windows only an adapter that the system calls hardware, for Wi-Fi or a cable, counts as the home network, and on macOS a VPN says that it leads to one other computer. When no network is surely the one at home, nothing starts. [What is left](#what-it-does-not-stop) |
 | Somebody in the same Wi-Fi without the code | Look around, or guess the code | Whatever is wrong with a request, the answer is the same `not found`. The code is new each time the server starts, and whenever somebody asks for a new one. It has 8 letters out of 32: at 10,000 tries a second, half of all codes take almost two years |
 | Another website, open in a browser at home | Send requests from there, also with a name that leads to our address | `Host` has to be our address and not a name. `Origin` and `Sec-Fetch-Site`, when they are there, have to be of our page, and a change needs an `Origin`. No answer allows another website to read it. Only the page itself opens from anywhere, because people send the link in a chat |
 | Another website that has the code | Put the page into its own, and lead somebody to tap on it | The page opens only as a window of its own: `Sec-Fetch-Dest`, when it is there, has to be `document`, and `frame-ancestors` forbids the rest |
 | A song or a name with code in it | Run in the page of other guests | The page shows texts only as texts. It runs no script but its own, which it names by its hash, and it can only reach its own server |
 | A guest who wants more | Read files or settings, remove songs of others | A song is a number that the server made up, and a path never comes in or goes out. Taking back needs the key of the phone that added the song, and no answer has a key |
-| A guest who disturbs | Fill the queue, or ask without an end | The limits below. A name has no signs that turn the text around it. Cmd + Shift + P sends all phones away at once, and the songs can be removed like all others |
+| A guest who disturbs | Fill the queue, or ask without an end | The limits below. A name has no signs that turn the text around it, take no place or look empty. After 15 minutes without a touch and a song, no phone starts a sound by itself. A name is offered at the computer only after a song was sung with it, so nobody fills that list. Cmd + Shift + P sends all phones away at once, and the songs can be removed like all others |
 | A broken or hostile request | Crash the app, or take its memory or time | Everything has a limit before it is read. The threads of the server never touch the library or the sound. A test sends random and damaged requests in each run of the CI |
 
 ## Limits
 
 | What | Limit |
 |---|---|
-| Songs that wait | 3 of each phone, 60 of all phones |
+| Songs that wait | 3 of each phone, 60 of all phones. A new code starts to count again: a phone can add three more, and cannot take back the ones from before. Only the computer can |
 | Phones | 30. One that asks nothing for two minutes makes room |
 | Requests of a phone | 5 units a second, and 40 at once after a pause. The queue costs 1, a search 4, adding or taking back 10 |
 | Requests of all phones | 40 units a second, and 200 at once |
@@ -78,14 +78,22 @@ goes through all songs, so it runs on another one, also one at a time.
 - **A name is not checked.** A guest can sign as somebody else, as with paper and pen.
 - **Somebody in the same Wi-Fi with many addresses** can use up the connections or, with the code, the places for
   phones. Then no phone gets through, and singing goes on.
-
+- **A program on macOS that imitates a cable.** Most VPNs there use a tunnel, which the app knows. A few programs, such as
+  ZeroTier, make an adapter that looks like any other. The app takes it only when it has the way out or the system names it
+  first. The address in the settings shows which network it is.
+- **A real adapter that leads elsewhere,** such as a router that is in a VPN itself. Its network is the home network for the app.
 - **Another network with the same addresses.** The app looks every 3 seconds whether the computer still has its address,
   and turns the server off when not. It does not come back by itself. A computer that wakes up in another network and
   gets the same address there does not notice. The code still keeps everybody in it out.
 
 ## What it keeps
 
-The server keeps nothing. The code, the keys, and whose songs are whose are forgotten when the server stops. The songs stay in the
-queue, with their names.
+The server keeps nothing. The code, the keys, and whose songs are whose are forgotten when the server stops, and with a new code. The
+songs stay in the queue, with their names, also after a restart. Once a song counts as sung, it is in the history with its name, and
+the name is offered at the computer from then on, as if it had been typed there. A song that was only added or taken back leaves no
+name behind.
+
+On Windows, a computer whose only network goes through a switch for virtual machines (`vEthernet`) cannot let phones in: the
+system does not call that one hardware. The settings say that it is not clear which network is the one at home.
 
 A phone keeps its key and the name of its guest, in the storage of its browser for this address and port.

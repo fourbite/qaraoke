@@ -550,7 +550,8 @@ impl SettingsPage {
     /// The first time, it says who can use it before anybody can.
     fn toggle_phones(&mut self, was_asked: bool, cx: &mut Context<Self>) {
         let phones = self.phones.clone();
-        if !was_asked && !phones.read(cx).is_told(cx) {
+        let asks = !phones.read(cx).is_on() && !phones.read(cx).is_told(cx);
+        if asks && !was_asked {
             self.asks = Some(Choice::Phones);
             return;
         }

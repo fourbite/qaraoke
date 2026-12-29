@@ -69,8 +69,11 @@ pub enum HostEvent {
     /// Songs came, went or changed, or one of the lists did.
     SongsChanged,
     News(News),
-    /// Nobody sang or waited, so the song that somebody asked for from a phone is on its way.
-    GuestBegins,
+    /// Somebody added a song from a phone while no song is on or on its way.
+    GuestWaits {
+        /// Nothing else waits that can be sung, so [`Host::sing_next`] sings this one.
+        is_next: bool,
+    },
     /// The song that the player has now is on.
     Started,
     /// The song that was on is over. Nothing is on until [`Host::sing_next`], unless
@@ -518,14 +521,18 @@ impl Host {
     }
 
     /// Puts a song at the end of the queue for a guest who asks for it from a phone, and gives the id of its entry.
-    /// `None` when it cannot be sung now. The same song may be on its way for somebody else.
+    /// `None` when it cannot be sung now. The same song may be on its way for somebody else. Whether it starts by
+    /// itself is up to whoever hears [`HostEvent::GuestWaits`].
     pub fn add_for(&mut self, path: &Path, name: &str, cx: &mut Context<Self>) -> Option<u64> {
         self.song(path).filter(|song| song.is_available)?;
-        let (is_idle, at) = (self.is_idle(), self.now().seconds);
-        let id = self.library_mut()?.add_for(path, name, at);
-        if is_idle {
-            self.sing_entry(id, cx);
-            cx.emit(HostEvent::GuestBegins);
+        let is_next = self.next_song().is_none();
+        let id = self.library_mut()?.add_for(path, name);
+        if self.on.is_none() {
+            match &mut self.opening {
+                // Whoever chose that one may be gone when it does not open.
+                Some(opening) => opening.goes_on = true,
+                None => cx.emit(HostEvent::GuestWaits { is_next }),
+            }
         }
         cx.notify();
         Some(id)

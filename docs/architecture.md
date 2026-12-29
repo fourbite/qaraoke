@@ -599,8 +599,12 @@ they can ask, the limits, and who could do harm.
   knows nothing of a network, and the settings, the idle screen and the break all look at the same code. It starts the server,
   closes the port and looks at the network in the background, because each can take longer than a frame. A start waits
   until the last port is closed, and one that is not wanted any more is closed as soon as it is there.
-- **The first song of a guest** starts by itself when nobody sings or waits, as one from the computer does. Its stage
-  opens when nobody touched the computer for 10 seconds, because the same keys do something else there.
+- **The first song of a guest** starts by itself when nobody sings and nothing waits that can be sung. The host only says that it
+  waits, and the window decides, because only the window knows whether somebody is there. Its stage opens when nobody touched the
+  computer for 10 seconds or since then, because the same keys do something else there. After 15 minutes without a touch and
+  a song, it waits for an Enter on the idle screen.
+- **The home network** is one of a real adapter, never just the one with the way out. On Windows, `GetIfEntry2` says
+  whether an adapter is hardware for Wi-Fi or a cable: `if-addrs` knows only two kinds of VPN there, and most look like a cable.
 - **The page** is made in [`phone`](../phone/README.md) and lies finished in the crate, as `page.html.gz`. The server hands it
   out by itself. Whoever has the code gets it, also when there are too many phones: the page can say so.
 - **The page follows the queue and never its own guess.** After each change the server sends the whole queue. When the answer to

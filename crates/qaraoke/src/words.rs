@@ -302,6 +302,10 @@ const NO_NETWORK: Text = text(
     "คอมพิวเตอร์ยังไม่ได้ต่อ Wi-Fi หรือเน็ตบ้าน ต่อแล้วเปิดให้มือถือจองอีกครั้ง",
     "This computer is in no home network. Connect it to your Wi-Fi, then turn phones on again",
 );
+const UNKNOWN_NETWORK: Text = text(
+    "ไม่แน่ใจว่าเน็ตไหนคือเน็ตบ้าน ปิด VPN แล้วต่อ Wi-Fi หรือสายแลนกับคอมพิวเตอร์โดยตรง จากนั้นเปิดอีกครั้ง",
+    "It is not clear which network is yours. Turn off any VPN, connect this computer itself to Wi-Fi or a cable, then turn phones on again",
+);
 const PHONES_REFUSED: Text = text(
     "เปิดให้มือถือจองไม่ได้ ดูว่าไฟร์วอลล์ให้ Qaraoke รับการเชื่อมต่อ แล้วลองอีกครั้ง",
     "Phones cannot join. See that the firewall lets Qaraoke take connections, then try again",
@@ -314,6 +318,7 @@ const NETWORK_LOST: Text = text(
 pub fn no_phones(why: NoPhones) -> Text {
     match why {
         NoPhones::NoNetwork => NO_NETWORK,
+        NoPhones::Unknown => UNKNOWN_NETWORK,
         NoPhones::Refused => PHONES_REFUSED,
         NoPhones::Lost => NETWORK_LOST,
     }
@@ -405,6 +410,23 @@ pub fn offer(title: &str) -> Text<String> {
         english: format!("Enter to sing {title}"),
     }
 }
+
+/// In the place of the line to guess, for a song that somebody asked for from a phone while everything rested.
+pub fn wish(singer: Option<&str>, title: &str) -> Text<String> {
+    match singer {
+        Some(singer) => Text {
+            thai: format!("{singer} อยากร้อง {title}"),
+            english: format!("{singer} wants to sing {title}"),
+        },
+        None => Text {
+            thai: format!("{title} รออยู่ในคิว"),
+            english: format!("{title} waits in the queue"),
+        },
+    }
+}
+
+/// Below that.
+pub const START_WISH: Text = text("กด Enter เพื่อเริ่มเพลง", "Enter to start the song");
 
 /// The page about the last night of singing, which can be some days old.
 pub const SUMMARY: Text = text("ค่ำคืนแห่งเสียงเพลง", "A night of songs");
@@ -1074,6 +1096,7 @@ mod tests {
             NO_PHONE_YET.into(),
             CODE_CHANGED.into(),
             no_phones(NoPhones::NoNetwork).into(),
+            no_phones(NoPhones::Unknown).into(),
             no_phones(NoPhones::Refused).into(),
             no_phones(NoPhones::Lost).into(),
             TEST_HINT.into(),
@@ -1087,6 +1110,9 @@ mod tests {
             INVITATION.into(),
             WHICH_SONG.into(),
             offer("Moon"),
+            wish(Some("พี่เอ"), "Moon"),
+            wish(None, "Moon"),
+            START_WISH.into(),
             LOOK_BACK.into(),
             SUMMARY.into(),
             PICTURE_SAVED.into(),

@@ -17,6 +17,7 @@ use crate::phones::{NoPhones, Phones};
 #[derive(Clone, Default)]
 pub(super) struct TestNetwork {
     is_gone: Arc<AtomicBool>,
+    is_unknown: Arc<AtomicBool>,
     refuses: Arc<AtomicBool>,
     starts: Arc<AtomicU32>,
 }
@@ -26,6 +27,8 @@ impl Network for TestNetwork {
         self.starts.fetch_add(1, Ordering::Relaxed);
         if self.is_gone.load(Ordering::Relaxed) {
             Err(StartError::NoHomeNetwork)
+        } else if self.is_unknown.load(Ordering::Relaxed) {
+            Err(StartError::UnknownNetwork)
         } else if self.refuses.load(Ordering::Relaxed) {
             Err(StartError::System(std::io::Error::other("no")))
         } else {
@@ -120,6 +123,46 @@ impl Party {
         queue
     }
 
+    fn on_host<T>(&mut self, act: impl FnOnce(&mut Host, &mut Context<Host>) -> T) -> T {
+        let window = self.window.clone();
+        self.cx.update(|_, cx| {
+            let host = window.read(cx).host.clone();
+            host.update(cx, act)
+        })
+    }
+
+    fn path_of(&mut self, title: &str) -> PathBuf {
+        let songs = self.on_host(|host, _| host.search(title));
+        songs[0].path.clone()
+    }
+
+    /// The same as [`Party::add_from_phone`] in no time, and the app did not go on yet. Gives the id.
+    fn add_at_once(&mut self, title: &str, singer: &str) -> u64 {
+        let path = self.path_of(title);
+        self.on_host(|host, cx| host.add_for(&path, singer, cx))
+            .unwrap()
+    }
+
+    /// The song cannot be read from now on, and the library does not know it yet.
+    fn lose(&self, title: &str) {
+        let file = self.folder.songs().join(title).with_extension("kar");
+        fs::remove_file(file).unwrap();
+    }
+
+    /// What the idle screen says about a song from a phone.
+    fn wish(&mut self) -> Option<String> {
+        let window = self.window.clone();
+        self.cx.read(|cx| {
+            let idle = window.read(cx).idle.clone()?;
+            Some(idle.read(cx).wish(cx)?.thai)
+        })
+    }
+
+    fn is_silent(&mut self) -> bool {
+        self.leave_alone(ms(1000));
+        self.on_host(|host, _| host.is_silent())
+    }
+
     fn singers_waiting(&mut self) -> Vec<Option<String>> {
         let window = self.window.clone();
         self.cx.read(|cx| {
@@ -176,6 +219,25 @@ fn phones_are_off_until_somebody_has_read_who_can_join() {
         party.press("enter");
         party.wait_until(|party| party.address().is_some());
     });
+}
+
+#[test]
+fn turning_phones_off_asks_nothing_when_nothing_can_be_kept() {
+    let first = Party::new(two_songs());
+    let data = Folder(first.folder.0.clone());
+    // The first window has the library.
+    let mut party = Party::open(data, None, Arc::default());
+    let has_trouble = |party: &mut Party| party.on_host(|host, _| host.library_trouble().is_some());
+    party.wait_until(has_trouble);
+    party.select_phones();
+    let question = Some(words::PHONES_QUESTION.thai);
+    party.press("enter");
+    assert_eq!(party.selected_setting().as_deref(), question);
+    party.press("enter");
+    party.wait_until(|party| party.address().is_some());
+    party.press("enter");
+    assert_eq!(party.selected_setting().as_deref(), Some("ปิด"));
+    assert_eq!(party.address(), None);
 }
 
 #[test]
@@ -237,6 +299,164 @@ fn a_stage_does_not_come_under_the_hands_of_somebody() {
         party.wait_for("Moon");
         assert!(!party.is_on_stage(), "{touch}");
     }
+}
+
+#[test]
+fn a_stage_does_not_come_when_somebody_is_there_before_the_song() {
+    let mut party = Party::new(two_songs());
+    party.leave_alone(HANDS_OFF);
+    party.add_at_once("Moon", "Aek");
+    assert!(party.song_on().is_none());
+    party.press("down");
+    party.wait_for("Moon");
+    assert!(!party.is_on_stage());
+
+    // Whoever chose the song at the computer still gets the stage.
+    let mut party = Party::new(two_songs());
+    let path = party.path_of("Moon");
+    party.leave_alone(HANDS_OFF);
+    let window = party.window.clone();
+    party.cx.update(|_, cx| {
+        window.update(cx, |window, cx| {
+            window.offered = Some(Offered::Song(path));
+            window.sing_offered(cx);
+            window.touched(cx);
+        });
+    });
+    party.wait_for("Moon");
+    assert!(party.is_on_stage());
+}
+
+#[test]
+fn a_song_that_does_not_open_leaves_the_next_one_its_turn() {
+    // It was there alone.
+    let mut party = Party::new(two_songs());
+    party.lose("Sun");
+    party.add_at_once("Sun", "Aek");
+    assert!(party.is_silent());
+    assert_eq!(party.queue(), ["Sun"]);
+    party.add_at_once("Moon", "Bee");
+    party.wait_for("Moon");
+    assert_eq!(party.queue(), ["Sun"]);
+
+    // The other one came while it was on its way.
+    let mut party = Party::new(two_songs());
+    party.lose("Sun");
+    party.add_at_once("Sun", "Aek");
+    party.add_at_once("Moon", "Bee");
+    party.wait_for("Moon");
+    assert_eq!(party.queue(), ["Sun"]);
+
+    // The same after a song that somebody chose at the computer.
+    let mut party = Party::new(two_songs());
+    party.lose("Sun");
+    let sun = party.path_of("Sun");
+    party.on_host(|host, cx| host.sing(&sun, cx));
+    party.add_at_once("Moon", "Bee");
+    party.wait_for("Moon");
+
+    // Its guest took it back.
+    let mut party = Party::new(two_songs());
+    let sun = party.add_at_once("Sun", "Aek");
+    party.add_at_once("Moon", "Bee");
+    party.on_host(|host, cx| host.remove(sun, cx));
+    party.wait_for("Moon");
+    assert_eq!(party.queue(), Vec::<String>::new());
+}
+
+#[test]
+fn a_song_from_a_phone_makes_no_sound_while_everything_rests() {
+    for before in ["up", "s", &command(","), &command("shift-s")] {
+        let mut party = at(two_songs(), "20:15:00");
+        if before == "s" {
+            party.cx.simulate_input(before);
+        } else {
+            party.press(before);
+        }
+        party.leave_alone(REST_AFTER);
+        party.add_at_once("Moon", "Aek");
+        assert!(party.is_silent(), "{before}");
+        assert_eq!(
+            party.wish().as_deref(),
+            Some("Aek อยากร้อง Moon"),
+            "{before}"
+        );
+        party.cx.run_until_parked_with_frame();
+        assert!(
+            party.cx.debug_bounds("line").is_some() && party.cx.debug_bounds("offer").is_some()
+        );
+        // The next one does not start it either.
+        party.add_at_once("Sun", "Bee");
+        assert!(party.is_silent());
+        party.press("enter");
+        party.wait_for("Moon");
+        assert!(party.is_on_stage());
+        assert_eq!(party.queue(), ["Sun"]);
+    }
+}
+
+#[test]
+fn a_song_that_waits_for_an_enter_is_shown_until_it_starts_or_goes() {
+    let mut party = at(two_songs(), "20:15:00");
+    party.press("up");
+    party.leave_alone(REST_AFTER);
+    let moon = party.add_at_once("Moon", "Aek");
+    assert!(party.is_silent());
+    // Another key only leaves the idle screen, and it comes back a minute later.
+    party.press("down");
+    assert!(!party.is_idle() && party.is_silent());
+    party.leave_alone(IDLE_AFTER);
+    assert!(party.wish().is_some());
+    // After another rest, the next song brings it back.
+    party.leave_alone(REST_AFTER);
+    assert_eq!(party.wish(), None);
+    let sun = party.add_at_once("Sun", "Bee");
+    assert!(party.is_silent());
+    assert_eq!(party.wish().as_deref(), Some("Aek อยากร้อง Moon"));
+    party.on_host(|host, cx| host.remove(moon, cx));
+    assert!(party.is_silent());
+    assert_eq!(party.wish().as_deref(), Some("Bee อยากร้อง Sun"));
+    // Without a song, the idle screen has its own offer again.
+    party.on_host(|host, cx| host.remove(sun, cx));
+    assert!(party.is_silent() && party.is_idle());
+    assert_eq!(party.wish(), None);
+    let offered = party.offered().unwrap();
+    party.press("enter");
+    party.wait_for(&offered);
+}
+
+#[test]
+fn a_party_that_goes_on_never_waits_for_an_enter() {
+    let mut party = at(two_songs(), "20:15:00");
+    party.press("up");
+    party.leave_alone(REST_AFTER - ms(1));
+    party.add_at_once("Moon", "Aek");
+    party.wait_for("Moon");
+
+    // A song was on until now, although nobody touched the computer for long.
+    let mut party = at(two_songs(), "20:15:00");
+    party.sing("Sun");
+    party.leave_alone(REST_AFTER);
+    party.play(ms(2500));
+    assert!(party.is_silent());
+    party.add_at_once("Moon", "Aek");
+    party.wait_for("Moon");
+}
+
+#[test]
+fn the_television_says_who_wants_to_sing() {
+    let mut party = at(two_songs(), "20:15:00");
+    party.move_to_tv();
+    party.press("up");
+    party.leave_alone(REST_AFTER);
+    party.add_at_once("Moon", "Aek");
+    assert!(party.is_silent());
+    let window = party.window.clone();
+    let there = party.cx.read(|cx| {
+        let idle = window.read(cx).invitation.clone().unwrap();
+        idle.read(cx).wish(cx).map(|wish| wish.english)
+    });
+    assert_eq!(there.as_deref(), Some("Aek wants to sing Moon"));
 }
 
 #[test]
@@ -358,6 +578,7 @@ fn the_settings_say_why_phones_cannot_join() {
     party.press("enter");
     for (cause, why) in [
         (&network.refuses, NoPhones::Refused),
+        (&network.is_unknown, NoPhones::Unknown),
         (&network.is_gone, NoPhones::NoNetwork),
     ] {
         cause.store(true, Ordering::Relaxed);
@@ -367,8 +588,9 @@ fn the_settings_say_why_phones_cannot_join() {
         assert_eq!(party.settings_say().as_deref(), Some(text));
         assert_eq!(party.selected_setting().as_deref(), Some("ปิด"));
     }
-    network.is_gone.store(false, Ordering::Relaxed);
-    network.refuses.store(false, Ordering::Relaxed);
+    for cause in [&network.is_gone, &network.is_unknown, &network.refuses] {
+        cause.store(false, Ordering::Relaxed);
+    }
     party.press("enter");
     party.wait_until(|party| party.address().is_some());
     assert_eq!(party.settings_say(), None);

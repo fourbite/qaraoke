@@ -163,6 +163,14 @@ impl Idle {
         })
     }
 
+    /// The song that somebody asked for from a phone, while it waits for an Enter. It takes the place of the offer.
+    pub fn wish(&self, cx: &App) -> Option<Text<String>> {
+        let host = self.offer.as_ref()?.host.read(cx);
+        let next = host.next_song().filter(|_| host.is_silent())?;
+        let title = host.title(&next.path);
+        Some(words::wish(next.singer.as_deref(), &title))
+    }
+
     /// Where the clock is now, as [`place`] has it.
     pub fn place(&self, cx: &App) -> (f32, f32) {
         let now = self.rests.unwrap_or(cx.background_executor().now());
@@ -241,7 +249,11 @@ impl Render for Idle {
         let height = window.viewport_size().height;
         let (x, y) = self.place(cx);
         let time = (self.clock)().map(|now| words::clock(now.hour(), now.minute()));
-        let about_song = self.about_song(cx);
+        let wish = self.wish(cx).map(|wish| wish.get(cx).to_owned());
+        let about_song = match wish {
+            Some(_) => Some(words::START_WISH.into()),
+            None => self.about_song(cx),
+        };
         // It always has this place and never makes the text wider, because the clock would jump then.
         let one_line = |size: f32| {
             div()
@@ -259,7 +271,9 @@ impl Render for Idle {
                 .text_center()
                 .child(text)
         };
-        let line = self.line().map(|line| inside("line", line.to_owned()));
+        let has_line = self.lets_guess || wish.is_some();
+        let line = wish.or_else(|| self.line().map(str::to_owned));
+        let line = line.map(|line| inside("line", line));
         let space = |part: f32| div().flex_basis(relative(0.)).flex_grow(part);
         let content = div()
             .debug_selector(|| "idle".to_owned())
@@ -268,7 +282,7 @@ impl Render for Idle {
             .flex_col()
             .items_center()
             .whitespace_nowrap()
-            .when(self.lets_guess, |content| {
+            .when(has_line, |content| {
                 content.min_w(window.viewport_size().width * WIDTH)
             })
             .children(time.map(|time| {
@@ -284,10 +298,7 @@ impl Render for Idle {
                     .text_color(theme::muted(cx))
                     .child(words::INVITATION.get(cx)),
             )
-            .children(
-                self.lets_guess
-                    .then(|| one_line(0.045).mt(height * 0.02).children(line)),
-            )
+            .children(has_line.then(|| one_line(0.045).mt(height * 0.02).children(line)))
             .child(
                 one_line(0.035)
                     .h(height * 0.05 * theme::LINE_HEIGHT)

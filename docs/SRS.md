@@ -106,7 +106,7 @@ people who want to mix: other players already serve musicians well.
 | Id | Requirement |
 |---|---|
 | M-1 | No microphone is used until the user chooses one in the settings. The system asks for the permission only then. After a no, the app works as before and says where to change it |
-| M-2 | It listens only while a song plays. Without a speaker the song waits in silence, and the microphone goes on for up to 5 seconds, because that of a wireless headset takes its speaker away for a moment. A sign is there on every screen and in both windows for as long as it listens |
+| M-2 | It listens only while a song plays. Without a speaker the song waits in silence, and the microphone goes on for up to 5 seconds, because that of a wireless headset takes its speaker away for a moment. A song that a guest starts from a phone counts like any other. A sign is there on every screen and in both windows for as long as it listens |
 | M-3 | A microphone that goes away never stops the song, and is used again when it is back |
 | M-4 | What it hears stays in memory for a moment and is never saved, sent or played |
 
@@ -137,6 +137,7 @@ people who want to mix: other players already serve musicians well.
 | P-4 | One key sends all phones away at once and makes a new code |
 | P-5 | It turns off when the network goes, and does not come back by itself. The settings say why, and what to check when a phone does not get through |
 | P-6 | No phone makes the lyrics wait. [Phones on the home network](remote.md) has the limits, and what stops somebody who wants to do harm |
+| P-7 | When nobody touched the computer and no song was on for 15 minutes, a song from a phone makes no sound. The idle screen says who wants to sing what, and Enter starts it |
 
 ### When something goes wrong
 
@@ -188,6 +189,7 @@ From 0.2 on, the app asks GitHub for the list of versions, and loads a newer one
 computer on the network, as with every page. The request does not say which version asks. It can be turned off.
 
 From 0.3 on, guests can add songs from their phones. That stays in the home network and is off until somebody turns it on. Everybody
-who has the code sees the queue, with the names in it. The name that a guest gives is kept like one that is typed at the computer.
+who has the code sees the queue, with the names in it. The name that a guest gives stays
+with their songs in the queue. It is kept like one that is typed at the computer once a song was sung with it.
 
 A later version may offer optional sign-in to sync favourites. It can be turned off, and singing never depends on it.

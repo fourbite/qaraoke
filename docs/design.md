@@ -226,6 +226,9 @@ In a large library where hardly a song has such a line, a minute can have only t
 - **The display stays on** for this. 15 minutes after somebody was there last, everything stands still, and the display
   may sleep. Only the line that asks for a name is left then: a clock that stands still would be wrong, and Enter must not
   sing what nobody sees. Any key brings the app back, and a letter also goes into the search.
+- **A song [from a phone](#phones)** ends the rest. `พี่เอ อยากร้อง Moon` or `พี่เอ wants to sing Moon` stands in the place of the
+  line to guess, and `กด Enter เพื่อเริ่มเพลง` or `Enter to start the song` below it. After another key it comes back a minute later,
+  as long as the song waits.
 - **`ทายเพลงบนหน้านาฬิกา`** or `Guess the song` in the settings turns it off. Then there is only the offer, the clock moves
   all night, and the display may sleep at any time.
 
@@ -377,8 +380,13 @@ time, Enter shows who can use it, and a second Enter turns it on. After that, on
 The row says how many phones are there. One that asked for nothing for two minutes is gone. When the network goes, phones are off,
 and the settings say why. They stay off, because the next network may be one with strangers in it.
 
-A song from a phone has the name of its guest in the queue, and goes like any other. When nobody sings or waits it starts at once,
-and its stage opens unless somebody was at the computer in the last 10 seconds or is in the middle of a search.
+A song from a phone has the name of its guest in the queue, and goes like any other. When nobody sings and
+nothing waits that can be sung, it starts at once. Its stage opens unless somebody was at the computer in the last 10 seconds, is in
+the middle of a search, or touches the computer before the song is there. When a song does not open, the next one starts.
+
+When nobody touched the computer and no song was on for 15 minutes, a song from a phone makes no sound by itself: it may be the
+middle of the night, and a page can still be open on some phone. It goes into the queue, and the [idle screen](#idle-screen) comes
+back, also in the place of the settings, and says who wants to sing what. Enter starts it.
 
 ![The settings while phones can join, in Thai and in English](images/settings-phones.png)
 
@@ -554,6 +562,7 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | No phone has come | `มือถือเปิดไม่ได้? ดูว่าใช้ Wi-Fi เดียวกับคอมพิวเตอร์ ไฟร์วอลล์ให้ Qaraoke รับการเชื่อมต่อ และปิด VPN แล้ว` | `A phone cannot open it? See that it has the same Wi-Fi as this computer, that the firewall lets Qaraoke take connections, and that no VPN is on` |
 | A new code | `มือถือทุกเครื่องออกแล้ว มีโค้ดใหม่` | `All phones are out. There is a new code` |
 | No network for phones | `คอมพิวเตอร์ยังไม่ได้ต่อ Wi-Fi หรือเน็ตบ้าน ต่อแล้วเปิดให้มือถือจองอีกครั้ง` | `This computer is in no home network. Connect it to your Wi-Fi, then turn phones on again` |
+| No network that is surely the one at home | `ไม่แน่ใจว่าเน็ตไหนคือเน็ตบ้าน ปิด VPN แล้วต่อ Wi-Fi หรือสายแลนกับคอมพิวเตอร์โดยตรง จากนั้นเปิดอีกครั้ง` | `It is not clear which network is yours. Turn off any VPN, connect this computer itself to Wi-Fi or a cable, then turn phones on again` |
 | The system does not let phones in | `เปิดให้มือถือจองไม่ได้ ดูว่าไฟร์วอลล์ให้ Qaraoke รับการเชื่อมต่อ แล้วลองอีกครั้ง` | `Phones cannot join. See that the firewall lets Qaraoke take connections, then try again` |
 | The network goes while phones are there | `Wi-Fi หลุดหรือเปลี่ยนไป จึงปิดการจองจากมือถือ ต่อแล้วเปิดอีกครั้ง` | `The Wi-Fi went away or is another one, so phones are off. Connect it, then turn them on again` |
 | Test of the lyric timing | `กด Left/Right จนไฟกะพริบพร้อมเสียงกลอง` | `Press Left/Right until the light blinks with the drum` |
@@ -567,6 +576,9 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Idle screen | `พิมพ์ชื่อเพลงเพื่อเริ่มร้อง` | `Type the name of a song to start singing` |
 | Under a line of a song, on the idle screen | `เพลงอะไรเอ่ย กด Enter เพื่อร้อง` | `Which song is this? Enter to sing it` |
 | A song on the idle screen | `กด Enter เพื่อร้อง Moon` | `Enter to sing Moon` |
+| A song from a phone after everything rested | `พี่เอ อยากร้อง Moon` | `พี่เอ wants to sing Moon` |
+| The same for a song without a singer | `Moon รออยู่ในคิว` | `Moon waits in the queue` |
+| Below that | `กด Enter เพื่อเริ่มเพลง` | `Enter to start the song` |
 | The key for the summary, on the idle screen | `กด Cmd+Shift+S เพื่อดูสรุปการร้อง` | `Cmd+Shift+S to look back at the night` |
 | Above the summary | `ค่ำคืนแห่งเสียงเพลง` | `A night of songs` |
 | The summary is saved as a picture | `บันทึกภาพแล้ว` | `The picture is saved` |

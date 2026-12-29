@@ -46,6 +46,8 @@ impl Network for HomeNetwork {
 pub enum NoPhones {
     /// This computer is in no home network.
     NoNetwork,
+    /// It is in one, but that may be a VPN.
+    Unknown,
     /// The system does not let the app listen.
     Refused,
     /// The network went, or it is another one now.
@@ -56,6 +58,7 @@ impl From<StartError> for NoPhones {
     fn from(error: StartError) -> Self {
         match error {
             StartError::NoHomeNetwork => Self::NoNetwork,
+            StartError::UnknownNetwork => Self::Unknown,
             StartError::System(_) => Self::Refused,
         }
     }

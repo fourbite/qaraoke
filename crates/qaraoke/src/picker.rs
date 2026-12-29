@@ -153,7 +153,7 @@ impl Picker {
             HostEvent::LibraryOpened
             | HostEvent::LibraryNotOpened
             | HostEvent::Ended
-            | HostEvent::GuestBegins
+            | HostEvent::GuestWaits { .. }
             | HostEvent::WordsChanged
             | HostEvent::SingerForgotten
             | HostEvent::WordsNotRead => {}
