@@ -14,7 +14,7 @@ use std::{
 use crate::{
     folder::{self, Folder},
     index::Index,
-    keeper::{Job, Keeper, Update, WatchJob},
+    keeper::{Job, Keeper, SaveJob, Update, WatchJob},
     night::{Night, SungSong},
     queue::Queue,
     scan,
@@ -37,6 +37,8 @@ pub struct Library {
     scan_progress: Option<ScanProgress>,
     song_settings: HashMap<PathBuf, SongSettings>,
     settings: HashMap<String, String>,
+    /// Something could not be saved, and since then the settings were not saved all together.
+    is_unsaved: bool,
     queue: Queue,
     taste: Taste,
     night: Night,
@@ -103,6 +105,7 @@ impl Library {
             scan_progress: None,
             song_settings: saved.song_settings,
             settings: saved.settings,
+            is_unsaved: false,
             queue: saved.queue,
             taste: saved.taste,
             night: saved.night,
@@ -117,28 +120,39 @@ impl Library {
     pub fn update(&mut self) -> Vec<News> {
         let mut news = Vec::new();
         let mut has_new_songs = false;
-        for update in self.updates.try_iter() {
-            match update {
-                Update::Folders { all, away } => (self.folders, self.folders_away) = (all, away),
-                Update::Progress(progress) => self.scan_progress = progress,
-                Update::News(one) => news.push(one),
-                Update::Scanned(scanned) => {
-                    self.index.put(scanned);
-                    has_new_songs = true;
-                }
-                Update::Available(path, is_available) => {
-                    has_new_songs |= self.index.set_available(&path, is_available);
-                }
-                Update::Gone(paths) => {
-                    has_new_songs |= !paths.is_empty();
-                    paths.iter().for_each(|path| self.index.remove(path));
-                }
-            }
+        let updates: Vec<_> = self.updates.try_iter().collect();
+        for update in updates {
+            has_new_songs |= self.take(update, &mut news);
         }
         if has_new_songs {
             self.index.sort();
         }
         news
+    }
+
+    /// Gives whether the songs have to be put in order again.
+    fn take(&mut self, update: Update, news: &mut Vec<News>) -> bool {
+        match update {
+            Update::Folders { all, away } => (self.folders, self.folders_away) = (all, away),
+            Update::Progress(progress) => self.scan_progress = progress,
+            Update::SettingsSaved => self.is_unsaved = false,
+            Update::News(one) => {
+                self.is_unsaved |= matches!(one, News::NotSaved(_));
+                news.push(one);
+            }
+            Update::Scanned(scanned) => {
+                self.index.put(scanned);
+                return true;
+            }
+            Update::Available(path, is_available) => {
+                return self.index.set_available(&path, is_available);
+            }
+            Update::Gone(paths) => {
+                paths.iter().for_each(|path| self.index.remove(path));
+                return !paths.is_empty();
+            }
+        }
+        false
     }
 
     /// The songs that have every word of the text, the best first. The ones that need their lyrics for that
@@ -254,7 +268,7 @@ impl Library {
         let path = path.to_owned();
         let old = self.song_settings.insert(path.clone(), settings.clone());
         let must_read = old.unwrap_or_default().encoding != settings.encoding;
-        self.send(Job::Save(Change::SongSettings(path.clone(), settings)));
+        self.save(Change::SongSettings(path.clone(), settings));
         if must_read {
             self.send(Job::Read(path));
         }
@@ -268,7 +282,20 @@ impl Library {
     pub fn set_setting(&mut self, name: &str, value: &str) {
         self.settings.insert(name.to_owned(), value.to_owned());
         let change = Change::Setting(name.to_owned(), value.to_owned());
-        self.send(Job::Save(change));
+        self.save(change);
+    }
+
+    /// Whether every setting is on disk, as far as it is known. The answer to the last ones can still be on its way.
+    pub fn is_saved(&self) -> bool {
+        !self.is_unsaved
+    }
+
+    /// Tries again to save the settings, when that did not work before. Call it every few seconds: a later change
+    /// that can be saved does not bring back an earlier one that was refused.
+    pub fn save_again(&self) {
+        if self.is_unsaved {
+            self.send(Job::Save(SaveJob::Settings(self.settings.clone())));
+        }
     }
 
     pub fn is_favourite(&self, path: &Path) -> bool {
@@ -330,7 +357,7 @@ impl Library {
     }
 
     fn save_taste(&self, change: TasteChange) {
-        self.send(Job::Save(Change::Taste(change)));
+        self.save(Change::Taste(change));
     }
 
     pub fn queue(&self) -> &Queue {
@@ -340,7 +367,7 @@ impl Library {
     /// Changes the queue and saves it.
     pub fn edit_queue<T>(&mut self, edit: impl FnOnce(&mut Queue) -> T) -> T {
         let result = edit(&mut self.queue);
-        self.send(Job::Save(Change::Queue(self.queue.clone())));
+        self.save(Change::Queue(self.queue.clone()));
         result
     }
 
@@ -395,6 +422,10 @@ impl Library {
         self.send(job(done));
         // An error means that the thread ended, and then there is nothing to wait for.
         let _ = wait.recv();
+    }
+
+    fn save(&self, change: Change) {
+        self.send(Job::Save(SaveJob::One(change)));
     }
 
     fn send(&self, job: Job) {
