@@ -1,5 +1,7 @@
 //! Reads the words (`.lyr`) and times (`.cur`) of an NCN song.
 
+use std::time::Duration;
+
 use crate::{Encoding, LyricLine, Music, Part, Problem, Song, song::MAX_LYRIC_BYTES, text::name};
 
 /// Times are counted in parts of a quarter note.
@@ -27,7 +29,16 @@ pub(crate) fn read(
         return Err(Problem::NoLyrics);
     }
 
-    let mut numbers = read_numbers(cur, &words)?.into_iter();
+    let numbers = read_numbers(cur);
+    // One for each line and one for each letter in it.
+    let needed: usize = words.iter().map(|line| 1 + line.chars().count()).sum();
+    // The last number can stand in for a few. For more, the words would be out of time.
+    if needed.saturating_sub(numbers.len()) > needed / 4 {
+        return Err(Problem::CutOff(Part::Times));
+    }
+    let has_many_left = numbers.len().saturating_sub(needed) > numbers.len() / 4;
+
+    let mut numbers = numbers.into_iter();
     let ticks_per_quarter = u64::from(music.ticks_per_quarter());
     let mut latest = 0;
     let mut lyrics = Vec::new();
@@ -42,8 +53,10 @@ pub(crate) fn read(
         });
         lyrics.extend(LyricLine::fitting(letters));
     }
-    if lyrics.is_empty() {
-        return Err(Problem::NoLyrics);
+    let last = lyrics.last().ok_or(Problem::NoLyrics)?.last_start();
+    // Many songs have numbers that belong to nothing. Only words that stop too early are cut off.
+    if has_many_left && !is_near_the_end(last, music.duration()) {
+        return Err(Problem::CutOff(Part::Words));
     }
     Ok(Song {
         title: title.unwrap_or_else(|| code.to_owned()),
@@ -55,26 +68,18 @@ pub(crate) fn read(
     })
 }
 
-/// Reads the numbers of a `.cur` file: one for each line and one for each letter in it.
-fn read_numbers(cur: &[u8], words: &[&str]) -> Result<Vec<u16>, Problem> {
-    let (pairs, rest) = cur.as_chunks();
-    let mut numbers: Vec<_> = pairs.iter().map(|pair| u16::from_le_bytes(*pair)).collect();
+/// Reads the numbers of a `.cur` file, up to the end mark when there is one. Many whole songs have none.
+fn read_numbers(cur: &[u8]) -> Vec<u16> {
+    // An end mark of one byte is half a number, which is left out.
+    let (pairs, _) = cur.as_chunks();
+    let numbers = pairs.iter().map(|pair| u16::from_le_bytes(*pair));
     // Some programs write the end mark as a whole number.
-    let end = numbers.iter().position(|number| *number == u16::MAX);
-    let is_whole = end.is_some() || rest == [0xFF];
-    numbers.truncate(end.unwrap_or(numbers.len()));
+    numbers.take_while(|number| *number != u16::MAX).collect()
+}
 
-    let needed: usize = words.iter().map(|line| 1 + line.chars().count()).sum();
-    let missing = needed.saturating_sub(numbers.len());
-    // The last number can stand in for a few. For more, the words would be out of time.
-    if missing > needed / 4 || (missing > 0 && !is_whole) {
-        return Err(Problem::CutOff(Part::Times));
-    }
-    // A few numbers without a letter do no harm, but so many mean that words are missing.
-    if numbers.len().saturating_sub(needed) > numbers.len() / 4 {
-        return Err(Problem::CutOff(Part::Words));
-    }
-    Ok(numbers)
+/// Whether the last letter is sung in the last fifth of the music, or up to a tenth behind it.
+fn is_near_the_end(last: Duration, music: Duration) -> bool {
+    (music * 4 / 5..=music * 11 / 10).contains(&last)
 }
 
 #[cfg(test)]
