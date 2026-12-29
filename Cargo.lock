@@ -4286,7 +4286,7 @@ checksum = "26c301690eb006f320690710c034b16ae9951e083276b5c0adc6dce26be3d1ae"
 
 [[package]]
 name = "qaraoke"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "async-channel",
  "embed-resource",
@@ -4316,7 +4316,7 @@ dependencies = [
 
 [[package]]
 name = "qaraoke-engine"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "cpal",
  "qaraoke-song",
@@ -4326,7 +4326,7 @@ dependencies = [
 
 [[package]]
 name = "qaraoke-library"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "qaraoke-song",
  "rusqlite",
@@ -4334,7 +4334,7 @@ dependencies = [
 
 [[package]]
 name = "qaraoke-remote"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "fastrand",
  "getrandom 0.4.4",
@@ -4345,7 +4345,7 @@ dependencies = [
 
 [[package]]
 name = "qaraoke-song"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "encoding_rs",
  "fastrand",
