@@ -82,6 +82,14 @@ people who want to mix: other players already serve musicians well.
 | Q-9 | Singers can take turns: the queue alternates between them. The songs of one singer keep their order, and a song that was moved by hand stays where it was put |
 | Q-10 | A summary of the last night: how many songs, how long people sang, who sang the most and the song that was sung most. A night begins with the first song after six hours without one. It can be saved as a picture, which has only what the page shows |
 
+### Your own songs, from 0.4 on
+
+| Id | Requirement |
+|---|---|
+| O-1 | Put words on a MIDI file: they are split into pieces, every split can be changed, and each piece gets its time from a key while the music plays, at full or half speed, from any line on |
+| O-2 | The time of a key has the delay of the speaker taken out, with the lyric timing of A-2 |
+| O-3 | Every step can be undone, and is kept at once. Closing the app or a crash loses nothing |
+
 ### Sound and system
 
 | Id | Requirement |
@@ -158,7 +166,7 @@ These are targets until the first measurements. Measure a release build with a g
 ## 5. Privacy
 
 Nothing leaves the computer by itself. There are no usage statistics and no crash uploads. The queue,
-the settings, the log, the problem files, the favourites, the history of songs, the names of singers and the
+the settings, the log, the problem files, the favourites, the history of songs, the names of singers, the words that somebody puts on a MIDI file and the
 copy of a background picture stay on the computer, and
 the user can delete them. A name can be deleted by itself, and then it is gone from the queue, the history and the summary of
 the night too.

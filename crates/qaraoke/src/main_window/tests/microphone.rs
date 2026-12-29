@@ -237,6 +237,17 @@ fn no_microphone_is_used_until_somebody_chooses_one() {
 }
 
 #[test]
+fn nobody_listens_to_somebody_who_puts_words_on_music() {
+    let mut party = party_with_microphone(taps::with_music(60_000));
+    party.open_words();
+    party.press("enter enter");
+    party.play(ms(3000));
+    assert!(party.is_music_on());
+    assert!(!party.listens());
+    assert_eq!(party.desk(|desk| desk.tries), 0);
+}
+
+#[test]
 fn the_choice_asks_once_and_a_yes_is_kept() {
     let mut party = party_in(two_songs(), room(Permission::Open));
     party.sing("Moon");

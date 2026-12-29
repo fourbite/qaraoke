@@ -5,7 +5,6 @@ use std::ops::Range;
 use gpui::{
     Pixels, Point, ShapedLine, Size, TextRun, WindowTextSystem, font, point, px, transparent_black,
 };
-use qaraoke_song::LyricLine;
 
 use crate::theme;
 
@@ -40,12 +39,15 @@ pub struct PlacedRow {
 }
 
 impl Layout {
-    pub fn new(lyrics: &[LyricLine], window: Size<Pixels>, text_system: &WindowTextSystem) -> Self {
+    pub fn new<'a>(
+        texts: impl Iterator<Item = &'a str>,
+        window: Size<Pixels>,
+        text_system: &WindowTextSystem,
+    ) -> Self {
         let room = window.width * ROOM;
         let largest = window.height * LARGEST;
-        let shaped: Vec<_> = lyrics
-            .iter()
-            .map(|line| shape(line.text(), largest, text_system))
+        let shaped: Vec<_> = texts
+            .map(|text| shape(text, largest, text_system))
             .collect();
 
         let widest = shaped
@@ -71,6 +73,11 @@ impl Layout {
             })
             .collect();
         Self { window, lines }
+    }
+
+    /// Whether it is about these lines.
+    pub fn has<'a>(&self, texts: impl Iterator<Item = &'a str>) -> bool {
+        texts.eq(self.lines.iter().map(|line| line.shaped.text.as_ref()))
     }
 
     /// The rows of the current line in the middle of the window, and those of the next below it.

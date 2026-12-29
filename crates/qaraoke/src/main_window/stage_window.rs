@@ -42,7 +42,11 @@ impl Render for LyricsScreen {
                 let screen = first
                     .with_keys(first.keys(), cx)
                     .children(first.lyrics_view())
-                    .child(take_typing(&first.typed_text(cx)));
+                    .children(
+                        first
+                            .takes_typing()
+                            .then(|| take_typing(&first.typed_text(cx))),
+                    );
                 first.with_window_keys(screen, window, cx)
             })
         }))

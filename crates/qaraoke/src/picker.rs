@@ -874,6 +874,7 @@ impl Picker {
                         // Without songs, the empty list says how to add some.
                         foot.child(hint(words::FAVOURITE_KEY, words::FAVOURITES.get(cx), cx))
                             .child(add_folder_hint(cx))
+                            .child(hint(words::PUT_WORDS_KEY, words::PUT_WORDS.get(cx), cx))
                             .child(hint(words::SETTINGS_KEY, words::SETTINGS.get(cx), cx))
                     })
                     .when(self.offers_lists(cx), |foot| {

@@ -184,6 +184,27 @@ An encoding that does not fit the song changes nothing, and the page says so.
 
 ![The page of a song](images/song-page.png)
 
+### Words on a MIDI file
+
+Cmd + K in the picker opens it, and closes it again. While somebody sings, a song opens or a break counts, it does nothing.
+Three names at the top say where one is: `เพลง`, `เนื้อ` and `จับจังหวะ`. The open one is in `text`, the others in
+`muted`. Enter goes on, and Esc goes back.
+
+1. **Song:** Enter asks for a file. The page goes on with the one from last time, and Cmd + O takes another one.
+2. **Words:** Cmd + V puts in what was copied. Each line is a row, and each piece in it has a line below it. In the selected
+   row a bar shows a place: Left and Right move it, and Space splits there, or joins the two pieces. A piece that was
+   split wrongly gets right this way. Cmd + Backspace takes all words away.
+3. **Timing:** the lyrics look as on the stage, and the next piece is underlined. Enter plays from three seconds before it.
+   Each press of Space gives the next piece its time, and one that is held down lasts until the key is let go. Up and Down
+   choose another line while the music stands still. Backspace goes back to the start of the line, or to the line before,
+   takes its times away and plays it again. Tab is half the speed, and back.
+
+Cmd + Z takes back every step, also the words. All of it is kept after each key, for each file. A letter does nothing here,
+and neither does the key for the next song, so that a wrong key does not end the work. Settings, a report or the
+summary on top let the music wait. A song that starts closes the page.
+
+![The words in pieces, and the timing with the next piece underlined](images/tap-words.png)
+
 ### Break
 
 When a song has ended and another one waits: the title of the next song in large type, a 10 second
@@ -474,6 +495,7 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Cmd + Ctrl + F, on Windows F11 | Full screen | Full screen |
 | Cmd + Shift + S | Summary of the night, and back, once however long it is held down. There, Enter saves it as a picture | |
 | Cmd + Shift + F | Lyrics on the next display, and back into the first window | The same |
+| Cmd + K | Words on a MIDI file, and back, once however long it is held down. [The page](#words-on-a-midi-file) has its own keys | |
 | Cmd + , | Settings, once however long it is held down | The same |
 | Cmd + R | Report a problem, and back, once however long it is held down | The same |
 | Cmd + Q, only on macOS | End the app, without a question | The same |
@@ -556,5 +578,10 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Above the summary | `ค่ำคืนแห่งเสียงเพลง` | `A night of songs` |
 | The summary is saved as a picture | `บันทึกภาพแล้ว` | `The picture is saved` |
 | It cannot be saved | `บันทึกภาพไม่ได้ ลองเก็บไว้ที่อื่น หรือดูว่าดิสก์ยังมีที่ว่าง` | `Cannot save the picture. Try another place, or see if the disk still has room` |
+| Putting words on a MIDI file, without a file | `เลือกไฟล์ MIDI ของเพลงที่ยังไม่มีเนื้อ` | `Choose the MIDI file of a song without words` |
+| The same without words | `คัดลอกเนื้อเพลง แล้วกด Cmd+V ที่นี่` | `Copy the words, then press Cmd+V here` |
+| Nothing to paste | `ยังไม่ได้คัดลอกเนื้อเพลง คัดลอกแล้วลองอีกครั้ง` | `There are no words to paste. Copy them and try again` |
+| Too much to paste | `ยาวเกินไปสำหรับหนึ่งเพลง คัดลอกมาแค่เนื้อของเพลงนี้` | `That is too long for a song. Copy only the words of this one` |
+| Every piece has its time | `ครบทุกคำแล้ว จังหวะที่จับไว้ไม่หายไปไหน` | `Every word has its time, and all of it is kept` |
 | Midnight | `สวัสดีปีใหม่` | `Happy New Year` |
 | The year at midnight | `2570` | `2027` |

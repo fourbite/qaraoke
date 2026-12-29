@@ -85,9 +85,34 @@ pub struct SongOn {
     /// The seconds of it that were heard, however often. A jump leaves out the ones in between.
     heard: HashSet<u64>,
     is_sung: bool,
+    /// The music that somebody puts words on. It is no song of the queue, and nobody but the page for that hears
+    /// of it.
+    is_tried: bool,
 }
 
 impl SongOn {
+    /// Music without words, which waits at this place.
+    fn tried(music: Arc<Music>, speed: Speed, at: Duration) -> Self {
+        let length = music.duration();
+        Self {
+            title: String::new(),
+            artist: None,
+            lyrics: Vec::new(),
+            length,
+            is_playing: true,
+            melody: Melody::default(),
+            tuning: Tuning {
+                speed,
+                ..Tuning::default()
+            },
+            music,
+            waits_at: Some(at.min(length)),
+            heard: HashSet::new(),
+            is_sung: false,
+            is_tried: true,
+        }
+    }
+
     /// It waits at its start.
     fn new(song: Song, melody: Melody, settings: &SongSettings) -> Self {
         let mut song_on = Self {
@@ -102,6 +127,7 @@ impl SongOn {
             waits_at: Some(Duration::ZERO),
             heard: HashSet::new(),
             is_sung: false,
+            is_tried: false,
         };
         song_on.set_tuning(settings);
         song_on
@@ -113,7 +139,7 @@ impl SongOn {
         if place.is_moving {
             self.heard.insert(place.position.as_secs());
         }
-        let counts = has_ended || self.heard() * 2 > self.length;
+        let counts = !self.is_tried && (has_ended || self.heard() * 2 > self.length);
         counts && !std::mem::replace(&mut self.is_sung, true)
     }
 
@@ -204,9 +230,11 @@ impl LyricDelay {
         self.0
     }
 
-    /// The place that the lyrics show while this one is heard.
-    fn apply(self, heard: Duration) -> Duration {
+    /// The place that the lyrics show while this one is heard. The delay is time of the speaker, in which a slow
+    /// song does not come as far.
+    fn apply(self, heard: Duration, speed: Speed) -> Duration {
         let by = Duration::from_millis(self.0.unsigned_abs().into());
+        let by = by * u32::from(speed.percent()) / 100;
         if self.0 < 0 {
             heard + by
         } else {
@@ -528,7 +556,7 @@ impl Player {
         let heard = speaker.controls.position(speaker.device.now());
         Some(BeatPlace {
             heard,
-            shown: self.lyric_delay.apply(heard),
+            shown: self.lyric_delay.apply(heard, Speed::default()),
         })
     }
 }
@@ -665,7 +693,47 @@ impl Player {
 
     /// The song that is on, playing or paused.
     pub fn song(&self) -> Option<&SongOn> {
-        self.song.as_ref()
+        self.song.as_ref().filter(|song| !song.is_tried)
+    }
+
+    /// Plays music that is no song of the queue, from this place on. Without a speaker it waits there for one.
+    pub fn try_out(
+        &mut self,
+        music: Arc<Music>,
+        speed: Speed,
+        at: Duration,
+        cx: &mut Context<Self>,
+    ) {
+        self.leave_song(cx);
+        self.song = Some(SongOn::tried(music, speed, at));
+        if matches!(self.sound, Sound::Missing(_)) {
+            self.open_speaker(cx);
+        } else {
+            self.hand_over(cx);
+        }
+        cx.notify();
+    }
+
+    /// The music goes on at the same place with another speed.
+    pub fn set_tried_speed(&mut self, speed: Speed, cx: &mut Context<Self>) {
+        if let Some(song) = self.song.as_mut().filter(|song| song.is_tried) {
+            song.tuning.speed = speed;
+            self.send(Command::Speed(speed), cx);
+        }
+    }
+
+    /// Whether the music from [`Player::try_out`] is there, playing or paused.
+    pub fn is_trying(&self) -> bool {
+        self.song.as_ref().is_some_and(|song| song.is_tried)
+    }
+
+    /// Takes the music from [`Player::try_out`] away, and nothing else.
+    pub fn end_try_out(&mut self, cx: &mut Context<Self>) {
+        if self.is_trying() {
+            self.send(Command::Stop, cx);
+            self.song = None;
+            cx.notify();
+        }
     }
 
     /// Whether a song is on that does not play.
@@ -678,9 +746,10 @@ impl Player {
         self.song.as_ref().is_some_and(|song| song.is_playing)
     }
 
-    /// Whether somebody can sing along now: a song is on, and nothing holds it but a missing speaker.
+    /// Whether somebody can sing along now: a song is on, and nothing holds it but a missing speaker. Nobody sings to
+    /// music that somebody only puts words on.
     pub fn wants_voice(&self) -> bool {
-        self.is_playing() && !self.is_held && !self.is_testing
+        self.song().is_some_and(|song| song.is_playing) && !self.is_held && !self.is_testing
     }
 
     /// Goes on with a paused song. Without a song it does nothing, because the speaker still has the
@@ -741,15 +810,24 @@ impl Player {
 
     /// Ends the song that is on.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
-        if self.song.is_some() {
+        if self.song().is_some() {
             self.send(Command::Stop, cx);
             self.end(cx);
         }
     }
 
     fn leave_song(&mut self, cx: &mut Context<Self>) {
-        if let Some(song) = self.song.take() {
+        if let Some(song) = self.song.take().filter(|song| !song.is_tried) {
             cx.emit(PlayerEvent::Left(song.heard()));
+        }
+    }
+
+    /// A song goes, and music that somebody works on stands still.
+    fn come_to_end(&mut self, cx: &mut Context<Self>) {
+        if self.is_trying() {
+            self.pause(cx);
+        } else {
+            self.end(cx);
         }
     }
 
@@ -792,8 +870,9 @@ impl Player {
     /// The same for the lyrics, with the setting for this speaker.
     pub fn lyric_place(&mut self) -> Place {
         let place = self.place();
+        let speed = self.song.as_ref().map(|song| song.tuning.speed);
         Place {
-            position: self.lyric_delay.apply(place.position),
+            position: (self.lyric_delay).apply(place.position, speed.unwrap_or_default()),
             ..place
         }
     }
@@ -840,7 +919,7 @@ impl Player {
             cx.emit(PlayerEvent::Sung(song.heard()));
         }
         if has_ended {
-            self.end(cx);
+            self.come_to_end(cx);
         }
         // A paused song needs no new picture.
         if was_moving || place.is_moving {
