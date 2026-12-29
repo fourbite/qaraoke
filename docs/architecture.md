@@ -547,6 +547,10 @@ they can ask, the limits, and who could do harm.
   may have asked again.
 - **Turning it off** takes `Guests` away first. An `Ask` that waits for the app then does nothing either. The drop waits only for
   the thread that takes connections, which looks every 25 milliseconds, and never for a phone or for the app.
+- **The page** is made in [`phone`](../phone/README.md) and lies finished in the crate, as `page.html.gz`. The server hands it
+  out by itself. Whoever has the code gets it, also when there are too many phones: the page can say so.
+- **The page follows the queue and never its own guess.** After each change the server sends the whole queue. When the answer to
+  a new song is lost, the next look at the queue says whether it is there, so nobody adds it twice.
 - **`Library::add_for`** adds a song for a guest. The name of a guest must not become the one for the songs that somebody
   adds at the computer next.
 
@@ -559,6 +563,7 @@ they can ask, the limits, and who could do harm.
 | Library | Made-up songs in a folder of the test, and a second process that is killed |
 | The note of a voice | Voices, noise and music made in the test, and the share of right notes. Never a recording of a person |
 | Remote | Real connections on the same computer, plus random and damaged requests. The limits on a fake clock |
+| Page on the phone | Its rules on a fake clock. In Chrome and WebKit of today and of 2020, against the real server |
 | Clock, breaks, countdown | A fake clock |
 | Thai text | A picture or the glyph positions of words such as ที่ น้ำ ผู้ ปิ่น เก็บ ก๋วยเตี๋ยว |
 | Problem files | A second process that panics on purpose, with a song title and lyrics that must not appear in any file |

@@ -187,3 +187,15 @@ threads and the standard library. `httparse`, which was in the app already, read
   system knows it. Asking it needs unsafe code that differs on each system.
 - **No HTTPS.** Nobody vouches for the certificate of a computer at home, so each phone would show a warning.
   [What that means](remote.md#what-it-does-not-stop) is in the page about threats.
+
+## 16. The page on the phone is one file in Git
+
+2026-12-29. The page is made with React and shadcn/ui, as the web page is, and needs Node to be built. The app must not: so the
+finished page is in Git, 162 KB packed, and CI builds it again and compares.
+
+- **One file**, with the script, the styles and the font inside. It is there or it is not, never half of it, and phones
+  behind one router share the few connections of their address.
+- **Not a part of `site`.** A newer package for the web page would change what the app has inside, and the other way round.
+  The two have only copies of the same components.
+- **Browsers of the end of 2020.** Tailwind needs those of 2023, so `phone/build/styles.ts` rewrites its styles. In Safari 14.0
+  things stand closer together, because it knows no space between the parts of a row.
