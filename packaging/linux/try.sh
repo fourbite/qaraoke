@@ -71,9 +71,9 @@ has_its_libraries() {
 add_desktop() {
   local both=(openbox xdotool weston fontconfig pipewire wireplumber pulseaudio-utils wl-clipboard xclip)
   if command -v apt-get >/dev/null; then
-    add "${both[@]}" xvfb x11-xkb-utils dbus pipewire-pulse imagemagick python3-dbus python3-gi x11-xserver-utils
+    add "${both[@]}" xvfb x11-xkb-utils dbus pipewire-pulse libasound2-plugins imagemagick python3-dbus python3-gi x11-xserver-utils
   else
-    add "${both[@]}" xorg-x11-server-Xvfb setxkbmap xkbcomp dbus-daemon pipewire-pulseaudio ImageMagick python3-dbus \
+    add "${both[@]}" xorg-x11-server-Xvfb setxkbmap xkbcomp dbus-daemon pipewire-pulseaudio alsa-plugins-pulseaudio ImageMagick python3-dbus \
       python3-gobject-base xsetroot
   fi
 }
@@ -290,6 +290,21 @@ try_thai() {
   echo "yes: Thai letters are in the search"
 }
 
+# A computer without a sound server. The app looks for one in the folder of the session, and this one is empty. There is no
+# sound card here, so ALSA itself gives the sound to the server, where it can be heard. Only X11 works without the folder.
+try_alsa() {
+  local server=$XDG_RUNTIME_DIR/pulse/native opened
+  printf 'pcm.!default {\n  type pulse\n  server "unix:%s"\n}\n' "$server" >"$HOME/.asoundrc"
+  opened=$(grep -c "a speaker is open" "$log")
+  mkdir -p /tmp/no-server
+  XDG_RUNTIME_DIR=/tmp/no-server open_app us
+  wait_for "speaker of ALSA" 10 said "a speaker is open" $((opened + 1))
+  pactl list sink-inputs | grep -q 'application.name = "ALSA' || fail "the sound does not come from ALSA"
+  press ctrl+Right
+  wait_for "sound through ALSA alone" 10 has_sound
+  picture alsa
+}
+
 has_its_libraries
 add_desktop
 start_desktop
@@ -297,4 +312,8 @@ try_screens
 try_speaker
 try_thai
 close_app
+if [ "$desktop" = x11 ]; then
+  try_alsa
+  close_app
+fi
 echo "the app works on $desktop"
