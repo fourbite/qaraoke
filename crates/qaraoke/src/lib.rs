@@ -6,6 +6,7 @@ pub mod between_songs;
 pub mod countdown;
 mod demo;
 pub mod displays;
+mod ending;
 pub mod host;
 pub mod idle;
 pub mod language;

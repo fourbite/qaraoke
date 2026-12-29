@@ -391,8 +391,10 @@ impl MainWindow {
             let utc = || Timestamp::now().to_zoned_datetime(TimeZone::UTC);
             clock().unwrap_or_else(utc)
         };
-        let background = cx.new(|cx| Background::new(&start.data_folder, cx));
-        let host = cx.new(|cx| Host::new(start.data_folder, player.clone(), Rc::new(now), cx));
+        let data_folder = start.data_folder;
+        let host = cx.new(|cx| Host::new(data_folder.clone(), player.clone(), Rc::new(now), cx));
+        // After the library, so that the app saves that first when it ends.
+        let background = cx.new(|cx| Background::new(&data_folder, cx));
         let microphone =
             cx.new(|cx| Microphone::new(start.microphones, host.clone(), player.clone(), cx));
         let picker = cx.new(|cx| {
@@ -541,7 +543,7 @@ impl MainWindow {
     }
 
     fn keep_background(&self, cx: &mut Context<Self>) {
-        let value = if Background::moves(cx) {
+        let value = if self.background.read(cx).keeps_moving(cx) {
             MOVING
         } else {
             "still"

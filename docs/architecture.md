@@ -317,10 +317,14 @@ three an empty screen with it, in both windows.
   a night black. Then no pixel is too bright for any text, and the graphics card cannot make one by mixing two.
 - **One thing after the other.** Reading the copy at the start, choosing and taking away wait in one line, in the
   background. So the last choice wins, however long a large photo takes.
-
+- **What was chosen is done before the app ends.** The end waits for that line, up to ten seconds, after the library is
+  saved. Only a disk that does not answer takes longer. The copy gets its name last, so also then the one before is whole,
+  but `background.new` may stay beside it until the next choice.
 - **The picture that moves** (`background/moving.rs`) takes its place while the setting `background` is `moving`. The file
   stays. A picture that is chosen then turns it off, but only when it opens. `Background` changes this, and the window
   writes the setting, because a large picture can be ready after the settings were closed.
+  It writes `still` as soon as a picture is chosen, because the app may end before that one is ready, and `moving` again
+  when the picture is refused. Only when the app ends before a refusal, nothing moves the next time.
 - **Never a flash.** `Motion` is between the strengths and the picture. All of it may begin to get brighter once in half a
   second, and only fades in between. That is real time and not the time of the song, which can be faster, and it is kept
   for the whole app, because a new song makes a new stage.

@@ -6,7 +6,6 @@ use std::{
     env, fs, io,
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
 };
 
 use gpui::{
@@ -15,16 +14,13 @@ use gpui::{
 };
 
 use crate::{
+    ending,
     host::Host,
     picker::rows::{hint, hints},
     theme,
     words::{self, Text},
 };
 use card::Card;
-
-/// How long the app waits for a picture when it ends. The updater waits up to a minute for the app, so this has
-/// to be much shorter.
-const PATIENCE: Duration = Duration::from_secs(10);
 
 pub struct Summary {
     host: Entity<Host>,
@@ -75,16 +71,11 @@ impl Summary {
                         let png = drawing.ok().flatten().and_then(|drawing| drawing.png());
                         png.is_some_and(|png| write(&as_png(file), &png).is_ok())
                     });
-                    // The app gives a future 200 ms when it ends, which can be too short to draw this, so it is
-                    // held up here. The page and the window may be gone by then.
-                    let _wait = cx.update(|cx| {
-                        cx.on_app_quit(move |cx| {
-                            let _ = cx
-                                .foreground_executor()
-                                .block_with_timeout(PATIENCE, is_done.recv());
-                            async {}
-                        })
-                    });
+                    // The page and the window may be gone when the app ends.
+                    let is_done = async move {
+                        let _ = is_done.recv().await;
+                    };
+                    let _wait = cx.update(|cx| ending::wait_for(is_done, cx));
                     Some(saved.await)
                 }
                 // There was no way to ask.
