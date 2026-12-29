@@ -85,6 +85,9 @@ guide melody. It is for a picture that moves with them.
 
 `lyric time = time of the last sample sent - output delay - the user's setting`
 
+The delay and the setting are time of the speaker. At half speed the song comes only half as far in it, so both count half
+there.
+
 After each buffer, the callback publishes the place in the song after its last frame and when that
 frame is heard. The output delay is part of that time, when the audio system reports one. The
 interface counts back from there, so it never runs ahead of the audio, and it never moves backwards
@@ -186,6 +189,28 @@ nothing that happens to a microphone can stop a song.
   opens.
 
 `cargo run --release -p qaraoke-engine --example listen` prints the notes of a real voice.
+
+## Words on a MIDI file
+
+`TappedLyrics` has the words in pieces and the times that were tapped for them. `TapPage` is the page, and does nothing
+but turn keys into its steps.
+
+- **The time of a tap** is the place that the lyrics show at that moment, so the delay of the speaker, the user's setting
+  and the speed are out of it already. A key counts only while the music moves.
+- **Times always grow**, by 50 ms at least, because two pieces on one tick become one in a `.kar` file. A tap takes away
+  the times further on that are not later any more. That is how a line in the middle can be done again.
+- **A key that is down for 0.3 seconds or more** also gives the piece an end. A `.kar` file has no place for it.
+- **Undo** keeps the state before each step. The lines that a step leaves alone are the same ones in memory.
+- **The music is no song.** `Player::try_out` plays it on the way of a song, so a lost speaker, the test of the lyric
+  timing and the new year work as always. But `Player::song` does not give it, and no event tells of it, so it never gets
+  into the queue, the history or the stage. At its end it stands still.
+- **Kept** as one text in a setting of the library, under the path of the file, after each step. So a crash loses nothing,
+  and every file has its own work. The page does not open without a library. When something could not be saved, the library
+  saves all settings together every three seconds until that works, because a later change that is saved does not bring back
+  the one that was refused. The page tells of the trouble until then.
+- **Only two lines are shaped** for a frame, the one with the next piece and the one after it, because a text can have ten
+  thousand. Their size is the one at which the widest line of all fits. It is worked out once, and again when the words or
+  the window change.
 
 ## Speaker
 

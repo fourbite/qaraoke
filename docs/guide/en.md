@@ -191,6 +191,33 @@ display of its own, not the same picture as the laptop. Then press Cmd + Shift +
 - **When the cable comes out**, the song does not stop. The lyrics come back to the laptop, and go to the television again when you connect it.
 - The app remembers the choice for each display.
 
+## Put words on a MIDI file
+
+Most MIDI files have no words. From 0.4 on, you can give them some. Press Cmd + K while you look for songs and nobody sings:
+
+1. **Song:** press Enter and choose the MIDI file.
+2. **Words:** copy the words somewhere, for example from your notes, and press Cmd + V. They fall into pieces, one for each
+   tap. A piece is wrong? Go to it with the arrow keys, and press Space to split or join there. Press Enter when it is fine.
+3. **Timing:** press Enter, and the music plays. Press Space each time the underlined piece is sung. Hold it down for as long
+   as the singer holds it.
+
+| Key | What it does while you tap |
+|---|---|
+| Space | The next piece starts now |
+| Enter | Pause, and play again from a little before the next piece |
+| Up, Down | Another line, while the music stands still |
+| Backspace | Do the line again |
+| Left, Right | Back, forward 5 seconds |
+| Tab | Half the speed, and back |
+| Cmd + Z | Undo |
+
+![The words in pieces, and the timing with the next piece underlined](../images/tap-words.png)
+
+Everything is kept at once, also when you close the app in the middle. Press Cmd + K again to go on. The song is not in your
+list of songs yet. The work belongs to the name of the file and its folder: do not move or rename the file, and do not put
+another one in its place, until you are done. A song that a guest adds from a phone waits until you close the page.
+With a wireless speaker, set the lyric timing first, as [above](#at-a-party).
+
 ## When something is wrong
 
 The [known problems](../known-problems.md#known-problems-in-01) have a way around what comes up often, such as

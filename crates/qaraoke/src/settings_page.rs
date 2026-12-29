@@ -822,8 +822,8 @@ fn name_of<'a>(devices: &'a [SoundDevice], id: &str) -> Option<&'a str> {
 }
 
 /// Does something with the file that somebody chooses, also when the page is closed by then.
-fn ask_for_file(
-    cx: &mut Context<SettingsPage>,
+pub(crate) fn ask_for_file<V: 'static>(
+    cx: &mut Context<V>,
     then: impl FnOnce(PathBuf, &mut AsyncApp) + 'static,
 ) {
     let files = cx.prompt_for_paths(PathPromptOptions {

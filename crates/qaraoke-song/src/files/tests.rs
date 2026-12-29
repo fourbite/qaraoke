@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::*;
 use crate::{
     MidiError,
@@ -29,6 +31,23 @@ fn reads_a_kar_file() {
     let song = read(&folder.add("My song.KAR", &bytes)).unwrap();
     assert_eq!(song.title, "My song");
     assert_eq!(song.lyrics[0].text(), "la");
+}
+
+#[test]
+fn opens_the_music_of_a_file_without_words() {
+    let folder = Folder::new();
+    let path = folder.add("1001.mid", &song(QUARTER, &[]));
+    assert_eq!(
+        Music::open(&path).unwrap().duration(),
+        Duration::from_secs(10)
+    );
+    let broken = folder.add("1002.mid", b"no music");
+    let error = Music::open(&broken).unwrap_err();
+    assert_eq!(error.path, broken);
+    assert!(matches!(
+        error.problem,
+        Problem::Midi(MidiError::NotMidi(_))
+    ));
 }
 
 #[test]

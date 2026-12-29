@@ -14,9 +14,9 @@ use std::{
 
 use gpui::{
     AnyView, AnyWindowHandle, App, Bounds, Context, Entity, FocusHandle, KeyBinding, KeyDownEvent,
-    Keystroke, Modifiers, MouseMoveEvent, Pixels, Point, Render, Result, Size, Subscription, Task,
-    TitlebarOptions, Window, WindowAppearance, WindowBounds, WindowHandle, WindowOptions, actions,
-    div, prelude::*, px, size,
+    KeyUpEvent, Keystroke, Modifiers, MouseMoveEvent, Pixels, Point, Render, Result, Size,
+    Subscription, Task, TitlebarOptions, Window, WindowAppearance, WindowBounds, WindowHandle,
+    WindowOptions, actions, div, prelude::*, px, size,
 };
 
 use jiff::{Timestamp, tz::TimeZone};
@@ -50,6 +50,7 @@ use crate::{
     stage::Stage,
     summary::Summary,
     system::{System, VERSION, is_comma},
+    tap_page::TapPage,
     theme::{self, Theme},
     updates::{NoUpdates, Updater, Updates},
     words::{self, Text},
@@ -99,6 +100,7 @@ const BREAK: &str = "Break";
 const SCORE: &str = "Score";
 const IDLE: &str = "Idle";
 const SUMMARY: &str = "Summary";
+const TAPS: &str = "Taps";
 
 /// How long nobody touches the app before the idle screen comes.
 const IDLE_AFTER: Duration = Duration::from_secs(60);
@@ -153,6 +155,8 @@ actions!(
         LeaveSettings,
         LeaveReport,
         LeaveSummary,
+        LeaveTaps,
+        ChooseMusic,
         LeaveScore,
         WriteNothing,
         CursorLeft,
@@ -217,6 +221,13 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("down", SelectNextChoice, Some(REPORT)),
         KeyBinding::new("escape", LeaveReport, Some(REPORT)),
         KeyBinding::new("escape", LeaveSummary, Some(SUMMARY)),
+        KeyBinding::new("up", SelectPreviousChoice, Some(TAPS)),
+        KeyBinding::new("down", SelectNextChoice, Some(TAPS)),
+        KeyBinding::new("left", Less, Some(TAPS)),
+        KeyBinding::new("right", More, Some(TAPS)),
+        KeyBinding::new("escape", LeaveTaps, Some(TAPS)),
+        KeyBinding::new(command!("o"), ChooseMusic, Some(TAPS)),
+        KeyBinding::new(command!("v"), Paste, Some(TAPS)),
         KeyBinding::new("enter", Play, Some(BREAK)),
         KeyBinding::new("escape", LeaveStage, Some(BREAK)),
         KeyBinding::new("escape", LeaveScore, Some(SCORE)),
@@ -283,15 +294,17 @@ enum Page {
     Settings,
     Report,
     Summary,
+    Taps,
 }
 
 impl OncePressed {
-    const KEYS: [(&str, Self); 5] = [
+    const KEYS: [(&str, Self); 6] = [
         ("right", Self::Skip),
         ("backspace", Self::Remove),
         ("t", Self::TryCountdown),
         ("r", Self::Toggle(Page::Report)),
         ("u", Self::OpenNews),
+        ("k", Self::Toggle(Page::Taps)),
     ];
 
     /// Without Shift, these keys look for something and save it in other apps.
@@ -365,6 +378,10 @@ pub struct MainWindow {
     unfinished: Option<Unfinished>,
     /// The same for the last night. The settings can be on top of it.
     summary: Option<Entity<Summary>>,
+    /// Somebody puts words on a MIDI file. The other pages can be on top of it.
+    taps: Option<Entity<TapPage>>,
+    /// A song from a phone is the next one, and starts when that page is closed.
+    guest_after_taps: bool,
     /// Who chose the song that opens its stage when it starts. `None` when somebody types since then.
     awaits_stage: Option<Chooser>,
     countdown: Entity<Countdown>,
@@ -506,6 +523,8 @@ impl MainWindow {
                     // Or from the settings of the system.
                     this.follow_motion(cx);
                     this.host.update(cx, |host, cx| host.look_everywhere(cx));
+                } else {
+                    this.pause_taps(cx);
                 }
             }),
             cx.observe(&player, |this, _, cx| {
@@ -546,6 +565,8 @@ impl MainWindow {
             report: None,
             unfinished: start.unfinished,
             summary: None,
+            taps: None,
+            guest_after_taps: false,
             awaits_stage: None,
             countdown,
             updater,
@@ -756,6 +777,7 @@ impl MainWindow {
 
     /// Somebody who looks for a song keeps the picker when the next one starts.
     fn open_stage(&mut self, cx: &mut Context<Self>) {
+        self.close_taps(cx);
         self.end_break(cx);
         self.score_page = None;
         self.set_stage(cx);
@@ -914,9 +936,11 @@ impl MainWindow {
     }
 
     /// A song from a phone starts by itself when it is the next one. When everything rests it never makes a sound:
-    /// a page can still be open on a phone in the bedroom.
+    /// a page can still be open on a phone in the bedroom. And it takes nobody away from the words of a song.
     fn guest_waits(&mut self, is_next: bool, cx: &mut Context<Self>) {
-        if self.is_asleep(cx) && self.between_songs.is_none() {
+        if self.taps.is_some() {
+            self.guest_after_taps |= is_next;
+        } else if self.is_asleep(cx) && self.between_songs.is_none() {
             self.has_wish = true;
             // Nobody used these for as long, and they would hide who wants to sing.
             self.close_settings(cx);
@@ -1034,6 +1058,10 @@ impl MainWindow {
     }
 
     fn skip(&mut self, cx: &mut Context<Self>) {
+        // A song would take the place of the music that somebody works on.
+        if self.taps.is_some() {
+            return;
+        }
         self.host.update(cx, Host::skip);
         on_open(&self.between_songs, Break::start_now, cx);
         // Somebody who types a name keeps the picker.
@@ -1049,6 +1077,9 @@ impl MainWindow {
                 on_open(&self.settings, SettingsPage::remove, cx);
             }
             Keys::Picker => self.picker.update(cx, Picker::remove_from_queue),
+            Keys::Taps if !self.countdown.read(cx).holds_song() => {
+                on_open(&self.taps, TapPage::remove_words, cx);
+            }
             _ => {}
         }
     }
@@ -1095,6 +1126,7 @@ impl MainWindow {
             Page::Settings => self.toggle_settings(cx),
             Page::Report => self.toggle_report(cx),
             Page::Summary => self.toggle_summary(cx),
+            Page::Taps => self.toggle_taps(cx),
         }
     }
 
@@ -1287,6 +1319,7 @@ impl MainWindow {
         if self.settings.is_some() {
             return self.close_settings(cx);
         }
+        self.pause_taps(cx);
         let parts = Parts {
             host: self.host.clone(),
             player: self.player.clone(),
@@ -1323,7 +1356,8 @@ impl MainWindow {
 
     /// Whether a page is on top of the screen.
     fn has_page(&self) -> bool {
-        self.settings.is_some() || self.report.is_some() || self.summary.is_some()
+        let is_covered = self.settings.is_some() || self.report.is_some();
+        is_covered || self.summary.is_some() || self.taps.is_some()
     }
 
     fn toggle_report(&mut self, cx: &mut Context<Self>) {
@@ -1334,6 +1368,7 @@ impl MainWindow {
         if self.report.is_some() {
             return self.close_report(cx);
         }
+        self.pause_taps(cx);
         self.picker
             .update(cx, |picker, cx| picker.offer_report(false, cx));
         let find_report = self.system.find_report.clone();
@@ -1370,6 +1405,7 @@ impl MainWindow {
         }
         self.close_report(cx);
         self.close_settings(cx);
+        self.pause_taps(cx);
         if keys == Keys::Summary {
             self.summary = None;
         } else if self.summary.is_none() {
@@ -1384,6 +1420,87 @@ impl MainWindow {
             on_open(&this.summary, Summary::save, cx);
         });
         on_seen::<LeaveSummary>(screen, cx, Self::toggle_summary)
+    }
+
+    /// From the picker, and never while somebody sings or is about to. Without a library, nothing could be kept.
+    fn toggle_taps(&mut self, cx: &mut Context<Self>) {
+        let keys = self.keys();
+        if self.countdown.read(cx).holds_song() {
+            return;
+        }
+        if keys == Keys::Taps {
+            return self.end_taps(cx);
+        }
+        let host = self.host.read(cx);
+        let is_free = host.has_library() && host.is_silent() && self.between_songs.is_none();
+        let is_naming = self.picker.read(cx).name_field().is_some();
+        if keys == Keys::Picker && is_free && !is_naming {
+            let (host, player) = (self.host.clone(), self.player.clone());
+            self.taps = Some(cx.new(|cx| TapPage::new(host, player, cx)));
+            cx.notify();
+        }
+    }
+
+    /// Somebody closes the page, so the song that waited for that can start.
+    fn end_taps(&mut self, cx: &mut Context<Self>) {
+        let is_next = self.guest_after_taps;
+        self.close_taps(cx);
+        if is_next {
+            self.guest_waits(is_next, cx);
+        }
+    }
+
+    fn close_taps(&mut self, cx: &mut Context<Self>) {
+        self.guest_after_taps = false;
+        if let Some(taps) = self.taps.take() {
+            taps.update(cx, TapPage::end);
+            cx.notify();
+        }
+    }
+
+    /// A window that is not in front never hears that a key is up.
+    fn pause_taps(&mut self, cx: &mut Context<Self>) {
+        on_open(&self.taps, TapPage::pause, cx);
+    }
+
+    fn leave_taps(&mut self, cx: &mut Context<Self>) {
+        let taps = self.taps.clone();
+        if taps.is_some_and(|taps| !taps.update(cx, TapPage::go_back)) {
+            self.end_taps(cx);
+        }
+    }
+
+    fn tap_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        fn acts(
+            act: impl Fn(&mut TapPage, &mut Context<TapPage>) + 'static,
+        ) -> impl Fn(&mut MainWindow, &mut Context<MainWindow>) + 'static {
+            move |this, cx| on_open(&this.taps, &act, cx)
+        }
+        let lines = |by| acts(move |page, cx| page.move_line(by, cx));
+        let moves = |by| acts(move |page, cx| page.move_by(by, cx));
+        let screen = on_seen::<SelectPreviousChoice>(screen, cx, lines(-1));
+        let screen = on_seen::<SelectNextChoice>(screen, cx, lines(1));
+        let screen = on_seen::<Less>(screen, cx, moves(-1));
+        let screen = on_seen::<More>(screen, cx, moves(1));
+        let screen = on_seen::<ChooseMusic>(screen, cx, acts(TapPage::choose_file));
+        let screen = on_seen::<Paste>(screen, cx, acts(TapPage::paste));
+        let screen = on_seen::<LeaveTaps>(screen, cx, Self::leave_taps);
+        let screen = on_press(screen, cx, is_enter, acts(TapPage::go_on));
+        let screen = on_press(screen, cx, is_tab, acts(TapPage::toggle_speed));
+        // Held down, these would take the work of an hour away in a second.
+        let screen = on_press(screen, cx, is_backspace, acts(TapPage::take_line_back));
+        let screen = on_press(screen, cx, is_undo_key, acts(TapPage::undo));
+        let screen = on_space(screen, cx, acts(TapPage::press_space));
+        screen.on_key_up(cx.listener(|this, event: &KeyUpEvent, _, cx| {
+            if event.keystroke.key == "space" {
+                on_open(&this.taps, TapPage::let_go, cx);
+            }
+        }))
+    }
+
+    /// Whether what is typed goes into the search. A wrong key must not end the work on a song.
+    fn takes_typing(&self) -> bool {
+        self.keys() != Keys::Taps
     }
 
     fn settings_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
@@ -1544,6 +1661,14 @@ fn is_tab(key: &Keystroke, _: &App) -> bool {
     key.key == "tab" && !key.modifiers.modified()
 }
 
+fn is_backspace(key: &Keystroke, _: &App) -> bool {
+    key.key == "backspace" && !key.modifiers.modified()
+}
+
+fn is_undo_key(key: &Keystroke, cx: &App) -> bool {
+    key.key == "z" && key.modifiers == Modifiers::secondary_key(cx)
+}
+
 fn is_favourite_key(key: &Keystroke, cx: &App) -> bool {
     key.key == "d" && key.modifiers == Modifiers::secondary_key(cx)
 }
@@ -1606,6 +1731,7 @@ enum Keys {
     Score,
     Idle,
     Summary,
+    Taps,
 }
 
 impl MainWindow {
@@ -1618,6 +1744,8 @@ impl MainWindow {
             Keys::Idle
         } else if self.summary.is_some() {
             Keys::Summary
+        } else if self.taps.is_some() {
+            Keys::Taps
         } else if self.screen == Screen::Picker {
             Keys::Picker
         } else if self.between_songs.is_some() {
@@ -1643,9 +1771,8 @@ impl MainWindow {
             Keys::Picker => return self.typing_keys(screen, cx),
             Keys::Stage => self.stage_keys(screen.key_context(STAGE), cx),
             Keys::Song => self.song_keys(screen.key_context(SONG), cx),
-            Keys::Settings => self.settings_keys(screen.key_context(SETTINGS), cx),
-            Keys::Report => self.report_keys(screen.key_context(REPORT), cx),
             Keys::Summary => self.summary_keys(screen.key_context(SUMMARY), cx),
+            Keys::Settings | Keys::Report | Keys::Taps => self.page_keys(keys, screen, cx),
             Keys::Break | Keys::Score | Keys::Idle => self.silent_keys(keys, screen, cx),
         };
         on::<WriteNothing>(screen, cx, |_, _| {})
@@ -1661,6 +1788,15 @@ impl MainWindow {
                 let screen = screen.key_context(IDLE);
                 on_press(screen, cx, is_enter, Self::sing_offered)
             }
+        }
+    }
+
+    /// The keys of a page with rows or steps.
+    fn page_keys(&self, keys: Keys, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        match keys {
+            Keys::Settings => self.settings_keys(screen.key_context(SETTINGS), cx),
+            Keys::Report => self.report_keys(screen.key_context(REPORT), cx),
+            _ => self.tap_keys(screen.key_context(TAPS), cx),
         }
     }
 
@@ -1683,9 +1819,11 @@ impl MainWindow {
             Keys::Report => self.report.clone().map(AnyView::from),
             Keys::Idle => self.idle.clone().map(AnyView::from),
             Keys::Summary => self.summary.clone().map(AnyView::from),
+            Keys::Taps => self.taps.clone().map(AnyView::from),
             Keys::Song => self.song_page.clone().map(AnyView::from),
-            Keys::Break | Keys::Score | Keys::Stage if self.are_lyrics_away() => None,
-            Keys::Break | Keys::Score | Keys::Stage => self.break_or_stage(),
+            Keys::Break | Keys::Score | Keys::Stage => {
+                (self.break_or_stage()).filter(|_| !self.are_lyrics_away())
+            }
             Keys::Picker => None,
         }
     }
@@ -1694,7 +1832,10 @@ impl MainWindow {
         let keys = self.keys();
         let screen = self.with_keys(keys, cx);
         match self.view(keys) {
-            Some(view) => screen.child(view).child(take_typing(&self.search)),
+            Some(view) => {
+                let typing = self.takes_typing().then(|| take_typing(&self.search));
+                screen.child(view).children(typing)
+            }
             // It has the search box in it.
             None => screen.child(self.picker.clone()),
         }
