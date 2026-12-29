@@ -460,7 +460,8 @@ how much of the song was heard. The index has the lyrics too. Songs are known by
 rebuilt from the folders, and what the user chose for a song waits until it comes back.
 
 - Schema changes are numbered and run at start. When a reader understands more than before, a schema
-  change empties the fingerprints, and the next scan reads every song again.
+  change empties the fingerprints, and the next scan reads those files again: every song, or only the files that
+  were skipped when nothing changes for the others.
 - One Qaraoke at a time can have the database open. A kill loses nothing that was saved. When the power
   fails, the last changes may be lost.
 - Settings cannot be rebuilt, so a damaged database is moved aside with its log, never deleted. The app

@@ -14,6 +14,7 @@ Look here before you report a problem. Not sure that it is one? Ask on [Discord]
 | ทีวีกับโน้ตบุ๊กแสดงคนละหน้าจอไม่ได้ | ให้ทีวีแสดงภาพเดียวกับเครื่อง แล้วค้นเพลงระหว่างเพลงเล่น | [0.2](https://github.com/fourbite/qaraoke/issues/20) |
 | กด Tab ค้างแล้วเสียงนำเปิดปิดสลับไปมา | กด Tab สั้น ๆ ครั้งเดียว | [0.2](https://github.com/fourbite/qaraoke/issues/61) |
 | เมนูและปุ่มมีแต่ภาษาไทย | ยังไม่มีวิธี | [0.2](https://github.com/fourbite/qaraoke/issues/65) |
+| เพลง NCN บางเพลงถูกข้าม และบอกว่าเนื้อเพลงหรือจังหวะไม่ครบ ทั้งที่ครบ | ยังไม่มีวิธี | [0.2](https://github.com/fourbite/qaraoke/issues/163) |
 | ใช้ได้เฉพาะ Mac ที่ใช้ชิป Apple | ยังไม่มีวิธี | Windows [0.2](https://github.com/fourbite/qaraoke/issues/17) Linux [1.0](https://github.com/fourbite/qaraoke/issues/83) |
 
 ### ไม่ใช่บั๊ก แต่เจอบ่อย
@@ -35,6 +36,7 @@ Look here before you report a problem. Not sure that it is one? Ask on [Discord]
 | The television and the laptop cannot show different screens | Mirror the screen to the television, and look for songs while one plays | [0.2](https://github.com/fourbite/qaraoke/issues/20) |
 | Tab held down turns the guide melody on and off again and again | Press Tab once, and let go | [0.2](https://github.com/fourbite/qaraoke/issues/61) |
 | The app is in Thai only | Nothing yet | [0.2](https://github.com/fourbite/qaraoke/issues/65) |
+| Some NCN songs are skipped because a part of the lyrics or the timing is missing, although nothing is | Nothing yet | [0.2](https://github.com/fourbite/qaraoke/issues/163) |
 | It runs only on a Mac with Apple silicon | Nothing yet | Windows [0.2](https://github.com/fourbite/qaraoke/issues/17), Linux [1.0](https://github.com/fourbite/qaraoke/issues/83) |
 
 ### Not a bug, but it comes up often
