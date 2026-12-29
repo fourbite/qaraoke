@@ -16,6 +16,7 @@ Add-Type -AssemblyName System.Drawing
 $parts = @(Get-ChildItem "$PSHOME/ref/*.dll", "$PSHOME/System.Private.Windows.*.dll" | ForEach-Object FullName)
 $parts += [System.Drawing.Bitmap].Assembly.Location
 Add-Type -Path "$PSScriptRoot/Desktop.cs" -ReferencedAssemblies $parts
+. "$PSScriptRoot/our-files.ps1"
 $data = "$env:LOCALAPPDATA/Qaraoke"
 $log = "$data/logs/qaraoke.log"
 $app = $null
@@ -29,13 +30,6 @@ function Wait-Until($What, $Seconds, [scriptblock]$Check) {
     Start-Sleep -Milliseconds 200
   }
   "yes: $What"
-}
-
-# Windows makes files of its own all the time, so only the ones with our name or the one of the setup count.
-function Get-OurFiles {
-  $folders = $env:LOCALAPPDATA, $env:APPDATA, [Environment]::GetFolderPath('Desktop')
-  Get-ChildItem $folders -Recurse -Force -ErrorAction Ignore | ForEach-Object FullName |
-    Where-Object { $_ -match 'qaraoke|velopack|fourbite' }
 }
 
 function Get-UninstallEntry {
@@ -127,7 +121,8 @@ function Remove-App {
   Wait-Until 'app that is gone' 20 { -not (Test-Path "$env:LOCALAPPDATA/dev.fourbite.qaraoke") }
   if (Get-UninstallEntry) { throw 'Windows still lists the app' }
   $folder = [regex]::Escape((Resolve-Path $data).Path)
-  $left = Get-OurFiles | Where-Object { $_ -notmatch "^$folder(\\library\.db.*|\\Songs(\\.*)?)?$" }
+  $folders = $env:LOCALAPPDATA, $env:APPDATA, [Environment]::GetFolderPath('Desktop')
+  $left = Get-OurFiles $folders | Where-Object { $_ -notmatch "^$folder(\\library\.db.*|\\Songs(\\.*)?)?$" }
   if ($left) { throw "left behind:`n$($left -join "`n")" }
   if (-not (Test-Path "$data/library.db")) { throw 'the settings are gone' }
   if (-not (Test-Path "$data/Songs/*.kar")) { throw 'the songs are gone' }
