@@ -392,6 +392,22 @@ fn songs_that_are_not_found_are_an_error() {
     assert!(report.text.contains(error), "{}", report.text);
 }
 
+/// The scan at the start of the app does not wait until a file stops changing.
+#[test]
+fn a_song_gets_its_name_when_it_is_whole() {
+    let folder = Folder::new();
+    let songs = folder.0.join("songs");
+    fs::create_dir(&songs).unwrap();
+    // Whatever is written into the file with this name can be seen under the other one.
+    let (file, other) = (songs.join("Song 1.kar"), folder.0.join("other"));
+    fs::write(&file, "before").unwrap();
+    fs::hard_link(&file, &other).unwrap();
+    songs::write_songs(&songs, 2).unwrap();
+    assert!(fs::read(other).unwrap() == b"before", "written in place");
+    assert!(read_song(&file, None).is_ok());
+    assert_eq!(fs::read_dir(songs).unwrap().count(), 2);
+}
+
 #[test]
 fn the_songs_are_like_real_ones() {
     let folder = Folder::new();
