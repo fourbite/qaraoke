@@ -2,7 +2,7 @@
 
 use std::{
     cmp::Reverse,
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     hash::Hash,
     path::{Path, PathBuf},
 };
@@ -20,6 +20,8 @@ pub(crate) struct SungSong {
     pub at: i64,
     /// How much of it was heard, in seconds. It is 0 in an entry from before this was kept.
     pub seconds: u32,
+    /// From 1 to 100. Only a singer with a name has one.
+    pub score: Option<u8>,
 }
 
 /// The songs of the last night, also when it is over. It stays until the next one begins.
@@ -62,9 +64,19 @@ impl Night {
         }
     }
 
+    /// Does nothing for an entry that is gone or that has no name.
+    pub(crate) fn set_score(&mut self, id: i64, score: u8) {
+        let song = self.0.iter_mut().find(|song| song.id == id);
+        if let Some(song) = song.filter(|song| song.singer.is_some()) {
+            song.score = Some(score);
+        }
+    }
+
     pub(crate) fn forget_singer(&mut self, name: &str) {
         for song in &mut self.0 {
-            song.singer.take_if(|singer| singer == name);
+            if song.singer.take_if(|singer| singer == name).is_some() {
+                song.score = None;
+            }
         }
     }
 
@@ -90,6 +102,19 @@ impl Night {
                 .iter()
                 .filter_map(|song| Some((song.singer.as_deref()?, song.seconds))),
         )
+    }
+
+    /// The best score of each singer who has one, the highest first. Of two with the same, the one who had it
+    /// first.
+    pub fn best_scores(&self) -> Vec<(&str, u8)> {
+        let songs = self.0.iter();
+        let mut best: Vec<_> = songs
+            .filter_map(|song| Some((song.singer.as_deref()?, song.score?)))
+            .collect();
+        best.sort_by_key(|(_, score)| Reverse(*score));
+        let mut names = HashSet::new();
+        best.retain(|(name, _)| names.insert(*name));
+        best
     }
 
     /// The song that was sung most, and how many times. `None` when no song was sung twice, because then
@@ -136,6 +161,7 @@ mod tests {
                 singer: (!singer.is_empty()).then(|| (*singer).to_owned()),
                 at: id * 200,
                 seconds: *seconds,
+                score: None,
             });
         }
         night
@@ -172,5 +198,33 @@ mod tests {
         assert_eq!(once.top_song(), None);
         let twice = night(&[("a", "Aek", 100), ("b", "", 300), ("a", "Malee", 100)]);
         assert_eq!(twice.top_song(), Some((Path::new("a"), 2)));
+    }
+
+    #[test]
+    fn each_singer_has_their_best_score() {
+        let mut night = night(&[
+            ("a", "Aek", 1),
+            ("b", "Malee", 1),
+            ("c", "Aek", 1),
+            ("d", "", 1),
+            ("e", "Somchai", 1),
+            ("f", "Nobody", 1),
+        ]);
+        assert_eq!(night.best_scores(), []);
+        for (id, score) in [(1, 60), (2, 80), (3, 81), (4, 99), (5, 80), (9, 100)] {
+            night.set_score(id, score);
+        }
+        let best = [("Aek", 81), ("Malee", 80), ("Somchai", 80)];
+        assert_eq!(night.best_scores(), best);
+        // The score goes with the name, and does not come back.
+        night.forget_singer("Aek");
+        night.set_score(1, 70);
+        assert_eq!(night.best_scores(), best[1..]);
+        assert!(
+            night
+                .0
+                .iter()
+                .all(|song| song.singer.is_some() || song.score.is_none())
+        );
     }
 }

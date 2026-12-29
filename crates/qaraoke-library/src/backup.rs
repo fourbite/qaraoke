@@ -306,6 +306,7 @@ impl Written {
                 singer: sung.singer.as_deref().map(short),
                 at: time(sung.at),
                 seconds: sung.seconds,
+                score: None,
             });
         }
         Some(Backup {

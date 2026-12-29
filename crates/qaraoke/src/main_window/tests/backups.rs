@@ -50,7 +50,7 @@ impl Party {
 
     fn backup_hint(&mut self) -> Option<String> {
         let page = self.settings().unwrap();
-        self.cx.read(|cx| page.read(cx).hint_text(cx))
+        self.cx.read(|cx| page.read(cx).about_selected(cx))
     }
 
     fn host(&mut self) -> Entity<Host> {

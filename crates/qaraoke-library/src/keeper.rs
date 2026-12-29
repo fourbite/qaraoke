@@ -569,6 +569,7 @@ mod tests {
                 singer: None,
                 at,
                 seconds: 0,
+                score: None,
             };
             keeper.handle(Job::Save(Change::Taste(TasteChange::Sung(song))));
         }

@@ -87,6 +87,8 @@ pub(crate) enum TasteChange {
     Sung(SungSong),
     /// How many seconds of the song of an entry were heard.
     Heard(i64, u32),
+    /// The score of an entry of the history, by its id.
+    Score(i64, u8),
     ClearHistory,
     /// Somebody sang or wants to, at this time.
     Singer(String, i64),

@@ -27,6 +27,7 @@ use crate::{
         rows::{Look, Selection, hint, hints, narrow, row, wide},
     },
     player::{Player, PlayerEvent, Trouble},
+    score::{SCORE, Score},
     system::{self, DeleteLog},
     theme::{self, Theme},
     updates::Updater,
@@ -82,6 +83,7 @@ pub struct Parts {
     pub host: Entity<Host>,
     pub player: Entity<Player>,
     pub microphone: Entity<Microphone>,
+    pub score: Entity<Score>,
     pub countdown: Entity<Countdown>,
     pub displays: Entity<Displays>,
     pub background: Entity<Background>,
@@ -97,6 +99,7 @@ pub struct SettingsPage {
     host: Entity<Host>,
     player: Entity<Player>,
     microphone: Entity<Microphone>,
+    score: Entity<Score>,
     countdown: Entity<Countdown>,
     displays: Entity<Displays>,
     background: Entity<Background>,
@@ -133,6 +136,7 @@ enum Choice {
     LookAgain,
     /// The one with this id. Without an id: the speaker of the system, or no microphone.
     Device(Kind, Option<String>),
+    Score,
     Volume,
     LyricDelay,
     SoundFont,
@@ -187,6 +191,7 @@ impl SettingsPage {
             host,
             player,
             microphone,
+            score,
             countdown,
             displays,
             background,
@@ -241,6 +246,7 @@ impl SettingsPage {
             host,
             player,
             microphone,
+            score,
             countdown,
             displays,
             background,
@@ -327,6 +333,7 @@ impl SettingsPage {
             .into_iter()
             .map(|id| Choice::Device(Kind::Microphone, id));
         let others = [
+            Choice::Score,
             Choice::Volume,
             Choice::LyricDelay,
             Choice::SoundFont,
@@ -403,7 +410,7 @@ impl SettingsPage {
             Some(Choice::LyricDelay) => self.player.update(cx, Player::toggle_test),
             Some(Choice::SoundFont) => self.ask_for_sound_font(cx),
             Some(Choice::Background) => self.ask_for_picture(cx),
-            Some(Choice::Countdown | Choice::Guess | Choice::Updates) => {
+            Some(Choice::Countdown | Choice::Guess | Choice::Score | Choice::Updates) => {
                 self.toggle(choice.as_ref(), cx);
             }
             Some(Choice::Phones) => self.toggle_phones(was_asked, cx),
@@ -541,13 +548,14 @@ impl SettingsPage {
         .detach();
     }
 
-    /// Turns the countdown on or off, or the song to guess, or the updates.
+    /// Turns the countdown on or off, the song to guess, the score, or the updates.
     fn toggle(&mut self, choice: Option<&Choice>, cx: &mut Context<Self>) {
+        let host = self.host.read(cx);
         match choice {
-            Some(Choice::Guess) => {
-                let is_on = !self.host.read(cx).lets_guess();
-                self.keep_switch(GUESS, is_on, cx);
-            }
+            Some(Choice::Guess) => self.keep_switch(GUESS, !host.lets_guess(), cx),
+            // What the row says is no switch without one.
+            Some(Choice::Score) if self.microphone.read(cx).chosen().is_none() => {}
+            Some(Choice::Score) => self.keep_switch(SCORE, !host.wants_score(), cx),
             Some(Choice::Updates) => self.toggle_updates(cx),
             _ => self.toggle_countdown(cx),
         }
@@ -665,7 +673,7 @@ impl SettingsPage {
                 words::CHANGE_OR_CHOOSE_FILE.get(cx),
             ),
             Choice::SaveBackup | Choice::BringBack => self.describe_backup(choice, cx),
-            Choice::Countdown | Choice::Guess => self.describe_switch(choice, cx),
+            Choice::Countdown | Choice::Guess | Choice::Score => self.describe_switch(choice, cx),
             Choice::Phones => self.describe_phones(cx),
             Choice::Updates => {
                 let text = words::updates(self.about.updater.read(cx).is_on());
@@ -702,6 +710,11 @@ impl SettingsPage {
 
     fn describe_switch(&self, choice: &Choice, cx: &App) -> Line {
         let (heading, is_on) = match choice {
+            Choice::Score if self.microphone.read(cx).chosen().is_none() => {
+                let text = words::SCORE_NEEDS_MICROPHONE.get(cx);
+                return Line::new(words::SCORE.get(cx), text, "");
+            }
+            Choice::Score => (words::SCORE, self.score.read(cx).is_on(cx)),
             Choice::Guess => (words::GUESS, self.host.read(cx).lets_guess()),
             _ => (words::COUNTDOWN, self.countdown.read(cx).is_on()),
         };
@@ -1066,18 +1079,23 @@ impl SettingsPage {
         Some(panel)
     }
 
-    /// For whoever is about to choose a microphone.
-    fn when_it_listens(&self, cx: &App) -> Option<&'static str> {
-        let choice = self.selected_choice(cx);
-        let is_about = matches!(choice, Some(Choice::Device(Kind::Microphone, _)));
-        is_about.then(|| words::WHEN_IT_LISTENS.get(cx))
+    /// For whoever is about to choose a microphone, or thinks about the score.
+    fn about_row(&self, cx: &App) -> Option<String> {
+        match self.selected_choice(cx)? {
+            Choice::Device(Kind::Microphone, _) => Some(words::WHEN_IT_LISTENS.get(cx).to_owned()),
+            Choice::Score => {
+                let [experimental, depends] = [words::EXPERIMENTAL, words::SCORE_DEPENDS];
+                Some(format!("{}  {}", experimental.get(cx), depends.get(cx)))
+            }
+            _ => None,
+        }
     }
 
     /// More about the selected row than it has room for.
     fn about_choice(&self, cx: &App) -> Option<String> {
-        let listens = self.when_it_listens(cx).map(str::to_owned);
         let backup = self.backups.read(cx).hint();
-        listens.or_else(|| backup.map(|backup| backup.get(cx)))
+        let about = self.about_row(cx);
+        about.or_else(|| backup.map(|backup| backup.get(cx)))
     }
 
     fn render_foot(&self, text_size: Pixels, cx: &App) -> impl IntoElement + use<> {
@@ -1137,16 +1155,12 @@ impl SettingsPage {
         self.rows(cx).into_iter().nth(self.selected.place())
     }
 
-    pub fn about_microphones(&self, cx: &App) -> Option<&'static str> {
-        self.when_it_listens(cx)
+    pub fn about_selected(&self, cx: &App) -> Option<String> {
+        self.about_choice(cx)
     }
 
     pub fn backups(&self) -> Entity<Backups> {
         self.backups.clone()
-    }
-
-    pub fn hint_text(&self, cx: &App) -> Option<String> {
-        self.about_choice(cx)
     }
 
     pub fn trouble_text(&self, cx: &App) -> Option<String> {

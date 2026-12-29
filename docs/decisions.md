@@ -213,3 +213,59 @@ listening to one that nobody chose would be wrong. So there is no default, and t
   came with it already. `AVAudioApplication` would be newer, but it needs macOS 14.
 - **The level moves only while a song plays.** Trying the microphone before that would be nice, but the promise that it
   listens only during a song is easier to believe with as few exceptions as possible. There is one: 5 seconds without a speaker.
+
+## 18. Plugins are WebAssembly, and only read songs
+
+2026-12-29. People have songs in more formats than we want to read ourselves. Others can add them, in a closed box:
+[Plugins](plugins.md).
+
+- **A library of the system** (`.dylib`, `.dll`) could do everything that the app can, could end it, and needs a file for each
+  system. A signed app on macOS also refuses one that another team made.
+- **A program of its own** cannot end the app, but it can read every file and use the network.
+- **A script language** can be closed in as well, but then everybody has to write that language.
+- **`wasmi` runs them.** It interprets, so the app needs no right to make code while it runs. It counts steps, limits the memory
+  and was audited twice. `wasmtime` is faster, but brings a compiler, and most song files are small.
+- **It goes from step to step in a loop** (`portable-dispatch`). Its other way is up to three times as fast, but needs the
+  compiler to turn calls into jumps. Where that fails, a plugin overflows the stack and ends the app.
+- **Its code has a limit of 1 MB,** far less than the file. Translated, code can take over a hundred times as much memory, and
+  over four hundred times with functions and blocks that have more than one result, so those are off.
+- **They give back `.kar` or NCN,** no form of their own. Nothing behind the reader changes, and there is no second way into
+  the player.
+- **No store and no list.** Somebody would have to look after it, and the app would need the network for one more thing.
+
+This is about reading songs, and stays. 20 adds the other kinds, and a market for those.
+
+## 19. The score knows what the speaker plays
+
+2026-12-29. A microphone beside a speaker hears the guide melody, and would give a good score to nobody. So the score learns how
+loud the music alone is in the microphone, and counts only what is louder.
+
+- **Leaving out the notes that the music has too** is simpler, but takes nearly all points from somebody who sings along with the
+  guide melody, which is what it is for.
+- **Taking the music out of the sound**, as in a phone call, needs a time that is right to a fraction of a millisecond. A
+  wireless speaker is late by a time that nobody knows, and a filter that learns while somebody sings the same note as the
+  music takes out the singer.
+- **No score in the place of a low one.** Under 25 of 100 the number says more about the room than about a person. Nobody is told
+  a number that hurts, and one that is not known is not there.
+
+## 20. What the app can do, a plugin can do, and there is a market
+
+2026-12-29. 18 let plugins read song files and nothing else. But a karaoke night is also a stage, a game, the colours of a
+birthday. We cannot make all of that, and people want it their own way. So the rule is now that a plugin can do what the app can
+do. [Plugins](plugins.md) says how, and what it has to ask for.
+
+- **Three plugins of our own prove it:** a stage on a truck, a game for two teams, and messages from the phones of guests. They
+  get nothing but what everybody gets. When one needs more, a word is missing for all.
+- **Scripts are JavaScript.** Most people who make such things know it. The file that somebody writes is the file that others
+  read and use, and a change shows at once. Reading songs stays with WebAssembly, where any language will do.
+- **A script says what to draw, and the app draws it.** It never runs where frames are drawn or sound is made. So it can be late,
+  or stuck, and no word of the song is.
+- **Numbers first.** [#181](https://github.com/fourbite/qaraoke/issues/181) measures that before anything is built on it, and
+  also whether the engine can run inside the closed box of 18. It is written in C, and a mistake in it should not become a hole
+  in the app.
+- **`gpui-shell` draws from scripts already,** and can do more. But it brings about 200 crates, among them a compiler and a
+  network stack, runs scripts on the thread that draws, and asks for exactly GPUI 0.3.0, while we need a commit after it (1).
+- **A market after all.** Somebody has to look after it, but a stage that nobody finds is no use to anybody. It begins with
+  plugins of our own. It is a list on our web page, so it costs nothing, and the app asks for it only when somebody opens it.
+- **No readers in the market.** Nobody can look at a `.wasm` and say what it does.
+- **No shop.** Everything is free. The web page is on GitHub Pages, which is not for selling either.

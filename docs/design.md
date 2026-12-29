@@ -31,6 +31,9 @@ Night is the one at the start. In Thai they are `กลางคืน`, `ทะ
 - **The icon** is an orange cat that sings, in `accent` on `background`. Its face, open mouth and tail also make the
   letter Q. It is never a microphone. `packaging/macos/icon.svg` is the only drawing: the app on both systems and the web
   page take theirs from it.
+- **Drawings are flat and our own:** plain shapes with sharp edges, and things from a Thai home, a street or a fair. No glow, no
+  gradients, no glass, and nothing from a library. What moves has a reason, such as the music. This holds for our plugins and
+  the market too.
 - **Type:** Noto Sans Thai for all text, bundled, so that every computer looks the same. Line
   height of at least 1.5, because Thai stacks marks above and below.
 - **Lyrics** are as large as fits the longest line of the song, between 6% and 12% of the window
@@ -206,6 +209,23 @@ seconds until it starts. While a song that somebody chose instead opens, the bar
 
 ![The picker while another song opens](images/break-opening.png)
 
+### Score
+
+With a microphone, the first 5 seconds after a song have its score: one large number up to 100 in `accent`, and a kind
+sentence under it. `ทดลอง` or `experimental` and what the number depends on stand below, in `muted`. Nothing about it shows while
+somebody sings, because the words win, and no sentence makes fun of anybody.
+
+![The score of a song, before the next one](images/score.png)
+
+![The same in English](images/score-english.png)
+
+- **In a break** it takes the place of the first half. The 10 seconds count on, the next song, who sings it and its seconds stand in one line at
+  the bottom, and Enter and Space do what they always do there.
+- **When no song waits** it stands alone. Enter, Space and Esc end it, and a letter goes into the search. After it comes the picker.
+- **Nobody is told a bad number.** Under 25 there is no score, and neither when nobody sang, without a guide melody, or after a
+  song that was skipped.
+- Somebody who looks for a song keeps the picker. On two displays the score is with the lyrics.
+
 ### Idle screen
 
 A large clock that moves slowly around the screen to protect the television, and one line that asks for the
@@ -264,10 +284,14 @@ was sung most, with its artist.
 
 ![The same in English](images/summary-english.png)
 
+![A night with scores](images/summary-scores.png)
+
 - **A night** begins with the first song after six hours without one, so it goes over midnight. It stays until the next
   one begins, also the morning after.
 - **What is not known is not there.** Without names there is no line about singers. The song that was sung most is
   there when a song was sung twice or more, because otherwise all of them came once.
+- **The best score** of each singer with a name stands below that, the highest first, in at most three lines. The rest is a little
+  smaller then. When there is no room for all of them, the lowest are left out.
 - **Of two singers** with as many songs, the one who sang longer is there. The time is the part of the songs that was heard:
   what is heard twice counts once, and a pause does not count.
 - **Enter saves it as a picture**, a PNG of 1920 x 1080, in the place that somebody chooses. It is the same drawing as
@@ -302,7 +326,7 @@ flashes are dangerous to some people.
 
 ### Settings
 
-One page: folders, sound (device, microphone, volume, lyric timing, SoundFont), the display of the lyrics, theme, background
+One page: folders, sound (device, microphone, score, volume, lyric timing, SoundFont), the display of the lyrics, theme, background
 picture, countdown, the song to guess, phones, what was sung, backup, language, updates, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
 
 Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
@@ -321,6 +345,11 @@ removed files in all of them. That row says how many songs it has seen so far, a
 Below the speakers are the microphones, and `ไม่ใช้` or `Not used` until somebody chooses one. On these rows the bottom of the page
 says when it listens. While a song plays, the chosen one has a bar in `accent` that is as long as the voice is loud. Only
 the choice makes macOS ask. After a no, the choice stays as it was and the page says where to change it.
+
+Under them, Enter on `คะแนน` or `Score` turns the score off and on. Without a microphone the row says that one has to be chosen first,
+and Enter does nothing. On this row the bottom of the page says what a score depends on.
+
+![The row of the score](images/settings-score.png)
 
 ![The microphone in the settings while somebody sings, and after a no](images/settings-microphone.png)
 
@@ -591,6 +620,13 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | The microphone is not allowed, on macOS | `Qaraoke ใช้ไมโครโฟนไม่ได้ เปิดได้ที่ การตั้งค่าของ macOS ในส่วนความเป็นส่วนตัว > ไมโครโฟน` | `Qaraoke may not use the microphone. Allow it in the settings of macOS, under Privacy > Microphone` |
 | The same on Windows | `Qaraoke ใช้ไมโครโฟนไม่ได้ เปิดได้ที่ การตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > ไมโครโฟน` | `Qaraoke may not use the microphone. Allow it in Settings > Privacy & security > Microphone` |
 | The system forgot what was allowed | `เลือกไมโครโฟนอีกครั้งเพื่ออนุญาต` | `Choose the microphone again to allow it` |
+| No microphone, on the row of the score | `ปิด เลือกไมโครโฟนก่อน` | `Off. Choose a microphone first` |
+| A score of 90 or more | `เพราะมาก ร้องถูกแทบทุกโน้ต` | `Wonderful, you hit nearly every note` |
+| 70 or more | `เพราะเลย ฟังแล้วอยากร้องตาม` | `Lovely, it makes us want to sing along` |
+| 50 or more | `ร้องได้ดี เพลงนี้เข้ากับคุณ` | `Nicely sung, this song suits you` |
+| Less than that | `สนุกจัง ขอบคุณที่ร้องให้ฟัง` | `That was fun, thank you for singing` |
+| Below every score | `ทดลอง` | `experimental` |
+| Below that | `ขึ้นอยู่กับไมโครโฟน เสียงในห้อง และเสียงนำของเพลง` | `It depends on the microphone, the room and the guide melody of the song` |
 | Bad SoundFont | `เปิดไฟล์เสียงเครื่องดนตรีนี้ไม่ได้ ใช้ไฟล์เดิมต่อ` | `This instrument file does not open. The one from before stays` |
 | Not a picture | `เปิดภาพนี้ไม่ได้ ใช้พื้นหลังเดิมต่อ ลองไฟล์ JPEG, PNG หรือ WebP` | `This picture does not open. The background stays as it was. Try a JPEG, PNG or WebP file` |
 | A picture that is too big | `ภาพนี้ใหญ่เกินไป ใช้พื้นหลังเดิมต่อ ลองภาพที่ไม่เกิน 25 ล้านพิกเซล` | `This picture is too big. The background stays as it was. Try one with up to 25 megapixels` |

@@ -2,7 +2,9 @@
 
 Files in this repository or in the app that we did not make. Rust packages are not listed here:
 `Cargo.lock` names them, `deny.toml` checks their licenses, and the app has the text of each in
-its folder `Licenses`. The packages of the page on the phone are in `phone/pnpm-lock.yaml`, and
+its folder `Licenses`. One of them runs code that others made: [wasmi](https://github.com/wasmi-labs/wasmi) 2, under MIT or
+Apache-2.0, is the closed box for [plugins](docs/plugins.md). It brings `wasmi_core`, `wasmi_ir`, `wasmi_collections`,
+`wasmparser`, `string-interner` and `libm` along. Only the tests use `wat`, which makes plugins from text. The packages of the page on the phone are in `phone/pnpm-lock.yaml`, and
 [their texts](packaging/licenses/phone-page.md) are in the same folder. The packages of the web page are in `site/pnpm-lock.yaml`, and it publishes their texts in
 `/licenses/packages.md`.
 

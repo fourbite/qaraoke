@@ -22,7 +22,10 @@ pub fn write_songs(folder: &Path, count: usize) -> io::Result<()> {
     fs::create_dir_all(folder)?;
     (0..count).try_for_each(|number| {
         let file = folder.join(format!("{}.kar", title(number)));
-        fs::write(file, made_up_song(number))
+        // A scan that comes by must never read half a song.
+        let unfinished = file.with_extension("part");
+        fs::write(&unfinished, made_up_song(number))?;
+        fs::rename(unfinished, file)
     })
 }
 

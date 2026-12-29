@@ -223,7 +223,7 @@ fn a_database_with_an_error_that_is_no_damage_stays() {
     let error = TestLibrary::try_open(&folder.data(), &TestReader::default()).err();
     assert!(matches!(error, Some(OpenError::Database(_))), "{error:?}");
     assert!(!folder.data().join("library-damaged-1.db").exists());
-    set_version(6);
+    set_version(8);
     check_things(&TestLibrary::open(&folder, &TestReader::default()).library);
 }
 
@@ -280,7 +280,7 @@ fn a_data_folder_that_cannot_be_made_is_an_error() {
     assert!(text.starts_with("the folder of the library cannot be used: "));
 }
 
-/// Makes the database one of version 3, which has no lyrics and no times in the history.
+/// Makes the database one of version 3, which has no lyrics, and no times and scores in the history.
 fn forget_lyrics(folder: &TestFolder) {
     let connection = rusqlite::Connection::open(folder.data().join(DATABASE)).unwrap();
     let sql = "
@@ -288,6 +288,7 @@ fn forget_lyrics(folder: &TestFolder) {
         ALTER TABLE history DROP COLUMN seconds;
         DROP TABLE digests;
         DROP TABLE made_here;
+        ALTER TABLE history DROP COLUMN score;
         PRAGMA user_version = 3;";
     connection.execute_batch(sql).unwrap();
 }
@@ -346,4 +347,86 @@ fn a_song_that_is_away_during_the_update_gets_its_lyrics_when_it_is_back() {
     library.scan();
     assert_eq!(library.unavailable(), Vec::<String>::new());
     assert_eq!(library.titles("star"), ["One"]);
+}
+
+#[test]
+fn files_that_an_older_reader_refused_are_read_again_once() {
+    let folder = TestFolder::new();
+    folder.write_song("1", "One");
+    folder.write_song("2", "Two");
+    let mut library = TestLibrary::with_songs(&folder, &TestReader::default());
+    choose_things(&mut library.library);
+    drop(library);
+    // As the older reader left it: the files did not change, and it could not read one of them.
+    let connection = rusqlite::Connection::open(folder.data().join(DATABASE)).unwrap();
+    let sql = "
+        UPDATE scanned SET title = NULL, lyrics = NULL, skip_reason = 'times-cut-off'
+            WHERE title = 'Two';
+        ALTER TABLE history DROP COLUMN score;
+        DROP TABLE digests;
+        DROP TABLE made_here;
+        PRAGMA user_version = 5;";
+    connection.execute_batch(sql).unwrap();
+    drop(connection);
+
+    let reader = TestReader::default();
+    let mut library = TestLibrary::open(&folder, &reader);
+    assert_eq!(library.titles(""), ["One"]);
+    let progress = library.scan();
+    assert_eq!((progress.songs, progress.added), (2, 1));
+    assert_eq!(library.titles(""), ["One", "Two"]);
+    // A later step wants to know what is in each file.
+    assert_eq!(reader.take_reads(), ["1", "2"]);
+    check_things(&library.library);
+    drop(library);
+
+    TestLibrary::open(&folder, &reader).scan();
+    assert_eq!(reader.take_reads(), Vec::<String>::new());
+}
+
+#[test]
+fn a_library_of_0_2_gets_the_scores_and_keeps_everything() {
+    let folder = TestFolder::new();
+    folder.write_song("1", "One");
+    folder.write_song("2", "Two");
+    let mut library = TestLibrary::with_songs(&folder, &TestReader::default());
+    choose_things(&mut library.library);
+    library.library.toggle_favourite(Path::new("/a.kar"));
+    let sung = library
+        .library
+        .add_sung(Path::new("/a.kar"), Some("Aek"), 1000);
+    library.library.set_heard(sung, 200);
+    drop(library);
+    // Version 6 has no scores, and does not know what is in the files.
+    let connection = rusqlite::Connection::open(folder.data().join(DATABASE)).unwrap();
+    let sql = "
+        UPDATE scanned SET title = NULL, lyrics = NULL, skip_reason = 'times-cut-off'
+            WHERE title = 'Two';
+        ALTER TABLE history DROP COLUMN score;
+        DROP TABLE digests;
+        DROP TABLE made_here;
+        PRAGMA user_version = 6;";
+    connection.execute_batch(sql).unwrap();
+    drop(connection);
+
+    let reader = TestReader::default();
+    let mut library = TestLibrary::open(&folder, &reader);
+    library.scan();
+    assert_eq!(reader.take_reads(), ["1", "2"]);
+    check_things(&library.library);
+    assert!(library.library.is_favourite(Path::new("/a.kar")));
+    assert_eq!(library.titles(""), ["One", "Two"]);
+    assert_eq!(library.library.skipped().count(), 0);
+    let night = library.library.night();
+    assert_eq!((night.songs(), night.seconds()), (1, 200));
+    assert_eq!(night.top_singer(), Some(("Aek", 1)));
+    assert_eq!(night.best_scores(), []);
+    let sung = library
+        .library
+        .add_sung(Path::new("/c.kar"), Some("Aek"), 1100);
+    library.library.set_score(sung, 90);
+    drop(library);
+
+    let library = TestLibrary::open(&folder, &reader);
+    assert_eq!(library.library.night().best_scores(), [("Aek", 90)]);
 }

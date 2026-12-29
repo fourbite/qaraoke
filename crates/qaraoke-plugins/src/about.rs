@@ -1,0 +1,166 @@
+//! What a plugin says about itself.
+
+use serde_json::Value;
+
+use crate::{
+    Refusal,
+    api::{API, CUR, KAR, LYR, MID},
+};
+
+const MAX_BYTES: usize = 4 * 1024;
+const MAX_ENDING: usize = 16;
+
+/// The texts are as the plugin has them. They can hold every character, so whoever shows them has to take care.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct About {
+    pub name: String,
+    pub version: String,
+    pub by: String,
+    pub page: String,
+    /// The endings of the files it reads, in small letters and without a dot.
+    pub opens: Vec<String>,
+    /// The endings of the files with the same name that it needs too.
+    pub with: Vec<String>,
+}
+
+impl About {
+    pub(crate) fn read(section: &[u8]) -> Result<Self, Refusal> {
+        if section.len() > MAX_BYTES {
+            return Err(Refusal::BadSection);
+        }
+        let section: Value = serde_json::from_slice(section).map_err(|_| Refusal::BadSection)?;
+        // This comes first, because the rest can be different in another one.
+        match section["api"].as_u64() {
+            Some(API) => {}
+            Some(other) => return Err(Refusal::OtherApi(other)),
+            None => return Err(Refusal::BadSection),
+        }
+        let about = Self::from_fields(&section).ok_or(Refusal::BadSection)?;
+        let ours = |ending: &&String| [KAR, MID, LYR, CUR].contains(&ending.as_str());
+        match about.opens.iter().find(ours) {
+            Some(ending) => Err(Refusal::OpensOurs(ending.clone())),
+            None => Ok(about),
+        }
+    }
+
+    fn from_fields(section: &Value) -> Option<Self> {
+        let text = |field| section[field].as_str().map(str::to_owned);
+        let about = Self {
+            name: text("name")?,
+            version: text("version")?,
+            by: text("by")?,
+            page: text("page")?,
+            opens: endings(&section["opens"])?,
+            with: endings(&section["with"])?,
+        };
+        (!about.name.is_empty() && !about.opens.is_empty()).then_some(about)
+    }
+}
+
+fn endings(list: &Value) -> Option<Vec<String>> {
+    let list = list.as_array()?.iter();
+    list.map(|ending| ending.as_str().filter(|e| is_ending(e)).map(str::to_owned))
+        .collect()
+}
+
+fn is_ending(text: &str) -> bool {
+    (1..=MAX_ENDING).contains(&text.len())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn good() -> Value {
+        json!({
+            "api": 1,
+            "name": "คำร้อง LRC",
+            "version": "1.2",
+            "by": "Somebody",
+            "page": "https://example.com",
+            "opens": ["lrc", "l2"],
+            "with": ["mid"],
+        })
+    }
+
+    fn read(section: &Value) -> Result<About, Refusal> {
+        About::read(section.to_string().as_bytes())
+    }
+
+    fn with(field: &str, value: Value) -> Result<About, Refusal> {
+        let mut section = good();
+        section[field] = value;
+        read(&section)
+    }
+
+    #[test]
+    fn a_section_is_read() {
+        let about = About {
+            name: "คำร้อง LRC".into(),
+            version: "1.2".into(),
+            by: "Somebody".into(),
+            page: "https://example.com".into(),
+            opens: vec!["lrc".into(), "l2".into()],
+            with: vec!["mid".into()],
+        };
+        assert_eq!(read(&good()), Ok(about.clone()));
+        // A field that a later version of the kit may add.
+        assert_eq!(with("more", json!([1])), Ok(about));
+        assert_eq!(with("with", json!([])).unwrap().with, [""; 0]);
+    }
+
+    #[test]
+    fn every_field_is_needed_and_has_its_kind() {
+        for field in ["api", "name", "version", "by", "page", "opens", "with"] {
+            let mut section = good();
+            section.as_object_mut().unwrap().remove(field);
+            assert_eq!(read(&section), Err(Refusal::BadSection), "no {field}");
+            let wrong = with(field, json!({}));
+            assert_eq!(wrong, Err(Refusal::BadSection), "{field}");
+        }
+        assert_eq!(with("name", json!("")), Err(Refusal::BadSection));
+        assert_eq!(with("opens", json!([])), Err(Refusal::BadSection));
+        assert_eq!(About::read(b"not JSON"), Err(Refusal::BadSection));
+    }
+
+    #[test]
+    fn an_ending_is_short_and_has_only_small_letters_and_digits() {
+        let longest = "a".repeat(16);
+        assert_eq!(with("opens", json!([longest])).unwrap().opens, [longest]);
+        for ending in ["", ".lrc", "LRC", "l/c", "ลร", &"a".repeat(17)] {
+            for field in ["opens", "with"] {
+                let result = with(field, json!([ending]));
+                assert_eq!(result, Err(Refusal::BadSection), "{ending:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn another_api_is_told_apart_from_a_broken_section() {
+        let section = json!({"api": 2, "name": {"th": "ชื่อ"}});
+        assert_eq!(read(&section), Err(Refusal::OtherApi(2)));
+        assert_eq!(with("api", json!(0)), Err(Refusal::OtherApi(0)));
+        assert_eq!(with("api", json!("1")), Err(Refusal::BadSection));
+    }
+
+    #[test]
+    fn our_own_files_are_not_opened() {
+        for ending in ["kar", "mid", "lyr", "cur"] {
+            let result = with("opens", json!(["lrc", ending]));
+            assert_eq!(result, Err(Refusal::OpensOurs(ending.into())));
+        }
+    }
+
+    #[test]
+    fn a_section_has_up_to_4_kb() {
+        let length = good().to_string().len();
+        let fitting = "a".repeat(4096 - length + "Somebody".len());
+        assert!(with("by", json!(fitting)).is_ok());
+        assert_eq!(with("by", json!(fitting + "a")), Err(Refusal::BadSection));
+    }
+}
