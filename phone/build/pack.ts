@@ -86,7 +86,8 @@ async function licenseTexts() {
     const text = await readFile(new URL(file, folder), "utf8")
     all += `\n\n## ${name}\n\n${text.trim()}`
   }
-  return `${all}\n`
+  // Git changes the line ends of some of them, and then CI would find another file.
+  return `${all}\n`.replaceAll("\r\n", "\n")
 }
 
 async function asset(end: string) {
