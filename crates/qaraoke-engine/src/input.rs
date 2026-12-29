@@ -3,12 +3,12 @@
 use std::time::Duration;
 
 use cpal::{
-    Device, ErrorKind, Stream, StreamConfig,
+    Device, DeviceId, ErrorKind, Stream, StreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use crate::device::{Signs, SoundDevice, since_start};
+use crate::device::{Signs, SoundDevice, is_microphone, since_start, stream_config};
 
 /// Samples that travel together.
 const PIECE: usize = 256;
@@ -96,11 +96,16 @@ pub struct Input {
     signs: Signs,
 }
 
+/// `None` for what is no microphone.
+fn device_id(id: &str) -> Option<DeviceId> {
+    id.parse().ok().filter(|_| is_microphone(id))
+}
+
 /// The microphones that are connected now. Nobody has to allow this, and none of them listens.
 // untested: the computers of the tests may have none
 pub fn input_devices() -> Vec<SoundDevice> {
     let mut devices = SoundDevice::all(cpal::default_host().input_devices());
-    devices.retain(|device| !device.hears_a_speaker());
+    devices.retain(|device| is_microphone(&device.id));
     devices
 }
 
@@ -110,7 +115,7 @@ impl Input {
     // untested: only a real microphone opens
     pub fn open(id: &str) -> Result<(Self, Heard), InputError> {
         let host = cpal::default_host();
-        let device = id.parse().ok().and_then(|id| host.device_by_id(&id));
+        let device = device_id(id).and_then(|id| host.device_by_id(&id));
         // A speaker would give the sound that it plays.
         let device = device.filter(DeviceTrait::supports_input);
         Self::open_device(&device.ok_or(InputError::Away)?)
@@ -118,14 +123,10 @@ impl Input {
 
     // untested: only a real microphone opens
     fn open_device(device: &Device) -> Result<(Self, Heard), InputError> {
-        let about = SoundDevice::new(device)?;
-        if about.hears_a_speaker() {
-            return Err(InputError::Away);
-        }
         let config = device.default_input_config()?;
         let (ear, heard) = listen(config.sample_rate());
         let signs = Signs::default();
-        build_stream(device, about.stream_config(config.into()), ear, &signs)
+        build_stream(device, stream_config(device, config.into()), ear, &signs)
             .map(|stream| (Self { stream, signs }, heard))
             .map_err(InputError::from)
     }
@@ -200,6 +201,15 @@ mod tests {
         let mut all = Vec::new();
         heard.take(|samples, at| all.push((samples.to_vec(), at)));
         all
+    }
+
+    #[test]
+    fn what_a_speaker_plays_is_no_microphone() {
+        // Every system has the first part of this one.
+        let host = cpal::default_host().id();
+        assert!(device_id(&format!("{host}:a")).is_some());
+        assert!(device_id("nothing").is_none());
+        assert!(device_id("pulseaudio:a.monitor").is_none());
     }
 
     #[test]

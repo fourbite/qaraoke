@@ -31,6 +31,7 @@ fn main() -> Result<(), &'static str> {
         return Ok(());
     }
     let options = Options::new(env::args_os()).ok_or(USAGE)?;
+    // untested: only an installed app is found, and `packaging/try-update.sh` runs that
     let app = env::current_exe()
         .ok()
         .and_then(|program| Found::new(&program, |name| env::var_os(name)));
@@ -52,7 +53,7 @@ fn main() -> Result<(), &'static str> {
 }
 
 /// Ends this program for the one that has its place now.
-// untested: as above
+// untested: `packaging/try-update.sh` opens an app again while it is replaced
 fn start_again(program: &Path) -> Result<(), &'static str> {
     const FAILED: &str = "the new version does not start";
     let mut app = Command::new(program);

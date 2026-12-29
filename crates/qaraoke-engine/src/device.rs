@@ -42,27 +42,9 @@ impl SoundDevice {
         Ok(Self { id, name })
     }
 
-    fn is_on_server(&self) -> bool {
-        self.id.starts_with(SERVER)
-    }
-
     /// The server has this one when there is no speaker, so that programs play on into nothing.
     pub(crate) fn is_nothing(&self) -> bool {
         self.id.strip_prefix(SERVER) == Some("auto_null")
-    }
-
-    /// The server also lists what each speaker plays as something to listen to.
-    pub(crate) fn hears_a_speaker(&self) -> bool {
-        self.is_on_server() && self.id.ends_with(".monitor")
-    }
-
-    /// The server would keep two seconds of sound when nobody asks for less, and a new key would be heard only after
-    /// them. This is 25 milliseconds, twice.
-    pub(crate) fn stream_config(&self, mut config: StreamConfig) -> StreamConfig {
-        if self.is_on_server() {
-            config.buffer_size = BufferSize::Fixed((config.sample_rate / 40).max(1));
-        }
-        config
     }
 
     /// The server moves the sound of a device that went to another one, or to none, and says nothing. So this looks
@@ -73,7 +55,7 @@ impl SoundDevice {
         is_there: impl Fn(&str) -> bool + Send + 'static,
     ) -> Option<Sender<()>> {
         let (id, signs) = (self.id.clone(), signs.clone());
-        self.is_on_server().then(|| {
+        self.id.starts_with(SERVER).then(|| {
             let (open, closed) = mpsc::channel();
             thread::spawn(move || {
                 while closed.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout) {
@@ -93,6 +75,26 @@ impl SoundDevice {
             .filter_map(|device| Self::new(&device).ok())
             .collect()
     }
+}
+
+/// The server also lists what each speaker plays as something to listen to. Nobody sings there.
+pub(crate) fn is_microphone(id: &str) -> bool {
+    !(id.starts_with(SERVER) && id.ends_with(".monitor"))
+}
+
+// untested: only a real device has a stream
+pub(crate) fn stream_config(device: &Device, config: StreamConfig) -> StreamConfig {
+    let id = device.id().map(|id| id.to_string());
+    with_buffer_for(&id.unwrap_or_default(), config)
+}
+
+/// The server would keep two seconds of sound when nobody asks for less, and a new key would be heard only after
+/// them. This is 25 milliseconds, twice.
+fn with_buffer_for(id: &str, mut config: StreamConfig) -> StreamConfig {
+    if id.starts_with(SERVER) {
+        config.buffer_size = BufferSize::Fixed((config.sample_rate / 40).max(1));
+    }
+    config
 }
 
 /// What the audio thread says about the device.
@@ -182,9 +184,9 @@ mod tests {
         assert!(device("pulseaudio:auto_null").is_nothing());
         assert!(!device("pulseaudio:alsa_output.pci").is_nothing());
         assert!(!device("alsa:auto_null").is_nothing());
-        assert!(device("pulseaudio:alsa_output.pci.monitor").hears_a_speaker());
-        assert!(!device("pulseaudio:alsa_input.pci").hears_a_speaker());
-        assert!(!device("alsa:my.monitor").hears_a_speaker());
+        assert!(!is_microphone("pulseaudio:alsa_output.pci.monitor"));
+        assert!(is_microphone("pulseaudio:alsa_input.pci"));
+        assert!(is_microphone("alsa:my.monitor"));
     }
 
     #[test]
@@ -194,7 +196,7 @@ mod tests {
             sample_rate: 48_000,
             buffer_size: BufferSize::Default,
         };
-        let size = |id, config| device(id).stream_config(config).buffer_size;
+        let size = |id, config| with_buffer_for(id, config).buffer_size;
         assert_eq!(size("pulseaudio:a", config), BufferSize::Fixed(1200));
         assert_eq!(size("alsa:default", config), BufferSize::Default);
         // The server takes every rate from 1 on, and no buffer without a frame.

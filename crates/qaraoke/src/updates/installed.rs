@@ -2,7 +2,6 @@
 //! updater is told are the ones of Velopack 1.2.161.
 
 use std::{
-    env,
     ffi::OsString,
     fs,
     fs::File,
@@ -24,7 +23,6 @@ use sha2::{Digest, Sha256};
 use super::{NoUpdates, Source, UpdateTrouble, Updates};
 #[cfg(target_os = "macos")]
 use super::{bundle, signature};
-use crate::system::xdg_folder;
 
 const ID: &str = "dev.fourbite.qaraoke";
 
@@ -64,34 +62,13 @@ impl Found {
     pub fn new(program: &Path, variable: impl Fn(&str) -> Option<OsString>) -> Option<Self> {
         let folder = program.parent()?;
         let above = folder.parent()?;
-        let mut starter = program.to_owned();
-        let (root, updater, packages) = if cfg!(target_os = "macos") {
-            // untested: here, the CI on macOS runs it
-            let caches = env::home_dir()?.join("Library/Caches/velopack");
-            let packages = caches.join(ID).join("packages");
-            (
-                above.parent()?.to_owned(),
-                folder.join("UpdateMac"),
-                packages,
-            )
-        } else if cfg!(windows) {
-            // untested: here, the CI on Windows runs it
-            let updater = above.join("Update.exe");
-            (above.to_owned(), updater, above.join("packages"))
-        } else {
-            // This program is in the AppImage of now, and goes away with it.
-            starter = app_image(program, variable)?;
-            // Velopack would take a folder that all people on the computer share.
-            let caches = xdg_folder("XDG_CACHE_HOME", ".cache")?.join("velopack");
-            let packages = caches.join(ID).join("packages");
-            (starter.clone(), folder.join("UpdateNix"), packages)
-        };
+        let places = Places::of(program, folder, above, variable)?;
         let (version, channel) = about(folder, above)?;
-        updater.exists().then_some(Self {
-            root,
-            program: starter,
-            updater,
-            packages,
+        places.updater.exists().then_some(Self {
+            root: places.root,
+            program: places.program,
+            updater: places.updater,
+            packages: places.packages,
             version,
             channel,
         })
@@ -152,8 +129,69 @@ impl Found {
     }
 }
 
+/// Where Velopack has the parts of an app. It differs on each system.
+struct Places {
+    root: PathBuf,
+    program: PathBuf,
+    updater: PathBuf,
+    packages: PathBuf,
+}
+
+impl Places {
+    #[cfg(target_os = "macos")]
+    fn of(
+        program: &Path,
+        folder: &Path,
+        contents: &Path,
+        _: impl Fn(&str) -> Option<OsString>,
+    ) -> Option<Self> {
+        let caches = std::env::home_dir()?.join("Library/Caches/velopack");
+        Some(Self {
+            root: contents.parent()?.to_owned(),
+            program: program.to_owned(),
+            updater: folder.join("UpdateMac"),
+            packages: caches.join(ID).join("packages"),
+        })
+    }
+
+    #[cfg(windows)]
+    fn of(
+        program: &Path,
+        _: &Path,
+        root: &Path,
+        _: impl Fn(&str) -> Option<OsString>,
+    ) -> Option<Self> {
+        Some(Self {
+            root: root.to_owned(),
+            program: program.to_owned(),
+            updater: root.join("Update.exe"),
+            packages: root.join("packages"),
+        })
+    }
+
+    /// The program is in the AppImage of now, and goes away with it. Velopack itself would keep the packages in a folder
+    /// that all people on the computer share.
+    #[cfg(target_os = "linux")]
+    fn of(
+        program: &Path,
+        folder: &Path,
+        _: &Path,
+        variable: impl Fn(&str) -> Option<OsString>,
+    ) -> Option<Self> {
+        let image = app_image(program, variable)?;
+        let caches = crate::system::xdg_folder("XDG_CACHE_HOME", ".cache")?;
+        Some(Self {
+            root: image.clone(),
+            program: image,
+            updater: folder.join("UpdateNix"),
+            packages: caches.join("velopack").join(ID).join("packages"),
+        })
+    }
+}
+
 /// The file that this program came out of. Its start program says which one it is, and where it is open. Another
 /// AppImage says so to all it starts, such as an editor to its terminal, and that one is not ours to replace.
+#[cfg(target_os = "linux")]
 fn app_image(program: &Path, variable: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let open_at = fs::canonicalize(variable("APPDIR")?).ok()?;
     let image = PathBuf::from(variable("APPIMAGE")?);
@@ -454,11 +492,14 @@ impl Updates for Installed {
             .arg("--package")
             .arg(package);
         // The other systems have only one place for them.
-        if cfg!(target_os = "linux") {
-            updater.arg("--rootDir").arg(&self.app.root);
-            updater.arg("--packageDir").arg(&self.app.packages);
-            updater.arg("--log").arg(self.app.packages.join("log"));
-        }
+        #[cfg(target_os = "linux")]
+        updater
+            .arg("--rootDir")
+            .arg(&self.app.root)
+            .arg("--packageDir")
+            .arg(&self.app.packages)
+            .arg("--log")
+            .arg(self.app.packages.join("log"));
         // It says nothing to anybody. When it fails, this version stays and the next start tries again.
         let _ = updater
             .stdin(Stdio::null())

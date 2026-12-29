@@ -14,7 +14,7 @@ use qaraoke_song::{Catcher, catch};
 use rustysynth::SynthesizerError;
 
 use crate::{
-    device::{Signs, SoundDevice, since_start},
+    device::{Signs, SoundDevice, since_start, stream_config},
     dropouts::Dropouts,
     renderer::{Controls, Renderer, connect},
     sound_font::SoundFont,
@@ -81,13 +81,11 @@ impl Output {
         device: &Device,
         sound_font: &SoundFont,
     ) -> Result<(Self, Controls), OutputError> {
-        let about = SoundDevice::new(device)?;
-        if about.is_nothing() {
-            return Err(OutputError::NoDevice);
-        }
+        let about = SoundDevice::new(device).map_err(OutputError::from);
+        let about = about.and_then(a_speaker)?;
         let config = device.default_output_config()?;
         let (renderer, controls) = connect(sound_font, config.sample_rate())?;
-        let config = about.stream_config(config.into());
+        let config = stream_config(device, config.into());
         let signs = Signs::default();
         let dropouts = controls.dropouts().clone();
         let output = Self {
@@ -117,6 +115,14 @@ impl Output {
     // untested: `Signs` has the tests
     pub fn is_lost(&self) -> bool {
         self.signs.is_lost(self.now())
+    }
+}
+
+fn a_speaker(device: SoundDevice) -> Result<SoundDevice, OutputError> {
+    if device.is_nothing() {
+        Err(OutputError::NoDevice)
+    } else {
+        Ok(device)
     }
 }
 
@@ -259,6 +265,17 @@ mod tests {
         hear_error(ErrorKind::Xrun, &signs, &dropouts);
         assert_eq!(dropouts.count().reported, 2);
         assert_eq!(dropouts.count().total(), 2);
+    }
+
+    #[test]
+    fn the_server_without_a_speaker_has_no_device() {
+        let open = |id: &str| {
+            let (id, name) = (id.to_owned(), String::new());
+            a_speaker(SoundDevice { id, name })
+        };
+        assert!(open("pulseaudio:speaker").is_ok());
+        let nothing = open("pulseaudio:auto_null");
+        assert!(matches!(nothing, Err(OutputError::NoDevice)));
     }
 
     #[test]

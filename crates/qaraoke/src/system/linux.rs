@@ -21,6 +21,7 @@ use crate::{displays::About, language::Language};
 const PATIENCE: Duration = Duration::from_millis(100);
 
 /// On Wayland the identifier is made from the connector, such as HDMI-A-1. GPUI does not give its name.
+// untested: only a real desktop has a display
 pub fn about_display(display: &dyn PlatformDisplay) -> About {
     About {
         key: super::key(display),
@@ -89,7 +90,7 @@ fn follow(last: &'static AtomicBool, ask: impl FnOnce() -> bool + Send + 'static
     last.load(Ordering::Relaxed)
 }
 
-// untested: as above
+// untested: only a real desktop answers. `packaging/linux/try.sh` runs the app on one
 async fn session() -> Option<Connection> {
     Connection::session().await.ok()
 }
@@ -125,7 +126,7 @@ pub struct DisplayOn {
 }
 
 impl DisplayOn {
-    // untested: as above
+    // untested: only a real desktop answers. `packaging/linux/try.sh` runs the app on one
     pub fn new() -> Self {
         Self::on(session)
     }
