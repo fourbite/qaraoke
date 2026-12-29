@@ -14,7 +14,7 @@ import type { Words } from "@/words"
 export function App({ party, words }: { party: Party; words: Words }) {
   const state = useSyncExternalStore(party.subscribe, () => party.state)
   const [view, setView] = useState("songs")
-  const { name, asking, setAsking, add, takeName } = useGuest(party)
+  const { name, asking, opener, setAsking, add, takeName } = useGuest(party)
   const queueView = useRef<HTMLDivElement>(null)
 
   useShown(party)
@@ -57,11 +57,12 @@ export function App({ party, words }: { party: Party; words: Words }) {
             queue={state.queue}
             words={words}
             name={name}
-            onChangeName={() => setAsking({})}
+            taps={state.taps}
+            onChangeName={(button) => setAsking({ opener: button })}
             onTakeBack={(id) => {
               // Its button goes away, and somebody who listens to the page would be lost.
               queueView.current?.focus()
-              void party.takeBack(id)
+              party.takeBack(id)
             }}
           />
         </TabsContent>
@@ -72,6 +73,7 @@ export function App({ party, words }: { party: Party; words: Words }) {
         name={name}
         song={asking?.song}
         words={words}
+        opener={opener}
         onClose={() => setAsking(undefined)}
         onName={takeName}
       />
@@ -79,29 +81,36 @@ export function App({ party, words }: { party: Party; words: Words }) {
   )
 }
 
+/** What has the focus again after the drawer, and the song that waits for the name. */
+type Asking = { opener: HTMLElement; song?: Song }
+
 /** The name of the guest, and the songs they add with it. */
 function useGuest(party: Party) {
   const [name, setName] = useState(keptName)
   /** The drawer for the name, and the song that waits for it. */
-  const [asking, setAsking] = useState<{ song?: Song }>()
+  const [asking, setAsking] = useState<Asking>()
+  /** Still there while the drawer closes. */
+  const opener = useRef<HTMLElement>(null)
+  if (asking) opener.current = asking.opener
 
-  function add(song: Song) {
+  function add(song: Song, row: HTMLElement) {
     // The keyboard covers the line that says when it is their turn.
     if (document.activeElement instanceof HTMLInputElement) {
       document.activeElement.blur()
     }
-    if (name) void party.add(song.song, name)
-    else setAsking({ song })
+    if (name) party.add(song.song, name)
+    else setAsking({ song, opener: row })
   }
 
   function takeName(newName: string) {
     keepName(newName)
     setName(newName)
     setAsking(undefined)
-    if (asking?.song) void party.add(asking.song.song, newName)
+    party.rename()
+    if (asking?.song) party.add(asking.song.song, newName)
   }
 
-  return { name, asking, setAsking, add, takeName }
+  return { name, asking, opener, setAsking, add, takeName }
 }
 
 /** Tells the party whether somebody sees the page. */

@@ -28,8 +28,18 @@ export default [
           contracts: [
             // It cuts a text that has to be read in full.
             {
-              pattern: "^Item(Title|Description)$",
+              pattern: "^ItemDescription$",
               allow: ["layout", "line-clamp-none", "wrap-anywhere"],
+            },
+            // The same, and the name of the singer has the accent, for whoever looks for their own.
+            {
+              pattern: "^ItemTitle$",
+              allow: [
+                "layout",
+                "line-clamp-none",
+                "wrap-anywhere",
+                "text-primary",
+              ],
             },
             // On a small phone with large text, its own space leaves none for the words.
             { pattern: "^Empty$", allow: ["layout", "p-4"] },

@@ -31,12 +31,14 @@ export type Words = {
     change: string
     addAndSing: string
     save: string
+    cancel: string
   }
   /** Nothing works, and why. */
   trouble: { away: string; ended: string; phones: string }
-  /** A song was not added, and why. */
+  /** A tap did not work, and why. */
   notice: {
     notAdded: string
+    notTakenBack: string
     gone: string
     songs: string
     often: string
@@ -81,17 +83,19 @@ const th: Words = {
     change: "เปลี่ยน",
     addAndSing: "จองเพลง",
     save: "ใช้ชื่อนี้",
+    cancel: "ยกเลิก",
   },
   trouble: {
-    away: "ติดต่อคอมพิวเตอร์ไม่ได้ กำลังลองใหม่ให้เอง",
+    away: "ติดต่อคอมพิวเตอร์ไม่ได้ กำลังลองใหม่อัตโนมัติ",
     ended: "ลิงก์นี้ใช้ไม่ได้แล้ว สแกน QR ที่จออีกครั้ง",
-    phones: "มีมือถือเข้ามาเต็มแล้ว กำลังลองใหม่ให้เอง",
+    phones: "มือถือเชื่อมต่อเต็มแล้ว กำลังลองใหม่อัตโนมัติ",
   },
   notice: {
     notAdded: "ยังไม่ได้จอง แตะเพลงอีกครั้ง",
+    notTakenBack: "ยังไม่ได้เอาเพลงออก แตะเอาออกอีกครั้ง",
     gone: "เพลงนี้ไม่มีแล้ว ลองเพลงอื่น",
     songs: "มีเพลงรอร้องเต็มแล้ว รอให้ได้ร้องก่อนค่อยจองเพิ่ม",
-    often: "แตะเร็วไป รอสักครู่แล้วลองใหม่",
+    often: "เมื่อกี้มีคนใช้พร้อมกันเยอะ เลยยังไม่สำเร็จ ลองอีกครั้ง",
     name: "ชื่อนี้ใช้ไม่ได้ ลองชื่ออื่น",
   },
 }
@@ -134,18 +138,20 @@ const en: Words = {
     change: "Change",
     addAndSing: "Add the song",
     save: "Use this name",
+    cancel: "Cancel",
   },
   trouble: {
-    away: "Cannot reach the computer. Trying again by itself",
+    away: "Cannot reach the computer. Trying again automatically",
     ended:
       "This link does not work any more. Scan the QR code on the screen again",
-    phones: "Too many phones are here already. Trying again by itself",
+    phones: "Too many phones are here already. Trying again automatically",
   },
   notice: {
     notAdded: "The song was not added. Tap it again",
+    notTakenBack: "The song is still in the queue. Tap Remove again",
     gone: "This song is gone. Try another one",
     songs: "Enough songs are waiting already. Sing first, then add more",
-    often: "That was too fast. Wait a moment and try again",
+    often: "Too much was going on, so that did not work. Try again",
     name: "This name does not work. Try another one",
   },
 }

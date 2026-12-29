@@ -344,11 +344,56 @@ describe("no tap is lost", () => {
     expect(party.state.notice).toBe("gone")
   })
 
-  test("nothing waits for a link that is over", async () => {
+  test("a song tapped before it is known what became of the last one", async () => {
+    const { it, party } = open()
+    await later(0)
+    it.lost = "away"
+    party.add(7, "Aek")
+    it.isHeld = true
+    it.held.forEach((go) => go())
+    await later(0)
+    it.held.forEach((go) => go())
+    await later(0)
+    // The look that says it is on its way.
+    expect(it.asked.at(-1)).toBe("queue")
+    it.lost = undefined
+    party.add(8, "Aek")
+    it.isHeld = false
+    it.held.forEach((go) => go())
+    await later(0)
+    expect(changes(it.asked)).toEqual(["add 7 Aek", "add 8 Aek"])
+    expect(party.state.added).toEqual(
+      new Map([
+        [7, 107],
+        [8, 108],
+      ])
+    )
+  })
+
+  test("a page that nobody sees sends nothing until it looked again", async () => {
     const { it, party } = open()
     await later(0)
     it.refusal = "away"
     await later(3000)
+    party.add(7, "Aek")
+    party.show(false)
+    it.refusal = undefined
+    it.asked = []
+    await later(60_000)
+    expect(it.asked).toEqual([])
+    party.show(true)
+    await later(0)
+    expect(it.asked).toEqual(["queue", "add 7 Aek"])
+  })
+
+  test("nothing waits for a link that is over", async () => {
+    const { it, party } = open()
+    await later(0)
+    it.refusal = "away"
+    // One that was sent, and one that waits for it.
+    party.add(6, "Aek")
+    await later(0)
+    it.asked = []
     party.add(7, "Aek")
     it.refusal = "not found"
     await later(6000)
@@ -419,6 +464,9 @@ describe("taking back", () => {
     await later(0)
     expect(party.state.notice).toBe("often")
     expect(party.state.taps).toEqual([])
+    it.queue = { on: place(3, true), waiting: [] }
+    await later(3000)
+    expect(party.state.notice).toBeUndefined()
   })
 })
 
