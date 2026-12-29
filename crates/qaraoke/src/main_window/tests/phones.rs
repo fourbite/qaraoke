@@ -415,7 +415,7 @@ fn the_settings_have_the_code_and_the_address() {
         party.cx.update(|_, cx| language.show(cx));
         party.select_phones();
         let shown = picture(&mut party, &mut screen);
-        assert_eq!(read_codes(&shown), [address.clone()]);
+        assert_eq!(read_codes(&shown), std::slice::from_ref(&address));
         let part = |party: &mut Party, name| party.cx.debug_bounds(name).unwrap();
         let (text, code) = (part(&mut party, "address"), part(&mut party, "code"));
         let panel = part(&mut party, "phones");
@@ -442,11 +442,17 @@ fn the_clock_and_the_break_have_the_code_and_the_stage_has_none() {
     party.press("up");
     party.leave_alone(ms(60_000));
     assert!(party.is_idle());
-    assert_eq!(codes(&mut party, &mut screen), [address.clone()]);
+    assert_eq!(
+        codes(&mut party, &mut screen),
+        std::slice::from_ref(&address)
+    );
     let place = |party: &mut Party| party.cx.debug_bounds("phones").unwrap();
     let before = place(&mut party);
     party.leave_alone(ms(60_000));
-    assert_eq!(codes(&mut party, &mut screen), [address.clone()]);
+    assert_eq!(
+        codes(&mut party, &mut screen),
+        std::slice::from_ref(&address)
+    );
     // It moves with the clock, and never out of the window.
     let after = place(&mut party);
     assert_ne!(before.origin, after.origin);
