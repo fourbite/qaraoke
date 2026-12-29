@@ -1,122 +1,131 @@
 import { useEffect, useState } from "react"
+import { People } from "@/components/people"
 import { Screen } from "@/components/screens"
 import type { SongState } from "@/components/use-song"
 import { wantsStillness } from "@/components/use-count"
-import { fireworkAt, fireworks, lights, steps } from "@/night"
+import { fireworkAt, fireworks, roomLights, steps } from "@/night"
+import type { Light } from "@/night"
+import { words } from "@/words"
 import type { Language } from "@/words"
 
-/** The string of lights hangs in three arcs. */
-const bulbs = Array.from({ length: 22 }, (_, index) => {
-  const x = 20 + index * 66.6
-  const arc = ((x % 480) / 480) * Math.PI
-  return { x, y: 21 + Math.sin(arc) * 46, light: lights[index % 4] }
-})
+/** Hung by hand: the bows are not the same, and one bulb is broken. */
+const bows = [
+  { from: -30, to: 402, sag: 58, count: 6 },
+  { from: 402, to: 930, sag: 40, count: 7 },
+  { from: 930, to: 1470, sag: 52, count: 8 },
+]
+const BROKEN = 9
+
+const bulbs = bows
+  .flatMap(({ from, to, sag, count }) =>
+    Array.from({ length: count }, (_, place) => {
+      const part = (place + 0.5) / count
+      return {
+        x: from + (to - from) * part,
+        y: 8 + 4 * sag * part * (1 - part),
+      }
+    })
+  )
+  .map((place, index) => ({
+    ...place,
+    turn: ((index * 37) % 26) - 13,
+    light: index === BROKEN ? undefined : roomLights[index % 3],
+  }))
 
 function Lights() {
   return (
     <svg
       className="lights"
-      viewBox="0 0 1440 90"
+      viewBox="0 0 1440 96"
       preserveAspectRatio="xMidYMin slice"
     >
-      <path
-        className="wire"
-        d="M0 14Q240 106 480 14Q720 106 960 14Q1200 106 1440 14"
-      />
-      {bulbs.map(({ x, y, light }) => (
-        <g key={x} className="bulb" data-light={light}>
-          <circle cx={x} cy={y} r="13" opacity=".22" />
-          <circle cx={x} cy={y} r="5" />
+      {bows.map(({ from, to, sag }) => (
+        <path
+          key={from}
+          className="wire"
+          d={`M${from} 8Q${(from + to) / 2} ${8 + sag * 2} ${to} 8`}
+        />
+      ))}
+      {bulbs.map(({ x, y, turn, light }) => (
+        <g key={x} transform={`translate(${x} ${y}) rotate(${turn})`}>
+          <rect className="socket" x="-3" width="6" height="7" />
+          <ellipse
+            className="bulb"
+            data-light={light}
+            cy="14"
+            rx="6"
+            ry="8.5"
+          />
         </g>
       ))}
     </svg>
   )
 }
 
-/** Drawn twice: a line of light, and the dark shape a little lower, so that the light comes from the television. */
-function Lit({ children }: { children: React.ReactNode }) {
-  return (
-    <>
-      <g className="halo">{children}</g>
-      <g className="edge">{children}</g>
-      <g className="solid">{children}</g>
-    </>
-  )
-}
-
-function Person({
-  x,
-  y,
-  children,
-}: {
-  x: number
-  y: number
-  children: React.ReactNode
-}) {
-  return (
-    <g transform={`translate(${x} ${y})`}>
-      <g className="person">
-        <Lit>{children}</Lit>
-      </g>
-    </g>
-  )
-}
-
-const sitting = (
-  <>
-    <path d="M-92 130C-92 74-58 58-22 50V24H22V50C58 58 92 74 92 130Z" />
-    <ellipse cy="-8" rx="36" ry="42" />
-  </>
-)
-
-function People() {
+/** The light of the screen on the wall: flat shapes with sharp edges, as if cut out of paper. */
+function WallLight({ light }: { light: Light }) {
   return (
     <svg
-      className="people"
-      viewBox="0 0 1440 420"
-      preserveAspectRatio="xMidYMax meet"
+      className="wall-light"
+      data-light={light}
+      viewBox="0 0 1000 640"
+      preserveAspectRatio="none"
     >
-      <Person x={212} y={96}>
-        <path d="M-78 800V150C-78 104-48 88-18 80V56H22V80C56 88 80 106 80 152V800Z" />
-        <ellipse cx="2" cy="24" rx="35" ry="41" />
-        <path d="M-36 20C-42-34 46-36 40 22L36 36 28 22C8 30-12 28-28 16Z" />
-        <path className="arm" d="M58 128 104 70 96 6" />
-        <g transform="translate(96 -10) rotate(14)">
-          <rect x="-7" y="-10" width="14" height="46" rx="6" />
-          <circle cy="-20" r="15" />
-        </g>
-      </Person>
-      <Person x={1236} y={112}>
-        <path d="M-66 800V146C-66 104-40 88-16 82V60H18V82C46 88 68 106 68 148V800Z" />
-        <ellipse cx="1" cy="28" rx="32" ry="38" />
-        <path d="M-34 26C-38-26 40-26 36 26L46 70H-46Z" />
-        <path className="arm" d="M-48 122-92 62-78-14" />
-        <path className="arm" d="M50 122 96 66 88-10" />
-      </Person>
-      <Person x={500} y={150}>
-        {sitting}
-        <path d="M-40-10C-44-62 44-62 40-10 40 18 46 42 52 56H-52C-46 42-40 18-40-10Z" />
-      </Person>
-      <Person x={716} y={150}>
-        {sitting}
-        <path d="M-38-14C-42-64 42-64 38-14L32-4H-32Z" />
-      </Person>
-      <Person x={932} y={150}>
-        {sitting}
-        <circle cx="4" cy="-58" r="18" />
-      </Person>
-      <g className="sofa">
-        <Lit>
-          <path d="M336 262C336 236 354 220 380 220H1060C1086 220 1104 236 1104 262V1200H336Z" />
-          <path d="M292 300C292 276 306 266 324 266S358 276 358 300V1200H292ZM1082 300C1082 276 1098 266 1116 266S1148 276 1148 300V1200H1082Z" />
-          <g transform="translate(1012 186)">
-            <path d="M-34 38C-40 6-20-4 0-4S40 6 34 38Z" />
-            <ellipse cy="-14" rx="19" ry="16" />
-            <path d="M-18-20-16-42-4-28ZM18-20 16-42 4-28Z" />
-            <path className="tail" d="M32 32C62 38 66 14 56-2" />
-          </g>
-        </Lit>
-      </g>
+      <path
+        className="far"
+        d="M38 118 226 14 520 30 806 4 968 132 992 330 948 520 760 632 480 604 214 640 54 540 6 316Z"
+      />
+      <path
+        className="middle"
+        d="M96 150 262 66 500 78 742 58 902 156 928 336 890 494 730 580 486 562 250 584 108 506 70 322Z"
+      />
+      <path
+        className="close"
+        d="M140 172 300 104 508 112 706 98 860 178 880 334 850 474 704 540 490 526 286 544 146 478 118 326Z"
+      />
+    </svg>
+  )
+}
+
+/** The calendar that hangs in every home here. Its last page of the year comes off at midnight. */
+function Calendar({
+  language,
+  isNewYear,
+}: {
+  language: Language
+  isNewYear: boolean
+}) {
+  const { december, january } = words[language].night
+  const day = isNewYear ? 1 : 31
+  return (
+    <svg className="calendar" viewBox="0 0 120 168">
+      <circle className="nail" cx="60" cy="6" r="4" />
+      <path className="string" d="M60 8 34 26M60 8l26 18" />
+      <path className="cover" d="M6 24h108v138H6z" />
+      <path className="paper" d="M12 52h96v104H12z" />
+      <path className="paper-edge" d="M12 156h96l-3 5H15z" />
+      <text className="month" x="60" y="44">
+        {isNewYear ? january : december}
+      </text>
+      <text key={day} className="day" x="60" y="124">
+        {day}
+      </text>
+      <path className="small-print" d="M30 140h60M40 148h40" />
+    </svg>
+  )
+}
+
+/** Lives behind the television, and runs away when the song starts. */
+function Gecko() {
+  return (
+    <svg className="gecko" viewBox="0 0 60 120">
+      <path d="M30 6c8 0 11 8 9 15-1 4-4 6-4 10 0 8 4 14 3 24-1 9-5 14-5 24 0 12 6 18 2 36-6-12-10-20-10-34 0-10-4-16-4-27 0-10 3-15 3-23 0-4-3-6-4-10C18 14 22 6 30 6Z" />
+      <path
+        d="M23 36 8 26M8 26l-5-3M8 26l-6 3M37 38l14-8M51 30l5-3M51 30l5 4M22 66 8 74M8 74l-6-1M8 74l-3 6M38 66l14 10M52 76l6-1M52 76l3 6"
+        fill="none"
+        strokeWidth="4"
+        strokeLinecap="round"
+      />
     </svg>
   )
 }
@@ -132,15 +141,21 @@ const rays = Array.from({ length: 24 }, (_, index) => {
 /** When the last one started. Somebody who comes back to midnight has to wait for the next one too. */
 let lastFirework = -Infinity
 
-function Fireworks() {
-  const { every, count, atOnce } = fireworks
-  // The last ones stay, as a still picture.
-  const firstToStay = count - atOnce
-  const isStill = wantsStillness()
-  const [latest, setLatest] = useState(isStill ? count - 1 : -1)
-  const isOver = latest === count - 1
+/** The newest of the fireworks, or -1. */
+function useFireworks(isMidnight: boolean) {
+  const { every, count } = fireworks
+  const last = count - 1
+  const [latest, setLatest] = useState(-1)
   useEffect(() => {
-    if (isOver) return
+    if (!isMidnight) {
+      setLatest(-1)
+      return
+    }
+    if (latest === last) return
+    if (wantsStillness()) {
+      setLatest(last)
+      return
+    }
     const next = () => {
       lastFirework = performance.now()
       setLatest(latest + 1)
@@ -148,7 +163,14 @@ function Fireworks() {
     const wait = Math.max(0, lastFirework + every - performance.now())
     const timer = setTimeout(next, wait)
     return () => clearTimeout(timer)
-  }, [every, isOver, latest])
+  }, [every, isMidnight, last, latest])
+  return latest
+}
+
+function Fireworks({ latest }: { latest: number }) {
+  const { count, atOnce } = fireworks
+  // The last ones stay, as a still picture.
+  const firstToStay = count - atOnce
   const shown = Array.from({ length: atOnce }, (_, index) => latest - index)
   return (
     <svg className="fireworks">
@@ -193,6 +215,8 @@ export function Room({
 }) {
   const { name = null, light = "amber" } = steps[part - 1] ?? {}
   const isMidnight = name === "midnight"
+  const latest = useFireworks(isMidnight)
+  const isParty = song.isOn || (isMidnight && latest < fireworks.count - 1)
   return (
     <div
       className="room"
@@ -200,12 +224,14 @@ export function Room({
       data-room
       data-view={part === 0 || isMidnight ? "room" : "screen"}
       data-light={light}
+      data-party={isParty}
       data-singing={song.isOn}
     >
-      <Lights />
+      <Calendar language={language} isNewYear={isMidnight} />
+      <Gecko />
       <div className="television" data-television>
-        {lights.map((colour) => (
-          <span key={colour} className="glow" data-light={colour} />
+        {roomLights.map((colour) => (
+          <WallLight key={colour} light={colour} />
         ))}
         <div className="glass" data-screen>
           <Screen
@@ -217,7 +243,8 @@ export function Room({
           />
         </div>
       </div>
-      {isMidnight && <Fireworks />}
+      <Lights />
+      {isMidnight && <Fireworks latest={latest} />}
       <People />
     </div>
   )

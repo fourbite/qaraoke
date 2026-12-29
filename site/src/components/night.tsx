@@ -233,9 +233,7 @@ export function Night({
               <SingButton language={language} variant={variant} song={song} />
             )}
           />
-          <p className="scroll-hint">
-            {text.scroll} <ArrowDownIcon aria-hidden />
-          </p>
+          <p className="scroll-hint">{text.scroll}</p>
         </div>
       </Part>
       <ol aria-label={text.steps}>

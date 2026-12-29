@@ -96,7 +96,7 @@ html:not([data-system]) [data-needs-script] {
   display: none;
 }
 
-/* Over every page. What scrolls below it fades out. */
+/* Over every page, in the colour of the wall. */
 .top-bar {
   position: sticky;
   top: 0;
@@ -106,7 +106,7 @@ html:not([data-system]) [data-needs-script] {
   align-items: center;
   justify-content: space-between;
   padding-inline: clamp(0.25rem, 3vw, 3rem);
-  background: linear-gradient(var(--background) 55%, transparent);
+  background: var(--wall);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -9,22 +9,24 @@ export const guideParts = {
   party: { th: "จัดปาร์ตี้", en: "at-a-party" },
 } satisfies Record<string, Record<Language, string>>
 
-/** The colours of the fireworks, by their names in `night.css`. */
-export const lights = ["amber", "red", "blue", "violet"] as const
+/** The colours of the light in the room, by their names in `night.css`. */
+export const roomLights = ["amber", "red", "blue"] as const
+/** Fireworks have one more, as in the app. */
+export const lights = [...roomLights, "violet"] as const
 export type Light = (typeof lights)[number]
 
 type Step = {
   name: "start" | "songs" | "find" | "sing" | "break" | "count" | "midnight"
   clock: string
-  light: Light
+  light: (typeof roomLights)[number]
   guide: keyof typeof guideParts
 }
 
 export const steps: ReadonlyArray<Step> = [
   { name: "start", clock: "19:00", light: "amber", guide: "start" },
   { name: "songs", clock: "19:05", light: "blue", guide: "songs" },
-  { name: "find", clock: "19:10", light: "violet", guide: "find" },
-  { name: "sing", clock: "20:00", light: "red", guide: "sing" },
+  { name: "find", clock: "19:10", light: "red", guide: "find" },
+  { name: "sing", clock: "20:00", light: "amber", guide: "sing" },
   { name: "break", clock: "22:00", light: "blue", guide: "party" },
   { name: "count", clock: "23:55", light: "amber", guide: "party" },
   { name: "midnight", clock: "00:00", light: "red", guide: "party" },

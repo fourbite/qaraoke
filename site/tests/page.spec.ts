@@ -406,6 +406,25 @@ test("nothing changes its place when the script arrives", async ({ page }) => {
   }
 })
 
+test("the light is flat: nothing in the room has a blur or a shadow", async ({
+  page,
+}) => {
+  await page.goto("/en/", { waitUntil: "networkidle" })
+  for (const step of ["first", ...stepNames]) {
+    await scrollTo(page, step)
+    const soft = await page.evaluate(
+      () =>
+        [...document.querySelectorAll("[data-room], [data-room] *")]
+          .map((it) => getComputedStyle(it))
+          .filter(
+            ({ filter, boxShadow, textShadow }) =>
+              filter !== "none" || boxShadow !== "none" || textShadow !== "none"
+          ).length
+    )
+    expect(soft, step).toBe(0)
+  }
+})
+
 test("only transform and opacity move", async ({ page }) => {
   await page.goto("/en/")
   const moved = async () =>
@@ -475,6 +494,7 @@ for (const [width, height] of [
   [820, 1180],
   [1024, 768],
   [1280, 640],
+  [1440, 900],
   [2560, 1440],
 ]) {
   test(`everything has its place at ${width} x ${height}`, async ({ page }) => {
@@ -494,9 +514,18 @@ for (const [width, height] of [
               `#${id} :is(h2, p, a, button, [data-slot=kbd])`
             ),
           ].filter((it) => !it.closest(".sr-only") && box(it).width > 0)
+          // Nobody who stands is cut in half, and neither is the fan.
+          const around = [
+            ...document.querySelectorAll("[data-room] .around > *"),
+          ].filter((it) => box(it).width > 0)
           const isSide = !["first", "midnight"].includes(id)
           return [
             wide > 0 && `the page is ${wide} pixels too wide`,
+            ...around.map(
+              (it, index) =>
+                (box(it).left < 0 || box(it).right > innerWidth) &&
+                `drawing ${index} is cut off`
+            ),
             ...words.flatMap((it) => {
               const { left, right, top, bottom } = box(it)
               const name = it.textContent
@@ -514,6 +543,18 @@ for (const [width, height] of [
                   `${name} is over the television`,
               ]
             }),
+            ...[...document.querySelectorAll("[data-screen] [data-fits]")]
+              .filter((text) =>
+                [...document.querySelectorAll("[data-room] .who")].some(
+                  (who) =>
+                    !isSide &&
+                    box(who).left < box(text).right &&
+                    box(who).right > box(text).left &&
+                    box(who).top < box(text).bottom - 4 &&
+                    box(who).width > 0
+                )
+              )
+              .map((it) => `somebody stands in front of ${it.textContent}`),
             ...[...document.querySelectorAll("[data-screen] [data-fits]")].map(
               (it) => {
                 const { left, right } = box(it)

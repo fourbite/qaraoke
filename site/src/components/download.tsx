@@ -1,5 +1,4 @@
 import { Fragment, useState } from "react"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { links, paths, site } from "@/links"
 import type { Download as File, Release } from "@/release"
@@ -52,7 +51,7 @@ function Details({
 }) {
   return (
     <p className="flex flex-wrap items-center justify-center gap-x-3 text-muted-foreground">
-      {version && <Badge variant="secondary">{version}</Badge>}
+      {version && <span data-version>{version}</span>}
       {file && <span>{Math.round(file.size / 1_000_000)} MB</span>}
       <span>{needs}</span>
     </p>

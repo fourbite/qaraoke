@@ -23,6 +23,8 @@ type Words = {
     sing: string
     stop: string
     scroll: string
+    december: string
+    january: string
     /** The name of the list of steps, for a screen reader. */
     steps: string
     inGuide: string
@@ -107,7 +109,9 @@ export const words: Record<Language, Words> = {
     night: {
       sing: "ลองร้องตรงนี้เลย",
       stop: "หยุด",
-      scroll: "เลื่อนดูหนึ่งคืนกับ Qaraoke",
+      scroll: "เลื่อนลงดูวิธีใช้",
+      december: "ธันวาคม",
+      january: "มกราคม",
       steps: "วิธีใช้ ตั้งแต่หนึ่งทุ่มถึงเที่ยงคืน",
       inGuide: "อ่านต่อในคู่มือ",
       languageLater: null,
@@ -138,7 +142,7 @@ export const words: Record<Language, Words> = {
         },
         midnight: {
           title: "คืนนี้ร้องกันที่บ้าน",
-          text: "ฟรี ไม่ต้องต่อเน็ต และไม่ต้องสมัครอะไร",
+          text: "ไม่เสียเงิน ไม่ต้องใช้เน็ต มีทีวีกับคนที่บ้านก็ร้องได้",
         },
       },
       keys: {
@@ -232,7 +236,8 @@ export const words: Record<Language, Words> = {
       text: "ลิงก์อาจพิมพ์ผิด หรือหน้านี้ย้ายไปแล้ว",
       home: "ไปหน้าแรก",
     },
-    sharePicture: "คนกับแมวนั่งดูทีวีในห้องมืด บนจอมีคำว่าคาราโอเกะที่บ้านที่ร้องไปแล้วครึ่งหนึ่ง",
+    sharePicture:
+      "ทั้งบ้านกับแมวร้องเพลงหน้าทีวี บนจอมีคำว่าคาราโอเกะที่บ้านที่ร้องไปแล้วครึ่งหนึ่ง",
   },
   en: {
     languageName: "English",
@@ -248,7 +253,9 @@ export const words: Record<Language, Words> = {
     night: {
       sing: "Sing a few lines here",
       stop: "Stop",
-      scroll: "Scroll through a night with Qaraoke",
+      scroll: "Scroll down for how it works",
+      december: "December",
+      january: "January",
       steps: "How to use it, from seven to midnight",
       inGuide: "More in the guide",
       languageLater: "Version 0.1 speaks only Thai. English comes with 0.2.",
@@ -279,7 +286,7 @@ export const words: Record<Language, Words> = {
         },
         midnight: {
           title: "Sing at home tonight",
-          text: "Free, with no network and no account",
+          text: "It costs nothing. A television and the people at home are enough",
         },
       },
       keys: {
@@ -376,7 +383,7 @@ export const words: Record<Language, Words> = {
       home: "Go to the first page",
     },
     sharePicture:
-      "People and a cat in front of a television in a dark room. On it, Karaoke at home is half sung",
+      "A family and a cat sing in front of the television. On it, Karaoke at home is half sung",
   },
 }
 

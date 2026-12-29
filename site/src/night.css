@@ -1,10 +1,16 @@
 /*
- * One night in front of the television: a living room that stays while the steps scroll by. Its colours are those of
- * docs/design.md. Only transform and opacity move, so that an old phone can follow. Every animation has only a start,
- * and ends in what is written here. So somebody who wants no motion sees the end at once.
+ * One night in front of the television: a living room that stays while the steps scroll by. Its light has colours of
+ * docs/design.md, and is always a flat shape: nothing here has a blur, a shine or a shadow. Only transform and opacity
+ * move, so that an old phone can follow. Every animation that ends has only a
+ * start, and ends in what is written here. So somebody who wants no motion sees the end at once.
  */
 
 :root {
+  --wall: #15111b;
+  --floor: #0c0a10;
+  --shape: #08070c;
+  --shape-light: #1f1926;
+  --drawn: #3a3143;
   --beat: calc(60s / 92);
   --settle: cubic-bezier(0.2, 0.9, 0.2, 1);
 }
@@ -30,6 +36,9 @@
 
 .night {
   --seat: 0.6rem;
+  /* The wall is as dark as these are elsewhere. */
+  --muted: #2b2433;
+  --secondary: #2b2433;
   position: relative;
   display: grid;
   margin-top: calc(-1 * var(--top-bar));
@@ -44,7 +53,7 @@
   height: 100vh;
   height: 100svh;
   overflow: hidden;
-  background: linear-gradient(#0f0d1c, #07070d 80%);
+  background: linear-gradient(var(--wall) 0 80%, var(--floor) 80%);
   container-type: inline-size;
 }
 
@@ -204,79 +213,159 @@ html[data-system] #midnight .clock {
 .lights {
   position: absolute;
   top: calc(var(--top-bar) - 0.4rem);
+  z-index: 2;
   width: 100%;
-  height: clamp(3rem, 9svh, 6rem);
+  height: clamp(3.5rem, 10svh, 6rem);
   overflow: visible;
 }
 
 .wire {
   fill: none;
-  stroke: #2c2940;
-  stroke-width: 2;
+  stroke: #2b2531;
+  stroke-width: 2.5;
 }
 
+.socket,
 .bulb {
+  fill: #2b2531;
+}
+
+.bulb[data-light] {
   fill: var(--light);
 }
 
-.television {
-  --width: min(56cqw, 104svh);
+.calendar,
+.gecko {
   position: absolute;
-  top: calc(var(--top-bar) + 7svh);
+  top: 27svh;
+  transition: opacity 0.3s;
+}
+
+.calendar {
+  left: 7.4cqw;
+  width: clamp(4rem, 6.6cqw, 6.5rem);
+  rotate: -1.5deg;
+  text-anchor: middle;
+}
+
+.nail {
+  fill: #8d8478;
+}
+
+.string,
+.small-print {
+  fill: none;
+  stroke: #8d8478;
+  stroke-width: 2;
+}
+
+.small-print {
+  stroke: #b9ab8b;
+}
+
+.cover {
+  fill: #8f2f2c;
+}
+
+.paper {
+  fill: #e9dfc7;
+}
+
+.paper-edge {
+  fill: #c9bda1;
+}
+
+.month {
+  fill: #f2d9a0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.day {
+  fill: #a5312d;
+  font-size: 70px;
+  font-weight: 800;
+}
+
+.gecko {
+  right: 6.4cqw;
+  width: 1.5rem;
+  fill: #463a34;
+  rotate: 28deg;
+  stroke: #463a34;
+  transition:
+    opacity 0.3s,
+    transform 1.1s cubic-bezier(0.5, 0, 0.9, 0.6);
+}
+
+/* Up the wall. It is turned, so that is a little to its left. */
+.room[data-singing="true"] .gecko {
+  transform: translate(-1rem, -50svh);
+}
+
+.room[data-view="screen"] :is(.calendar, .gecko) {
+  opacity: 0;
+}
+
+.television {
+  --width: min(54cqw, 100svh);
+  position: absolute;
+  top: calc(var(--top-bar) + 8svh);
   left: calc(66cqw - var(--width) / 2);
   z-index: 1;
   width: var(--width);
   aspect-ratio: 16 / 10;
-  padding: clamp(4px, 0.7cqw, 12px);
-  border-radius: 20px;
-  background: linear-gradient(#23212f, #0e0d16);
-  box-shadow: 0 0 0 1px #34314a;
   transition: transform 0.9s var(--settle);
 }
 
 .room[data-view="room"] .television {
-  transform: translateX(-16cqw) scale(1.05);
+  transform: translateX(-16cqw) scale(1.04);
 }
 
-/* One light for each colour, so that a change is only a fade. */
-.glow {
+/* One for each colour, so that a change is only a fade. */
+.wall-light {
   position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  box-shadow:
-    0 0 90px 10px color-mix(in oklab, var(--light) 42%, transparent),
-    0 0 260px 60px color-mix(in oklab, var(--light) 26%, transparent);
+  top: -13%;
+  left: -15%;
+  width: 130%;
+  height: 128%;
   opacity: 0;
-  transition: opacity 0.9s;
+  overflow: visible;
+  transition: opacity 0.8s;
 }
 
-.glow::after {
-  position: absolute;
-  inset: -60%;
-  z-index: -1;
-  background: radial-gradient(
-    closest-side,
-    color-mix(in oklab, var(--light) 34%, transparent),
-    transparent
-  );
-  content: "";
+.wall-light path {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
 }
 
-.room[data-light="amber"] .glow[data-light="amber"],
-.room[data-light="red"] .glow[data-light="red"],
-.room[data-light="blue"] .glow[data-light="blue"],
-.room[data-light="violet"] .glow[data-light="violet"] {
+.room[data-light="amber"] .wall-light[data-light="amber"],
+.room[data-light="red"] .wall-light[data-light="red"],
+.room[data-light="blue"] .wall-light[data-light="blue"] {
   opacity: 1;
+}
+
+.far {
+  fill: color-mix(in oklab, var(--light) 12%, var(--wall));
+}
+
+.middle {
+  fill: color-mix(in oklab, var(--light) 24%, var(--wall));
+}
+
+.close {
+  fill: color-mix(in oklab, var(--light) 42%, var(--wall));
 }
 
 .glass {
   position: relative;
   height: 100%;
   overflow: hidden;
-  border-radius: 12px;
+  border: clamp(5px, 0.7cqw, 11px) solid #0a090e;
+  border-radius: 9px;
   background: var(--background);
   container-type: inline-size;
+  outline: 2px solid #2b2531;
 }
 
 .people {
@@ -284,68 +373,117 @@ html[data-system] #midnight .clock {
   bottom: var(--below);
   z-index: 2;
   width: 100%;
-  height: min(46.7svh, 29.2cqw);
+  height: min(46svh, 28.4cqw);
   overflow: visible;
   transition: transform 0.9s var(--settle);
 }
 
 .room[data-view="screen"] .people {
-  transform: translateY(58%);
-}
-
-.halo,
-.edge,
-.solid {
-  --line: 0px;
-  fill: currentColor;
-  stroke: currentColor;
-  stroke-linejoin: round;
-}
-
-.halo :is(path, ellipse, circle, rect),
-.edge :is(path, ellipse, circle, rect) {
-  stroke-width: var(--line);
-}
-
-.halo {
-  --line: 16px;
-  color: color-mix(in oklab, var(--light) 9%, transparent);
-  transform: translateY(-3px);
+  transform: translateY(60%);
 }
 
 .edge {
-  --line: 3px;
-  color: color-mix(in oklab, var(--light) 85%, white);
-  transform: translateY(-1.5px);
+  fill: var(--light);
+  stroke: var(--light);
 }
 
 .solid {
-  color: #06060b;
+  fill: var(--shape);
+  stroke: var(--shape);
 }
 
-.solid :is(path, ellipse, circle, rect) {
-  stroke-width: 0;
+:is(.edge, .solid) :not(.limb) {
+  stroke: none;
 }
 
-.sofa .solid {
-  color: #0a0911;
-}
-
-:is(.halo, .edge, .solid) .arm {
+.limb {
   fill: none;
   stroke-linecap: round;
-  stroke-width: calc(34px + var(--line));
+  stroke-width: 33px;
 }
 
-:is(.halo, .edge, .solid) .tail {
+.limb.thin {
+  stroke-width: 24px;
+}
+
+.limb.slim {
+  stroke-width: 20px;
+}
+
+.tone0,
+.display {
+  fill: var(--shape);
+}
+
+.tone2 {
+  fill: var(--shape-light);
+}
+
+.lines,
+.cable,
+.teeth,
+.strand,
+.seam,
+.pin,
+.grill,
+.lit-line,
+.pale-line {
   fill: none;
+  stroke: var(--drawn);
   stroke-linecap: round;
-  stroke-width: calc(9px + var(--line));
+  stroke-width: 4;
 }
 
-.person {
+.strand {
+  stroke: var(--shape);
+}
+
+.seam {
+  stroke: var(--shape-light);
+}
+
+.grill {
+  stroke-width: 2.5;
+}
+
+.pin,
+.lit-line {
+  stroke: var(--light);
+}
+
+.pale-line {
+  stroke: #cfc9dc;
+  stroke-width: 3;
+}
+
+.gem {
+  fill: var(--light);
+}
+
+.blades {
+  fill: var(--drawn);
+}
+
+.tail {
+  fill: none;
+  stroke: var(--shape-light);
+  stroke-linecap: round;
+  stroke-width: 11;
+  transform-origin: 18px 40px;
+}
+
+.who {
   transform-box: fill-box;
   transform-origin: 50% 330px;
+}
+
+/* The cat lays them back when the song starts. */
+.ears {
+  transition: transform 0.3s;
+}
+
+.room[data-singing="true"] .ears {
+  transform: translateY(5px) scaleY(0.8);
 }
 
 .fireworks {
@@ -392,13 +530,14 @@ html[data-system] #midnight .clock {
   white-space: nowrap;
 }
 
+/* Nobody stands in front of the words, also when the kid jumps. */
 .room[data-view="room"] .stage {
-  padding-bottom: 13cqw;
+  padding-bottom: 17cqw;
 }
 
 .large {
   font-size: 11.2cqw;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 :lang(en) .large {
@@ -407,7 +546,7 @@ html[data-system] #midnight .clock {
 
 .now {
   font-size: 6.8cqw;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .next {
@@ -610,7 +749,14 @@ html[data-system] #midnight .clock {
     left: 3cqw;
     height: var(--screen);
     aspect-ratio: auto;
-    border-radius: 16px;
+  }
+  .calendar,
+  .gecko,
+  .around {
+    display: none;
+  }
+  .room {
+    background: linear-gradient(var(--wall) 0 91%, var(--floor) 91%);
   }
   .room[data-view="room"] .television {
     transform: none;
@@ -650,11 +796,11 @@ html[data-system] #midnight .clock {
   .room[data-view="room"] .stage {
     padding-bottom: 4cqw;
   }
-  /* Only the sofa has room, and the two who stand are beside of the screen. */
+  /* Only the sofa has room, with the four who are on it. */
   .people {
-    left: -54cqw;
-    width: 209.3cqw;
-    height: 61cqw;
+    left: -56cqw;
+    width: 211.4cqw;
+    height: 60cqw;
   }
   .room[data-view="room"] .people {
     bottom: calc(var(--below) + 13.5rem - 29cqw);
@@ -670,6 +816,10 @@ html[data-system] #midnight .clock {
     --seat: 0.4rem;
     --above: 2svh;
     --screen: 34svh;
+  }
+  /* There is no room above the television, so they hang behind it. */
+  .lights {
+    z-index: 0;
   }
   .at-side {
     gap: 0.2rem;
@@ -702,15 +852,25 @@ html[data-system] #midnight .clock {
     --seat: 0.2rem;
   }
   .television {
-    --width: min(50cqw, 116svh);
-    top: 12svh;
-    left: calc(98cqw - var(--width));
+    --width: min(48cqw, 112svh);
+    top: 14svh;
+    left: calc(97cqw - var(--width));
   }
   .room[data-view="room"] .television {
     transform: translateX(calc(var(--width) / 2 - 48cqw)) translateY(-8svh)
       scale(0.86);
   }
+  .people {
+    height: min(52svh, 28.4cqw);
+  }
+  .room[data-view="screen"] .people {
+    transform: translateY(70%);
+  }
+  .room[data-view="room"] .stage {
+    padding-bottom: 25cqw;
+  }
   .lights,
+  .calendar,
   .scroll-hint {
     display: none;
   }
@@ -823,17 +983,48 @@ html[data-system] #midnight .clock {
     }
   }
 
-  /* The room moves only with the song. */
-  .room[data-singing="true"] {
-    .person {
-      animation: sway var(--beat) ease-in-out infinite alternate;
+  .day {
+    animation: rise 0.4s var(--settle) backwards;
+  }
+
+  /* The room moves only with the song and at midnight. The girl has to hold her phone still. */
+  .room[data-party="true"] {
+    .who {
+      animation: sway calc(var(--beat) * 2) ease-in-out infinite alternate;
+    }
+    .uncle {
+      animation-duration: calc(var(--beat) * 4);
+    }
+    .aunt {
+      animation-name: dance;
+    }
+    .kid {
+      animation: jump var(--beat) cubic-bezier(0.3, 0, 0.6, 1) infinite
+        alternate;
+    }
+    .girl {
+      animation: none;
+    }
+    .blades {
+      animation: spin 1.1s linear infinite;
+    }
+    .tail {
+      animation: tail calc(var(--beat) * 2) ease-in-out infinite alternate;
     }
     .bulb {
       animation: twinkle calc(var(--beat) * 2) ease-in-out infinite;
     }
-    .bulb:nth-of-type(even) {
+    g:nth-of-type(even) > .bulb {
       animation-delay: calc(var(--beat) * -1);
     }
+  }
+  .room[data-party="true"][data-light="amber"]
+    .wall-light[data-light="amber"]
+    path,
+  .room[data-party="true"][data-light="red"]
+    .wall-light[data-light="red"]
+    path {
+    animation: beat var(--beat) ease-in-out infinite alternate;
   }
 }
 
@@ -905,10 +1096,43 @@ html[data-system] #midnight .clock {
 
 @keyframes sway {
   from {
-    transform: translateY(-9px) rotate(-1.6deg);
+    transform: rotate(-2.2deg);
   }
   to {
-    transform: translateY(5px) rotate(1.6deg);
+    transform: rotate(2.2deg);
+  }
+}
+
+@keyframes dance {
+  from {
+    transform: translateX(-10px) rotate(-4deg);
+  }
+  to {
+    transform: translateX(10px) rotate(4deg);
+  }
+}
+
+@keyframes jump {
+  to {
+    transform: translateY(-26px);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes tail {
+  to {
+    transform: rotate(-14deg);
+  }
+}
+
+@keyframes beat {
+  to {
+    transform: scale(1.035);
   }
 }
 
