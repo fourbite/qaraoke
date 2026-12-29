@@ -3,12 +3,21 @@
 //! The counting happens in the audio callback, so it is only a few atomic numbers.
 
 use std::{
+    ops::Range,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
     time::Duration,
 };
+
+/// So many lengths of gaps are kept. A reader who looks four times a second misses none, because a gap with
+/// its buffer takes more than 8 ms.
+const GAPS: usize = 32;
+
+/// A device wakes up to ask, and not always at the same moment. In the measurements it was up to 0.4 ms
+/// late while all was well, and at least 1.7 ms when sound was missing.
+const SHAKE: Duration = Duration::from_millis(1);
 
 /// How often the sound of one speaker had a hole, by what was seen. One hole can be seen in more than one
 /// way.
@@ -40,6 +49,8 @@ struct Counts {
     slow: AtomicU64,
     silent: AtomicU64,
     reported: AtomicU64,
+    /// In nanoseconds. Each new one takes the place of the oldest.
+    gaps: [AtomicU64; GAPS],
 }
 
 impl Dropouts {
@@ -49,13 +60,36 @@ impl Dropouts {
             slow,
             silent,
             reported,
+            gaps: _,
         } = &*self.0;
         DropoutCount {
-            late: late.load(Ordering::Relaxed),
+            // With this come the lengths of all gaps up to here.
+            late: late.load(Ordering::Acquire),
             slow: slow.load(Ordering::Relaxed),
             silent: silent.load(Ordering::Relaxed),
             reported: reported.load(Ordering::Relaxed),
         }
+    }
+
+    /// How long the sound was gone in these late dropouts, by their number from 0. Only the last 32 are
+    /// known.
+    pub fn gaps(&self, late: Range<u64>) -> Vec<Duration> {
+        let first = late.start.max(late.end.saturating_sub(GAPS as u64));
+        (first..late.end)
+            .map(|number| Duration::from_nanos(self.gap(number).load(Ordering::Relaxed)))
+            .collect()
+    }
+
+    fn gap(&self, number: u64) -> &AtomicU64 {
+        &self.0.gaps[number as usize % GAPS]
+    }
+
+    /// Only the audio callback calls this, so nobody else changes the number in between.
+    fn was_late(&self, gap: Duration) {
+        let number = self.0.late.load(Ordering::Relaxed);
+        self.gap(number)
+            .store(gap.as_nanos() as u64, Ordering::Relaxed);
+        self.0.late.store(number + 1, Ordering::Release);
     }
 
     pub(crate) fn made(&self, sound: Duration, took: Duration) {
@@ -76,24 +110,38 @@ impl Dropouts {
 /// Looks whether each buffer follows the one before.
 pub(crate) struct Watch {
     dropouts: Dropouts,
-    /// When the last buffer ends. `None` before the first.
-    heard_until: Option<Duration>,
+    /// When the next buffer should come. `None` before the first.
+    next: Option<Next>,
+}
+
+struct Next {
+    asked_at: Duration,
+    heard_at: Duration,
 }
 
 impl Watch {
     pub(crate) fn new(dropouts: Dropouts) -> Self {
         Self {
             dropouts,
-            heard_until: None,
+            next: None,
         }
     }
 
-    /// The times come from the device and are not exact. A device that misses a buffer comes a whole one
-    /// later, so half of one tells the two apart.
-    pub(crate) fn asked(&mut self, _asked_at: Duration, heard_at: Duration, length: Duration) {
-        let heard_until = self.heard_until.replace(heard_at + length);
-        if heard_until.is_some_and(|end| heard_at > end + length / 2) {
-            self.dropouts.0.late.fetch_add(1, Ordering::Relaxed);
+    /// The device says when a buffer is heard, and that is not exact: the clock of a wireless one moves by
+    /// some milliseconds to and fro. It goes on asking at the same pace then. When sound is missing, it
+    /// also asks later.
+    pub(crate) fn asked(&mut self, asked_at: Duration, heard_at: Duration, length: Duration) {
+        let next = self.next.replace(Next {
+            asked_at: asked_at + length,
+            heard_at: heard_at + length,
+        });
+        let Some(next) = next else {
+            return;
+        };
+        let gap = heard_at.saturating_sub(next.heard_at);
+        let wait = asked_at.saturating_sub(next.asked_at);
+        if gap > length / 2 && wait > SHAKE {
+            self.dropouts.was_late(gap);
         }
     }
 }
@@ -200,6 +248,36 @@ mod tests {
             let missing = [(length, 0), (2 * length, length as i64), (length, 0)];
             assert_eq!(late_steps(frames, &missing), 1, "{frames}");
         }
+    }
+
+    #[test]
+    fn a_device_may_ask_a_little_late() {
+        let shake = SHAKE.as_micros() as u64;
+        assert_eq!(late_steps(441, &[(10_000 + shake, 9000)]), 0);
+        assert_eq!(late_steps(441, &[(10_001 + shake, 9000)]), 1);
+        // The sound that was left has filled the wait.
+        assert_eq!(late_steps(441, &[(18_000, 0)]), 0);
+    }
+
+    #[test]
+    fn the_last_gaps_have_their_length() {
+        let dropouts = Dropouts::default();
+        let mut watch = Watch::new(dropouts.clone());
+        let mut time = Duration::from_secs(1);
+        watch.asked(time, time, LENGTH);
+        for gap in 11..=50 {
+            time += LENGTH + Duration::from_millis(gap);
+            watch.asked(time, time, LENGTH);
+        }
+        assert_eq!(dropouts.count().late, 40);
+        let millis = |late| -> Vec<_> {
+            let gaps = dropouts.gaps(late).into_iter();
+            gaps.map(|gap| gap.as_millis()).collect()
+        };
+        assert_eq!(millis(38..40), [49, 50]);
+        assert_eq!(millis(40..40), [0; 0]);
+        // The first eight have made room for others.
+        assert_eq!(millis(0..40), (19..=50).collect::<Vec<_>>());
     }
 
     #[test]
