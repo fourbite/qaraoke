@@ -1,6 +1,6 @@
 [graph]
-# The systems a release is built for. Add Linux here when it gets one.
-targets = ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc"]
+# The systems a release is built for.
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
 
 [licenses]
 private = { ignore = true }
@@ -8,6 +8,8 @@ allow = [
     "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
+    # Gives up all rights. Only a package that works while the app is built has it, for typing on X11.
+    "CC0-1.0",
     # The list of who may vouch for a web address, in webpki-roots. Asks only that its text goes along.
     "CDLA-Permissive-2.0",
     # What loads an update needs it, and a part of the QR code reader, which only the tests have.
@@ -29,7 +31,8 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = [
     "https://github.com/zed-industries/gpui",
-    # GPUI depends on these two.
+    # GPUI depends on these. The last one is for typing on X11.
     "https://github.com/Veykril/async-task",
     "https://github.com/zed-industries/font-kit",
+    "https://github.com/zed-industries/xim-rs",
 ]

@@ -30,6 +30,7 @@ use crate::{
     score::{SCORE, Score},
     system::{self, DeleteLog},
     theme::{self, Theme},
+    title_bar,
     updates::Updater,
     words::{self, Text},
 };
@@ -887,8 +888,8 @@ pub(crate) fn ask_for_file<V: 'static>(
 
 impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let text_size = theme::text_size(window.viewport_size());
-        let corner = countdown::corner(window.viewport_size());
+        let text_size = theme::text_size(title_bar::room(window));
+        let corner = countdown::corner(title_bar::room(window));
         let beat = self.player.update(cx, |player, _| player.beat_place());
         if beat.is_some() {
             window.request_animation_frame();

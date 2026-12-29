@@ -1,6 +1,6 @@
 //! What the app asks of the computer it runs on, apart from sound. The tests have a computer of their own.
 
-use std::{any::Any, rc::Rc, sync::Arc};
+use std::{any::Any, env, ffi::OsString, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui::PlatformDisplay;
 use jiff::ZonedDateTime;
@@ -325,50 +325,50 @@ mod native {
     }
 }
 
-/// Qaraoke has no release for other systems. It builds there, for its tests.
 #[cfg(not(any(target_os = "macos", windows)))]
-mod native {
-    use gpui::PlatformDisplay;
+#[path = "system/linux.rs"]
+mod native;
 
-    use crate::{displays::About, language::Language};
+/// A folder that people on Linux can move with a variable, as `XDG_DATA_HOME` does with `.local/share`.
+pub fn xdg_folder(variable: &str, in_home: &str) -> Option<PathBuf> {
+    xdg_folder_from(env::var_os(variable), env::home_dir(), in_home)
+}
 
-    pub fn about_display(display: &dyn PlatformDisplay) -> About {
-        About {
-            key: super::key(display),
-            name: None,
-        }
-    }
-
-    pub fn language() -> Language {
-        Language::default()
-    }
-
-    pub fn reduces_motion() -> bool {
-        false
-    }
-
-    pub fn is_comma(_: &str) -> bool {
-        false
-    }
-
-    pub fn version() -> &'static str {
-        "of unknown version"
-    }
-
-    pub struct DisplayOn;
-
-    impl DisplayOn {
-        pub fn new() -> Self {
-            Self
-        }
-    }
+/// Only a whole path counts. Another one would lead somewhere else from each folder the app is started in.
+fn xdg_folder_from(
+    moved: Option<OsString>,
+    home: Option<PathBuf>,
+    in_home: &str,
+) -> Option<PathBuf> {
+    let moved = moved.map(PathBuf::from).filter(|path| path.is_absolute());
+    moved.or_else(|| Some(home?.join(in_home)))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
-    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn a_folder_is_in_the_home_unless_somebody_moved_it() {
+        let home = env::temp_dir();
+        let moved = home.join("moved");
+        let folder = |variable: Option<&Path>| {
+            let variable = variable.map(|path| path.as_os_str().to_owned());
+            xdg_folder_from(variable, Some(home.clone()), ".cache").unwrap()
+        };
+        assert_eq!(folder(Some(&moved)), moved);
+        for nothing in [None, Some(Path::new("")), Some(Path::new("moved"))] {
+            assert_eq!(folder(nothing), home.join(".cache"));
+        }
+        assert_eq!(xdg_folder_from(None, None, ".cache"), None);
+        assert_eq!(
+            xdg_folder_from(Some(moved.clone().into()), None, ""),
+            Some(moved)
+        );
+    }
+
     #[test]
     fn the_name_of_the_system_has_its_version() {
         let name = name();

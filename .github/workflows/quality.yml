@@ -13,6 +13,7 @@ on:
       - rust-toolchain.toml
       - .quality/**
       - .github/actions/quality-tools/**
+      - .github/actions/linux-packages/**
       - .github/workflows/quality.yml
 
 permissions:

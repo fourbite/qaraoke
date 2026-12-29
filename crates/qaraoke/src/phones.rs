@@ -8,7 +8,7 @@ use qaraoke_library::{QueueEntry, Song, Songs};
 use qaraoke_remote::{Ask, Home, Party, Place, Queue, Remote, Search, StartError};
 use qrcodegen::QrCode;
 
-use crate::{host::Host, qr, theme, words};
+use crate::{host::Host, qr, theme, title_bar, words};
 
 /// Between two looks whether the network is still there and how many phones are.
 const LOOK: Duration = Duration::from_secs(3);
@@ -314,7 +314,7 @@ impl Phones {
 
     /// A small code with what it is for below it, for a screen that people look at while nobody sings.
     pub fn invite(&self, window: &Window, cx: &App) -> Option<gpui::Div> {
-        let height = window.viewport_size().height;
+        let height = title_bar::room(window).height;
         let code = self.render_code(height * 0.19, window)?;
         let invitation = div()
             .debug_selector(|| "phones".to_owned())

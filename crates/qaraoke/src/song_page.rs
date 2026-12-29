@@ -13,7 +13,7 @@ use crate::{
     picker::rows::{Look, Selection, hint, hints, narrow, row, wide},
     player::{Player, SongOn},
     reader::ENCODINGS,
-    theme,
+    theme, title_bar,
     words::{self, Text},
 };
 
@@ -118,7 +118,7 @@ impl SongPage {
 
 impl Render for SongPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let text_size = theme::text_size(window.viewport_size());
+        let text_size = theme::text_size(title_bar::room(window));
         let length = self.choices(cx).len();
         let row =
             move |this: &Self, place, cx: &Context<Self>| this.choice_row(place, text_size, cx);
@@ -132,7 +132,7 @@ impl Render for SongPage {
             .font_family(theme::FONT)
             .text_size(text_size)
             .line_height(relative(theme::LINE_HEIGHT))
-            .children(self.render_words(window.viewport_size(), cx))
+            .children(self.render_words(title_bar::room(window), cx))
             .child(div().flex_1().min_h_0().py(text_size / 2.).child(list))
             .child(self.render_foot(text_size, cx))
     }

@@ -2,7 +2,8 @@
 //! updater is told are the ones of Velopack 1.2.161.
 
 use std::{
-    env, fs,
+    ffi::OsString,
+    fs,
     fs::File,
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -44,8 +45,10 @@ const LONGEST_LIST: u64 = 1 << 20;
 /// The app that this program is part of.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
-    /// The folder that is replaced, or that has the folder that is.
+    /// What is replaced, or the folder that has what is. On Linux it is one file, the AppImage.
     root: PathBuf,
+    /// What starts the app that is there now, also after it was replaced.
+    program: PathBuf,
     updater: PathBuf,
     /// Where the updater looks for packages and for its lock.
     packages: PathBuf,
@@ -56,24 +59,23 @@ pub struct Found {
 
 impl Found {
     /// `None` for a program that Velopack did not install, such as one that was just built.
-    pub fn new(program: &Path) -> Option<Self> {
+    pub fn new(program: &Path, variable: impl Fn(&str) -> Option<OsString>) -> Option<Self> {
         let folder = program.parent()?;
         let above = folder.parent()?;
-        let (root, updater, packages) = if cfg!(target_os = "macos") {
-            let caches = env::home_dir()?.join("Library/Caches/velopack");
-            let packages = caches.join(ID).join("packages");
-            (above.parent()?, folder.join("UpdateMac"), packages)
-        } else {
-            (above, above.join("Update.exe"), above.join("packages"))
-        };
+        let places = Places::of(program, folder, above, variable)?;
         let (version, channel) = about(folder, above)?;
-        updater.exists().then(|| Self {
-            root: root.to_owned(),
-            updater,
-            packages,
+        places.updater.exists().then_some(Self {
+            root: places.root,
+            program: places.program,
+            updater: places.updater,
+            packages: places.packages,
             version,
             channel,
         })
+    }
+
+    pub fn program(&self) -> &Path {
+        &self.program
     }
 
     /// Somebody may open the app again while the updater still replaces it. The updater would end the app on Windows,
@@ -97,16 +99,16 @@ impl Found {
         let mut options = File::options();
         let options = options.read(true).write(true).create(true).truncate(false);
         let lock = options.open(self.packages.join(".velopack_lock")).ok()?;
-        lock.try_lock().ok()?;
-        Some(lock)
+        take(&lock).then_some(lock)
     }
 
     /// Why the updater could not put another app in the place of this one, if it could not.
     fn obstacle(&self, applications: &Path) -> Option<NoUpdates> {
-        let place = if cfg!(target_os = "macos") {
-            self.root.parent()
-        } else {
+        let place = if cfg!(windows) {
+            // untested: here, the CI on Windows runs it
             Some(&*self.root)
+        } else {
+            self.root.parent()
         };
         if place.is_some_and(|place| self.can_be_replaced_in(place)) {
             None
@@ -125,6 +127,94 @@ impl Found {
         let is_writable = File::create(&test).is_ok() && fs::remove_file(&test).is_ok();
         is_writable && are_on_one_drive(place, &self.packages)
     }
+}
+
+/// Where Velopack has the parts of an app. It differs on each system.
+struct Places {
+    root: PathBuf,
+    program: PathBuf,
+    updater: PathBuf,
+    packages: PathBuf,
+}
+
+impl Places {
+    #[cfg(target_os = "macos")]
+    fn of(
+        program: &Path,
+        folder: &Path,
+        contents: &Path,
+        _: impl Fn(&str) -> Option<OsString>,
+    ) -> Option<Self> {
+        let caches = std::env::home_dir()?.join("Library/Caches/velopack");
+        Some(Self {
+            root: contents.parent()?.to_owned(),
+            program: program.to_owned(),
+            updater: folder.join("UpdateMac"),
+            packages: caches.join(ID).join("packages"),
+        })
+    }
+
+    #[cfg(windows)]
+    fn of(
+        program: &Path,
+        _: &Path,
+        root: &Path,
+        _: impl Fn(&str) -> Option<OsString>,
+    ) -> Option<Self> {
+        Some(Self {
+            root: root.to_owned(),
+            program: program.to_owned(),
+            updater: root.join("Update.exe"),
+            packages: root.join("packages"),
+        })
+    }
+
+    /// The program is in the AppImage of now, and goes away with it. Velopack itself would keep the packages in a folder
+    /// that all people on the computer share.
+    #[cfg(target_os = "linux")]
+    fn of(
+        program: &Path,
+        folder: &Path,
+        _: &Path,
+        variable: impl Fn(&str) -> Option<OsString>,
+    ) -> Option<Self> {
+        let image = app_image(program, variable)?;
+        let caches = crate::system::xdg_folder("XDG_CACHE_HOME", ".cache")?;
+        Some(Self {
+            root: image.clone(),
+            program: image,
+            updater: folder.join("UpdateNix"),
+            packages: caches.join("velopack").join(ID).join("packages"),
+        })
+    }
+}
+
+/// The file that this program came out of. Its start program says which one it is, and where it is open. Another
+/// AppImage says so to all it starts, such as an editor to its terminal, and that one is not ours to replace.
+#[cfg(target_os = "linux")]
+fn app_image(program: &Path, variable: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let open_at = fs::canonicalize(variable("APPDIR")?).ok()?;
+    let image = PathBuf::from(variable("APPIMAGE")?);
+    let is_ours = fs::canonicalize(program).ok()?.starts_with(open_at);
+    (is_ours && image.is_absolute() && image.is_file()).then_some(image)
+}
+
+/// The kind of lock that the updater takes too. On Linux, the one of the standard library is another kind, and the two
+/// would not notice each other.
+#[cfg(target_os = "linux")]
+fn take(file: &File) -> bool {
+    use std::os::fd::AsRawFd;
+
+    // SAFETY: zeros are a whole file from its start, and the kind is set below.
+    let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+    lock.l_type = libc::F_WRLCK as _;
+    // SAFETY: the file is open, and the call only reads the struct.
+    unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &lock) == 0 }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn take(file: &File) -> bool {
+    file.try_lock().is_ok()
 }
 
 #[cfg(unix)]
@@ -395,12 +485,23 @@ impl Updates for Installed {
             return;
         };
         let _ = File::create(self.app.packages.join(INSTALLING));
-        // It says nothing to anybody. When it fails, this version stays and the next start tries again.
-        let _ = Command::new(&self.app.updater)
+        let mut updater = Command::new(&self.app.updater);
+        updater
             .args(["apply", "--silent", "--norestart", "--waitPid"])
             .arg(std::process::id().to_string())
             .arg("--package")
-            .arg(package)
+            .arg(package);
+        // The other systems have only one place for them.
+        #[cfg(target_os = "linux")]
+        updater
+            .arg("--rootDir")
+            .arg(&self.app.root)
+            .arg("--packageDir")
+            .arg(&self.app.packages)
+            .arg("--log")
+            .arg(self.app.packages.join("log"));
+        // It says nothing to anybody. When it fails, this version stays and the next start tries again.
+        let _ = updater
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -416,7 +517,7 @@ fn is_system_ending() -> bool {
     unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
 }
 
-/// On macOS the two apps change places in one step.
+/// On macOS the two apps change places in one step, and on Linux one file takes the place of another.
 #[cfg(not(windows))]
 fn is_system_ending() -> bool {
     false

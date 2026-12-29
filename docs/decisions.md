@@ -269,3 +269,40 @@ do. [Plugins](plugins.md) says how, and what it has to ask for.
   plugins of our own. It is a list on our web page, so it costs nothing, and the app asks for it only when somebody opens it.
 - **No readers in the market.** Nobody can look at a `.wasm` and say what it does.
 - **No shop.** Everything is free. The web page is on GitHub Pages, which is not for selling either.
+
+## 21. One AppImage for Linux
+
+2026-12-29. Velopack makes it, as it makes the packages of the other systems, so the app updates itself in the same way
+everywhere. It is one file for Ubuntu, Fedora and most others, and needs no administrator.
+
+- **A `.deb` and a `.rpm`** would be two packages, with an update that needs an administrator or a server of ours for each.
+  **A Flatpak** loads a runtime first, and has its own updates, for which it needs a store or a server too.
+- **It is built on Ubuntu 24.04** and runs with the C library of that system and every later one.
+- **What is inside:** everything but the C library, ALSA, `fontconfig`, `libxcb` and the graphics driver. Those belong to the
+  computer, and every desktop has them. The start program needs `fusermount`, which comes with Ubuntu and Fedora. In it is
+  libfuse, under the LGPL 2.1; the folder `Licenses` has the text and says where its source is.
+- **An app that is open cannot be replaced.** The updater locks with `lockf`, and the lock of Rust's standard library is of another
+  kind, so the two would not notice each other. On Linux the app takes a lock of the updater's kind.
+- **The packages wait in the cache folder of the person.** Velopack takes `/var/tmp` by itself, which all people on the
+  computer share.
+- **No signature.** Linux does not ask for one. As on Windows, HTTPS and the account at GitHub are what protects people.
+- **Not in the list of apps.** An AppImage is a file, and who wants it there adds it with a tool of their desktop.
+
+## 22. On Linux, the sound goes to the server
+
+2026-12-29. Ubuntu and Fedora have PipeWire, and older systems PulseAudio. Both understand the protocol of PulseAudio, and
+`cpal` can speak it in Rust, over a socket. Nothing has to be linked, so the app also starts where neither is there. Then it
+is ALSA.
+
+- **ALSA alone would play too,** because PipeWire stands in for it. But then all speakers are one, nobody can choose, and nobody
+  hears that one is gone.
+- **The own library of PipeWire** would have to be on the computer, or the app would not start at all.
+- **25 milliseconds, twice.** The server keeps two seconds when nobody asks for less.
+- **The app looks for its speaker** every half second. The server moves the sound of one that went to another, or to a
+  speaker that is none, and says nothing.
+- **One connection for the whole app.** The server has 64 for all programs, and the client in `cpal` does not end its own when
+  nobody needs it any more. So the speaker, the microphone, the looks and the lists share one. It is opened again when
+  the server has ended it, and when the devices are not the same any more: PipeWire 1.0, which Ubuntu 24.04 has, does not tell an
+  old connection that a speaker which came later is the default. Its thread also asks our callback for sound, so an answer to a look is read between two calls.
+- **A lock next to the callback.** After each call, `cpal` takes one for a moment, to wake the thread that measures the delay.
+  That is outside of our code, and the thread holds it only to read a flag.

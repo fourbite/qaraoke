@@ -54,6 +54,7 @@ installs the version in `rust-toolchain.toml` by itself.
 
 - **macOS:** Xcode, and its Metal compiler: `xcodebuild -downloadComponent MetalToolchain`
 - **Windows:** Visual Studio Build Tools with the C++ workload and the Windows SDK
+- **Linux:** on Ubuntu `sudo apt install build-essential pkg-config libasound2-dev libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev`
 
 ```sh
 cargo run --release -p qaraoke -- --sound-font "$(packaging/sound-font.sh)"
@@ -64,7 +65,8 @@ The instrument sounds are not in Git. `packaging/sound-font.sh` downloads the on
 any other SoundFont (`.sf2`) works too. The app remembers one that works, so give it only once.
 
 `packaging/macos/build.sh` makes the app with everything inside, for Apple silicon, and
-`packaging/windows/build.sh` makes the setup for Windows, in Git Bash. The files are in
+`packaging/windows/build.sh` makes the setup for Windows, in Git Bash. `packaging/linux/build.sh` makes the AppImage, and
+also needs `squashfs-tools` and `unzip`. The files are in
 `target/packaging/release`. [Release](docs/release.md) says how to sign them.
 
 ## How it is made

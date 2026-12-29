@@ -16,3 +16,8 @@ cpal.workspace = true
 qaraoke-song.workspace = true
 rtrb.workspace = true
 rustysynth.workspace = true
+
+# PipeWire and PulseAudio, over the socket that both have, so that no library of theirs has to be there. Without one of
+# them, it is ALSA.
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { workspace = true, features = ["pulseaudio"] }
