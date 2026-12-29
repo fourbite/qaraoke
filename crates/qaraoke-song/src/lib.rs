@@ -12,6 +12,7 @@ mod new_kar;
 mod random_tests;
 mod song;
 mod split;
+mod tapped;
 #[cfg(test)]
 mod test_files;
 mod text;
@@ -24,4 +25,5 @@ pub use music::{Channel, Event, Message, MidiError, Music, Note};
 pub use new_kar::{Language, NewKar};
 pub use song::{Part, Problem, Song, SongError};
 pub use split::{SplitLine, SplitLyrics};
+pub use tapped::{Tap, TappedLyrics};
 pub use text::{Encoding, count_words};
