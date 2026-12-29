@@ -234,6 +234,8 @@ In a large library where hardly a song has such a line, a minute can have only t
 
 ![A song to guess, before and after its title is there](images/guess.png)
 
+![A song from a phone that waits for an Enter, in Thai and in English](images/song-waits.png)
+
 After a night with three songs or more, a line below that names the key for its [summary](#summary-of-the-night). It
 keeps its place while it does not show, for the same reason.
 
