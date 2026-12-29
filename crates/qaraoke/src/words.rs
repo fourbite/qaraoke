@@ -371,6 +371,10 @@ pub const ALL_TAPPED: Text = text(
     "ครบทุกคำแล้ว จังหวะที่จับไว้ไม่หายไปไหน",
     "Every word has its time, and all of it is kept",
 );
+pub const TAPS_NOT_SAVED: Text = text(
+    "บันทึกไม่ได้ ถ้าปิดแอปตอนนี้ งานที่ทำไว้จะหาย ลองดูว่าดิสก์ยังมีที่ว่าง",
+    "Cannot save. Your work is lost if the app closes now. See if the disk still has room",
+);
 /// What the keys of that page do.
 pub const TO_WORDS: Text = text("ใส่เนื้อ", "Go on to the words");
 pub const TO_TAPS: Text = text("ไปจับจังหวะ", "Go on to the timing");
@@ -1081,6 +1085,7 @@ mod tests {
             NOTHING_COPIED.into(),
             TOO_MANY_WORDS.into(),
             ALL_TAPPED.into(),
+            TAPS_NOT_SAVED.into(),
             HAPPY_NEW_YEAR.into(),
             year(2027),
         ];

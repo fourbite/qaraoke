@@ -169,7 +169,7 @@ Nothing leaves the computer by itself. There are no usage statistics and no cras
 the settings, the log, the problem files, the favourites, the history of songs, the names of singers, the words that somebody puts on a MIDI file and the
 copy of a background picture stay on the computer, and
 the user can delete them. A name can be deleted by itself, and then it is gone from the queue, the history and the summary of
-the night too.
+the night too. When the words on a MIDI file are taken away, the settings still have the path of the file.
 
 The summary of a night is made from the history and goes away with it. A picture of it is written only when somebody asks
 for that, to the place that they choose. From then on it is their file: the app does not know it and does not delete it.

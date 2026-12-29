@@ -143,6 +143,15 @@ impl Party {
         self.let_go();
     }
 
+    /// Plays, and gives every piece of [`WORDS`] its time.
+    fn tap_all(&mut self) {
+        self.press("enter");
+        for _ in 0..5 {
+            self.play(ms(1000));
+            self.tap(ms(0));
+        }
+    }
+
     pub(super) fn is_music_on(&mut self) -> bool {
         let player = self.player();
         self.cx.read(|cx| player.read(cx).is_playing())
@@ -215,6 +224,116 @@ fn a_key_that_is_held_down_is_one_tap() {
     assert_eq!(party.tapped_times()[..2], [(1000, 1500), (0, 0)]);
     party.hold("enter");
     assert!(!party.is_music_on());
+}
+
+/// There is no way to take an undo back, so a key that stays down must not go through the work.
+#[test]
+fn a_key_that_is_held_down_takes_one_step_back() {
+    let mut party = Party::with_words(with_music(60_000), WORDS);
+    party.tap_all();
+    let all = party.tapped_times();
+    party.hold("backspace");
+    let mut without_last = all.clone();
+    without_last[3..].fill((0, 0));
+    assert_eq!(party.tapped_times(), without_last);
+    party.hold(&command("z"));
+    assert_eq!(party.tapped_times(), all);
+    party.hold(&command("z"));
+    without_last[3] = all[3];
+    assert_eq!(party.tapped_times(), without_last);
+}
+
+#[test]
+fn a_line_that_was_chosen_is_the_one_to_do_again() {
+    let mut party = Party::with_words(with_music(60_000), WORDS);
+    party.tap_all();
+    let all = party.tapped_times();
+    party.press("enter up down");
+    assert_eq!(party.next(), Some((1, 0)));
+    party.press("backspace");
+    let times = party.tapped_times();
+    assert_eq!((&times[..3], &times[3..]), (&all[..3], &[(0, 0); 2][..]));
+    assert_eq!((party.next(), party.is_music_on()), (Some((1, 0)), false));
+}
+
+/// The key up goes to the window that is in front by then, or to another app.
+#[test]
+fn a_window_that_is_left_lets_go_and_pauses() {
+    let mut party = Party::with_words(with_music(60_000), WORDS);
+    party.cx.update(|window, _| window.activate_window());
+    party.press("enter");
+    party.play(ms(1000));
+    party.hold_space();
+    party.play(ms(500));
+    party.cx.deactivate_window();
+    party.cx.run_until_parked();
+    assert!(!party.is_music_on());
+    party.cx.update(|window, _| window.activate_window());
+    party.press("enter");
+    party.play(ms(500));
+    party.press("enter");
+    assert_eq!(party.tapped_times()[0], (1000, 1500));
+}
+
+#[test]
+fn a_jump_ends_the_piece_that_is_held() {
+    for key in ["right", "left"] {
+        let mut party = Party::with_words(with_music(60_000), WORDS);
+        party.press("enter");
+        party.play(ms(6000));
+        party.hold_space();
+        party.play(ms(500));
+        party.press(key);
+        party.play(ms(500));
+        party.let_go();
+        assert_eq!(party.tapped_times()[0], (6000, 6500), "{key}");
+    }
+}
+
+/// The library of the folder takes no setting until there is one with the name `room`.
+fn fill_disk(folder: &Folder) {
+    let database = rusqlite::Connection::open(folder.0.join("data/library.db")).unwrap();
+    let refuse = "CREATE TRIGGER full BEFORE INSERT ON settings
+         WHEN NEW.name <> 'room' AND NOT EXISTS (SELECT 1 FROM settings WHERE name = 'room')
+         BEGIN SELECT RAISE(ABORT, 'full'); END";
+    database.execute_batch(refuse).unwrap();
+}
+
+#[test]
+fn it_says_so_for_as_long_as_the_work_is_not_kept() {
+    let not_saved = Some(words::TAPS_NOT_SAVED.thai);
+    let party = Party::with_words(with_music(60_000), WORDS);
+    drop_party(party, |folder| {
+        fill_disk(&folder);
+        let sound_font = folder.sound_font();
+        let mut party = Party::start(folder, Some(sound_font), Arc::default());
+        party.open_taps();
+        party.wait_until(|party| party.step() == Some(Step::Words));
+        party.wait_until(|party| party.said().as_deref() == not_saved);
+        party.press("enter");
+        party.tap_all();
+        assert!(party.taps(|page, _| page.work().is_done()).unwrap());
+        assert_eq!(party.said().as_deref(), not_saved);
+        party.press(&command("k"));
+        party.open_taps();
+        party.wait_until(|party| party.step() == Some(Step::Taps));
+        assert_eq!(party.said().as_deref(), not_saved, "the trouble is older");
+
+        // Somebody makes room, and touches nothing here.
+        let window = party.window.clone();
+        party.cx.update(|_, cx| {
+            let host = window.read(cx).host.clone();
+            host.update(cx, |host, _| host.set_setting("room", "yes"));
+        });
+        party.wait_until(|party| party.said().as_deref() == Some(words::ALL_TAPPED.thai));
+        let times = party.tapped_times();
+        drop_party(party, |folder| {
+            let mut party = Party::start(folder, None, Arc::default());
+            party.open_taps();
+            party.wait_until(|party| party.step() == Some(Step::Taps));
+            assert_eq!(party.tapped_times(), times);
+        });
+    });
 }
 
 #[test]
@@ -664,6 +783,21 @@ fn the_keys_work_in_the_window_of_the_television() {
         (party.tapped_times()[0], party.next()),
         ((500, 0), Some((0, 1)))
     );
+
+    let bring_to_front = |party: &mut Party, front: AnyWindowHandle| {
+        TestAppContext::update(&party.cx, |cx| {
+            let activate = |_, window: &mut Window, _: &mut App| window.activate_window();
+            front.update(cx, activate).unwrap();
+        });
+        party.cx.run_until_parked();
+    };
+    bring_to_front(&mut party, second);
+    party.cx.dispatch_keystroke(second, key("enter"));
+    party.cx.dispatch_keystroke(second, key("enter"));
+    assert!(party.is_music_on());
+    let first = party.cx.windows()[0];
+    bring_to_front(&mut party, first);
+    assert!(!party.is_music_on());
 }
 
 /// The page with words, drawn at the smallest size of the window.
@@ -710,6 +844,37 @@ fn the_selected_line_shows_the_place_for_a_split() {
     assert!(shown.count(selected, ACCENT) > shown.count(selected, BACKGROUND));
     assert_eq!(shown.count(other, ACCENT), 0);
     assert!(shown.count(other, TEXT) > 0 && shown.count(other, MUTED) > 0);
+}
+
+/// However long the line is, and also when it is all one piece.
+#[test]
+fn the_place_for_a_split_stays_in_sight() {
+    let (mut party, mut screen) = drawn_taps(Language::English);
+    let one_piece = "la".repeat(200);
+    for words in ["la ".repeat(200), one_piece] {
+        party.put_on_clipboard(&words);
+        party.press(&command("v"));
+        let mut place = |party: &mut Party| {
+            picture(party, &mut screen);
+            party.cx.debug_bounds("place").unwrap()
+        };
+        let first = place(&mut party);
+        for _ in 0..300 {
+            party.press("right");
+        }
+        // What is behind it can be seen too.
+        let far = place(&mut party);
+        assert!(far.left() > px(500.) && far.right() < px(930.), "{far:?}");
+        for _ in 0..200 {
+            party.press("left");
+        }
+        let near = place(&mut party);
+        assert!(near.left() > px(30.) && near.right() < px(500.), "{near:?}");
+        for _ in 0..100 {
+            party.press("left");
+        }
+        assert_eq!(place(&mut party), first);
+    }
 }
 
 /// What is tapped has the sung colour, and only the next piece has a line below it.
@@ -866,4 +1031,13 @@ fn the_page_says_what_comes_next_and_where_the_music_is() {
     party.press("enter tab");
     party.play(ms(5000));
     assert_eq!(where_it_is(&mut party), "ความเร็ว 100%  0:05 / 1:00");
+}
+
+/// Whoever has only files without words has no song in the list.
+#[test]
+fn the_picker_says_the_key_without_any_song() {
+    let (mut party, mut screen) = drawn_party_in(Folder::new(), Arc::default());
+    picture(&mut party, &mut screen);
+    let name: &'static str = format!("hint {}", words::PUT_WORDS_KEY).leak();
+    assert!(party.cx.debug_bounds(name).is_some());
 }

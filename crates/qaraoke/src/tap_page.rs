@@ -4,15 +4,15 @@
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use gpui::{
-    App, ClipboardKind, Context, Entity, FontWeight, Pixels, Render, Size, Subscription, Task,
-    Window, div, prelude::*, relative, size,
+    App, ClipboardKind, Context, Div, Entity, FontWeight, Pixels, Render, Rgba, ScrollHandle, Size,
+    Subscription, Task, Window, div, prelude::*, relative, size,
 };
 use qaraoke_engine::Speed;
 use qaraoke_song::{Music, SongError, SplitLine, SplitLyrics, TappedLyrics};
 
 use crate::{
     countdown,
-    host::Host,
+    host::{Host, HostEvent},
     picker::rows::{Look, Selection, hint, hints, row},
     player::{Player, Trouble},
     settings_page::ask_for_file,
@@ -66,7 +66,9 @@ pub struct TapPage {
     speed: Speed,
     /// What did not work just now.
     trouble: Option<Text<String>>,
-    _subscription: Subscription,
+    /// Keeps the place for a split in sight, in a line that is wider than the window.
+    pieces: ScrollHandle,
+    _subscriptions: [Subscription; 2],
 }
 
 impl TapPage {
@@ -74,7 +76,11 @@ impl TapPage {
     pub fn new(host: Entity<Host>, player: Entity<Player>, cx: &mut Context<Self>) -> Self {
         let last = host.read(cx).setting(LAST).map(PathBuf::from);
         let mut this = Self {
-            _subscription: cx.observe(&player, |_, _, cx| cx.notify()),
+            _subscriptions: [
+                cx.observe(&player, |_, _, cx| cx.notify()),
+                // It can tell that nothing is saved.
+                cx.subscribe(&host, |_, _, _: &HostEvent, cx| cx.notify()),
+            ],
             host,
             player,
             step: Step::Song,
@@ -83,6 +89,7 @@ impl TapPage {
             work: TappedLyrics::new(SplitLyrics::new("")),
             line: Selection::default(),
             place: 0,
+            pieces: ScrollHandle::new(),
             speed: Speed::default(),
             trouble: None,
         };
@@ -220,6 +227,8 @@ impl TapPage {
                 self.place = self.place.saturating_add_signed(by).min(last);
             }
             Step::Taps if self.is_playing(cx) => {
+                // The piece ends here, and not where the music goes on.
+                self.let_go(cx);
                 let go = if by.is_negative() {
                     Player::go_back
                 } else {
@@ -440,6 +449,8 @@ impl TapPage {
         let speaker = self.player.read(cx).trouble();
         let speaker = speaker.filter(|_| self.step == Step::Taps);
         let trouble = self.trouble.clone();
+        let not_saved = (!self.host.read(cx).is_saved()).then(|| words::TAPS_NOT_SAVED.into());
+        let trouble = trouble.or(not_saved);
         if let Some(trouble) = trouble.or_else(|| speaker.map(words::trouble)) {
             return Some((trouble, true));
         }
@@ -563,16 +574,16 @@ impl TapPage {
     /// The line with the next piece, as on the stage.
     fn scene(&self, window: Size<Pixels>, on: &Window) -> Scene {
         let room = size(window.width, window.height * ROOM);
-        let lines = self.work.words().lines();
-        let texts = lines.iter().map(SplitLine::text);
-        // Without a cache as on the stage: this page is drawn a few times a second, and the words can change.
+        // Only the lines in sight, because there can be ten thousand and this is drawn a few times a second.
+        let lines = &self.work.words().lines()[self.line_on()..];
+        let texts = lines.iter().take(2).map(SplitLine::text);
         let layout = Layout::new(texts, room, on.text_system());
-        let line = self.work.next().map_or(lines.len() - 1, |(line, _)| line);
+        let line = &lines[0];
         let done = self.work.next().map_or(usize::MAX, |(_, piece)| piece);
-        let sung = lines[line].pieces().take(done).map(str::len).sum();
-        let next = lines[line].pieces().nth(done);
+        let sung = line.pieces().take(done).map(str::len).sum();
+        let next = line.pieces().nth(done);
         let next = next.map_or(0, |piece| piece.trim_end().len());
-        Scene::new(&layout, line, sung).with_mark(sung..sung + next)
+        Scene::new(&layout, 0, sung).with_mark(sung..sung + next)
     }
 
     /// The pieces of a line apart from each other, with the place for a split in the selected one.
@@ -592,33 +603,39 @@ impl TapPage {
         let places = self.places();
         let place = places.get(self.place).filter(|_| is_selected).copied();
         let color = look.color(theme::text(cx), cx);
-        let mut at = 0;
-        let pieces = self.work.words().lines()[line].pieces().map(|piece| {
-            let start = at;
-            at += piece.len();
-            let cursor = place.filter(|place| (start..at).contains(place));
-            let cursor = cursor.map(|place| place - start);
-            let (before, after) = piece.split_at(cursor.unwrap_or(0));
-            let bar = cursor.map(|_| {
-                div()
-                    .debug_selector(|| "place".to_owned())
-                    .w(text_size / 8.)
-                    .bg(color)
-            });
+        let part = |text: &str| {
             div()
-                .flex()
                 .flex_none()
                 .border_b_2()
                 .border_color(look.color(theme::muted(cx), cx))
-                .child(before.to_owned())
-                .children(bar)
-                .child(after.trim_end().to_owned())
-        });
+                .child(text.to_owned())
+        };
+        // The row can only scroll to a child of its own, so the bar is one, and not inside of its piece.
+        let mut parts = Vec::new();
+        let mut at = 0;
+        for piece in self.work.words().lines()[line].pieces() {
+            let start = at;
+            at += piece.len();
+            let cursor = place.filter(|place| (start..at).contains(place));
+            let (before, after) = piece.split_at(cursor.map_or(0, |place| place - start));
+            if cursor.is_some() {
+                parts.push(part(before));
+                self.pieces.scroll_to_item(parts.len());
+                parts.push(render_place(text_size, color));
+            }
+            parts.push(part(after.trim_end()).mr(text_size / 3.));
+        }
         row(line, look, text_size, cx, click, Self::go_on)
-            .gap(text_size / 3.)
+            .gap_0()
             .overflow_hidden()
+            .when(is_selected, |row| {
+                let mut row = row.overflow_x_scroll().track_scroll(&self.pieces);
+                // The wheel is for the list.
+                row.style().restrict_scroll_to_axis = Some(true);
+                row
+            })
             .text_color(color)
-            .children(pieces)
+            .children(parts)
     }
 
     fn render_foot(&self, text_size: Pixels, cx: &App) -> impl IntoElement + use<> {
@@ -640,6 +657,16 @@ impl TapPage {
             .children(said)
             .child(hints(text_size).children(keys))
     }
+}
+
+/// The bar at the place for a split. It takes no room for what is around it, but scrolls into sight together with that.
+fn render_place(text_size: Pixels, color: Rgba) -> Div {
+    let around = text_size * 3.;
+    let bar = div()
+        .debug_selector(|| "place".to_owned())
+        .w(text_size / 8.)
+        .bg(color);
+    div().flex().flex_none().px(around).mx(-around).child(bar)
 }
 
 /// What the tests of the window look at.

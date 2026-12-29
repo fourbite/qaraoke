@@ -31,7 +31,7 @@ impl StageWindow {
 /// the first window.
 struct LyricsScreen {
     first: WeakEntity<MainWindow>,
-    _changes: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 impl Render for LyricsScreen {
@@ -202,7 +202,15 @@ fn lyrics_screen(
         closes.update(cx, close).is_err()
     });
     cx.new(|cx| LyricsScreen {
-        _changes: cx.observe(&main, |_, _, cx| cx.notify()),
+        _subscriptions: [
+            cx.observe(&main, |_, _, cx| cx.notify()),
+            // It has the same keys as the first one.
+            cx.observe_window_activation(window, |this: &mut LyricsScreen, window, cx| {
+                if !window.is_window_active() {
+                    let _ = this.first.update(cx, MainWindow::pause_taps);
+                }
+            }),
+        ],
         first,
     })
 }

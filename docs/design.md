@@ -199,12 +199,17 @@ Three names at the top say where one is: `เพลง`, `เนื้อ` and `
    split wrongly gets right this way. Cmd + Backspace takes all words away.
 3. **Timing:** the lyrics look as on the stage, and the next piece is underlined. Enter plays from three seconds before it.
    Each press of Space gives the next piece its time, and one that is held down lasts until the key is let go. Up and Down
-   choose another line while the music stands still. Backspace goes back to the start of the line, or to the line before,
-   takes its times away and plays it again. Tab is half the speed, and back.
+   choose another line while the music stands still. Backspace takes the times of a line away and goes back to its start:
+   the line that was chosen, or else the one that is being tapped, or the line before when nothing of this one is tapped
+   yet. Music that plays goes on from there, and music that stands still waits for Enter. Tab is half the speed, and back.
+   Left, Right, or another window in front ends a piece that is held, and another window in front also lets the music wait.
 
-Cmd + Z takes back every step, also the words. All of it is kept after each key, for each file. A letter does nothing here,
+Cmd + Z takes back every step, also the words. Backspace and Cmd + Z act once, however long they are held down. All of it is kept after each key, for each file. A letter does nothing here,
 and neither does the key for the next song, so that a wrong key does not end the work. Settings, a report or the
 summary on top let the music wait. A song that starts closes the page.
+
+While the work cannot be saved, the page says so over the keys, in the colour for trouble, and not that all is kept. The app
+tries again every few seconds, and the line goes away when it worked.
 
 ![The words in pieces, and the timing with the next piece underlined](images/tap-words.png)
 
@@ -586,5 +591,6 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Nothing to paste | `ยังไม่ได้คัดลอกเนื้อเพลง คัดลอกแล้วลองอีกครั้ง` | `There are no words to paste. Copy them and try again` |
 | Too much to paste | `ยาวเกินไปสำหรับหนึ่งเพลง คัดลอกมาแค่เนื้อของเพลงนี้` | `That is too long for a song. Copy only the words of this one` |
 | Every piece has its time | `ครบทุกคำแล้ว จังหวะที่จับไว้ไม่หายไปไหน` | `Every word has its time, and all of it is kept` |
+| The work on it cannot be saved | `บันทึกไม่ได้ ถ้าปิดแอปตอนนี้ งานที่ทำไว้จะหาย ลองดูว่าดิสก์ยังมีที่ว่าง` | `Cannot save. Your work is lost if the app closes now. See if the disk still has room` |
 | Midnight | `สวัสดีปีใหม่` | `Happy New Year` |
 | The year at midnight | `2570` | `2027` |

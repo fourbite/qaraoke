@@ -148,8 +148,6 @@ actions!(
         LeaveSummary,
         LeaveTaps,
         ChooseMusic,
-        TakeLineBack,
-        Undo,
         WriteNothing,
         CursorLeft,
         CursorRight,
@@ -217,11 +215,9 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("down", SelectNextChoice, Some(TAPS)),
         KeyBinding::new("left", Less, Some(TAPS)),
         KeyBinding::new("right", More, Some(TAPS)),
-        KeyBinding::new("backspace", TakeLineBack, Some(TAPS)),
         KeyBinding::new("escape", LeaveTaps, Some(TAPS)),
         KeyBinding::new(command!("o"), ChooseMusic, Some(TAPS)),
         KeyBinding::new(command!("v"), Paste, Some(TAPS)),
-        KeyBinding::new(command!("z"), Undo, Some(TAPS)),
         KeyBinding::new("enter", Play, Some(BREAK)),
         KeyBinding::new("escape", LeaveStage, Some(BREAK)),
         // These would write something into the search.
@@ -492,6 +488,8 @@ impl MainWindow {
                     // Or from the settings of the system.
                     this.follow_motion(cx);
                     this.host.update(cx, |host, cx| host.look_everywhere(cx));
+                } else {
+                    this.pause_taps(cx);
                 }
             }),
             cx.observe(&player, |this, _, cx| {
@@ -1178,7 +1176,7 @@ impl MainWindow {
         if self.settings.is_some() {
             return self.close_settings(cx);
         }
-        on_open(&self.taps, TapPage::pause, cx);
+        self.pause_taps(cx);
         let host = self.host.clone();
         let sound = Sound {
             player: self.player.clone(),
@@ -1226,7 +1224,7 @@ impl MainWindow {
         if self.report.is_some() {
             return self.close_report(cx);
         }
-        on_open(&self.taps, TapPage::pause, cx);
+        self.pause_taps(cx);
         self.picker
             .update(cx, |picker, cx| picker.offer_report(false, cx));
         let find_report = self.system.find_report.clone();
@@ -1263,7 +1261,7 @@ impl MainWindow {
         }
         self.close_report(cx);
         self.close_settings(cx);
-        on_open(&self.taps, TapPage::pause, cx);
+        self.pause_taps(cx);
         if keys == Keys::Summary {
             self.summary = None;
         } else if self.summary.is_none() {
@@ -1306,6 +1304,11 @@ impl MainWindow {
         }
     }
 
+    /// A window that is not in front never hears that a key is up.
+    fn pause_taps(&mut self, cx: &mut Context<Self>) {
+        on_open(&self.taps, TapPage::pause, cx);
+    }
+
     fn leave_taps(&mut self, cx: &mut Context<Self>) {
         let taps = self.taps.clone();
         if taps.is_some_and(|taps| !taps.update(cx, TapPage::go_back)) {
@@ -1325,13 +1328,14 @@ impl MainWindow {
         let screen = on_seen::<SelectNextChoice>(screen, cx, lines(1));
         let screen = on_seen::<Less>(screen, cx, moves(-1));
         let screen = on_seen::<More>(screen, cx, moves(1));
-        let screen = on_seen::<TakeLineBack>(screen, cx, acts(TapPage::take_line_back));
         let screen = on_seen::<ChooseMusic>(screen, cx, acts(TapPage::choose_file));
         let screen = on_seen::<Paste>(screen, cx, acts(TapPage::paste));
-        let screen = on_seen::<Undo>(screen, cx, acts(TapPage::undo));
         let screen = on_seen::<LeaveTaps>(screen, cx, Self::leave_taps);
         let screen = on_press(screen, cx, is_enter, acts(TapPage::go_on));
         let screen = on_press(screen, cx, is_tab, acts(TapPage::toggle_speed));
+        // Held down, these would take the work of an hour away in a second.
+        let screen = on_press(screen, cx, is_backspace, acts(TapPage::take_line_back));
+        let screen = on_press(screen, cx, is_undo_key, acts(TapPage::undo));
         let screen = on_space(screen, cx, acts(TapPage::press_space));
         screen.on_key_up(cx.listener(|this, event: &KeyUpEvent, _, cx| {
             if event.keystroke.key == "space" {
@@ -1495,6 +1499,14 @@ fn is_choice_key(key: &Keystroke, cx: &App) -> bool {
 
 fn is_tab(key: &Keystroke, _: &App) -> bool {
     key.key == "tab" && !key.modifiers.modified()
+}
+
+fn is_backspace(key: &Keystroke, _: &App) -> bool {
+    key.key == "backspace" && !key.modifiers.modified()
+}
+
+fn is_undo_key(key: &Keystroke, cx: &App) -> bool {
+    key.key == "z" && key.modifiers == Modifiers::secondary_key(cx)
 }
 
 fn is_favourite_key(key: &Keystroke, cx: &App) -> bool {

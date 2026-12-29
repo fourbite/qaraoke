@@ -874,9 +874,13 @@ impl Picker {
                         // Without songs, the empty list says how to add some.
                         foot.child(hint(words::FAVOURITE_KEY, words::FAVOURITES.get(cx), cx))
                             .child(add_folder_hint(cx))
-                            .child(hint(words::PUT_WORDS_KEY, words::PUT_WORDS.get(cx), cx))
                             .child(hint(words::SETTINGS_KEY, words::SETTINGS.get(cx), cx))
                     })
+                    // Also for somebody who has only files without words, and so no songs.
+                    .when(
+                        self.is_quiet(cx) && self.host.read(cx).has_library(),
+                        |foot| foot.child(hint(words::PUT_WORDS_KEY, words::PUT_WORDS.get(cx), cx)),
+                    )
                     .when(self.offers_lists(cx), |foot| {
                         foot.child(hint(words::LIST_KEYS, words::LISTS.get(cx), cx))
                     })

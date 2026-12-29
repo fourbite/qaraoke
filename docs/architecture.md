@@ -176,7 +176,9 @@ but turn keys into its steps.
   timing and the new year work as always. But `Player::song` does not give it, and no event tells of it, so it never gets
   into the queue, the history or the stage. At its end it stands still.
 - **Kept** as one text in a setting of the library, under the path of the file, after each step. So a crash loses nothing,
-  and every file has its own work. The page does not open without a library.
+  and every file has its own work. The page does not open without a library. When something could not be saved, the library
+  saves all settings together every three seconds until that works, because a later change that is saved does not bring back
+  the one that was refused. The page tells of the trouble until then.
 
 ## Speaker
 
