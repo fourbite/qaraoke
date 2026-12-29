@@ -689,7 +689,7 @@ The font is inside the program, and on Windows the icon and the C runtime are to
   with a Thai layout, and takes the speaker of a real PipeWire away three times. On X11 it also plays through ALSA with no
   sound server in sight. The display is a virtual one, there is no sound card, and Weston stands in for GNOME, so a person
   tries a real desktop.
-  ![On Fedora: the first start, a lost speaker, a search in Thai and the settings](images/linux.png)
+  ![On Fedora: the first start, the stage, a search in Thai and the settings](images/linux.png)
 - **Which SoundFont plays:** the file after `--sound-font`, then the one that worked last, then the one in the
   app. When the one from last time does not open, the one in the app takes its place, and the choice is
   kept for the next start. A bad file after `--sound-font` is told and not replaced. The path in the app is
