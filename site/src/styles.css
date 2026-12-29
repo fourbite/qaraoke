@@ -2,12 +2,14 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "./typeset.css";
+@import "./night.css";
 
 @custom-variant dark (&:is(.dark *));
 
 @font-face {
   font-family: "Noto Sans Thai";
-  src: url("./made/NotoSansThai-Regular.woff2") format("woff2");
+  src: url("./fonts/NotoSansThai.woff2") format("woff2");
+  font-weight: 400 900;
   font-display: swap;
 }
 
@@ -69,6 +71,8 @@
     @apply border-border outline-ring/50;
   }
   html {
+    --top-bar: 3.75rem;
+    scroll-padding-top: var(--top-bar);
     @apply bg-background font-sans text-foreground;
     color-scheme: dark;
     /* The small text of the components is too small for the marks of Thai. */
@@ -85,29 +89,24 @@ html:is([data-system="windows"], [data-system="linux"], [data-system="phone"])
   display: none;
 }
 
-/* Fills once, like a line on the stage. Someone who wants no motion sees it filled. */
-.sung {
-  color: var(--primary);
+/* The same for the names of keys. A phone shows the ones of the Mac. */
+html:is([data-system="windows"], [data-system="linux"]) [data-key="command"],
+html:not([data-system="windows"], [data-system="linux"]) [data-key="control"],
+html:not([data-system]) [data-needs-script] {
+  display: none;
 }
 
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .sung {
-    background: linear-gradient(
-        90deg,
-        var(--primary) 50%,
-        var(--foreground) 50%
-      )
-      0 / 200% 100%;
-    background-clip: text;
-    color: transparent;
-    animation: sing 2.4s linear 0.6s backwards;
-  }
-}
-
-@keyframes sing {
-  from {
-    background-position-x: 100%;
-  }
+/* Over every page, in the colour of the wall. */
+.top-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  height: var(--top-bar);
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: clamp(0.25rem, 3vw, 3rem);
+  background: var(--wall);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,3 +1,4 @@
+import type { StageKey, StepName } from "@/night"
 import type { Release } from "@/release"
 
 export type Language = "th" | "en"
@@ -17,7 +18,44 @@ type Words = {
     description: string
     heading: string
     subheading: string
-    plain: string
+  }
+  night: {
+    sing: string
+    stop: string
+    scroll: string
+    december: string
+    january: string
+    /** The name of the list of steps, for a screen reader. */
+    steps: string
+    inGuide: string
+    /** The app speaks only Thai before that version. */
+    languageLater: string | null
+    step: Record<StepName, Text>
+    /** Under the heading of the stage, next to the name of each key. */
+    keys: Record<StageKey, string>
+  }
+  /** What the television shows. These are the texts of the app, from `crates/qaraoke/src/words.rs`. */
+  screens: {
+    search: string
+    noSongs: string
+    tryDemo: string
+    addFolder: string
+    queue: string
+    emptyQueue: string
+    scanning: (songs: number) => string
+    added: (songs: number) => string
+    /** Made up, like every song and singer here. */
+    typed: Array<string>
+    chosen: [title: string, artist: string]
+    others: Array<[title: string, artist: string]>
+    stage: [line: string, next: string]
+    key: (semitones: string) => string
+    speed: (percent: number) => string
+    guide: (isOn: boolean) => string
+    nextSong: string
+    startNow: string
+    wait: string
+    happyNewYear: string
   }
   download: {
     mac: string
@@ -31,13 +69,6 @@ type Words = {
     copied: string
     notCopied: string
   }
-  pictures: {
-    heading: string
-    picker: Text
-    stage: Text
-    newYear: Text
-  }
-  why: { heading: string; opens: Text; thai: Text; sound: Text; party: Text }
   questions: {
     heading: string
     songs: Text
@@ -74,7 +105,80 @@ export const words: Record<Language, Words> = {
         "แอปคาราโอเกะสำหรับปาร์ตี้ที่บ้าน เปิดแล้วร้องได้เลย ฟรี โอเพนซอร์ส และไม่ต้องต่อเน็ต",
       heading: "คาราโอเกะที่บ้าน",
       subheading: "เปิดแล้วร้องได้เลย",
-      plain: "ฟรี โอเพนซอร์ส ร้องได้โดยไม่ต้องต่อเน็ต และไม่มีเพลงลิขสิทธิ์มาให้",
+    },
+    night: {
+      sing: "ลองร้องตรงนี้เลย",
+      stop: "หยุด",
+      scroll: "เลื่อนลงดูวิธีใช้",
+      december: "ธันวาคม",
+      january: "มกราคม",
+      steps: "วิธีใช้ ตั้งแต่หนึ่งทุ่มถึงเที่ยงคืน",
+      inGuide: "อ่านต่อในคู่มือ",
+      languageLater: null,
+      step: {
+        start: {
+          title: "เปิดแอปแล้วกด Enter",
+          text: "มีเพลงให้ลองร้องทันทีหนึ่งเพลง ไม่ต้องสมัครบัญชี และไม่ต้องตั้งค่าอะไร",
+        },
+        songs: {
+          title: "ใส่เพลงของคุณ",
+          text: "เลือกโฟลเดอร์เพลงครั้งเดียว เพลงที่เจอแล้วร้องได้เลย ไม่ต้องรอ",
+        },
+        find: {
+          title: "พิมพ์หาเพลง",
+          text: "ชื่อเพลง นักร้อง หรือรหัสก็ได้ มีคนร้องอยู่ก็หาเพลงต่อไปไว้ก่อนได้",
+        },
+        sing: {
+          title: "คีย์สูงไป ลดได้กลางเพลง",
+          text: "ลองกดปุ่มข้างล่างนี้ แล้วดูบนจอ",
+        },
+        break: {
+          title: "ส่งไมค์ให้คนต่อไป",
+          text: "จบเพลงแล้วมีเวลาพัก 10 วินาที พร้อมก็เริ่มเลย ยังไม่พร้อมก็ให้รอ",
+        },
+        count: {
+          title: "แล้วทั้งบ้านก็นับถอยหลัง",
+          text: "คืนวันที่ 31 ธันวาคม ขึ้นให้เอง และกดปุ่มนี้ดูก่อนเมื่อไรก็ได้",
+        },
+        midnight: {
+          title: "คืนนี้ร้องกันที่บ้าน",
+          text: "ไม่เสียเงิน ไม่ต้องใช้เน็ต มีทีวีกับคนที่บ้านก็ร้องได้",
+        },
+      },
+      keys: {
+        up: "สูงขึ้น",
+        down: "ต่ำลง",
+        slower: "ช้าลง",
+        guide: "เสียงนำ",
+      },
+    },
+    screens: {
+      search: "พิมพ์ชื่อเพลง นักร้อง หรือรหัสเพลง",
+      noSongs: "ยังไม่มีเพลง เพิ่มโฟลเดอร์เพลงของคุณ",
+      tryDemo: "ลองร้อง Auld Lang Syne",
+      addFolder: "เพิ่มโฟลเดอร์",
+      queue: "คิว",
+      emptyQueue: "ยังไม่มีเพลงในคิว",
+      scanning: (songs) => `กำลังหาเพลง พบแล้ว ${songs} เพลง`,
+      added: (songs) => `เพิ่มแล้ว ${songs} เพลง`,
+      typed: ["ก", "๋", "ว", "ย"],
+      chosen: ["ก๋วยเตี๋ยวใต้แสงจันทร์", "วงปิ่นโต"],
+      others: [
+        ["ก๋วยเตี๋ยวเรือ", "น้ำผึ้ง ใจดี"],
+        ["คืนเดือนหงาย", "สมชาย ริมน้ำ"],
+        ["ดาวบนดิน", "วงปิ่นโต"],
+        ["ที่บ้านมีน้ำใส", "ผู้ใหญ่ เก็บดาว"],
+        ["ฝนพรำ", "สมชาย ริมน้ำ"],
+        ["ลมหนาว", "มาลี"],
+      ],
+      stage: ["ผู้ใหญ่นั่งปิ่นโต เก็บดาว", "ก๋วยเตี๋ยวชามโตรอเราอยู่"],
+      key: (semitones) => `คีย์ ${semitones}`,
+      speed: (percent) => `ความเร็ว ${percent}%`,
+      guide: (isOn) => `เสียงนำ ${isOn ? "เปิด" : "ปิด"}`,
+      nextSong: "เพลงต่อไป",
+      startNow: "เริ่มเลย",
+      wait: "รอก่อน",
+      happyNewYear: "สวัสดีปีใหม่",
     },
     download: {
       mac: "ดาวน์โหลดสำหรับ Mac",
@@ -87,40 +191,6 @@ export const words: Record<Language, Words> = {
       windowsNeeds: "Windows 11",
       copied: "คัดลอกลิงก์แล้ว",
       notCopied: "ส่งลิงก์ไม่ได้ เปิด qaraoke.fourbite.dev ในคอมพิวเตอร์ได้เลย",
-    },
-    pictures: {
-      heading: "หน้าตาของแอป",
-      picker: {
-        title: "ค้นเพลง",
-        text: "หน้าค้นเพลง มีช่องค้นหาอยู่บนสุด รายการเพลงอยู่ซ้าย คิวอยู่ขวา และเพลงที่กำลังร้องอยู่ล่างสุด",
-      },
-      stage: {
-        title: "ร้อง",
-        text: "หน้าร้อง เนื้อเพลงตัวใหญ่อยู่กลางจอ บรรทัดถัดไปเป็นสีเทา และมีจุดนับให้เข้าเพลง",
-      },
-      newYear: {
-        title: "ปีใหม่",
-        text: "เวลาที่เหลือที่มุมจอ เลข 10 เต็มจอ และคำว่าสวัสดีปีใหม่ 2570 กับพลุ",
-      },
-    },
-    why: {
-      heading: "ทำไมต้อง Qaraoke",
-      opens: {
-        title: "เปิดบน Mac ได้ทันที",
-        text: "Apple ตรวจแอปแล้ว จึงไม่มีคำเตือน ไม่ต้องสมัครบัญชี และไม่ต้องตั้งค่าอะไร",
-      },
-      thai: {
-        title: "ภาษาไทยอย่างที่ควรเป็น",
-        text: "สระและวรรณยุกต์เปลี่ยนสีพร้อมกับพยัญชนะ ไม่แยกกัน",
-      },
-      sound: {
-        title: "มีเสียงดนตรีมาในแอป",
-        text: "เครื่องดนตรีอยู่ในแอปแล้ว ไม่ต้องไปหาไฟล์เสียงเอง",
-      },
-      party: {
-        title: "ทำมาเพื่อปาร์ตี้",
-        text: "ต่อคิวเพลงได้ระหว่างที่มีคนร้อง มีเวลาพักระหว่างเพลง และนับถอยหลังปีใหม่ให้",
-      },
     },
     questions: {
       heading: "คำถามที่ถามบ่อย",
@@ -166,7 +236,8 @@ export const words: Record<Language, Words> = {
       text: "ลิงก์อาจพิมพ์ผิด หรือหน้านี้ย้ายไปแล้ว",
       home: "ไปหน้าแรก",
     },
-    sharePicture: "ไมโครโฟนสีเหลือง ชื่อ Qaraoke และคำว่าคาราโอเกะที่บ้าน",
+    sharePicture:
+      "ทั้งบ้านกับแมวร้องเพลงหน้าทีวี บนจอมีคำว่าคาราโอเกะที่บ้านที่ร้องไปแล้วครึ่งหนึ่ง",
   },
   en: {
     languageName: "English",
@@ -178,7 +249,80 @@ export const words: Record<Language, Words> = {
         "Karaoke for a party at home. Open it and sing. Free, open source, and it needs no network.",
       heading: "Karaoke at home",
       subheading: "Open it and sing",
-      plain: "Free, open source and offline, with no commercial songs in it",
+    },
+    night: {
+      sing: "Sing a few lines here",
+      stop: "Stop",
+      scroll: "Scroll down for how it works",
+      december: "December",
+      january: "January",
+      steps: "How to use it, from seven to midnight",
+      inGuide: "More in the guide",
+      languageLater: "Version 0.1 speaks only Thai. English comes with 0.2.",
+      step: {
+        start: {
+          title: "Open it and press Enter",
+          text: "There is a song to try right away, with no account and nothing to set up",
+        },
+        songs: {
+          title: "Add your songs",
+          text: "Choose the folder once, and sing each song as soon as it is found",
+        },
+        find: {
+          title: "Type to find a song",
+          text: "By its title, its singer or its code, also while somebody else sings",
+        },
+        sing: {
+          title: "Too high? Lower the key while you sing",
+          text: "Press these keys and look at the television",
+        },
+        break: {
+          title: "Pass the microphone",
+          text: "There are 10 seconds between two songs. Start at once, or let it wait",
+        },
+        count: {
+          title: "Then everybody counts down",
+          text: "It comes up by itself on 31 December. These keys show it at any time",
+        },
+        midnight: {
+          title: "Sing at home tonight",
+          text: "It costs nothing. A television and the people at home are enough",
+        },
+      },
+      keys: {
+        up: "Higher",
+        down: "Lower",
+        slower: "Slower",
+        guide: "Guide melody",
+      },
+    },
+    screens: {
+      search: "Type a song, a singer or a song code",
+      noSongs: "No songs yet. Add the folder with your songs",
+      tryDemo: "Try singing Auld Lang Syne",
+      addFolder: "Add a folder",
+      queue: "Queue",
+      emptyQueue: "No songs in the queue yet",
+      scanning: (songs) => `Looking for songs, ${songs} so far`,
+      added: (songs) => `Added ${songs} songs`,
+      typed: ["m", "o", "o", "n"],
+      chosen: ["Moon on the Balcony", "The Lunch Boxes"],
+      others: [
+        ["Moon River Bank", "The Neighbours"],
+        ["Paper Boats", "The Neighbours"],
+        ["Rain on Tin Roofs", "Somchai Riverside"],
+        ["Stars on the Ground", "The Lunch Boxes"],
+        ["Clear Water at Home", "Honey Goodheart"],
+        ["Cold Wind", "Malee"],
+      ],
+      stage: ["Rice is ready, take a seat", "Leave a star or two for me"],
+      key: (semitones) => `Key ${semitones}`,
+      speed: (percent) => `Speed ${percent}%`,
+      guide: (isOn) => `Guide melody ${isOn ? "on" : "off"}`,
+      nextSong: "Next song",
+      startNow: "Start now",
+      wait: "Wait",
+      happyNewYear: "Happy New Year",
     },
     download: {
       mac: "Download for Mac",
@@ -192,40 +336,6 @@ export const words: Record<Language, Words> = {
       copied: "Link copied",
       notCopied:
         "The link could not be sent. Open qaraoke.fourbite.dev on your computer",
-    },
-    pictures: {
-      heading: "What it looks like",
-      picker: {
-        title: "Find a song",
-        text: "The picker in Thai: the search at the top, the songs on the left, the queue on the right, and the song that is on at the bottom",
-      },
-      stage: {
-        title: "Sing",
-        text: "The stage with Thai lyrics: large words in the middle, the next line in grey, and a dot that counts the singer in",
-      },
-      newYear: {
-        title: "New year",
-        text: "The time that is left in a corner, a 10 that fills the screen, and Happy New Year 2570 in Thai with fireworks",
-      },
-    },
-    why: {
-      heading: "Why Qaraoke",
-      opens: {
-        title: "It opens at once on a Mac",
-        text: "Apple has checked the app, so there is no warning, no account and nothing to set up",
-      },
-      thai: {
-        title: "Thai as it should be",
-        text: "Vowels and tone marks change colour together with their letter",
-      },
-      sound: {
-        title: "Sound right away",
-        text: "The instruments are inside. Nobody has to look for a sound file",
-      },
-      party: {
-        title: "Made for a party",
-        text: "The next song waits while somebody sings, there is a break between two songs, and it counts down to the new year",
-      },
     },
     questions: {
       heading: "Questions",
@@ -273,8 +383,13 @@ export const words: Record<Language, Words> = {
       home: "Go to the first page",
     },
     sharePicture:
-      "A yellow microphone, the name Qaraoke and the words Karaoke at home",
+      "A family and a cat sing in front of the television. On it, Karaoke at home is half sung",
   },
+}
+
+/** Whether the version that is out speaks English. Both came with 0.2. */
+export function speaksEnglish(release: Release | null) {
+  return Boolean(release?.windows)
 }
 
 /** The questions with the answers that are right for the release that is out. The setup for Windows came with 0.2. */

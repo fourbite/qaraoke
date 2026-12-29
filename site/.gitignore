@@ -15,9 +15,6 @@ todos.json
 # typescript
 *.tsbuildinfo
 
-# Made by build/font.ts
-/src/made/
-/public/licenses/NotoSansThai-OFL.txt
 /test-results/
 /playwright-report/
 /coverage/
