@@ -195,11 +195,11 @@ fn a_script_that_misbehaves_is_stopped_with_a_reason() {
                 continue;
             }
             // Those that take too long are late by a clock that runs quickly, and the others are never late.
-            let is_slow = ["Late", "Stuck"].contains(&reason);
-            let clock = if is_slow {
-                fake_clock(Duration::from_micros(100))
-            } else {
-                patient()
+            let clock = match reason {
+                // The engine asks whether it should end only after 10,000 rounds of a loop.
+                "Late" => fake_clock(Duration::from_micros(100)),
+                "Stuck" => fake_clock(ms(1)),
+                _ => patient(),
             };
             let script = start(way, source, clock);
             let lyrics = party::lyrics(ms(4000));

@@ -19,8 +19,9 @@ use super::{
 
 const QUICKJS: &[u8] = include_bytes!("engine/quickjs.wasm");
 
-/// The steps between two looks at the clock. The slowest ones we know take 5 ms on a slow computer.
-const PORTION: u64 = 50_000;
+/// The steps between two looks at the clock. They say little about the time: one round of an empty loop in JavaScript is
+/// 150,000 of them, and takes half a microsecond. So a script has a limit in time and none in steps.
+const PORTION: u64 = 1_000_000;
 
 /// The first byte of an answer, as in `glue.c`.
 const PICTURE: u8 = 1;
