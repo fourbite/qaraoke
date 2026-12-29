@@ -223,7 +223,7 @@ fn a_database_with_an_error_that_is_no_damage_stays() {
     let error = TestLibrary::try_open(&folder.data(), &TestReader::default()).err();
     assert!(matches!(error, Some(OpenError::Database(_))), "{error:?}");
     assert!(!folder.data().join("library-damaged-1.db").exists());
-    set_version(5);
+    set_version(6);
     check_things(&TestLibrary::open(&folder, &TestReader::default()).library);
 }
 
@@ -344,4 +344,35 @@ fn a_song_that_is_away_during_the_update_gets_its_lyrics_when_it_is_back() {
     library.scan();
     assert_eq!(library.unavailable(), Vec::<String>::new());
     assert_eq!(library.titles("star"), ["One"]);
+}
+
+#[test]
+fn files_that_an_older_reader_refused_are_read_again_once() {
+    let folder = TestFolder::new();
+    folder.write_song("1", "One");
+    folder.write_song("2", "Two");
+    let mut library = TestLibrary::with_songs(&folder, &TestReader::default());
+    choose_things(&mut library.library);
+    drop(library);
+    // As the older reader left it: the files did not change, and it could not read one of them.
+    let connection = rusqlite::Connection::open(folder.data().join(DATABASE)).unwrap();
+    let sql = "
+        UPDATE scanned SET title = NULL, lyrics = NULL, skip_reason = 'times-cut-off'
+            WHERE title = 'Two';
+        PRAGMA user_version = 5;";
+    connection.execute_batch(sql).unwrap();
+    drop(connection);
+
+    let reader = TestReader::default();
+    let mut library = TestLibrary::open(&folder, &reader);
+    assert_eq!(library.titles(""), ["One"]);
+    let progress = library.scan();
+    assert_eq!((progress.songs, progress.added), (2, 1));
+    assert_eq!(library.titles(""), ["One", "Two"]);
+    assert_eq!(reader.take_reads(), ["2"]);
+    check_things(&library.library);
+    drop(library);
+
+    TestLibrary::open(&folder, &reader).scan();
+    assert_eq!(reader.take_reads(), Vec::<String>::new());
 }
