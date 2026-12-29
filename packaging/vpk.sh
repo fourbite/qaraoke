@@ -40,7 +40,12 @@ unpack() {
   # It gets its name when it is whole.
   rm -rf "$2.part"
   mkdir "$2.part"
-  "$tar" -xf "$1" -C "$2.part"
+  local open=("$tar" -xf "$1" -C "$2.part")
+  # A package is a zip, which the tar of Linux does not open.
+  if [[ $(uname -s) = Linux && $1 = *.nupkg ]]; then
+    open=(unzip -q "$1" -d "$2.part")
+  fi
+  "${open[@]}"
   mv "$2.part" "$2"
 }
 

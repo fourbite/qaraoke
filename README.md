@@ -66,7 +66,7 @@ any other SoundFont (`.sf2`) works too. The app remembers one that works, so giv
 
 `packaging/macos/build.sh` makes the app with everything inside, for Apple silicon, and
 `packaging/windows/build.sh` makes the setup for Windows, in Git Bash. `packaging/linux/build.sh` makes the AppImage, and
-also needs `squashfs-tools`. The files are in
+also needs `squashfs-tools` and `unzip`. The files are in
 `target/packaging/release`. [Release](docs/release.md) says how to sign them.
 
 ## How it is made

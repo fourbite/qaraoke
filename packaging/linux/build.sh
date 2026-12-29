@@ -3,7 +3,7 @@
 # from it. Options go to cargo.
 #
 # The app runs with the C library of the system that builds it and with every later one. So a release is built on
-# Ubuntu 24.04. It needs the packages in ../../README.md, and squashfs-tools.
+# Ubuntu 24.04. It needs the packages in ../../README.md, squashfs-tools and unzip.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
