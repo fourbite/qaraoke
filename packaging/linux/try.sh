@@ -226,6 +226,10 @@ has_sound() {
 connections() {
   pactl list clients | grep -c 'application.name = "cpal-pulseaudio' || true
 }
+# Some, and not more than there were.
+has_as_many_connections() {
+  [ "$(connections)" -gt 0 ] && [ "$(connections)" -le "$1" ]
+}
 tell_connections() {
   echo "the app has $(connections) connections and $(find "/proc/$app_pid/task" -mindepth 1 -maxdepth 1 | wc -l) threads"
 }
@@ -285,7 +289,7 @@ try_looks() {
   press ctrl+59
   sleep 60
   tell_connections
-  [ "$(connections)" -gt 0 ] && [ "$(connections)" -le "$before" ] || fail "each look takes another connection to the sound server"
+  has_as_many_connections "$before" || fail "each look takes another connection to the sound server"
   press ctrl+59
 }
 
