@@ -87,7 +87,11 @@ fn a_piece_never_lasts_longer_than_until_the_next_one() {
     assert!(!song.let_go(ms(1500)));
     song.tap(ms(1400));
     assert!(song.let_go(ms(1999)));
-    // A tap in the middle of the piece before it.
+    // A tap in the middle of the piece before it, and one right at its end.
+    let mut other = tapped(&[1000]);
+    other.let_go(ms(1500));
+    other.tap(ms(1500));
+    assert_eq!(shown(&other), "1000 1500 _ / _ _");
     song.tap(ms(1700));
     assert_eq!(shown(&song), "1000 1400 1700 / 3000 3500");
     song.go_to_line(1);

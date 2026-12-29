@@ -66,7 +66,6 @@ pub struct TapPage {
     speed: Speed,
     /// What did not work just now.
     trouble: Option<Text<String>>,
-    layout: Option<Layout>,
     _subscription: Subscription,
 }
 
@@ -86,7 +85,6 @@ impl TapPage {
             place: 0,
             speed: Speed::default(),
             trouble: None,
-            layout: None,
         };
         if let Some(last) = last {
             this.open(last, cx);
@@ -222,7 +220,7 @@ impl TapPage {
                 self.place = self.place.saturating_add_signed(by).min(last);
             }
             Step::Taps if self.is_playing(cx) => {
-                let go = if by < 0 {
+                let go = if by.is_negative() {
                     Player::go_back
                 } else {
                     Player::go_forward
@@ -505,7 +503,11 @@ impl Render for TapPage {
                 .px(text_size)
                 .text_center()
                 .text_size(text_size * 1.5)
-                .child(self.invitation().get(cx)),
+                .child(
+                    div()
+                        .debug_selector(|| "invitation".to_owned())
+                        .child(self.invitation().get(cx)),
+                ),
         };
         screen
             .child(head)
@@ -559,24 +561,18 @@ impl TapPage {
     }
 
     /// The line with the next piece, as on the stage.
-    fn scene(&mut self, window: Size<Pixels>, on: &Window) -> Scene {
+    fn scene(&self, window: Size<Pixels>, on: &Window) -> Scene {
         let room = size(window.width, window.height * ROOM);
         let lines = self.work.words().lines();
-        let layout = match self.layout.take() {
-            Some(layout)
-                if layout.window == room && layout.has(lines.iter().map(SplitLine::text)) =>
-            {
-                layout
-            }
-            _ => Layout::new(lines.iter().map(SplitLine::text), room, on.text_system()),
-        };
-        let layout = self.layout.insert(layout);
+        let texts = lines.iter().map(SplitLine::text);
+        // Without a cache as on the stage: this page is drawn a few times a second, and the words can change.
+        let layout = Layout::new(texts, room, on.text_system());
         let line = self.work.next().map_or(lines.len() - 1, |(line, _)| line);
         let done = self.work.next().map_or(usize::MAX, |(_, piece)| piece);
         let sung = lines[line].pieces().take(done).map(str::len).sum();
         let next = lines[line].pieces().nth(done);
         let next = next.map_or(0, |piece| piece.trim_end().len());
-        Scene::new(layout, line, sung).with_mark(sung..sung + next)
+        Scene::new(&layout, line, sung).with_mark(sung..sung + next)
     }
 
     /// The pieces of a line apart from each other, with the place for a split in the selected one.
@@ -600,8 +596,8 @@ impl TapPage {
         let pieces = self.work.words().lines()[line].pieces().map(|piece| {
             let start = at;
             at += piece.len();
-            let cursor = place.and_then(|place| place.checked_sub(start));
-            let cursor = cursor.filter(|cursor| *cursor < piece.len());
+            let cursor = place.filter(|place| (start..at).contains(place));
+            let cursor = cursor.map(|place| place - start);
             let (before, after) = piece.split_at(cursor.unwrap_or(0));
             let bar = cursor.map(|_| {
                 div()

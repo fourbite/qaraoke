@@ -133,6 +133,7 @@ impl Render for Stage {
         }
         let viewport = window.viewport_size();
         let layout = match self.layout.take() {
+            // untested: without this, the same words are only shaped once more
             Some(layout) if layout.window == viewport => layout,
             _ => {
                 let texts = self.lyrics.iter().map(LyricLine::text);

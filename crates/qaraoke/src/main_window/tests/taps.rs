@@ -251,6 +251,8 @@ fn a_tap_is_a_place_in_the_song_at_half_speed_too() {
 #[test]
 fn it_can_start_from_any_line() {
     let mut party = Party::with_words(with_music(60_000), WORDS);
+    party.press("down up up");
+    assert_eq!(party.next(), Some((0, 0)));
     // Nothing is heard yet, so there is nowhere to go but to a line.
     party.press("right left down");
     assert_eq!((party.next(), party.is_music_on()), (Some((1, 0)), false));
@@ -268,6 +270,42 @@ fn it_can_start_from_any_line() {
     assert_eq!(party.position(), ms(7000));
     party.press("left left");
     assert_eq!(party.position(), ms(0));
+}
+
+#[test]
+fn up_and_down_go_one_line_at_a_time() {
+    let mut party = Party::with_words(with_music(60_000), "la\nla\nla\nla");
+    for (key, line) in [
+        ("down", 1),
+        ("down", 2),
+        ("up", 1),
+        ("down", 2),
+        ("down", 3),
+        ("down", 3),
+    ] {
+        party.press(key);
+        assert_eq!(party.next(), Some((line, 0)));
+    }
+    party.press("enter");
+    party.play(ms(1000));
+    party.tap(ms(0));
+    party.press("enter");
+    // After the last piece, up goes to the line before the last one.
+    party.press("up");
+    assert_eq!(party.next(), Some((2, 0)));
+}
+
+#[test]
+fn half_speed_can_be_chosen_before_the_music_plays() {
+    let mut party = Party::with_words(with_music(60_000), WORDS);
+    party.press("tab enter");
+    party.play(ms(1000));
+    assert_eq!(party.position(), ms(500));
+    // Paused music stays where it is.
+    party.press("enter");
+    let place = party.position();
+    party.press("right");
+    assert_eq!(party.position(), place);
 }
 
 #[test]
@@ -293,6 +331,10 @@ fn going_back_a_line_takes_its_times_and_plays_it_again() {
     party.press(&command("z"));
     party.press(&command("z"));
     assert_eq!(party.tapped_times()[3], (7000, 8000));
+    // It plays again from there.
+    assert_eq!(party.step(), Some(Step::Taps));
+    assert!(party.is_music_on());
+    assert_eq!(party.position(), ms(4000));
     party.press("enter backspace");
     assert!(!party.is_music_on());
     for _ in 0..9 {
@@ -311,12 +353,20 @@ fn closing_in_the_middle_loses_nothing() {
     party.tap(ms(400));
     party.play(ms(100));
     party.tap(ms(0));
+    // A step that was taken back is kept too.
+    party.play(ms(100));
+    party.tap(ms(0));
+    party.press(&command("z"));
     let times = party.tapped_times();
     drop_party(party, |folder| {
         let sound_font = folder.sound_font();
         let mut party = Party::start(folder, Some(sound_font), Arc::default());
         assert_eq!(party.step(), None);
-        party.open_taps();
+        // The file has no time to be read in between.
+        let window = party.cx.windows()[0];
+        party.cx.dispatch_keystroke(window, key(&command("k")));
+        let texts = party.taps(TapPage::texts).unwrap();
+        assert_eq!(texts[0].as_deref(), Some(words::OPENING.thai));
         party.wait_until(|party| party.step() == Some(Step::Taps));
         assert_eq!((party.tapped_times(), party.next()), (times, Some((0, 2))));
 
@@ -373,6 +423,11 @@ fn what_is_no_text_for_a_song_changes_nothing() {
         assert_eq!(party.said().as_deref(), Some(said.thai));
         assert_eq!(party.pieces().len(), 2);
     }
+    // This much is the most.
+    party.put_on_clipboard(&format!("{}la", "la\n".repeat(10_922)));
+    party.press(&command("v"));
+    assert_eq!((party.said(), party.pieces().len()), (None, 10_923));
+    party.press(&command("z"));
     party.press(&command("backspace"));
     assert!(party.pieces().is_empty());
     assert_eq!(party.said(), None);
@@ -564,6 +619,18 @@ fn the_new_year_holds_the_music() {
 }
 
 #[test]
+fn the_new_year_does_not_let_words_go() {
+    let folder = with_music(60_000);
+    let sound_font = folder.sound_font();
+    let mut party = Party::start(folder, Some(sound_font), room_at(eve("23:59:40")));
+    party.open_words();
+    party.play(ms(11_000));
+    assert!(party.is_held());
+    party.press(&command("backspace"));
+    assert_eq!(party.pieces().len(), 2);
+}
+
+#[test]
 fn a_song_that_starts_closes_the_page() {
     let mut party = Party::with_words(with_music(60_000), WORDS);
     party.press("enter");
@@ -623,6 +690,10 @@ fn the_selected_line_shows_the_place_for_a_split() {
     assert!(row(&mut party, "line 0").contains(&first.center()));
     // Behind the first letter, and then behind the next one.
     assert!(first.left() < px(60.), "{first:?}");
+    assert!(first.size.width < px(5.), "{first:?}");
+    let steps = row(&mut party, "steps");
+    let list = row(&mut party, "line 0").top() - steps.bottom();
+    assert!(list > px(5.) && list < px(20.), "{list:?}");
     party.press("right");
     let second = place(&mut party);
     assert!(second.left() > first.left() + px(5.), "{second:?}");
@@ -663,6 +734,11 @@ fn the_next_piece_is_underlined() {
     let width = right(&mark) - left(&mark);
     let line = right(&text) - left(&text);
     assert!(width > line / 10 && width < line / 2, "{width} of {line}");
+    // It ends with the row, whose middle is the one of the part above the keys.
+    let row = 480. * 0.12 * theme::LINE_HEIGHT;
+    let end = (480. + row) / 2. - 80.;
+    let last = (mark[mark.len() - 1].0 + 1) as f32 / shown.scale;
+    assert!((last - end).abs() <= 1.5, "{last} and {end}");
     // The line after it is there too.
     let next = rows(&shown, MUTED);
     assert!(next[0].0 > mark[mark.len() - 1].0);
@@ -704,6 +780,9 @@ fn every_key_of_the_page_is_said_and_none_is_cut_off() {
                 let hint = party.cx.debug_bounds(name).unwrap();
                 assert!(hint.left() >= px(0.) && hint.right() <= px(960.), "{name}");
                 assert!(hint.bottom() <= px(600.), "{name}: {hint:?}");
+                let foot = party.cx.debug_bounds("foot").unwrap();
+                assert!(hint.top() >= foot.top() + px(5.), "{name}");
+                assert!(foot.bottom() - hint.bottom() < px(50.), "{name}");
             }
             for number in 0..3 {
                 let name = ["step 0", "step 1", "step 2"][number];
@@ -748,8 +827,15 @@ fn every_key_of_the_page_is_said_and_none_is_cut_off() {
         ];
         check(&mut party, 2, &playing);
         party.press("escape");
+        assert!(party.cx.debug_bounds("invitation").is_none());
         party.press(&command("backspace"));
         check(&mut party, 1, &[PASTE_KEY, UNDO_KEY, ESCAPE_KEY]);
+        // Larger than the keys, because it is what to do next.
+        let invitation = party.cx.debug_bounds("invitation").unwrap();
+        assert!(invitation.size.height > px(40.), "{invitation:?}");
+        let foot = party.cx.debug_bounds("foot").unwrap();
+        let hint = party.cx.debug_bounds("hint Esc").unwrap();
+        assert!(hint.top() - foot.top() < px(15.), "{foot:?}");
     }
 }
 

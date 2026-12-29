@@ -75,11 +75,6 @@ impl Layout {
         Self { window, lines }
     }
 
-    /// Whether it is about these lines.
-    pub fn has<'a>(&self, texts: impl Iterator<Item = &'a str>) -> bool {
-        texts.eq(self.lines.iter().map(|line| line.shaped.text.as_ref()))
-    }
-
     /// The rows of the current line in the middle of the window, and those of the next below it.
     pub fn place(&self, line: usize) -> (Vec<PlacedRow>, Vec<PlacedRow>) {
         let current = &self.lines[line];
