@@ -4302,6 +4302,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "qaraoke-engine",
  "qaraoke-library",
+ "qaraoke-remote",
  "qaraoke-song",
  "qrcodegen",
  "rqrr",
@@ -4342,6 +4343,7 @@ dependencies = [
  "httparse",
  "if-addrs",
  "serde_json",
+ "windows",
 ]
 
 [[package]]

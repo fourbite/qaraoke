@@ -4,7 +4,7 @@
 
 use std::{env, error::Error, io, path::Path, sync::mpsc, thread};
 
-use qaraoke_remote::{Party, Place, Queue, Remote, Song};
+use qaraoke_remote::{Ask, Party, Place, Queue, Remote, Song};
 
 struct MadeUp {
     songs: Vec<Song>,
@@ -42,7 +42,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     for event in events {
         match event {
-            Some(ask) => ask.answer(&mut party),
+            Some(Ask::Search(search)) => search.answer(|text, most| party.search(text, most)),
+            Some(Ask::Party(ask)) => ask.answer(&mut party),
             None => party.end_song(),
         }
         println!("{} phones, {:?}", remote.phones(), party.queue);
@@ -55,15 +56,15 @@ impl MadeUp {
         let waiting = &mut self.queue.waiting;
         self.queue.on = (!waiting.is_empty()).then(|| waiting.remove(0));
     }
-}
 
-impl Party for MadeUp {
     fn search(&self, text: &str, most: usize) -> Vec<Song> {
         let songs = self.songs.iter();
         let found = songs.filter(|song| song.title.contains(text));
         found.take(most).cloned().collect()
     }
+}
 
+impl Party for MadeUp {
     fn queue(&self) -> Queue {
         self.queue.clone()
     }

@@ -18,6 +18,7 @@ mod moving;
 mod new_year;
 mod offers;
 mod pauses;
+mod phones;
 mod report;
 mod singers;
 mod speaker;
@@ -149,6 +150,7 @@ struct Room {
     closed: usize,
     logged: Vec<Event>,
     updates: Result<Arc<dyn Updates>, NoUpdates>,
+    network: phones::TestNetwork,
     /// How the last run ended, until the app starts.
     unfinished: Option<Unfinished>,
     /// What the files of the log give.
@@ -175,6 +177,7 @@ impl Default for Room {
             closed: 0,
             logged: Vec::new(),
             updates: Err(NoUpdates::Built),
+            network: phones::TestNetwork::default(),
             unfinished: None,
             report: Report::default(),
             is_log_free: true,
@@ -331,7 +334,8 @@ impl Party {
     ) -> Self {
         // The library works on threads of its own.
         cx.executor().allow_parking();
-        // The room is locked only for this line, because the system looks into it too.
+        // The room is locked only for one line at a time, because the system looks into it too.
+        let network = room.lock().unwrap().network.clone();
         let updates = room.lock().unwrap().updates.clone();
         let unfinished = room.lock().unwrap().unfinished.take();
         let start = Start {
@@ -344,6 +348,7 @@ impl Party {
             speakers: Arc::new(TestSpeakers(room.clone())),
             microphones: Arc::new(microphone::TestMicrophones(room.clone())),
             updates,
+            network: Arc::new(network),
             system: system(&room),
         };
         let opening = cx.update(|cx| {

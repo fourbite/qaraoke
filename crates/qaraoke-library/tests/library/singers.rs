@@ -107,11 +107,11 @@ fn a_song_for_somebody_else_leaves_the_name_for_the_next_songs() {
     let mut library = open(&folder);
     let first = add(&mut library.library, "a");
     library.library.name_singer(first, "Aek", 100);
-    let id = library.library.add_for(Path::new("b"), " malee ", 200);
+    let id = library.library.add_for(Path::new("b"), " malee ");
     assert_eq!(library.library.queue().entries()[1].id, id);
-    // The name is spelled as it is known, and kept like any other.
-    library.library.add_for(Path::new("c"), "MALEE", 300);
-    library.library.add_for(Path::new("d"), " ", 400);
+    // It is one singer, however the name is spelled.
+    library.library.add_for(Path::new("c"), "MALEE");
+    library.library.add_for(Path::new("d"), " ");
     add(&mut library.library, "e");
     let expected = [
         ("a", Some("Aek")),
@@ -121,9 +121,15 @@ fn a_song_for_somebody_else_leaves_the_name_for_the_next_songs() {
         ("e", Some("Aek")),
     ];
     assert_eq!(queue(&library.library), expected);
-    assert_eq!(library.library.singers("", 400), ["malee", "Aek"]);
+    // A name is kept when it was sung with, and not for a song that is only asked for.
+    assert_eq!(library.library.singers("", 400), ["Aek"]);
     drop(library);
-    assert_eq!(queue(&open(&folder).library), expected);
+    let mut library = open(&folder);
+    assert_eq!(queue(&library.library), expected);
+    assert_eq!(library.library.singers("", 400), ["Aek"]);
+    let sung = Path::new("b");
+    library.library.add_sung(sung, Some("malee"), 500);
+    assert_eq!(library.library.singers("", 500), ["malee", "Aek"]);
 }
 
 #[test]

@@ -17,5 +17,8 @@ httparse.workspace = true
 if-addrs.workspace = true
 serde_json.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis"] }
+
 [dev-dependencies]
 fastrand.workspace = true

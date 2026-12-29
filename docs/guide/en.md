@@ -26,7 +26,7 @@ When the party is over, press Cmd + Q. The queue is there again the next time.
 From 0.2 on, Qaraoke updates itself. It looks for a new version when it starts and once a day, and installs it when you
 close the app, never during a song. The next start says what is new, and Cmd + U shows the rest. The app only asks GitHub for the list of versions
 and gets a new one from there. To turn it off, press Cmd + , and go down to `Update by itself`, then press Enter. Nothing goes
-over the network then. An app that is not in Applications may not be able to update itself. That row says so, and what to do:
+over the internet then. An app that is not in Applications may not be able to update itself. That row says so, and what to do:
 `Not here. Move the app to Applications first`.
 
 ## Add your songs
@@ -125,7 +125,7 @@ The app remembers the key, the speed and the guide melody of each song.
 - **Television:** connect it, let it show the same picture as the Mac, and press Cmd + Ctrl + F.
 - **Choose a speaker:** press Cmd + , and go down to the one you want, then press Enter. When a speaker goes away, the song waits, and goes on by itself when there is one.
 - **Wireless speakers:** when the words come before the sound, press Cmd + , and choose `จังหวะเนื้อเพลง` (lyric timing), then Enter. Press Left or Right until the light blinks with the drum. The app keeps this for each speaker.
-- **Microphone:** from 0.3 on, press Cmd + , go down to `Microphone` and press Enter on yours. macOS asks once whether Qaraoke may use it. While a song plays, a bar shows how loud you are. A small microphone in the top right corner is there on every screen for as long as it listens. It listens only while a song plays, and for up to 5 seconds when the speaker goes away and the song waits. The sound is never saved, sent or played. A wireless headset often sounds worse while its microphone is on, so choose the one of the computer then.
+- **Microphone:** from 0.3 on, press Cmd + , go down to `Microphone` and press Enter on yours. macOS asks once whether Qaraoke may use it. While a song plays, a bar shows how loud you are. A small microphone in the top right corner is there on every screen for as long as it listens. It listens only while a song plays, also one that a guest starts from a phone, and for up to 5 seconds when the speaker goes away and the song waits. The sound is never saved, sent or played. A wireless headset often sounds worse while its microphone is on, so choose the one of the computer then.
 - **Nobody knows what to sing?** After a minute without a song, the screen shows a clock. From 0.2 on, it also offers a song that you never sang or not for a long time, another one each minute. Enter sings it.
 - **Guess the song:** from 0.2 on, the clock also shows a line from one of your songs, and its title 10 seconds later. Who knows it first? Enter sings it, also before the title is there. After 15 minutes without a key everything stands still and the display may sleep, and any key brings the app back. To turn it off, press Cmd + , go down to `Guess the song`, then press Enter.
 - **Between songs:** there is a break of 10 seconds. Enter starts the next song at once, and Space waits.
@@ -135,6 +135,27 @@ The app remembers the key, the speed and the guide melody of each song.
 ![The summary of a night](../images/summary.png)
 
 ![The countdown and the greeting](../images/released/new-year.png)
+
+### Songs from your guests' phones
+
+From 0.3 on, guests can look for songs and add them with their own phones. They need no app, only the same Wi-Fi as the
+computer.
+
+1. Press Cmd + , and go down to `Songs from phones`. Press Enter. The first time, Qaraoke says who can use it, and Enter again turns it on.
+2. Guests scan the code, or type the address next to it into their browser. The clock and the break between songs have a small code too.
+3. A guest gives a name once. It stands before their songs in the queue. You can move or remove these songs like all others.
+
+![The settings while phones can join](../images/settings-phones.png)
+
+- **Somebody plays tricks?** Press Cmd + Shift + P on any screen. All phones are out at once, and only who scans the new code comes back.
+- **A phone cannot open it?** Look whether it is in the same Wi-Fi, and not in one for guests that keeps devices apart. When the
+  computer asks whether Qaraoke may take connections, allow it. On a Mac you find that later in System Settings, Network, Firewall, and on
+  Windows in Windows Security, Firewall. A VPN on the phone or the computer can be in the way too.
+- **Nothing starts in the night.** When nobody touched the computer and no song was on for 15 minutes, a song from a phone waits. The
+  clock says who wants to sing what, and Enter starts it.
+- **It is not clear which network is yours?** On Windows, Qaraoke lets phones in only through the Wi-Fi or the cable of the computer
+  itself, and never through a VPN.
+- **It is off** each time Qaraoke starts, and when the computer leaves the Wi-Fi.
 
 ### Make it look like your party
 

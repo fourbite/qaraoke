@@ -30,14 +30,19 @@ impl Singers {
         found.into_iter().map(|(_, name)| name).collect()
     }
 
-    /// The name in this text as it is written here already, or without needless spaces. `None` when the
-    /// text has no name in it.
-    pub fn spell(&self, text: &str) -> Option<String> {
+    /// The name in this text as it is written here already or by one of `others`, or without needless spaces.
+    /// `None` when the text has no name in it.
+    pub fn spell<'a>(
+        &'a self,
+        text: &str,
+        others: impl Iterator<Item = &'a str>,
+    ) -> Option<String> {
         let folded = fold(text);
         if folded.is_empty() {
             return None;
         }
-        let known = self.0.keys().find(|name| fold(name) == folded).cloned();
+        let mut known = self.0.keys().map(String::as_str).chain(others);
+        let known = known.find(|name| fold(name) == folded).map(str::to_owned);
         let tidy = || text.split_whitespace().collect::<Vec<_>>().join(" ");
         Some(known.unwrap_or_else(tidy))
     }

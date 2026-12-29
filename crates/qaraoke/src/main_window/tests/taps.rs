@@ -38,7 +38,7 @@ impl Party {
         })
     }
 
-    fn step(&mut self) -> Option<Step> {
+    pub(super) fn step(&mut self) -> Option<Step> {
         self.taps(|page, _| page.step())
     }
 
@@ -1037,7 +1037,15 @@ fn the_page_says_what_comes_next_and_where_the_music_is() {
 #[test]
 fn the_picker_says_the_key_without_any_song() {
     let (mut party, mut screen) = drawn_party_in(Folder::new(), Arc::default());
-    picture(&mut party, &mut screen);
     let name: &'static str = format!("hint {}", words::PUT_WORDS_KEY).leak();
+    picture(&mut party, &mut screen);
+    assert!(party.cx.debug_bounds(name).is_none(), "there is no sound");
+    party.use_sound_font();
+    party.play(ms(100));
+    party.wait_until(|party| {
+        let player = party.player();
+        party.cx.read(|cx| player.read(cx).trouble().is_none())
+    });
+    picture(&mut party, &mut screen);
     assert!(party.cx.debug_bounds(name).is_some());
 }

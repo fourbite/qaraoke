@@ -20,6 +20,7 @@ use crate::{
     host::{Host, HostEvent},
     language::Language,
     microphone::Microphone,
+    phones::Phones,
     picker::{
         choose_folders,
         rows::{Look, Selection, hint, hints, narrow, row, wide},
@@ -63,12 +64,6 @@ const DELAY_STEP: i16 = 50;
 /// How often the level of the microphone moves.
 const LEVEL: Duration = Duration::from_millis(100);
 
-/// What the rows about the sound need.
-pub struct Sound {
-    pub player: Entity<Player>,
-    pub microphone: Entity<Microphone>,
-}
-
 /// What the last rows, which are about the app itself, need.
 #[derive(Clone)]
 pub struct AboutApp {
@@ -78,6 +73,18 @@ pub struct AboutApp {
     /// The folder with the log, when there is a place for one.
     pub logs: Option<PathBuf>,
     pub delete_log: DeleteLog,
+}
+
+/// The parts of the app that the settings are about.
+#[derive(Clone)]
+pub struct Parts {
+    pub host: Entity<Host>,
+    pub player: Entity<Player>,
+    pub microphone: Entity<Microphone>,
+    pub countdown: Entity<Countdown>,
+    pub displays: Entity<Displays>,
+    pub background: Entity<Background>,
+    pub phones: Entity<Phones>,
 }
 
 /// Somebody wants to report a problem.
@@ -92,6 +99,7 @@ pub struct SettingsPage {
     countdown: Entity<Countdown>,
     displays: Entity<Displays>,
     background: Entity<Background>,
+    phones: Entity<Phones>,
     about: AboutApp,
     selected: Selection,
     folders: Vec<Folder>,
@@ -105,13 +113,15 @@ pub struct SettingsPage {
     has_failed: bool,
     /// The row that asks a question. The next Enter on it is the answer.
     asks: Option<Choice>,
+    /// The code for phones is above the rows.
+    has_code: bool,
     /// The version is on the clipboard.
     has_copied: bool,
     /// Whether the log is gone, after somebody deleted it.
     is_log_gone: Option<bool>,
     _looks: Task<()>,
     _levels: Task<()>,
-    _subscriptions: [Subscription; 9],
+    _subscriptions: [Subscription; 10],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -130,6 +140,7 @@ enum Choice {
     Countdown,
     TryCountdown,
     Guess,
+    Phones,
     ClearHistory,
     Language,
     Updates,
@@ -167,16 +178,16 @@ impl Line {
 }
 
 impl SettingsPage {
-    pub fn new(
-        host: Entity<Host>,
-        sound: Sound,
-        countdown: Entity<Countdown>,
-        displays: Entity<Displays>,
-        background: Entity<Background>,
-        about: AboutApp,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let Sound { player, microphone } = sound;
+    pub fn new(parts: Parts, about: AboutApp, cx: &mut Context<Self>) -> Self {
+        let Parts {
+            host,
+            player,
+            microphone,
+            countdown,
+            displays,
+            background,
+            phones,
+        } = parts;
         let subscriptions = [
             cx.observe(&host, |_, _, cx| cx.notify()),
             cx.observe(&player, |_, _, cx| cx.notify()),
@@ -184,6 +195,7 @@ impl SettingsPage {
             cx.observe(&countdown, |_, _, cx| cx.notify()),
             cx.observe(&displays, |_, _, cx| cx.notify()),
             cx.observe(&background, |_, _, cx| cx.notify()),
+            cx.observe(&phones, |this, _, cx| this.follow_phones(cx)),
             cx.observe(&about.updater, |_, _, cx| cx.notify()),
             cx.subscribe(&player, |this, _, event, cx| {
                 if let PlayerEvent::SoundFontRefused = event {
@@ -193,6 +205,7 @@ impl SettingsPage {
             }),
             cx.subscribe(&host, |this, _, event, cx| this.on_host(event, cx)),
         ];
+        let has_code = phones.read(cx).address().is_some();
         let speakers = player.read(cx).speakers();
         let microphones = microphone.read(cx).microphones();
         let looks = cx.spawn(async move |this, cx| {
@@ -225,6 +238,7 @@ impl SettingsPage {
             countdown,
             displays,
             background,
+            phones,
             about,
             selected: Selection::default(),
             found: None,
@@ -233,6 +247,7 @@ impl SettingsPage {
             flash: Flash::default(),
             has_failed: false,
             asks: None,
+            has_code,
             has_copied: false,
             is_log_gone: None,
             _looks: looks,
@@ -278,6 +293,16 @@ impl SettingsPage {
         cx.notify();
     }
 
+    /// The code takes its place from the rows when it comes, and the one that was used just now has to stay in
+    /// sight. After that, someone may be looking around.
+    fn follow_phones(&mut self, cx: &mut Context<Self>) {
+        let has_code = self.phones.read(cx).address().is_some();
+        if std::mem::replace(&mut self.has_code, has_code) != has_code {
+            self.selected.show(self.selected.place());
+        }
+        cx.notify();
+    }
+
     fn choices(&self, cx: &App) -> Vec<Choice> {
         let has_library = self.host.read(cx).has_library();
         let folders = self.folders.iter().map(|folder| folder.path.clone());
@@ -304,6 +329,7 @@ impl SettingsPage {
             Choice::Countdown,
             Choice::TryCountdown,
             Choice::Guess,
+            Choice::Phones,
             Choice::ClearHistory,
             Choice::Language,
             Choice::Updates,
@@ -360,8 +386,10 @@ impl SettingsPage {
             Some(Choice::LyricDelay) => self.player.update(cx, Player::toggle_test),
             Some(Choice::SoundFont) => self.ask_for_sound_font(cx),
             Some(Choice::Background) => self.ask_for_picture(cx),
-            Some(Choice::Countdown | Choice::Guess) => self.toggle(choice.as_ref(), cx),
-            Some(Choice::Updates) => self.toggle_updates(cx),
+            Some(Choice::Countdown | Choice::Guess | Choice::Updates) => {
+                self.toggle(choice.as_ref(), cx);
+            }
+            Some(Choice::Phones) => self.toggle_phones(was_asked, cx),
             Some(Choice::TryCountdown) => self.countdown.update(cx, Countdown::toggle_try),
             Some(Choice::ClearHistory) if was_asked => {
                 self.host.update(cx, Host::clear_history);
@@ -482,13 +510,15 @@ impl SettingsPage {
         .detach();
     }
 
-    /// Turns the countdown on or off, or the song to guess.
+    /// Turns the countdown on or off, or the song to guess, or the updates.
     fn toggle(&mut self, choice: Option<&Choice>, cx: &mut Context<Self>) {
-        if choice == Some(&Choice::Guess) {
-            let is_on = !self.host.read(cx).lets_guess();
-            self.keep_switch(GUESS, is_on, cx);
-        } else {
-            self.toggle_countdown(cx);
+        match choice {
+            Some(Choice::Guess) => {
+                let is_on = !self.host.read(cx).lets_guess();
+                self.keep_switch(GUESS, is_on, cx);
+            }
+            Some(Choice::Updates) => self.toggle_updates(cx),
+            _ => self.toggle_countdown(cx),
         }
     }
 
@@ -515,6 +545,20 @@ impl SettingsPage {
             .updater
             .update(cx, |updater, cx| updater.set_on(is_on, cx));
         self.keep_switch(UPDATES, is_on, cx);
+    }
+
+    /// The first time, it says who can use it before anybody can.
+    fn toggle_phones(&mut self, was_asked: bool, cx: &mut Context<Self>) {
+        let phones = self.phones.clone();
+        let asks = !phones.read(cx).is_on() && !phones.read(cx).is_told(cx);
+        if asks && !was_asked {
+            self.asks = Some(Choice::Phones);
+            return;
+        }
+        phones.update(cx, |phones, cx| {
+            phones.keep_told(cx);
+            phones.toggle(cx);
+        });
     }
 
     fn ask_for_sound_font(&mut self, cx: &mut Context<Self>) {
@@ -590,6 +634,7 @@ impl SettingsPage {
                 words::CHANGE_OR_CHOOSE_FILE.get(cx),
             ),
             Choice::Countdown | Choice::Guess => self.describe_switch(choice, cx),
+            Choice::Phones => self.describe_phones(cx),
             Choice::Updates => {
                 let text = words::updates(self.about.updater.read(cx).is_on());
                 line(words::UPDATES, text.get(cx).to_owned(), "")
@@ -618,6 +663,19 @@ impl SettingsPage {
             _ => (words::COUNTDOWN, self.countdown.read(cx).is_on()),
         };
         Line::new(heading.get(cx), words::on_or_off(is_on).get(cx), "")
+    }
+
+    fn describe_phones(&self, cx: &App) -> Line {
+        let phones = self.phones.read(cx);
+        let heading = words::PHONES.get(cx);
+        if self.asks == Some(Choice::Phones) {
+            let question = words::PHONES_QUESTION.get(cx);
+            Line::new(heading, question, words::TURN_ON.get(cx))
+        } else if phones.is_on() {
+            Line::new(heading, words::phones(phones.count()).get(cx), "")
+        } else {
+            Line::new(heading, words::on_or_off(false).get(cx), "")
+        }
     }
 
     fn background_text(&self, cx: &App) -> Text {
@@ -794,6 +852,7 @@ impl Render for SettingsPage {
             .text_size(text_size)
             .line_height(relative(theme::LINE_HEIGHT))
             .child(render_head(light, text_size, cx).pr(corner))
+            .children(self.render_phones(text_size, window, cx))
             .child(div().flex_1().min_h_0().py(text_size / 2.).child(list))
             .child(self.render_foot(text_size, cx))
     }
@@ -913,9 +972,52 @@ impl SettingsPage {
             .then(|| words::SOUND_FONT_REFUSED.get(cx).to_owned());
         let refusal = self.background.read(cx).refusal();
         let refusal = refusal.map(|refusal| words::refused_picture(refusal).get(cx).to_owned());
+        let no_phones = self.phones.read(cx).trouble();
+        let no_phones = no_phones.map(|why| words::no_phones(why).get(cx).to_owned());
         let deaf = self.microphone.read(cx).deaf().map(words::deaf);
         let deaf = deaf.map(|deaf| deaf.get(cx).to_owned());
-        trouble.or(refused).or(refusal).or(deaf)
+        trouble.or(refused).or(refusal).or(no_phones).or(deaf)
+    }
+
+    /// How phones join, while they can: the code, the same as text, and what to check when one does not get here.
+    fn render_phones(&self, text_size: Pixels, window: &Window, cx: &App) -> Option<gpui::Div> {
+        let phones = self.phones.read(cx);
+        let address = phones.address()?;
+        let (before, code) = address.trim_end_matches('/').rsplit_once('/')?;
+        let muted = |text: Text| div().text_color(theme::muted(cx)).child(text.get(cx));
+        let nobody = (phones.count() == Some(0))
+            .then(|| muted(words::NO_PHONE_YET).debug_selector(|| "what to check".to_owned()));
+        let accent = theme::accent(cx);
+        let address = div()
+            .debug_selector(|| "address".to_owned())
+            .flex()
+            .text_size(text_size * 1.4)
+            .child(format!("{before}/"))
+            .child(div().text_color(accent).child(code.to_owned()))
+            .child("/");
+        let left = div()
+            .flex_1()
+            .min_w_0()
+            .child(muted(words::SCAN_OR_TYPE))
+            .child(address)
+            .children(nobody)
+            .child(div().flex().child(hint(
+                words::CHANGE_CODE_KEY,
+                words::CHANGE_CODE.get(cx),
+                cx,
+            )));
+        let panel = div()
+            .debug_selector(|| "phones".to_owned())
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(text_size)
+            .px(text_size)
+            .pb(text_size)
+            .bg(theme::surface(cx))
+            .child(left)
+            .children(phones.render_code(text_size * 9., window));
+        Some(panel)
     }
 
     /// For whoever is about to choose a microphone.

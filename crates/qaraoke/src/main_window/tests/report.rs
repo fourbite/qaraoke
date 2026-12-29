@@ -248,8 +248,8 @@ fn the_log_opens_and_is_deleted_after_one_question() {
     assert_eq!(party.end_of(row).as_deref(), Some(""));
 }
 
-/// Reads the QR code in a picture, as a phone does.
-fn read_code(picture: &Picture) -> String {
+/// Reads the QR codes in a picture, as a phone does.
+pub(super) fn read_codes(picture: &Picture) -> Vec<String> {
     let size = picture.image.size();
     let (width, height) = (size.width.0 as usize, size.height.0 as usize);
     let pixels = picture.image.pixels();
@@ -259,8 +259,7 @@ fn read_code(picture: &Picture) -> String {
     };
     let mut image = rqrr::PreparedImage::prepare_from_greyscale(width, height, light);
     let codes = image.detect_grids();
-    assert_eq!(codes.len(), 1);
-    codes[0].decode().unwrap().1
+    codes.iter().map(|code| code.decode().unwrap().1).collect()
 }
 
 #[test]
@@ -270,7 +269,7 @@ fn the_page_of_the_report_is_drawn_with_a_code_for_a_phone() {
         party.cx.update(|_, cx| language.show(cx));
         party.open_report();
         let shown = picture(&mut party, &mut screen);
-        assert_eq!(read_code(&shown), crash().email(language));
+        assert_eq!(read_codes(&shown), [crash().email(language)]);
 
         let part = |party: &mut Party, name| party.cx.debug_bounds(name).unwrap();
         let (report, code) = (part(&mut party, "report"), part(&mut party, "code"));
@@ -293,7 +292,7 @@ fn the_page_has_the_theme_and_its_code_stays_dark_on_white() {
     for theme in Theme::ALL {
         party.cx.update(|_, cx| theme.show(cx));
         let shown = picture(&mut party, &mut screen);
-        assert_eq!(read_code(&shown), crash().email(THAI), "{theme:?}");
+        assert_eq!(read_codes(&shown), [crash().email(THAI)], "{theme:?}");
         let part = |party: &mut Party, name| party.cx.debug_bounds(name).unwrap();
         let (code, report) = (part(&mut party, "code"), part(&mut party, "report"));
         for color in [[0; 3], [255; 3]] {

@@ -23,7 +23,7 @@ const FOR_EACH: Budget = Budget {
     pays_one_in: Duration::from_millis(200),
     at_once: 40,
 };
-/// The app answers between two frames, so this is what keeps the lyrics smooth.
+/// The app answers between two frames, and searches next to them, so this is what keeps the lyrics smooth.
 const FOR_ALL: Budget = Budget {
     pays_one_in: Duration::from_millis(25),
     at_once: 200,

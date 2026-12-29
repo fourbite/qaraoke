@@ -16,8 +16,10 @@ pub mod microphone;
 pub mod microphones;
 #[cfg(test)]
 mod off_screen;
+pub mod phones;
 pub mod picker;
 pub mod player;
+mod qr;
 pub mod reader;
 pub mod report;
 pub mod report_page;

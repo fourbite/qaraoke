@@ -10,7 +10,7 @@ user of it appears.
 | `qaraoke-song` | The song model, readers for `.kar` and NCN, a writer for `.kar`, text decoding, lyric lines | nothing of ours |
 | `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output, the microphone, the note of a voice | `qaraoke-song` |
 | `qaraoke-library` | Folder scan, search, favourites, history, queue, singers, per-song settings, storage | `qaraoke-song` |
-| `qaraoke-remote` | The server for phones on the home network: who may ask, for what, and how much. The app does not use it yet | nothing of ours |
+| `qaraoke-remote` | The server for phones on the home network: who may ask, for what, and how much | nothing of ours |
 | `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above |
 
 All but the last have no GPUI in them, so their tests run fast and on any system.
@@ -604,13 +604,29 @@ the form on GitHub with the system, and the mail program or the browser does the
 they can ask, the limits, and who could do harm.
 
 - **The threads of the server refuse, and the app grants.** What is allowed arrives as an `Ask`. The app takes it to the
-  thread that has the library and answers it there with its `Party`, which can do four things. So the library
+  thread that has the library and answers it there with its `Party`, which can do three things. So the library
   keeps one owner, and no lock is held while a phone is slow.
+- **A search is an `Ask` of its own kind.** In a library of 10,000 songs it can take longer than a frame of the lyrics, so it
+  runs in the background, one after the other, on the copy that `Library::songs` gives. That is a reference to the sorted
+  list, which a change replaces and never touches. `Guests` is locked only when the songs are there, to give them their numbers.
 - **A song and its guest go together.** `Guests` is only used inside of an answer, so a phone that goes away in the middle never
   leaves a song that nobody can take back. An `Ask` whose phone stopped waiting does nothing, because the guest
   may have asked again.
+- **A new code** takes the place of the old one while the server goes on, with new `Guests` and new limits. Every request
+  belongs to the code that it came with, so one that waits for the app at that moment does nothing. The port stays, because a
+  phone keeps the name of its guest for it.
 - **Turning it off** takes `Guests` away first. An `Ask` that waits for the app then does nothing either. The drop waits only for
   the thread that takes connections, which looks every 25 milliseconds, and never for a phone or for the app.
+- **`Phones` is the switch.** It owns the `Remote`, and neither the host nor the window does: the host has the songs and
+  knows nothing of a network, and the settings, the idle screen and the break all look at the same code. It starts the server,
+  closes the port and looks at the network in the background, because each can take longer than a frame. A start waits
+  until the last port is closed, and one that is not wanted any more is closed as soon as it is there.
+- **The first song of a guest** starts by itself when nobody sings and nothing waits that can be sung. The host only says that it
+  waits, and the window decides, because only the window knows whether somebody is there. Its stage opens when nobody touched the
+  computer for 10 seconds or since then, because the same keys do something else there. After 15 minutes without a touch and
+  a song, it waits for an Enter on the idle screen.
+- **The home network** is one of a real adapter, never just the one with the way out. On Windows, `GetIfEntry2` says
+  whether an adapter is hardware for Wi-Fi or a cable: `if-addrs` knows only two kinds of VPN there, and most look like a cable.
 - **The page** is made in [`phone`](../phone/README.md) and lies finished in the crate, as `page.html.gz`. The server hands it
   out by itself. Whoever has the code gets it, also when there are too many phones: the page can say so.
 - **The page follows the queue and never its own guess.** After each change the server sends the whole queue. When the answer to

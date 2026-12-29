@@ -23,6 +23,7 @@ use qaraoke::{
     log::Event,
     main_window::{self, MainWindow, Start},
     microphones::SystemMicrophones,
+    phones::HomeNetwork,
     speakers::SystemSpeakers,
     system::System,
     updates::NoUpdates,
@@ -151,6 +152,7 @@ pub fn run(data_folder: PathBuf, sound_font: PathBuf) {
         speakers: Arc::new(SystemSpeakers),
         microphones: Arc::new(SystemMicrophones),
         updates: Err(NoUpdates::Built),
+        network: Arc::new(HomeNetwork),
         system: System {
             log: Rc::new(move |event| {
                 if event == Event::SpeakerOpened && !hears.replace(true) {

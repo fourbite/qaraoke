@@ -135,7 +135,8 @@ impl MainWindow {
         self.follow_motion(cx);
         let clock = self.system.clock.clone();
         let lets_guess = self.host.read(cx).lets_guess();
-        cx.new(|cx| Idle::new(clock, lets_guess, cx))
+        let phones = self.phones.clone();
+        cx.new(|cx| Idle::new(clock, lets_guess, cx).with_phones(phones))
     }
 
     /// Does something with the first window. It may be the one whose key asks for that, and is busy then.

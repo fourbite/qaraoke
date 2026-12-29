@@ -153,6 +153,7 @@ impl Picker {
             HostEvent::LibraryOpened
             | HostEvent::LibraryNotOpened
             | HostEvent::Ended
+            | HostEvent::GuestWaits { .. }
             | HostEvent::WordsChanged
             | HostEvent::SingerForgotten
             | HostEvent::WordsNotRead => {}
@@ -188,6 +189,11 @@ impl Picker {
             self.has_keys = has_keys;
             cx.notify();
         }
+    }
+
+    /// Says that something is done which has no place of its own on this screen.
+    pub fn say(&mut self, text: Text<String>, cx: &mut Context<Self>) {
+        self.set_notice(text, false, cx);
     }
 
     /// Says once what is new in this version.
@@ -876,11 +882,9 @@ impl Picker {
                             .child(add_folder_hint(cx))
                             .child(hint(words::SETTINGS_KEY, words::SETTINGS.get(cx), cx))
                     })
-                    // Also for somebody who has only files without words, and so no songs.
-                    .when(
-                        self.is_quiet(cx) && self.host.read(cx).has_library(),
-                        |foot| foot.child(hint(words::PUT_WORDS_KEY, words::PUT_WORDS.get(cx), cx)),
-                    )
+                    .when(self.offers_taps(cx), |foot| {
+                        foot.child(hint(words::PUT_WORDS_KEY, words::PUT_WORDS.get(cx), cx))
+                    })
                     .when(self.offers_lists(cx), |foot| {
                         foot.child(hint(words::LIST_KEYS, words::LISTS.get(cx), cx))
                     })
@@ -960,6 +964,12 @@ impl Picker {
     /// Nobody sings or waits yet, so there is room to say more.
     fn is_quiet(&self, cx: &App) -> bool {
         self.list == List::Songs && self.host.read(cx).is_idle()
+    }
+
+    /// Also for somebody who has only files without words, and so no songs. Without sound, there is nothing to hear.
+    fn offers_taps(&self, cx: &App) -> bool {
+        let has_sound = self.player.read(cx).trouble().is_none();
+        self.is_quiet(cx) && has_sound && self.host.read(cx).has_library()
     }
 
     /// Also in an empty list, where no other key does something.

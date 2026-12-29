@@ -11,11 +11,11 @@ use serde_json::{Value, json};
 use crate::{
     http::{Refusal, Response},
     party::{Party, Place, Queue, Song},
-    wish::{Key, Wish},
+    wish::{Key, PartyWish},
 };
 
 /// The songs in one answer to a search, and the places in one answer with the queue.
-const SONGS: usize = 50;
+pub(crate) const SONGS: usize = 50;
 const PLACES: usize = 200;
 /// The songs of one phone that wait, and of all phones.
 const FOR_EACH: usize = 3;
@@ -34,7 +34,7 @@ struct Added {
     guest: Guest,
 }
 
-/// It is only used on the thread of the party. So a song and its guest are never apart.
+/// Songs are only added and taken back on the thread of the party. So a song and its guest are never apart.
 #[derive(Default)]
 pub(crate) struct Guests {
     /// The place of a song here is its number. It keeps that until the server is gone, also when a scan
@@ -47,22 +47,26 @@ pub(crate) struct Guests {
 impl Guests {
     pub fn grant(
         &mut self,
-        wish: &Wish,
+        wish: &PartyWish,
         guest: Guest,
         party: &mut dyn Party,
     ) -> Result<Response, Refusal> {
         match wish {
-            Wish::Search(text) => {
-                let mut songs = party.search(text, SONGS);
-                songs.truncate(SONGS);
-                let songs: Vec<_> = songs.iter().map(|song| self.show(song)).collect();
-                return Ok(Response::new(&json!({ "songs": songs })));
-            }
-            Wish::Queue => {}
-            Wish::Add { song, singer } => self.add(*song, singer, guest, party)?,
-            Wish::TakeBack(id) => self.take_back(*id, guest, party)?,
+            PartyWish::Queue => {}
+            PartyWish::Add { song, singer } => self.add(*song, singer, guest, party)?,
+            PartyWish::TakeBack(id) => self.take_back(*id, guest, party)?,
         }
         Ok(self.show_queue(&party.queue(), guest))
+    }
+
+    /// The answer to a search that found these songs.
+    pub fn show_songs(&mut self, songs: &[Song]) -> Response {
+        let songs: Vec<_> = songs
+            .iter()
+            .take(SONGS)
+            .map(|song| self.show(song))
+            .collect();
+        Response::new(&json!({ "songs": songs }))
     }
 
     fn show(&mut self, song: &Song) -> Value {
@@ -160,38 +164,32 @@ mod tests {
         }
     }
 
-    fn add(song: usize) -> Wish {
-        Wish::Add {
+    fn add(song: usize) -> PartyWish {
+        PartyWish::Add {
             song,
             singer: "Aek".to_owned(),
         }
     }
 
-    fn answer(guests: &mut Guests, wish: &Wish, guest: Guest, party: &mut TestParty) -> Value {
+    fn answer(guests: &mut Guests, wish: &PartyWish, guest: Guest, party: &mut TestParty) -> Value {
         guests.grant(wish, guest, party).unwrap().json()
+    }
+
+    fn search(guests: &mut Guests, text: &str, party: &TestParty) -> Value {
+        guests.show_songs(&party.search(text)).json()
     }
 
     /// A party where the songs have their numbers, 0 for the first one.
     fn shown(songs: usize) -> (Guests, TestParty) {
-        let (mut guests, mut party) = (Guests::default(), TestParty::new(songs));
-        answer(
-            &mut guests,
-            &Wish::Search(String::new()),
-            guest(1),
-            &mut party,
-        );
+        let (mut guests, party) = (Guests::default(), TestParty::new(songs));
+        search(&mut guests, "", &party);
         (guests, party)
     }
 
     #[test]
     fn a_search_shows_songs_without_their_paths() {
-        let (mut guests, mut party) = shown(60);
-        let songs = answer(
-            &mut guests,
-            &Wish::Search("Song 5".into()),
-            guest(1),
-            &mut party,
-        );
+        let (mut guests, party) = shown(60);
+        let songs = search(&mut guests, "Song 5", &party);
         // The songs 50 to 59 were not shown before.
         let first = json!({ "song": 5, "title": "Song 5", "artist": "Artist" });
         let second = json!({ "song": 50, "title": "Song 50", "artist": "Artist" });
@@ -199,12 +197,7 @@ mod tests {
         assert_eq!(songs["songs"][1], second);
         assert_eq!(songs["songs"].as_array().unwrap().len(), 11);
         assert!(!songs.to_string().contains("secret"));
-        let all = answer(
-            &mut guests,
-            &Wish::Search(String::new()),
-            guest(1),
-            &mut party,
-        );
+        let all = search(&mut guests, "", &party);
         assert_eq!(all["songs"].as_array().unwrap().len(), SONGS);
     }
 
@@ -212,12 +205,7 @@ mod tests {
     fn a_number_stays_with_its_song() {
         let (mut guests, mut party) = shown(3);
         party.songs.remove(0);
-        answer(
-            &mut guests,
-            &Wish::Search(String::new()),
-            guest(1),
-            &mut party,
-        );
+        search(&mut guests, "", &party);
         let queue = answer(&mut guests, &add(1), guest(1), &mut party);
         assert_eq!(queue["waiting"][0]["title"], "Song 1");
         // The first one is gone, and nobody saw a fourth one.
@@ -235,7 +223,7 @@ mod tests {
         answer(&mut guests, &add(1), guest(2), &mut party);
         party.start_next();
         party.add_at_computer("Song 2");
-        let queue = answer(&mut guests, &Wish::Queue, guest(1), &mut party);
+        let queue = answer(&mut guests, &PartyWish::Queue, guest(1), &mut party);
         let place = |id, title, singer, mine| json!({ "id": id, "title": title, "artist": "Artist", "singer": singer, "mine": mine });
         let expected = json!({
             "on": place(0, "Song 0", Some("Aek"), true),
@@ -275,17 +263,17 @@ mod tests {
         let refused = Err(Refusal::NotFound);
         for id in [0, 1, 2, 9] {
             assert_eq!(
-                guests.grant(&Wish::TakeBack(id), neighbour, &mut party),
+                guests.grant(&PartyWish::TakeBack(id), neighbour, &mut party),
                 refused
             );
         }
         assert_eq!(
-            guests.grant(&Wish::TakeBack(2), guest(1), &mut party),
+            guests.grant(&PartyWish::TakeBack(2), guest(1), &mut party),
             refused
         );
         party.start_next();
         assert_eq!(
-            guests.grant(&Wish::TakeBack(0), guest(1), &mut party),
+            guests.grant(&PartyWish::TakeBack(0), guest(1), &mut party),
             refused
         );
         assert_eq!(party.titles(), ["Song 0", "Song 1", "Song 2"]);
@@ -294,10 +282,13 @@ mod tests {
             address: guest(9).address,
             ..guest(1)
         };
-        let queue = answer(&mut guests, &Wish::TakeBack(1), moved, &mut party);
+        let queue = answer(&mut guests, &PartyWish::TakeBack(1), moved, &mut party);
         assert_eq!(queue["waiting"].as_array().unwrap().len(), 1);
         assert_eq!(party.titles(), ["Song 0", "Song 2"]);
-        assert_eq!(guests.grant(&Wish::TakeBack(1), moved, &mut party), refused);
+        assert_eq!(
+            guests.grant(&PartyWish::TakeBack(1), moved, &mut party),
+            refused
+        );
     }
 
     #[test]
@@ -328,7 +319,7 @@ mod tests {
             guests.grant(&add(4), guest(1), &mut party),
             Err(Refusal::Songs)
         );
-        answer(&mut guests, &Wish::TakeBack(1), guest(1), &mut party);
+        answer(&mut guests, &PartyWish::TakeBack(1), guest(1), &mut party);
         answer(&mut guests, &add(4), guest(1), &mut party);
     }
 
@@ -350,17 +341,12 @@ mod tests {
     fn long_answers_are_cut() {
         let (mut guests, mut party) = shown(1);
         party.songs[0].title = "น้".repeat(101);
-        let songs = answer(
-            &mut guests,
-            &Wish::Search(String::new()),
-            guest(1),
-            &mut party,
-        );
+        let songs = search(&mut guests, "", &party);
         assert_eq!(songs["songs"][0]["title"], "น้".repeat(100));
         for _ in 0..201 {
             party.add_at_computer("Song");
         }
-        let queue = answer(&mut guests, &Wish::Queue, guest(1), &mut party);
+        let queue = answer(&mut guests, &PartyWish::Queue, guest(1), &mut party);
         assert_eq!(queue["waiting"].as_array().unwrap().len(), PLACES);
     }
 }

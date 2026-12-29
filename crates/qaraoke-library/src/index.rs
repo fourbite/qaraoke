@@ -26,8 +26,25 @@ const MOST_LOOKS: usize = 50;
 pub(crate) struct Index {
     songs: HashMap<PathBuf, Arc<Entry>>,
     /// By title. Behind the songs until [`Index::sort`].
-    order: Vec<Arc<Entry>>,
+    order: Songs,
     skipped: BTreeMap<PathBuf, String>,
+}
+
+/// All songs as they were at one moment, for a search on another thread. A copy costs nothing.
+#[derive(Clone, Default)]
+pub struct Songs(Arc<Vec<Arc<Entry>>>);
+
+impl Songs {
+    /// The songs with every word of the text that can be sung, in the order of [`Library::search`], and not
+    /// more than `most`.
+    ///
+    /// [`Library::search`]: crate::Library::search
+    pub fn search(&self, text: &str, most: usize) -> Vec<Arc<Song>> {
+        let entries = self.0.iter().map(Arc::as_ref);
+        let mut songs = search(entries.filter(|entry| entry.song.is_available), text);
+        songs.truncate(most);
+        songs
+    }
 }
 
 /// A song with its texts as [`fold`] gives them.
@@ -137,9 +154,13 @@ impl Index {
 
     /// Makes the search show the changes. Apart from them, as it is slow for one song at a time.
     pub fn sort(&mut self) {
-        self.order = self.songs.values().cloned().collect();
-        self.order
-            .sort_by(|a, b| (&a.title, &a.song.path).cmp(&(&b.title, &b.song.path)));
+        let mut order: Vec<_> = self.songs.values().cloned().collect();
+        order.sort_by(|a, b| (&a.title, &a.song.path).cmp(&(&b.title, &b.song.path)));
+        self.order = Songs(Arc::new(order));
+    }
+
+    pub fn all(&self) -> &Songs {
+        &self.order
     }
 
     pub fn song(&self, path: &Path) -> Option<&Arc<Song>> {
@@ -160,19 +181,7 @@ impl Index {
     /// titles that start with it, then the rest, and last the ones that need their lyrics: first those with
     /// one line for all that is missing. Each group is in the order of the list.
     pub fn search(&self, list: SongList, taste: &Taste, text: &str, now: Now) -> Vec<Arc<Song>> {
-        let listed = self.listed(list, taste, now);
-        let text = fold(text);
-        if text.is_empty() {
-            return listed.into_iter().map(|entry| entry.song.clone()).collect();
-        }
-        let words: Vec<_> = text.split(' ').collect();
-        let mut ranks = [const { Vec::new() }; 5];
-        for entry in listed {
-            if let Some(rank) = entry.rank(&text, &words) {
-                ranks[rank].push(entry.song.clone());
-            }
-        }
-        ranks.concat()
+        search(self.listed(list, taste, now).into_iter(), text)
     }
 
     /// The line of a song that has the most of the words that its title, artist and code do not have.
@@ -231,7 +240,7 @@ impl Index {
     }
 
     fn listed(&self, list: SongList, taste: &Taste, now: Now) -> Vec<&Entry> {
-        let by_title = self.order.iter().map(Arc::as_ref);
+        let by_title = self.order.0.iter().map(Arc::as_ref);
         let known = |paths: Vec<&Path>| {
             let entries = paths.into_iter().filter_map(|path| self.songs.get(path));
             entries.map(Arc::as_ref).collect()
@@ -247,6 +256,21 @@ impl Index {
             SongList::LongAgo => mixed(now, by_title, |path| taste.was_sung_long_ago(path, now)),
         }
     }
+}
+
+fn search<'a>(listed: impl Iterator<Item = &'a Entry>, text: &str) -> Vec<Arc<Song>> {
+    let text = fold(text);
+    if text.is_empty() {
+        return listed.map(|entry| entry.song.clone()).collect();
+    }
+    let words: Vec<_> = text.split(' ').collect();
+    let mut ranks = [const { Vec::new() }; 5];
+    for entry in listed {
+        if let Some(rank) = entry.rank(&text, &words) {
+            ranks[rank].push(entry.song.clone());
+        }
+    }
+    ranks.concat()
 }
 
 /// The list whose turn it is, and which of its turns this is. An empty list has none.
@@ -399,6 +423,26 @@ mod tests {
             titles(&index, "12"),
             ["Zebra", "12 days", "12 more", "A 12", "Another", "The 12"]
         );
+    }
+
+    #[test]
+    fn a_copy_finds_the_songs_that_can_be_sung_as_they_were() {
+        let mut index = index(&[("Moon", "", ""), ("Star", "", ""), ("Sun", "Moon", "")]);
+        index.set_available(Path::new("1"), false);
+        index.sort();
+        let copy = index.all().clone();
+        index.remove(Path::new("0"));
+        index.sort();
+        let titles = |songs: &Songs, text, most| {
+            let found = songs.search(text, most);
+            let titles = found.iter().map(|song| song.title.clone());
+            titles.collect::<Vec<_>>()
+        };
+        assert_eq!(titles(&copy, "", 9), ["Moon", "Sun"]);
+        assert_eq!(titles(&copy, "moon", 9), ["Moon", "Sun"]);
+        assert_eq!(titles(&copy, "moon", 1), ["Moon"]);
+        assert!(titles(&copy, "star", 9).is_empty());
+        assert_eq!(titles(index.all(), "", 9), ["Sun"]);
     }
 
     #[test]

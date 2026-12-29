@@ -15,6 +15,7 @@ use qaraoke_library::{Night, Song};
 use crate::{
     background,
     host::Host,
+    phones::Phones,
     theme,
     words::{self, Text},
 };
@@ -53,6 +54,8 @@ pub struct Idle {
     offer: Option<Offer>,
     /// Whether people guess songs here. A line has its place then, also while there is none.
     lets_guess: bool,
+    /// Whose code is next to the clock while they can join.
+    phones: Option<Entity<Phones>>,
     since: Instant,
     /// Since when it stands still.
     rests: Option<Instant>,
@@ -81,10 +84,16 @@ impl Idle {
             clock,
             offer: None,
             lets_guess,
+            phones: None,
             since: cx.background_executor().now(),
             rests: None,
             frames: Some(Self::keep_drawing(cx)),
         }
+    }
+
+    pub fn with_phones(mut self, phones: Entity<Phones>) -> Self {
+        self.phones = Some(phones);
+        self
     }
 
     fn keep_drawing(cx: &Context<Self>) -> Task<()> {
@@ -152,6 +161,14 @@ impl Idle {
         } else {
             words::offer(&song.title)
         })
+    }
+
+    /// The song that somebody asked for from a phone, while it waits for an Enter. It takes the place of the offer.
+    pub fn wish(&self, cx: &App) -> Option<Text<String>> {
+        let host = self.offer.as_ref()?.host.read(cx);
+        let next = host.next_song().filter(|_| host.is_silent())?;
+        let title = host.title(&next.path);
+        Some(words::wish(next.singer.as_deref(), &title))
     }
 
     /// Where the clock is now, as [`place`] has it.
@@ -232,7 +249,11 @@ impl Render for Idle {
         let height = window.viewport_size().height;
         let (x, y) = self.place(cx);
         let time = (self.clock)().map(|now| words::clock(now.hour(), now.minute()));
-        let about_song = self.about_song(cx);
+        let wish = self.wish(cx).map(|wish| wish.get(cx).to_owned());
+        let about_song = match wish {
+            Some(_) => Some(words::START_WISH.into()),
+            None => self.about_song(cx),
+        };
         // It always has this place and never makes the text wider, because the clock would jump then.
         let one_line = |size: f32| {
             div()
@@ -250,7 +271,9 @@ impl Render for Idle {
                 .text_center()
                 .child(text)
         };
-        let line = self.line().map(|line| inside("line", line.to_owned()));
+        let has_line = self.lets_guess || wish.is_some();
+        let line = wish.or_else(|| self.line().map(str::to_owned));
+        let line = line.map(|line| inside("line", line));
         let space = |part: f32| div().flex_basis(relative(0.)).flex_grow(part);
         let content = div()
             .debug_selector(|| "idle".to_owned())
@@ -259,7 +282,7 @@ impl Render for Idle {
             .flex_col()
             .items_center()
             .whitespace_nowrap()
-            .when(self.lets_guess, |content| {
+            .when(has_line, |content| {
                 content.min_w(window.viewport_size().width * WIDTH)
             })
             .children(time.map(|time| {
@@ -275,10 +298,7 @@ impl Render for Idle {
                     .text_color(theme::muted(cx))
                     .child(words::INVITATION.get(cx)),
             )
-            .children(
-                self.lets_guess
-                    .then(|| one_line(0.045).mt(height * 0.02).children(line)),
-            )
+            .children(has_line.then(|| one_line(0.045).mt(height * 0.02).children(line)))
             .child(
                 one_line(0.035)
                     .h(height * 0.05 * theme::LINE_HEIGHT)
@@ -298,6 +318,16 @@ impl Render for Idle {
                     })
                     .child(words::LOOK_BACK.get(cx)),
             );
+        // It moves with the clock, or it would burn into a television. A rest leaves only one line.
+        let phones = self.phones.as_ref().filter(|_| self.rests.is_none());
+        let phones = phones.and_then(|phones| phones.read(cx).invite(window, cx));
+        let content = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(height * 0.03)
+            .child(content)
+            .children(phones);
         background::behind(cx)
             .flex()
             .flex_col()

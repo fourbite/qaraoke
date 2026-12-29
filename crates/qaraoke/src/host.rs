@@ -13,7 +13,7 @@ use gpui::{App, AppContext, Context, Entity, EventEmitter, Subscription, Task};
 use jiff::{Timestamp, ZonedDateTime, civil::Date};
 use qaraoke_library::{
     Folder, Library, News, Night, Now, OpenError, Queue, QueueEntry, ScanProgress, Song, SongList,
-    SongSettings,
+    SongSettings, Songs,
 };
 use qaraoke_song::{Problem, SongError};
 
@@ -69,6 +69,11 @@ pub enum HostEvent {
     /// Songs came, went or changed, or one of the lists did.
     SongsChanged,
     News(News),
+    /// Somebody added a song from a phone while no song is on or on its way.
+    GuestWaits {
+        /// Nothing else waits that can be sung, so [`Host::sing_next`] sings this one.
+        is_next: bool,
+    },
     /// The song that the player has now is on.
     Started,
     /// The song that was on is over. Nothing is on until [`Host::sing_next`], unless
@@ -230,6 +235,11 @@ impl Host {
             .library()
             .map(|library| library.search_in(list, text, now));
         songs.unwrap_or_default()
+    }
+
+    /// All songs as they are now, to search them on another thread.
+    pub fn songs(&self) -> Songs {
+        self.library().map(Library::songs).unwrap_or_default()
     }
 
     /// The line to show for a song that a search for this text finds by its lyrics.
@@ -518,6 +528,24 @@ impl Host {
         is_idle
     }
 
+    /// Puts a song at the end of the queue for a guest who asks for it from a phone, and gives the id of its entry.
+    /// `None` when it cannot be sung now. The same song may be on its way for somebody else. Whether it starts by
+    /// itself is up to whoever hears [`HostEvent::GuestWaits`].
+    pub fn add_for(&mut self, path: &Path, name: &str, cx: &mut Context<Self>) -> Option<u64> {
+        self.song(path).filter(|song| song.is_available)?;
+        let is_next = self.next_song().is_none();
+        let id = self.library_mut()?.add_for(path, name);
+        if self.on.is_none() {
+            match &mut self.opening {
+                // Whoever chose that one may be gone when it does not open.
+                Some(opening) => opening.goes_on = true,
+                None => cx.emit(HostEvent::GuestWaits { is_next }),
+            }
+        }
+        cx.notify();
+        Some(id)
+    }
+
     /// The song itself is not touched when it is on already.
     pub fn remove(&mut self, id: u64, cx: &mut Context<Self>) {
         self.remove_all(&[id], cx);
@@ -566,7 +594,8 @@ type ReadSong = Result<(qaraoke_song::Song, Melody), SongError>;
 
 /// What is remembered for the song that is on.
 impl Host {
-    fn entry_on(&self) -> Option<&QueueEntry> {
+    /// The entry of the song that is on.
+    pub fn entry_on(&self) -> Option<&QueueEntry> {
         self.on?;
         self.library()?.queue().entries().first()
     }

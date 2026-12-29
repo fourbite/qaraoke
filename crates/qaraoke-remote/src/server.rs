@@ -43,6 +43,8 @@ const APP_PATIENCE: Duration = Duration::from_secs(3);
 pub enum StartError {
     /// This computer is in no network, or only in one that is no home network, such as a VPN.
     NoHomeNetwork,
+    /// It is in one, but nothing says that this is the one at home. It may be a VPN that looks like a cable.
+    UnknownNetwork,
     System(io::Error),
 }
 
@@ -50,6 +52,7 @@ impl Display for StartError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoHomeNetwork => f.write_str("this computer is in no home network"),
+            Self::UnknownNetwork => f.write_str("no network is known to be the one at home"),
             Self::System(error) => error.fmt(f),
         }
     }
@@ -63,15 +66,39 @@ impl From<io::Error> for StartError {
     }
 }
 
-/// Phones on the home network can ask for songs as long as this is there. Dropping it closes the port at once
+/// Phones on the home network can ask for songs as long as this is there. Dropping it closes the port
 /// and forgets the code and whose songs are whose. The songs stay in the queue.
 pub struct Remote {
+    home: Home,
     address: SocketAddrV4,
-    code: Code,
+    round: Arc<Mutex<Arc<Round>>>,
     is_over: Arc<AtomicBool>,
-    open: Open,
-    visitors: Arc<Mutex<Visitors>>,
     listener: Option<JoinHandle<()>>,
+}
+
+/// Everything that belongs to one code.
+struct Round {
+    code: Code,
+    door: Door,
+    open: Open,
+    visitors: Mutex<Visitors>,
+}
+
+impl Round {
+    fn new(address: SocketAddrV4) -> io::Result<Arc<Self>> {
+        let code = Code::new().map_err(|error| io::Error::other(error.to_string()))?;
+        Ok(Arc::new(Self {
+            code,
+            door: Door::new(address, code),
+            open: Arc::new(Mutex::new(Some(Guests::default()))),
+            visitors: Mutex::new(Visitors::new(Instant::now())),
+        }))
+    }
+
+    /// From here on, no request changes anything, also one that waits for the app already.
+    fn end(&self) {
+        *lock(&self.open) = None;
+    }
 }
 
 impl Remote {
@@ -84,15 +111,14 @@ impl Remote {
 
     /// Lets only this computer in, to try the page without a network.
     pub fn start_alone(ask: impl Fn(Ask) + Send + Sync + 'static) -> Result<Self, StartError> {
-        Self::start_in(Some(Home::ALONE), 0, ask)
+        Self::start_in(Home::ALONE, 0, ask)
     }
 
     pub(crate) fn start_in(
-        home: Option<Home>,
+        home: Home,
         port: u16,
         ask: impl Fn(Ask) + Send + Sync + 'static,
     ) -> Result<Self, StartError> {
-        let home = home.ok_or(StartError::NoHomeNetwork)?;
         Self::start_on(listen(home.address, port)?, home, PATIENCE, ask)
     }
 
@@ -104,16 +130,12 @@ impl Remote {
     ) -> Result<Self, StartError> {
         listener.set_nonblocking(true)?;
         let address = SocketAddrV4::new(home.address, listener.local_addr()?.port());
-        let code = Code::new().map_err(|error| io::Error::other(error.to_string()))?;
+        let round = Arc::new(Mutex::new(Round::new(address)?));
         let is_over = Arc::new(AtomicBool::new(false));
-        let open: Open = Arc::new(Mutex::new(Some(Guests::default())));
-        let visitors = Arc::new(Mutex::new(Visitors::new(Instant::now())));
         let server = Arc::new(Server {
             home,
-            door: Door::new(address, code),
+            round: round.clone(),
             patience,
-            visitors: visitors.clone(),
-            open: open.clone(),
             ask: Box::new(ask),
         });
         let thread = thread::Builder::new().name("remote".to_owned());
@@ -123,31 +145,51 @@ impl Remote {
         };
         let listener = thread.spawn(run)?;
         Ok(Self {
+            home,
             address,
-            code,
+            round,
             is_over,
-            open,
-            visitors,
             listener: Some(listener),
         })
     }
 
     /// What a phone opens. The code is the last part.
     pub fn address(&self) -> String {
-        format!("http://{}/{}/", self.address, self.code)
+        format!("http://{}/{}/", self.address, lock(&self.round).code)
+    }
+
+    /// The network that the phones are in. It can go while the server is on, and nothing in here looks after
+    /// that.
+    pub fn home(&self) -> Home {
+        self.home
     }
 
     /// How many phones asked something in the last two minutes.
     pub fn phones(&self) -> usize {
-        lock(&self.visitors).count(Instant::now())
+        let round = lock(&self.round).clone();
+        lock(&round.visitors).count(Instant::now())
+    }
+
+    /// Sends all phones away at once, and makes a new code for the ones that may come back. The port stays,
+    /// because a phone keeps the name of its guest for it. Without a new code, nobody can come back.
+    pub fn change_code(&self) -> io::Result<()> {
+        let mut round = lock(&self.round);
+        round.end();
+        *round = Round::new(self.address)?;
+        Ok(())
+    }
+
+    /// Sends all phones away at once, without waiting for anything. The port closes a moment later, and dropping
+    /// this waits for it.
+    pub fn close(&self) {
+        lock(&self.round).end();
+        self.is_over.store(true, Ordering::Relaxed);
     }
 }
 
 impl Drop for Remote {
     fn drop(&mut self) {
-        // From here on, no request changes anything, also one that waits for the app already.
-        *lock(&self.open) = None;
-        self.is_over.store(true, Ordering::Relaxed);
+        self.close();
         // It never waits for a phone or for the app.
         let _ = self.listener.take().map(JoinHandle::join);
     }
@@ -160,10 +202,9 @@ pub(crate) fn listen(address: Ipv4Addr, port: u16) -> io::Result<TcpListener> {
 
 struct Server {
     home: Home,
-    door: Door,
+    /// Each request belongs to the one that it began with.
+    round: Arc<Mutex<Arc<Round>>>,
     patience: Duration,
-    visitors: Arc<Mutex<Visitors>>,
-    open: Open,
     ask: Box<dyn Fn(Ask) + Send + Sync>,
 }
 
@@ -210,16 +251,17 @@ impl Server {
 
     /// Everybody without the code gets the same answer, and uses up nothing of what is for the guests.
     fn respond(&self, request: &Request, address: Ipv4Addr) -> Result<Response, Refusal> {
-        let rest = match self.door.let_in(request).ok_or(Refusal::NotFound)? {
+        let round = lock(&self.round).clone();
+        let rest = match round.door.let_in(request).ok_or(Refusal::NotFound)? {
             // It costs the app nothing, and it can say why nothing else works.
             Visit::Page => return Ok(Response::page()),
             Visit::Party(rest) => rest,
         };
         let wish = Wish::read(request, rest);
         let cost = wish.as_ref().map_or(1, Wish::cost);
-        lock(&self.visitors).ask(address, cost, Instant::now())?;
+        lock(&round.visitors).ask(address, cost, Instant::now())?;
         let key = Key::read(request)?;
-        let (ask, answer) = Ask::new(wish?, Guest { key, address }, self.open.clone());
+        let (ask, answer) = Ask::new(wish?, Guest { key, address }, round.open.clone());
         (self.ask)(ask);
         let response = answer.response.recv_timeout(APP_PATIENCE);
         response.map_err(|_| Refusal::Busy)
