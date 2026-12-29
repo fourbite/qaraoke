@@ -209,24 +209,26 @@ fn what_is_added_has_a_limit_on_its_memory() {
             stays / MB
         );
         // Otherwise it was refused before anything was translated, and says nothing.
-        assert!(plugin.is_ok(), "{name}: {plugin:?}");
+        assert_eq!(plugin.err(), None, "{name}");
         assert!(most <= MOST_MEMORY, "{name} took {most} bytes");
     }
 
     // Values that every branch copies. With 32 of them, this took 447 MB for each 1.6 MB.
-    let values = b"\x20\0".repeat(32);
-    let mut copies = repeated(
-        &[&values[..], b"\x02\x03"].concat(),
-        b"\x20\0\x0d\0",
+    let copies = [
+        // One number of its own.
+        &b"\x01\x01\x7f"[..],
+        &b"\x20\0".repeat(32),
+        b"\x02\x03",
+        &b"\x20\0\x0d\0".repeat(MB / 5),
         b"\x0b\x0f\x0b",
-    );
-    let many = [&b"\x60\x20"[..], &[0x7f; 32], b"\x20", &[0x7f; 32]].concat();
-    copies.types = vec![many];
-    copies.functions[0].truncate(MB / 2);
-    assert_eq!(
-        Plugin::new(&file(&copies).0).unwrap_err(),
-        Refusal::Unsupported
-    );
+    ];
+    let copies = More {
+        types: vec![[&b"\x60\x20"[..], &[0x7f; 32], b"\x20", &[0x7f; 32]].concat()],
+        functions: vec![copies.concat()],
+        ..More::default()
+    };
+    let refusal = Plugin::new(&file(&copies).0).err();
+    assert_eq!(refusal, Some(Refusal::Unsupported));
 
     // A place for the data that takes all of the file to work out.
     let sum = [
@@ -245,7 +247,7 @@ fn what_is_added_has_a_limit_on_its_memory() {
     long.splice(at..at + empty_data.len(), section);
     let before = NOW.load(Relaxed);
     MOST.store(before, Relaxed);
-    assert_eq!(Plugin::new(&long).unwrap_err(), Refusal::Unsupported);
+    assert_eq!(Plugin::new(&long).err(), Some(Refusal::Unsupported));
     assert!(MOST.load(Relaxed) - before <= MOST_MEMORY);
 
     // The limit is exact.
@@ -253,9 +255,9 @@ fn what_is_added_has_a_limit_on_its_memory() {
     let (_, code) = nops(MB - 1000);
     let fitting = MB - 1000 + MB - code;
     assert_eq!(nops(fitting).1, MB);
-    assert!(Plugin::new(&nops(fitting).0).is_ok());
+    assert_eq!(Plugin::new(&nops(fitting).0).err(), None);
     let more = Plugin::new(&nops(fitting + 1).0);
-    assert_eq!(more.unwrap_err(), Refusal::TooMuchCode);
+    assert_eq!(more.err(), Some(Refusal::TooMuchCode));
 }
 
 fn repeated_nops(count: usize) -> More {
