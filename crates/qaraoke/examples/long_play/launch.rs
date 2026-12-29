@@ -95,6 +95,7 @@ pub fn measure(mut app: Command, report: &mut Report) -> io::Result<Numbers> {
         picker: all.iter().map(|one| one.picker).max(),
         memory: all.iter().map(|one| one.memory).max(),
         search: None,
+        without_launches: false,
     })
 }
 

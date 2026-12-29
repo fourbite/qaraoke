@@ -448,6 +448,49 @@ pub fn offer(title: &str) -> Text<String> {
     }
 }
 
+/// The page for words on a MIDI file: its key on the picker, and its three steps.
+pub const PUT_WORDS: Text = text("ใส่เนื้อให้ MIDI", "Put words on a MIDI file");
+pub const STEP_SONG: Text = text("เพลง", "Song");
+pub const STEP_WORDS: Text = text("เนื้อ", "Words");
+pub const STEP_TAPS: Text = text("จับจังหวะ", "Timing");
+pub const CHOOSE_MUSIC: Text = text(
+    "เลือกไฟล์ MIDI ของเพลงที่ยังไม่มีเนื้อ",
+    "Choose the MIDI file of a song without words",
+);
+pub const NOTHING_COPIED: Text = text(
+    "ยังไม่ได้คัดลอกเนื้อเพลง คัดลอกแล้วลองอีกครั้ง",
+    "There are no words to paste. Copy them and try again",
+);
+pub const TOO_MANY_WORDS: Text = text(
+    "ยาวเกินไปสำหรับหนึ่งเพลง คัดลอกมาแค่เนื้อของเพลงนี้",
+    "That is too long for a song. Copy only the words of this one",
+);
+pub const ALL_TAPPED: Text = text(
+    "ครบทุกคำแล้ว จังหวะที่จับไว้ไม่หายไปไหน",
+    "Every word has its time, and all of it is kept",
+);
+pub const TAPS_NOT_SAVED: Text = text(
+    "บันทึกไม่ได้ ถ้าปิดแอปตอนนี้ งานที่ทำไว้จะหาย ลองดูว่าดิสก์ยังมีที่ว่าง",
+    "Cannot save. Your work is lost if the app closes now. See if the disk still has room",
+);
+/// What the keys of that page do.
+pub const TO_WORDS: Text = text("ใส่เนื้อ", "Go on to the words");
+pub const TO_TAPS: Text = text("ไปจับจังหวะ", "Go on to the timing");
+pub const ANOTHER_FILE: Text = text("ไฟล์อื่น", "Another file");
+pub const PASTE: Text = text("วางเนื้อเพลง", "Paste the words");
+pub const REMOVE_WORDS: Text = text("ลบเนื้อ", "Remove the words");
+pub const UNDO: Text = text("ย้อนกลับ", "Undo");
+pub const LINE: Text = text("เลือกบรรทัด", "Pick a line");
+pub const PLACE: Text = text("เลือกจุด", "Pick a place");
+pub const SPLIT_OR_JOIN: Text = text("แยกหรือรวมคำ", "Split or join there");
+pub const TAP: Text = text("คำถัดไป กดค้างได้", "Next piece, hold to stretch it");
+pub const PAUSE_MUSIC: Text = text("หยุด", "Pause");
+pub const PLAY_FROM_LINE: Text = text("เริ่มจากตรงนี้", "Play from here");
+pub const LINE_BACK: Text = text("จับบรรทัดนี้ใหม่", "Do the line again");
+pub const FIVE_SECONDS: Text = text("5 วินาที", "5 seconds");
+pub const HALF_SPEED: Text = text("ช้าลงครึ่งหนึ่ง", "Half the speed");
+pub const FULL_SPEED: Text = text("ความเร็วเดิม", "Full speed");
+
 /// In the place of the line to guess, for a song that somebody asked for from a phone while everything rested.
 pub fn wish(singer: Option<&str>, title: &str) -> Text<String> {
     match singer {
@@ -500,6 +543,12 @@ pub const NO_FAVOURITES: Text = text(
     with_command!("No favourites yet. ", "D", " on a song you like"),
 );
 
+/// While there are no words on that page yet.
+pub const PASTE_WORDS: Text = text(
+    with_command!("คัดลอกเนื้อเพลง แล้วกด ", "V", " ที่นี่"),
+    with_command!("Copy the words, then press ", "V", " here"),
+);
+
 /// Under the clock, after a night with some songs.
 pub const LOOK_BACK: Text = text(
     with_command!("กด ", "Shift+S", " เพื่อดูสรุปการร้อง"),
@@ -523,6 +572,10 @@ pub const NEWS_KEY: &str = with_command!("U");
 pub const FAVOURITE_KEY: &str = with_command!("D");
 pub const ALL_KEY: &str = with_command!("1");
 pub const LIST_KEYS: &str = with_command!("1-6");
+pub const PUT_WORDS_KEY: &str = with_command!("K");
+pub const PASTE_KEY: &str = with_command!("V");
+pub const UNDO_KEY: &str = with_command!("Z");
+pub const BACKSPACE_KEY: &str = "Backspace";
 pub const SONG_SETTINGS_KEY: &str = with_command!("I");
 pub const SETTINGS_KEY: &str = with_command!(",");
 pub const TRY_KEY: &str = with_command!("T");
@@ -1323,6 +1376,12 @@ mod tests {
             SUMMARY.into(),
             PICTURE_SAVED.into(),
             PICTURE_NOT_SAVED.into(),
+            CHOOSE_MUSIC.into(),
+            PASTE_WORDS.into(),
+            NOTHING_COPIED.into(),
+            TOO_MANY_WORDS.into(),
+            ALL_TAPPED.into(),
+            TAPS_NOT_SAVED.into(),
             HAPPY_NEW_YEAR.into(),
             year(2027),
         ];

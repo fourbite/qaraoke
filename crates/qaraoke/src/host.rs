@@ -296,6 +296,11 @@ impl Host {
         self.library().is_some()
     }
 
+    /// Whether everything that somebody did would still be there after the app ends.
+    pub fn is_saved(&self) -> bool {
+        self.library().is_some_and(Library::is_saved)
+    }
+
     /// Why there are no songs, for as long as the app runs.
     pub fn library_trouble(&self) -> Option<&OpenError> {
         self.library.as_ref()?.as_ref().err()

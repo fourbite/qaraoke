@@ -169,8 +169,7 @@ impl SongFiles {
                 kar::read(&bytes, encoding, &stem(path)).map_err(|problem| error(path, problem))
             }
             Self::Ncn { mid, lyr, cur } => {
-                let music = Music::from_midi(&read_file(mid, music::MAX_BYTES)?)
-                    .map_err(|midi| error(mid, Problem::Midi(midi)))?;
+                let music = Music::open(mid)?;
                 let words = read_file(lyr, MAX_LYRIC_BYTES)?;
                 let times = read_file(cur, MAX_TIME_BYTES)?;
                 ncn::read(music, &words, &times, encoding, &stem(mid)).map_err(|problem| {
@@ -179,6 +178,14 @@ impl SongFiles {
                 })
             }
         }
+    }
+}
+
+impl Music {
+    /// Reads the music of a `.mid` or `.kar` file, whether it has words or not.
+    pub fn open(path: &Path) -> Result<Self, SongError> {
+        Self::from_midi(&read_file(path, music::MAX_BYTES)?)
+            .map_err(|midi| error(path, Problem::Midi(midi)))
     }
 }
 

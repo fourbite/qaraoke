@@ -38,6 +38,8 @@ pub struct Library {
     scan_progress: Option<ScanProgress>,
     song_settings: HashMap<PathBuf, SongSettings>,
     settings: HashMap<String, String>,
+    /// Whether the storage thread has nothing left that was refused.
+    is_saved: bool,
     queue: Queue,
     taste: Taste,
     night: Night,
@@ -105,6 +107,7 @@ impl Library {
             scan_progress: None,
             song_settings: saved.song_settings,
             settings: saved.settings,
+            is_saved: true,
             queue: saved.queue,
             taste: saved.taste,
             night: saved.night,
@@ -134,6 +137,8 @@ impl Library {
         match update {
             Update::Folders { all, away } => (self.folders, self.folders_away) = (all, away),
             Update::Progress(progress) => self.scan_progress = progress,
+            Update::Saved(is_saved) => self.is_saved = is_saved,
+            Update::News(one) => news.push(one),
             Update::Scanned(scanned) => {
                 self.index.put(scanned);
                 return true;
@@ -150,7 +155,6 @@ impl Library {
                 paths.iter().for_each(|path| self.index.remove(path));
                 return !paths.is_empty();
             }
-            Update::News(one) => news.push(one),
         }
         false
     }
@@ -282,7 +286,7 @@ impl Library {
         let path = path.to_owned();
         let old = self.song_settings.insert(path.clone(), settings.clone());
         let must_read = old.unwrap_or_default().encoding != settings.encoding;
-        self.send(Job::Save(Change::SongSettings(path.clone(), settings)));
+        self.save(Change::SongSettings(path.clone(), settings));
         if must_read {
             self.send(Job::Read(path));
         }
@@ -296,7 +300,18 @@ impl Library {
     pub fn set_setting(&mut self, name: &str, value: &str) {
         self.settings.insert(name.to_owned(), value.to_owned());
         let change = Change::Setting(name.to_owned(), value.to_owned());
-        self.send(Job::Save(change));
+        self.save(change);
+    }
+
+    /// All of them with their names.
+    pub fn settings(&self) -> &HashMap<String, String> {
+        &self.settings
+    }
+
+    /// Whether everything that the user did is on disk, as far as it is known. The answer to the last change can still
+    /// be on its way. What was refused is tried again with the next change and with each [`Library::look`].
+    pub fn is_saved(&self) -> bool {
+        self.is_saved
     }
 
     pub fn is_favourite(&self, path: &Path) -> bool {
@@ -366,7 +381,7 @@ impl Library {
     }
 
     fn save_taste(&self, change: TasteChange) {
-        self.send(Job::Save(Change::Taste(change)));
+        self.save(Change::Taste(change));
     }
 
     pub fn queue(&self) -> &Queue {
@@ -382,7 +397,7 @@ impl Library {
     /// Changes the queue and saves it.
     pub fn edit_queue<T>(&mut self, edit: impl FnOnce(&mut Queue) -> T) -> T {
         let result = edit(&mut self.queue);
-        self.send(Job::Save(Change::Queue(self.queue.clone())));
+        self.save(Change::Queue(self.queue.clone()));
         result
     }
 
@@ -455,6 +470,10 @@ impl Library {
         self.send(job(done));
         // An error means that the thread ended, and then there is nothing to wait for.
         let _ = wait.recv();
+    }
+
+    fn save(&self, change: Change) {
+        self.send(Job::Save(change));
     }
 
     fn send(&self, job: Job) {

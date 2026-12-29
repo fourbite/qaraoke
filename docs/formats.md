@@ -131,6 +131,9 @@ No piece after the first one starts with `/`, `\` or `@`, because a `.kar` file 
 before. A `.kar` file does not say where a piece ends, so two pieces with the same time are one when it is read
 again.
 
+`TappedLyrics` keeps the same text with `U+001E` and the times behind it: a line for each line, with a comma between two
+pieces. A time is `1500`, or `1500-2200` with an end, in milliseconds, and nothing for a piece without one.
+
 Before the words have times, `to_saved` keeps the pieces as a text: `U+001F` is between two pieces, and a line feed
 between two lines. Reading it splits nothing again.
 

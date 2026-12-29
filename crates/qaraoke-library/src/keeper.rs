@@ -75,6 +75,8 @@ pub(crate) enum Update {
     Gone(Vec<PathBuf>),
     /// `None` when no scan runs.
     Progress(Option<ScanProgress>),
+    /// Whether everything that the user did is on disk now. Told when that changes.
+    Saved(bool),
     News(News),
 }
 
@@ -93,7 +95,11 @@ pub(crate) struct Keeper {
     listeners: Vec<Sender<()>>,
     /// What the user did and the disk refused, in its order. It goes first whenever something is saved. What a
     /// scan found is not here, because the next scan finds it again.
+    ///
+    /// One that is refused for good would hold back all others until the app starts again. None is known.
     unsaved: Vec<Change>,
+    /// What the interface knows about `unsaved`: whether it is empty.
+    is_all_saved: bool,
     /// The user heard that something could not be saved, and since then nothing was.
     is_broken: bool,
 }
@@ -129,6 +135,7 @@ impl Keeper {
             waiting,
             listeners: Vec::new(),
             unsaved: Vec::new(),
+            is_all_saved: true,
             is_broken: false,
         }
     }
@@ -406,7 +413,15 @@ impl Keeper {
 
     /// Saves what the user did, now or as soon as the disk takes it.
     fn save(&mut self, changes: impl IntoIterator<Item = Change>) {
-        self.unsaved.extend(changes);
+        for change in changes {
+            // Only the last value counts, and the work of a long evening with a full disk would fill the memory.
+            if let Change::Setting(name, _) = &change {
+                let is_old =
+                    |old: &Change| matches!(old, Change::Setting(other, _) if other == name);
+                self.unsaved.retain(|old| !is_old(old));
+            }
+            self.unsaved.push(change);
+        }
         self.save_found(&[]);
     }
 
@@ -421,11 +436,15 @@ impl Keeper {
     fn save_found(&mut self, changes: &[Change]) -> bool {
         let result = self.store.save(self.unsaved.iter().chain(changes));
         let is_saved = result.is_ok();
-        self.or_report(result);
         if is_saved {
             self.unsaved.clear();
             self.is_broken = false;
         }
+        let is_all_saved = self.unsaved.is_empty();
+        if std::mem::replace(&mut self.is_all_saved, is_all_saved) != is_all_saved {
+            self.tell(Update::Saved(is_all_saved));
+        }
+        self.or_report(result);
         is_saved
     }
 
@@ -558,7 +577,10 @@ mod tests {
     fn trouble_with_saving_is_told_once_until_it_works_again() {
         let folder = data_folder("saving");
         let (mut keeper, _tasks, updates) = keeper_in(&folder);
-        let set = || Job::Save(Change::Setting("volume".to_owned(), "80".to_owned()));
+        let set = || {
+            let change = Change::Setting("volume".to_owned(), "80".to_owned());
+            Job::Save(change)
+        };
 
         for _ in 0..2 {
             keeper.store.refuse_changes(true);
@@ -613,6 +635,17 @@ mod tests {
         keeper.store.refuse_changes(false);
         let (kept, _) = back_up(&mut keeper).unwrap();
         assert_eq!(kept.settings["volume"], "40");
+        // Only the last value of a setting waits, however often it changes.
+        keeper.store.refuse_changes(true);
+        for job in [
+            set("45"),
+            Job::Save(Change::Setting("theme".into(), "day".into())),
+            set("46"),
+        ] {
+            keeper.handle(job);
+        }
+        assert_eq!(keeper.unsaved.len(), 2);
+        keeper.store.refuse_changes(false);
         // The end is the last time to try.
         keeper.store.refuse_changes(true);
         keeper.handle(set("50"));

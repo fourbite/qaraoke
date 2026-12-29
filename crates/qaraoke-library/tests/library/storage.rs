@@ -5,6 +5,7 @@ use std::{
     io::{BufRead, BufReader},
     path::Path,
     process::{Command, Stdio},
+    time::Instant,
 };
 
 use crate::common::{TestFolder, TestLibrary, TestReader};
@@ -111,6 +112,43 @@ fn closing_saves_everything() {
     check_things(&library.library);
     drop(library);
     check_things(&TestLibrary::open(&folder, &TestReader::default()).library);
+}
+
+/// A change that was refused is not lost, and goes to the disk with the next one that can.
+#[test]
+fn changes_that_were_not_saved_are_saved_later() {
+    let folder = TestFolder::new();
+    drop(TestLibrary::open(&folder, &TestReader::default()));
+    let database = rusqlite::Connection::open(folder.data().join(DATABASE)).unwrap();
+    // Nothing with a new setting is saved until this one is there too, which is looked at when all of it is written.
+    database
+        .execute_batch(
+            "CREATE TABLE needs (room TEXT REFERENCES settings (name) DEFERRABLE INITIALLY DEFERRED);
+             CREATE TRIGGER full AFTER INSERT ON settings BEGIN INSERT INTO needs VALUES ('room'); END",
+        )
+        .unwrap();
+    drop(database);
+
+    let mut library = TestLibrary::open(&folder, &TestReader::default());
+    let look = |library: &TestLibrary| {
+        library.library.look(Instant::now(), false);
+        library.library.flush();
+    };
+    assert!(library.library.is_saved());
+    // There is nothing to do yet, so nobody hears of it.
+    look(&library);
+    assert!(!library.take_signals());
+    library.library.set_setting("volume", "80");
+    assert!(matches!(library.wait_for_news(), News::NotSaved(_)));
+    assert!(!library.library.is_saved());
+    look(&library);
+    library.library.update();
+    assert!(!library.library.is_saved(), "there is still no room");
+    library.library.set_setting("room", "yes");
+    library.wait_until(Library::is_saved);
+    drop(library);
+    let library = TestLibrary::open(&folder, &TestReader::default());
+    assert_eq!(library.library.setting("volume"), Some("80"));
 }
 
 /// Damages the database of a library with a song, and checks that it is moved and replaced.
