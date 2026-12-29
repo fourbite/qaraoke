@@ -3,7 +3,11 @@
 use async_channel::{Receiver, Sender};
 use qaraoke_engine::{Ear, Heard, InputError, listen};
 
-use super::{new_year::eve, *};
+use super::{
+    new_year::{eve, room_at},
+    summary::key_for_it,
+    *,
+};
 use crate::{
     microphone::Deaf,
     microphones::{Listener, Microphones, Permission},
@@ -192,9 +196,25 @@ impl Party {
         assert_eq!(self.microphone(Microphone::is_listening), is_open);
         self.cx.run_until_parked_with_frame();
         let is_in_sight = self.cx.debug_bounds("listening").is_some();
-        let has_place = self.settings().is_none() && self.song_on().is_some();
-        assert_eq!(is_in_sight, is_open && has_place);
+        assert_eq!(is_in_sight, is_open, "the sign on {:?}", self.keys());
         is_open
+    }
+
+    /// The song goes on, and nothing in the background has run yet.
+    fn play_at_once(&mut self) {
+        let player = self.player();
+        self.cx
+            .update(|_, cx| player.update(cx, |player, cx| player.play(cx)));
+    }
+
+    /// A choice without the settings, for a moment in which nothing else may run.
+    fn choose_at_once(&mut self, id: Option<&str>) {
+        let window = self.window.clone();
+        let id = id.map(str::to_owned);
+        self.cx.update(|_, cx| {
+            let microphone = window.read(cx).microphone.clone();
+            microphone.update(cx, |microphone, cx| microphone.choose(id, cx));
+        });
     }
 
     fn deaf_text(&mut self) -> Option<String> {
@@ -386,20 +406,41 @@ fn it_never_starts_when_the_song_ends_while_it_opens() {
     party.press("space");
     party.play(ms(200));
     let (opened, started) = party.desk(|desk| (desk.opened.len(), desk.started));
-    let player = party.player();
-    party
-        .cx
-        .update(|_, cx| player.update(cx, |player, cx| player.play(cx)));
+    party.play_at_once();
     // One step after the other, until it is open.
     while party.desk(|desk| desk.opened.len()) == opened {
         assert!(party.cx.tick(), "it never opens");
     }
     assert_eq!(party.desk(|desk| desk.started), started);
+    let player = party.player();
     party
         .cx
         .update(|_, cx| player.update(cx, |player, cx| player.stop(cx)));
     party.play(ms(500));
     assert_eq!(party.desk(|desk| (desk.open, desk.started)), (0, started));
+}
+
+/// Between the moment that the sign is there and the one in which the thread for the sound begins.
+#[test]
+fn it_never_starts_when_it_has_to_stop_just_before() {
+    let pause = |party: &mut Party| party.press("space");
+    let use_none = |party: &mut Party| party.choose_at_once(None);
+    let stops: [&dyn Fn(&mut Party); 2] = [&pause, &use_none];
+    for stop in stops {
+        let mut party = party_with_microphone(two_songs());
+        party.sing("Moon");
+        party.press("space");
+        party.play(ms(200));
+        let started = party.desk(|desk| desk.started);
+        party.play_at_once();
+        while !party.microphone(Microphone::is_listening) {
+            assert!(party.cx.tick(), "it never opens");
+        }
+        assert_eq!(party.desk(|desk| (desk.open, desk.started)), (1, started));
+        stop(&mut party);
+        party.play(ms(500));
+        assert_eq!(party.desk(|desk| (desk.open, desk.started)), (0, started));
+    }
 }
 
 #[test]
@@ -506,6 +547,35 @@ fn windows_says_no_when_it_opens() {
     assert_eq!(party.deaf_text(), None);
 }
 
+/// The answer to a try is about the microphone of that try.
+#[test]
+fn a_no_that_comes_after_another_choice_means_nothing() {
+    for permission in [Permission::Given, Permission::Refused] {
+        let mut party = party_with_microphone(two_songs());
+        party.desk(|desk| desk.refuses = true);
+        party.sing("Moon");
+        party.press("space");
+        party.play(ms(200));
+        party.choose_at_once(Some("Mic"));
+        assert_eq!(party.microphone(Microphone::deaf), None);
+        let tries = party.desk(|desk| desk.tries);
+        party.play_at_once();
+        while party.desk(|desk| desk.tries) == tries {
+            assert!(party.cx.tick(), "it never tries");
+        }
+        party.choose_at_once(None);
+        // Another one that is refused says so itself, and the end of the try does not take that away.
+        party.desk(|desk| desk.permission = permission);
+        let mut expected = None;
+        if permission == Permission::Refused {
+            party.choose_at_once(Some("Headset"));
+            expected = Some(Deaf::Refused);
+        }
+        party.play(ms(3000));
+        assert_eq!(party.microphone(Microphone::deaf), expected);
+    }
+}
+
 /// The microphone of a wireless headset turns its speaker into another one.
 #[test]
 fn a_speaker_that_changes_does_not_close_the_microphone_and_one_that_is_gone_does() {
@@ -609,20 +679,84 @@ fn the_voice_is_in_no_file_and_not_in_the_speaker() {
     assert!(with.1 == without.1, "the speaker plays something else");
 }
 
+/// The pages that can be open while a song plays, each from the stage.
+fn pages() -> [(Keys, String); 7] {
+    let picker = |key: &str| format!("escape {key}");
+    [
+        (Keys::Stage, String::new()),
+        (Keys::Song, command("i")),
+        (Keys::Settings, command(",")),
+        (Keys::Report, command("r")),
+        (Keys::Picker, "escape".to_owned()),
+        (Keys::Picker, picker(&command("e"))),
+        (Keys::Summary, picker(&key_for_it())),
+    ]
+}
+
 #[test]
-fn the_sign_is_small_and_in_the_free_corner() {
-    let (mut party, mut screen) = drawn_party_in(two_songs(), room(Permission::Given));
+fn the_sign_is_on_every_page_while_it_listens() {
+    let mut party = party_with_microphone(two_songs());
+    for (page, way) in pages() {
+        party.sing("Moon");
+        party.press(&way);
+        party.play(ms(200));
+        assert_eq!(party.keys(), page);
+        assert!(party.listens(), "on {page:?}");
+    }
+}
+
+#[test]
+fn the_sign_is_in_both_windows() {
+    let mut party = party_with_microphone(two_songs());
+    party.move_to_tv();
+    assert_eq!(party.sees("listening"), [false; 2]);
+    party.sing("Moon");
+    party.play(ms(200));
+    assert_eq!(party.sees("listening"), [true; 2]);
+    party.press(&command(","));
+    party.play(ms(200));
+    assert_eq!(party.sees("listening"), [true; 2]);
+    party.choose_microphone("ไม่ใช้");
+    party.play(ms(200));
+    assert_eq!(party.sees("listening"), [false; 2]);
+}
+
+/// The small time of the new year is in the same corner.
+#[test]
+fn the_sign_is_small_and_next_to_the_small_time() {
+    let room = room_at(eve("20:00:00"));
+    room.lock().unwrap().microphones.devices = vec!["Mic"];
+    let (mut party, mut screen) = drawn_party_in(two_songs(), room);
     party.use_sound_font();
     party.add_folder();
     party.choose_microphone("Mic");
+    let window = size(px(960.), px(600.));
+    let width = countdown::corner(window);
+    let corner = Bounds::new(
+        gpui::point(window.width - width, px(0.)),
+        size(width, window.height * 0.12),
+    );
+    for (page, way) in pages() {
+        party.sing("Moon");
+        party.press(&way);
+        for (time, has_time) in [("20:00:00", false), ("23:57:00", true)] {
+            party.set_time(eve(time));
+            party.play(ms(200));
+            let shown = picture(&mut party, &mut screen);
+            let sign = party.cx.debug_bounds("listening").unwrap();
+            assert!(shown.count(sign, MUTED) > 20, "none on {page:?}");
+            assert_eq!(sign.intersect(&corner), sign, "{page:?}");
+            // Nothing else is there, and the time is to the right of it.
+            assert_eq!(shown.count(corner, MUTED), shown.count(sign, MUTED));
+            assert_eq!(shown.count(sign, ACCENT), 0);
+            let left = Bounds::from_corners(corner.origin, sign.bottom_left());
+            assert_eq!(shown.count(left, ACCENT), 0);
+            assert_eq!(shown.count(corner, ACCENT) > 100, has_time);
+        }
+    }
     party.sing("Moon");
-    party.play(ms(500));
-    let corner = Bounds::new(gpui::point(px(0.), px(0.)), size(px(80.), px(80.)));
-    let seen = picture(&mut party, &mut screen).count(corner, MUTED);
-    assert!(seen > 20, "{seen}");
-    let sign = party.cx.debug_bounds("listening").unwrap();
-    assert!(sign.right() < countdown::corner(size(px(960.), px(600.))));
     party.press("space");
     party.play(ms(200));
-    assert_eq!(picture(&mut party, &mut screen).count(corner, MUTED), 0);
+    let shown = picture(&mut party, &mut screen);
+    assert_eq!(shown.count(corner, MUTED), 0);
 }

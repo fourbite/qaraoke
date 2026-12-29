@@ -106,7 +106,7 @@ people who want to mix: other players already serve musicians well.
 | Id | Requirement |
 |---|---|
 | M-1 | No microphone is used until the user chooses one in the settings. The system asks for the permission only then. After a no, the app works as before and says where to change it |
-| M-2 | It listens only while a song plays. A sign on the stage and on the picker is there for as long as it listens |
+| M-2 | It listens only while a song plays. Without a speaker the song waits in silence, and the microphone goes on for up to 5 seconds, because that of a wireless headset takes its speaker away for a moment. A sign is there on every screen and in both windows for as long as it listens |
 | M-3 | A microphone that goes away never stops the song, and is used again when it is back |
 | M-4 | What it hears stays in memory for a moment and is never saved, sent or played |
 
@@ -166,7 +166,8 @@ the night too.
 The summary of a night is made from the history and goes away with it. A picture of it is written only when somebody asks
 for that, to the place that they choose. From then on it is their file: the app does not know it and does not delete it.
 
-From 0.3 on, the app can listen to a microphone. It does so only after somebody chose one, and only while a song plays. The
+From 0.3 on, the app can listen to a microphone. It does so only after somebody chose one, and only while a song plays, or
+for up to 5 seconds while a song waits because its speaker is gone. A sign is on every screen for as long as it listens. The
 sound is worked on in memory and thrown away: it is never saved, sent or played. The settings keep which microphone it is.
 
 A person can choose to report a problem. They see the whole report first and send it themselves, from

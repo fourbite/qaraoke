@@ -144,7 +144,8 @@ nothing that happens to a microphone can stop a song.
   microphone.
 - **When it listens:** while `Player::wants_voice` says so. The song is on, and is not paused, held by the
   countdown, or behind the timing test. It is opened in the background, and starts only after the interface thread has looked
-  again whether it is still wanted and has put up the sign. The sign goes after the device is closed.
+  again whether it is still wanted and has put up the sign. The thread for the sound looks once more before it starts. The
+  sign goes after the device is closed. `with_window_keys` draws it over every screen, so a new page cannot hide it.
 - **The one that was chosen, or none.** Nobody chose another one, so there is no default. A speaker is refused, because
   the audio library would record what it plays.
 - **Away:** the signs of a lost device are the ones of the speaker. The app tries again every 2 seconds.

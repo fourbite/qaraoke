@@ -210,4 +210,4 @@ listening to one that nobody chose would be wrong. So there is no default, and t
 - **`AVFoundation` without a package of its own.** The app calls two methods of `AVCaptureDevice`. `objc2` can do that, and `block2`
   came with it already. `AVAudioApplication` would be newer, but it needs macOS 14.
 - **The level moves only while a song plays.** Trying the microphone before that would be nice, but the promise that it
-  listens only during a song is easier to believe without an exception.
+  listens only during a song is easier to believe with as few exceptions as possible. There is one: 5 seconds without a speaker.

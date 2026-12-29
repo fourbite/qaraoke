@@ -174,9 +174,10 @@ pub const WHEN_IT_LISTENS: Text = text(
     "ฟังเฉพาะตอนเพลงเล่น และไม่บันทึกเสียง",
     "Listens only while a song plays, and never saves the sound",
 );
+/// Before macOS 13 the settings had another name and other parts, so this has only the words that both have.
 const REFUSED_MACOS: Text = text(
-    "Qaraoke ใช้ไมโครโฟนไม่ได้ เปิดได้ที่ การตั้งค่าระบบ > ความเป็นส่วนตัวและความปลอดภัย > ไมโครโฟน",
-    "Qaraoke may not use the microphone. Allow it in System Settings > Privacy & Security > Microphone",
+    "Qaraoke ใช้ไมโครโฟนไม่ได้ เปิดได้ที่ การตั้งค่าของ macOS ในส่วนความเป็นส่วนตัว > ไมโครโฟน",
+    "Qaraoke may not use the microphone. Allow it in the settings of macOS, under Privacy > Microphone",
 );
 const REFUSED_WINDOWS: Text = text(
     "Qaraoke ใช้ไมโครโฟนไม่ได้ เปิดได้ที่ การตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > ไมโครโฟน",
@@ -1038,7 +1039,7 @@ mod tests {
     #[test]
     fn a_refused_microphone_has_the_way_on_this_system() {
         let way = deaf(Deaf::Refused).english;
-        assert_eq!(way.contains("in System Settings >"), !cfg!(windows));
+        assert_eq!(way.contains("the settings of macOS,"), !cfg!(windows));
         assert_eq!(way.contains("in Settings >"), cfg!(windows));
         assert_eq!(deaf(Deaf::Forgotten), CHOOSE_AGAIN);
     }

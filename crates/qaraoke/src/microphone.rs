@@ -229,7 +229,10 @@ impl Microphone {
     fn end(&mut self, id: &str, deaf: Option<Deaf>, cx: &mut Context<Self>) -> bool {
         let work = self.listening.take();
         let was_stopped = work.is_some_and(|work| work.has_to_stop.load(Ordering::Relaxed));
-        self.deaf = deaf;
+        // What the page says is about the last choice, which may be another one by now.
+        if self.chosen.as_deref() == Some(id) {
+            self.deaf = deaf;
+        }
         cx.notify();
         !was_stopped && self.wanted(cx).as_deref() == Some(id)
     }
@@ -296,6 +299,10 @@ async fn take_in(
     work: &Work,
     executor: &BackgroundExecutor,
 ) -> Result<(), InputError> {
+    // It may have been told to stop on the way to this thread.
+    if work.has_to_stop.load(Ordering::Relaxed) {
+        return Ok(());
+    }
     listener.start()?;
     while !work.has_to_stop.load(Ordering::Relaxed) && !listener.is_lost() {
         executor.timer(BEAT).await;

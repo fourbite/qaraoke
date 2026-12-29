@@ -18,7 +18,6 @@ use crate::{
     between_songs::Break,
     countdown,
     host::{Host, HostEvent},
-    microphone::Microphone,
     player::{Player, SongOn, Trouble},
     search_box::{Edited, SearchBox},
     system, theme,
@@ -26,9 +25,7 @@ use crate::{
 };
 pub use naming::NameFieldChanged;
 use naming::{Naming, QueueRow};
-use rows::{
-    Look, Part, Selection, hint, hint_in, hints, line_row, listening, narrow, row, star, wide,
-};
+use rows::{Look, Part, Selection, hint, hint_in, hints, line_row, narrow, row, star, wide};
 
 const RELEASES: &str = "https://github.com/fourbite/qaraoke/releases";
 
@@ -39,7 +36,6 @@ pub struct Picker {
     host: Entity<Host>,
     search: Entity<SearchBox>,
     player: Entity<Player>,
-    microphone: Entity<Microphone>,
     /// The list that the keys act on.
     list: List,
     /// The songs that are shown, and that a search looks through.
@@ -69,7 +65,7 @@ pub struct Picker {
     /// The one at the start is not worth a word when it finds nothing, so the tests count them.
     #[cfg(test)]
     pub scans_finished: usize,
-    _subscriptions: [Subscription; 5],
+    _subscriptions: [Subscription; 4],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,7 +108,6 @@ impl Picker {
         host: Entity<Host>,
         search: Entity<SearchBox>,
         player: Entity<Player>,
-        microphone: Entity<Microphone>,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = [
@@ -120,13 +115,11 @@ impl Picker {
             cx.subscribe(&host, |this, _, event, cx| this.on_host(event, cx)),
             cx.observe(&host, |this, _, cx| this.follow_queue(cx)),
             cx.observe(&player, |_, _, cx| cx.notify()),
-            cx.observe(&microphone, |_, _, cx| cx.notify()),
         ];
         Self {
             host,
             search,
             player,
-            microphone,
             list: List::Songs,
             shown: SongList::default(),
             has_keys: true,
@@ -837,8 +830,6 @@ impl Picker {
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         let Bar { title, part, text } = self.bar(cx)?;
-        let is_listening = self.microphone.read(cx).is_listening();
-        let sign = is_listening.then(|| listening(text_size, cx));
         Some(
             div()
                 .flex_none()
@@ -852,7 +843,6 @@ impl Picker {
                         .px(text_size)
                         .py(text_size / 4.)
                         .child(div().flex_1().min_w_0().truncate().child(title))
-                        .children(sign)
                         .child(div().flex_none().text_color(theme::muted(cx)).child(text)),
                 ),
         )

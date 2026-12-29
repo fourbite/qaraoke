@@ -14,7 +14,7 @@ use std::{
 
 use gpui::{
     AnyView, AnyWindowHandle, App, Bounds, Context, Entity, FocusHandle, KeyBinding, KeyDownEvent,
-    Keystroke, Modifiers, MouseMoveEvent, Pixels, Point, Render, Result, Subscription, Task,
+    Keystroke, Modifiers, MouseMoveEvent, Pixels, Point, Render, Result, Size, Subscription, Task,
     TitlebarOptions, Window, WindowAppearance, WindowBounds, WindowHandle, WindowOptions, actions,
     div, prelude::*, px, size,
 };
@@ -34,7 +34,7 @@ use crate::{
     log::{Event, Unfinished},
     microphone::Microphone,
     microphones::Microphones,
-    picker::{NameFieldChanged, Picker, SongChosen},
+    picker::{NameFieldChanged, Picker, SongChosen, rows::listening},
     player::{Place, Player, PlayerEvent, Trouble},
     report_page::ReportPage,
     search_box::{Edited, Move, SearchBox, take_typing},
@@ -397,10 +397,7 @@ impl MainWindow {
         let background = cx.new(|cx| Background::new(&data_folder, cx));
         let microphone =
             cx.new(|cx| Microphone::new(start.microphones, host.clone(), player.clone(), cx));
-        let picker = cx.new(|cx| {
-            let (host, search) = (host.clone(), search.clone());
-            Picker::new(host, search, player.clone(), microphone.clone(), cx)
-        });
+        let picker = cx.new(|cx| Picker::new(host.clone(), search.clone(), player.clone(), cx));
 
         let display = window.display(cx).map(|display| display.id());
         let displays = cx.new(|cx| Displays::new(host.clone(), system.about_display, display, cx));
@@ -449,7 +446,8 @@ impl MainWindow {
             cx.subscribe(&picker, |_, _, _: &NameFieldChanged, cx| cx.notify()),
             cx.observe(&host, |this, _, cx| this.follow_host(cx)),
             cx.observe(&displays, |this, _, cx| this.place_lyrics(cx)),
-            cx.observe(&microphone, |this, _, cx| this.tell_stage(cx)),
+            // Its sign is in both windows.
+            cx.observe(&microphone, |_, _, cx| cx.notify()),
             cx.observe_window_display(window, |this, window, cx| {
                 let display = window.display(cx).map(|display| display.id());
                 this.displays.update(cx, |displays, cx| {
@@ -473,7 +471,7 @@ impl MainWindow {
             }),
             cx.observe(&player, |this, _, cx| {
                 this.keep_display_on(cx);
-                this.tell_stage(cx);
+                this.tell_trouble(cx);
                 // The picker says what to do. The clock would hide that.
                 if this.player.read(cx).trouble().is_some() {
                     this.leave_idle(cx);
@@ -734,16 +732,15 @@ impl MainWindow {
                 .with_singer(singer)
                 .with_hint(words::SONG_SETTINGS_KEY, words::SONG_SETTINGS)
         }));
-        self.tell_stage(cx);
+        self.tell_trouble(cx);
         cx.notify();
     }
 
-    /// Says on the stage why the song does not go on, and whether the microphone listens.
-    fn tell_stage(&self, cx: &mut Context<Self>) {
+    /// Says on the stage why the song does not go on.
+    fn tell_trouble(&self, cx: &mut Context<Self>) {
         let trouble = self.player.read(cx).trouble().map(words::trouble);
-        let is_listening = self.microphone.read(cx).is_listening();
         if let Some(stage) = &self.stage {
-            stage.update(cx, |stage, cx| stage.set_state(trouble, is_listening, cx));
+            stage.update(cx, |stage, cx| stage.set_trouble(trouble, cx));
         }
     }
 
@@ -1521,8 +1518,15 @@ impl MainWindow {
     }
 
     /// Puts a screen into a window, with what is the same in both windows: the keys that work on every
-    /// screen, and the countdown.
-    fn with_window_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+    /// screen, the countdown, and the sign of the microphone. So no screen can hide that it listens.
+    fn with_window_keys(
+        &self,
+        screen: gpui::Div,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> gpui::Div {
+        let is_listening = self.microphone.read(cx).is_listening();
+        let sign = is_listening.then(|| self.render_sign(window.viewport_size(), cx));
         let window = div().size_full().relative();
         #[cfg(target_os = "macos")]
         let window = Self::menu_actions(window, cx);
@@ -1537,6 +1541,15 @@ impl MainWindow {
         }))
         .child(screen.track_focus(&self.focus))
         .child(self.countdown.clone())
+        .children(sign)
+    }
+
+    /// The small microphone, in the corner that every screen leaves free.
+    fn render_sign(&self, window: Size<Pixels>, cx: &App) -> gpui::Div {
+        let text_size = theme::text_size(window);
+        let place = self.countdown.read(cx).beside(window);
+        let sign = listening(text_size, cx).absolute();
+        sign.right(place.x).top(place.y - text_size / 2.)
     }
 
     /// With the lyrics away, the picker is there while the keys are for the stage. A click in it is for the
@@ -1550,10 +1563,10 @@ impl MainWindow {
 }
 
 impl Render for MainWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let screen = self.render_screen(cx);
         let screen = screen.capture_any_mouse_down(cx.listener(|this, _, _, cx| this.clicked(cx)));
-        self.with_window_keys(screen, cx)
+        self.with_window_keys(screen, window, cx)
     }
 }
 
