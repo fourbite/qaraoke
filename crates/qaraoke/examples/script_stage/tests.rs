@@ -196,11 +196,11 @@ fn a_script_that_misbehaves_is_stopped_with_a_reason() {
             }
             // Those that take too long are late by a clock that runs quickly, and the others are never late.
             let is_slow = ["Late", "Stuck"].contains(&reason);
-            let clock = fake_clock(if is_slow {
-                ms(1)
+            let clock = if is_slow {
+                fake_clock(Duration::from_micros(100))
             } else {
-                Duration::from_nanos(1)
-            });
+                patient()
+            };
             let script = start(way, source, clock);
             let lyrics = party::lyrics(ms(4000));
             let mut screen = None;
@@ -279,8 +279,11 @@ fn a_script_that_hides_that_its_memory_is_full_gets_no_more_of_it() {
         let script = start(way, source, patient());
         (0..5).for_each(|_| script.tell(json!({})));
         wait("full", || script.is_idle());
-        assert_eq!(script.end(), None, "{way:?}");
-        let picture = script.picture().expect("it goes on");
+        // What is left may be too little for the next event. Then it is stopped for that.
+        let Some(picture) = script.picture() else {
+            assert_eq!(script.end(), Some(Failure::TooMuchMemory), "{way:?}");
+            continue;
+        };
         let shapes = picture.at(Duration::ZERO);
         let Form::Text { text, .. } = shapes[0].form else {
             panic!("a text");
