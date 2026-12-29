@@ -10,8 +10,9 @@ user of it appears.
 | `qaraoke-song` | The song model, readers for `.kar` and NCN, a writer for `.kar`, text decoding, lyric lines | nothing of ours |
 | `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output, the microphone, the note of a voice | `qaraoke-song` |
 | `qaraoke-library` | Folder scan, search, favourites, history, queue, singers, per-song settings, storage | `qaraoke-song` |
+| `qaraoke-plugins` | Runs plugins that read other kinds of song files, in a closed box | nothing of ours |
 | `qaraoke-remote` | The server for phones on the home network: who may ask, for what, and how much | nothing of ours |
-| `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above |
+| `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above. `qaraoke-plugins` comes with #171 |
 
 All but the last have no GPUI in them, so their tests run fast and on any system.
 
