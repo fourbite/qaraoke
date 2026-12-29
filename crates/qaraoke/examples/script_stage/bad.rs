@@ -16,8 +16,8 @@ pub const BAD: [(&str, &str, &str); 8] = [
     ),
     (
         "throws",
-        "function hear() { throw new Error('ลืมเนื้อ'); }",
-        "ลืมเนื้อ",
+        "function hear() { throw new Error('lost the words'); }",
+        "lost the words",
     ),
     (
         "answers rubbish",
