@@ -30,6 +30,10 @@ skrifa.workspace = true
 unicode-segmentation.workspace = true
 ureq.workspace = true
 
+[features]
+# For the try-out of #181: the time that the graphics card takes for a frame.
+measure = ["gpui/bench-support", "gpui_platform/bench-support"]
+
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true
 objc2.workspace = true
@@ -47,9 +51,15 @@ fastrand.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["headless-renderer", "text-system"] }
 rqrr.workspace = true
+rquickjs.workspace = true
 rusqlite.workspace = true
+wasmi.workspace = true
 
 # Cargo builds the tests of an example only when it is told to run them.
 [[example]]
 name = "long_play"
+test = true
+
+[[example]]
+name = "script_stage"
 test = true
