@@ -170,7 +170,9 @@ close_app() {
   }
 }
 
-# Keys are the names of X, or the numbers of keys, which are the same in every layout.
+# Keys are the names of X, or the numbers of keys, which are the same in every layout. By its name, xdotool presses F11
+# together with Alt on some systems.
+f11=95
 press() {
   local key
   for key in "$@"; do
@@ -233,10 +235,10 @@ try_screens() {
   wait_for "sound" 10 has_sound
   wait_for "display that stays on" 10 display_is on
   picture stage
-  press F11
+  press "$f11"
   wait_for "full screen" 10 fills_display
   picture full-screen
-  press F11
+  press "$f11"
   wait_for "window again" 10 does_not_fill_display
 }
 
