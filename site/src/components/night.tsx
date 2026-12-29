@@ -17,7 +17,7 @@ import {
   stageKeys,
   steps,
 } from "@/night"
-import type { Sound, StageKey, StepName } from "@/night"
+import type { Light, Sound, StageKey, StepName } from "@/night"
 import type { Release } from "@/release"
 import { speaksEnglish, words } from "@/words"
 import type { Language } from "@/words"
@@ -104,23 +104,90 @@ function onKey(letter: string) {
 }
 
 function keysOf(name: StepName, language: Language) {
-  switch (name) {
-    case "start":
-      return [["Enter"]]
-    case "songs":
-      return [[<CommandKey />, "O"]]
-    case "find":
-      return [
-        ...words[language].screens.typed.map((key) => [onKey(key)]),
-        ["Enter"],
-      ]
-    case "break":
-      return [["Enter"], ["Space"]]
-    case "count":
-      return [[<CommandKey />, "T"]]
-    default:
-      return []
+  const letters = words[language].screens.typed.map((key) => [onKey(key)])
+  const keys: Record<StepName, Array<Array<React.ReactNode>>> = {
+    start: [["Enter"]],
+    songs: [[<CommandKey />, "O"]],
+    find: [...letters, ["Enter"]],
+    // These are buttons, see `StageKeys`.
+    sing: [],
+    break: [["Enter"], ["Space"]],
+    count: [[<CommandKey />, "T"]],
+    midnight: [],
   }
+  return keys[name]
+}
+
+/** One step in words, at the side of the television. The last one is on the sofa, with the first button again. */
+function Step({
+  step,
+  language,
+  release,
+  children,
+}: {
+  step: (typeof steps)[number]
+  language: Language
+  release: Release | null
+  children: React.ReactNode
+}) {
+  const { name, clock, guide } = step
+  const { inGuide, languageLater, step: texts } = words[language].night
+  const { title, text } = texts[name]
+  const isLast = name === "midnight"
+  const isTooEarly = name === "start" && !speaksEnglish(release)
+  const keys = keysOf(name, language)
+  return (
+    <div className={isLast ? "view on-sofa" : "view at-side"}>
+      <p className="clock">{clock}</p>
+      <h2>{title}</h2>
+      <p className="sentence">
+        {text}
+        {isTooEarly && languageLater && `. ${languageLater}`}
+      </p>
+      {keys.length > 0 && <Keys groups={keys} />}
+      {children}
+      <Button
+        asChild
+        variant="link"
+        size="sm"
+        className={isLast ? undefined : "-ml-3"}
+      >
+        <a href={`${paths.guide[language]}#${guideParts[guide][language]}`}>
+          {inGuide}
+          <span className="sr-only">: {title}</span>
+        </a>
+      </Button>
+    </div>
+  )
+}
+
+/** Its place on the page. Somebody who goes on with the keyboard brings up the one that has the focus. */
+function Part({
+  id,
+  isOn,
+  light,
+  as: Tag,
+  children,
+}: {
+  id: string
+  isOn: boolean
+  light?: Light
+  as: "div" | "li"
+  children: React.ReactNode
+}) {
+  return (
+    <Tag
+      id={id}
+      className="part"
+      data-on={isOn}
+      data-light={light}
+      onFocus={(event: React.FocusEvent) => {
+        if (!isOn) event.currentTarget.scrollIntoView()
+      }}
+    >
+      <div className="track">{children}</div>
+    </Tag>
+  )
 }
 
 export function Night({
@@ -130,24 +197,23 @@ export function Night({
   language: Language
   release: Release | null
 }) {
-  const text = words[language]
+  const { home, night: text } = words[language]
   const { night, part, seconds } = usePlace()
   const song = useSong(language, part === 0)
   const [sound, setSound] = useState<Sound>(ownSound)
   const [pressed, setPressed] = useState<StageKey | null>(null)
   const answer = pressed && answerTo(pressed, sound, language)
-
   const press = (key: StageKey) => {
     setSound(stageKeys[key])
     setPressed(key)
   }
-  /** Somebody who goes on with the keyboard comes to the step that has the focus. */
-  const bringUp = (index: number) => (event: React.FocusEvent) => {
-    if (index !== part) event.currentTarget.scrollIntoView()
+  const onStep: Partial<Record<StepName, React.ReactNode>> = {
+    sing: <StageKeys language={language} onPress={press} answer={answer} />,
+    midnight: <Download language={language} release={release} isShort />,
   }
 
   return (
-    <section ref={night} className="night" aria-label={text.home.heading}>
+    <section ref={night} className="night" aria-label={home.heading}>
       <Room
         language={language}
         part={part}
@@ -155,85 +221,37 @@ export function Night({
         answer={answer}
         seconds={seconds}
       />
-      <div
-        id="first"
-        className="part"
-        data-on={part === 0}
-        onFocus={bringUp(0)}
-      >
-        <div className="track">
-          <div className="view on-sofa">
-            <h1 className="sr-only">{text.home.heading}</h1>
-            <p className="sr-only">{text.home.subheading}</p>
-            <Download
-              language={language}
-              release={release}
-              linkFirst={song.hasEnded}
-              sing={(variant) => (
-                <SingButton language={language} variant={variant} song={song} />
-              )}
-            />
-            <p className="scroll-hint">
-              {text.night.scroll} <ArrowDownIcon aria-hidden />
-            </p>
-          </div>
+      <Part as="div" id="first" isOn={part === 0}>
+        <div className="view on-sofa">
+          <h1 className="sr-only">{home.heading}</h1>
+          <p className="sr-only">{home.subheading}</p>
+          <Download
+            language={language}
+            release={release}
+            linkFirst={song.hasEnded}
+            sing={(variant) => (
+              <SingButton language={language} variant={variant} song={song} />
+            )}
+          />
+          <p className="scroll-hint">
+            {text.scroll} <ArrowDownIcon aria-hidden />
+          </p>
         </div>
-      </div>
-      <ol aria-label={text.night.steps}>
-        {steps.map(({ name, clock, light, guide }, index) => {
-          const { title, text: sentence } = text.night.step[name]
-          const isLast = name === "midnight"
-          const keys = keysOf(name, language)
-          const languageLater =
-            name === "start" && !speaksEnglish(release)
-              ? text.night.languageLater
-              : null
-          return (
-            <li
-              key={name}
-              id={name}
-              className="part"
-              data-on={part === index + 1}
-              data-light={light}
-              onFocus={bringUp(index + 1)}
-            >
-              <div className="track">
-                <div className={isLast ? "view on-sofa" : "view at-side"}>
-                  <p className="clock">{clock}</p>
-                  <h2>{title}</h2>
-                  <p className="sentence">
-                    {sentence}
-                    {languageLater && `. ${languageLater}`}
-                  </p>
-                  {keys.length > 0 && <Keys groups={keys} />}
-                  {name === "sing" && (
-                    <StageKeys
-                      language={language}
-                      onPress={press}
-                      answer={answer}
-                    />
-                  )}
-                  {isLast && (
-                    <Download language={language} release={release} isShort />
-                  )}
-                  <Button
-                    asChild
-                    variant="link"
-                    size="sm"
-                    className={isLast ? undefined : "-ml-3"}
-                  >
-                    <a
-                      href={`${paths.guide[language]}#${guideParts[guide][language]}`}
-                    >
-                      {text.night.inGuide}
-                      <span className="sr-only">: {title}</span>
-                    </a>
-                  </Button>
-                </div>
-              </div>
-            </li>
-          )
-        })}
+      </Part>
+      <ol aria-label={text.steps}>
+        {steps.map((step, index) => (
+          <Part
+            key={step.name}
+            as="li"
+            id={step.name}
+            light={step.light}
+            isOn={part === index + 1}
+          >
+            <Step step={step} language={language} release={release}>
+              {onStep[step.name]}
+            </Step>
+          </Part>
+        ))}
       </ol>
       <audio ref={song.sound} src={song.address} preload="none" />
     </section>

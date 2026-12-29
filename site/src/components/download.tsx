@@ -108,11 +108,51 @@ function Share({
   return (
     <>
       {/* One below the other, so that nothing moves away under a finger when a word gets shorter. */}
-      <div className="flex flex-col items-center gap-3">
+      <div className="flex flex-col items-center gap-3 landscape:flex-row">
         {isFirst ? buttons : buttons.reverse()}
       </div>
       {children}
       <p role="status">{messages[sent]}</p>
+    </>
+  )
+}
+
+/** The setup, or when it comes. Until then, there is the app for the Mac to read about. */
+function ForWindows({
+  language,
+  release,
+  second,
+  isShort,
+  children,
+}: {
+  language: Language
+  release: Release | null
+  second: React.ReactNode
+  isShort: boolean
+  children: React.ReactNode
+}) {
+  const text = words[language].download
+  if (!release?.windows) {
+    return (
+      <>
+        <Buttons>
+          <Main href={links.roadmap}>{text.windowsLater}</Main>
+          {second}
+        </Buttons>
+        {children}
+      </>
+    )
+  }
+  const { version, windows } = release
+  return (
+    <>
+      <Buttons>
+        <Main href={windows.url}>{text.windows}</Main>
+        {second}
+      </Buttons>
+      {!isShort && (
+        <Details version={version} file={windows} needs={text.windowsNeeds} />
+      )}
     </>
   )
 }
@@ -154,29 +194,14 @@ export function Download({
         {forMac}
       </For>
       <For system="windows">
-        {release?.windows ? (
-          <>
-            <Buttons>
-              <Main href={release.windows.url}>{text.windows}</Main>
-              {second}
-            </Buttons>
-            {!isShort && (
-              <Details
-                version={release.version}
-                file={release.windows}
-                needs={text.windowsNeeds}
-              />
-            )}
-          </>
-        ) : (
-          <>
-            <Buttons>
-              <Main href={links.roadmap}>{text.windowsLater}</Main>
-              {second}
-            </Buttons>
-            {forMac}
-          </>
-        )}
+        <ForWindows
+          language={language}
+          release={release}
+          second={second}
+          isShort={isShort}
+        >
+          {forMac}
+        </ForWindows>
       </For>
       <For system="linux">
         <Buttons>

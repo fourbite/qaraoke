@@ -1,11 +1,10 @@
 import { expect, test, vi } from "vitest"
-import { createPlayer } from "../src/song/player"
+import { Player } from "../src/song/player"
 
 function made(play: () => Promise<void> = () => Promise.resolve()) {
   let clock = 5000
   const sound = {
     currentTime: 7,
-    ended: false,
     paused: true,
     error: null as MediaError | null,
     load: vi.fn(),
@@ -17,7 +16,7 @@ function made(play: () => Promise<void> = () => Promise.resolve()) {
   }
   return {
     sound,
-    player: createPlayer(sound, () => clock, 24),
+    player: new Player(sound, () => clock, 24),
     wait: (seconds: number) => void (clock += seconds * 1000),
   }
 }
@@ -37,7 +36,8 @@ test("the words follow the sound that was played, not the clock", async () => {
   expect(player.isOver()).toBe(false)
   wait(60)
   expect(player.isOver()).toBe(false)
-  sound.ended = true
+  // As a browser does at the end.
+  sound.paused = true
   expect(player.isOver()).toBe(true)
 })
 

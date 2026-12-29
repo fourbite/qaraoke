@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 import type { Release } from "../src/release"
-import { questionsFor, words } from "../src/words"
+import { questionsFor, speaksEnglish, words } from "../src/words"
 
 const file = { url: "https://github.com/file", size: 1 }
 const first: Release = { version: "0.1.0", mac: file, windows: null }
@@ -28,4 +28,13 @@ test("Windows is there from 0.2 on", () => {
     questionsFor("en", release).map((one) => one.text)
   expect(answers(first)).toContain(systems.text)
   expect(answers(second)).toContain(systemsWithWindows)
+})
+
+test("the first page says that English comes later, until it is there", () => {
+  expect(speaksEnglish(null)).toBe(false)
+  expect(speaksEnglish(first)).toBe(false)
+  expect(speaksEnglish(second)).toBe(true)
+  expect(words.en.night.languageLater).toContain("English comes with 0.2")
+  // The app spoke Thai from the start.
+  expect(words.th.night.languageLater).toBeNull()
 })

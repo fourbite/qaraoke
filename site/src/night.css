@@ -698,9 +698,6 @@ html[data-system] #midnight .clock {
   html {
     --top-bar: 3rem;
   }
-  .top-bar {
-    position: relative;
-  }
   .night {
     --seat: 0.2rem;
   }
@@ -716,6 +713,9 @@ html[data-system] #midnight .clock {
   .lights,
   .scroll-hint {
     display: none;
+  }
+  html[data-system] #midnight .sentence {
+    @apply sr-only;
   }
   html[data-system] .at-side {
     width: 46vw;

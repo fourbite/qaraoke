@@ -89,6 +89,8 @@ test("fireworks take turns with the colours and stay inside of the room", () => 
     ...lights,
     lights[0],
   ])
+  expect(all[1]).toEqual({ x: 60, y: 25, light: "red" })
+  expect(all[2]).toEqual({ x: 28, y: 37, light: "blue" })
   for (const { x, y } of all) {
     expect(x).toBeGreaterThanOrEqual(8)
     expect(x).toBeLessThanOrEqual(92)

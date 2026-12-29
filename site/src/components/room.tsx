@@ -191,33 +191,33 @@ export function Room({
   answer: string | null
   seconds: number
 }) {
-  const step = part === 0 ? null : steps[part - 1]
-  const isWhole = step === null || step.name === "midnight"
+  const { name = null, light = "amber" } = steps[part - 1] ?? {}
+  const isMidnight = name === "midnight"
   return (
     <div
       className="room"
       aria-hidden
       data-room
-      data-view={isWhole ? "room" : "screen"}
-      data-light={step?.light ?? "amber"}
+      data-view={part === 0 || isMidnight ? "room" : "screen"}
+      data-light={light}
       data-singing={song.isOn}
     >
       <Lights />
       <div className="television" data-television>
-        {lights.map((light) => (
-          <span key={light} className="glow" data-light={light} />
+        {lights.map((colour) => (
+          <span key={colour} className="glow" data-light={colour} />
         ))}
         <div className="glass" data-screen>
           <Screen
             language={language}
-            step={step?.name ?? null}
+            step={name}
             song={song}
             answer={answer}
             seconds={seconds}
           />
         </div>
       </div>
-      {step?.name === "midnight" && <Fireworks />}
+      {isMidnight && <Fireworks />}
       <People />
     </div>
   )

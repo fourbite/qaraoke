@@ -355,45 +355,36 @@ function Greeting({ language }: { language: Language }) {
   )
 }
 
+type Shown = { language: Language; answer: string | null; seconds: number }
+
+const screens: Record<StepName, (shown: Shown) => React.ReactNode> = {
+  start: FirstStart,
+  songs: AddSongs,
+  find: Find,
+  sing: Stage,
+  break: Break,
+  count: Countdown,
+  midnight: Greeting,
+}
+
 /** What the television shows: the words of the first screen, the song, or the app in one of the steps. */
 export function Screen({
-  language,
   step,
   song,
-  answer,
-  seconds,
-}: {
-  language: Language
-  step: StepName | null
-  song: SongState
-  answer: string | null
-  seconds: number
-}) {
+  ...shown
+}: Shown & { step: StepName | null; song: SongState }) {
   const [hasCounted, setHasCounted] = useState(false)
   const isTitle = step === null && !song.isOn
   useEffect(() => {
     if (!isTitle) setHasCounted(true)
   }, [isTitle])
-  switch (step) {
-    case "start":
-      return <FirstStart language={language} />
-    case "songs":
-      return <AddSongs language={language} />
-    case "find":
-      return <Find language={language} />
-    case "sing":
-      return <Stage language={language} answer={answer} />
-    case "break":
-      return <Break language={language} />
-    case "count":
-      return <Countdown language={language} seconds={seconds} />
-    case "midnight":
-      return <Greeting language={language} />
-    default:
-      return song.isOn ? (
-        <Song language={language} song={song} />
-      ) : (
-        <Title language={language} hasCounted={hasCounted} />
-      )
+  if (step !== null) {
+    const Step = screens[step]
+    return <Step {...shown} />
   }
+  return song.isOn ? (
+    <Song language={shown.language} song={song} />
+  ) : (
+    <Title language={shown.language} hasCounted={hasCounted} />
+  )
 }

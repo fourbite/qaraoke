@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { endOf } from "@/song/lyric"
-import { createPlayer } from "@/song/player"
-import type { Player } from "@/song/player"
+import { Player } from "@/song/player"
 import { songs } from "@/song/song"
 import type { Language } from "@/words"
 
@@ -29,7 +28,7 @@ export function useSong(language: Language, isHere: boolean) {
   }
   const start = () => {
     askToBeHeard()
-    player.current ??= createPlayer(
+    player.current ??= new Player(
       sound.current!,
       () => performance.now(),
       endOf(lines[lines.length - 1]) + FADE
