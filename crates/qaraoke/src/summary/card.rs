@@ -474,7 +474,7 @@ mod tests {
         let all = feet(with(0));
         let expected = all.iter().map(|foot| foot * BESIDE_SCORES);
         assert!(expected.chain([SCORE_FEET[0]]).eq(feet(with(1))));
-        let gap = |card: Card| card.lines(&svg)[2][1].gap;
+        let gap = |card: Card| card.lines(&svg)[2].1[1].gap;
         assert_eq!((gap(with(0)), gap(with(1))), (GAP, GAP * BESIDE_SCORES));
         // A score is nearer to its name than to the next one.
         let gaps: Vec<_> = with(1).score_lines(&svg)[0]

@@ -129,7 +129,7 @@
 
 ![สรุปของคืนหนึ่ง](../images/summary.png)
 
-![คะแนนหลังร้องจบเพลง](../images/score.png)
+![คะแนนหลังร้องจบเพลง ตั้งแต่รุ่น 0.3](../images/score.png)
 
 ![นับถอยหลังและคำอวยพรปีใหม่](../images/released/new-year.png)
 

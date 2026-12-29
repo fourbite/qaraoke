@@ -135,7 +135,7 @@ The app remembers the key, the speed and the guide melody of each song.
 
 ![The summary of a night](../images/summary.png)
 
-![The score of a song](../images/score.png)
+![The score of a song, from 0.3 on](../images/score.png)
 
 ![The countdown and the greeting](../images/released/new-year.png)
 
