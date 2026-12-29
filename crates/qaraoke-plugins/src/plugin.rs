@@ -231,7 +231,7 @@ fn ask(
         .write(&mut *store, place as usize, &input)
         .map_err(|_| Failure::OutsideMemory)?;
     let answer = call(store, instance, READ, (place, length))?;
-    read_answer(memory.data(&*store), answer)
+    read_answer(find_answer(memory.data(&*store), answer)?)
 }
 
 fn call<Takes: WasmParams, Gives: WasmResults>(
@@ -255,14 +255,18 @@ fn failure(error: &Error) -> Failure {
     }
 }
 
-fn read_answer(memory: &[u8], answer: u64) -> Result<Files, Failure> {
+/// Finds the answer, and looks at its length before anything else.
+fn find_answer(memory: &[u8], answer: u64) -> Result<&[u8], Failure> {
     let (place, length) = split_answer(answer);
-    let (place, length) = (place as usize, length as usize);
-    let answer = memory.get(place..).and_then(|rest| rest.get(..length));
-    let answer = answer.ok_or(Failure::OutsideMemory)?;
-    if length > MAX_ANSWER {
-        return Err(Failure::TooLong);
+    let rest = memory.get(place as usize..);
+    match rest.and_then(|rest| rest.get(..length as usize)) {
+        Some(answer) if answer.len() <= MAX_ANSWER => Ok(answer),
+        Some(_) => Err(Failure::TooLong),
+        None => Err(Failure::OutsideMemory),
     }
+}
+
+fn read_answer(answer: &[u8]) -> Result<Files, Failure> {
     let mut parts = read_parts(answer).ok_or(Failure::WrongParts)?;
     // The order of the parts says nothing.
     parts.sort_unstable_by_key(|(name, _)| *name);
