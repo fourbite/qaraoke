@@ -1,13 +1,21 @@
 //! The first way: QuickJS as WebAssembly, in the closed box of the plugins. `engine/build.sh` makes the file.
 
-use std::{sync::OnceLock, time::Instant};
+use std::{
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
+
+use serde_json::Value;
 
 use wasmi::{
     CompilationMode, Config, Engine as Wasm, Error, Instance, Linker, Memory, Module, Store,
     TypedResumableCall, WasmParams, WasmResults,
 };
 
-use super::engine::{ANSWER, Clock, Engine, FIRST, Failure, GRACE, LOAD, LONGEST};
+use super::{
+    engine::{Clock, Engine, FIRST, Failure, GRACE, LOAD},
+    values,
+};
 
 const QUICKJS: &[u8] = include_bytes!("engine/quickjs.wasm");
 
@@ -15,8 +23,8 @@ const QUICKJS: &[u8] = include_bytes!("engine/quickjs.wasm");
 const PORTION: u64 = 50_000;
 
 /// The first byte of an answer, as in `glue.c`.
-const NOTHING: u8 = 0;
 const PICTURE: u8 = 1;
+const THROWN: u8 = 2;
 
 pub struct InBox {
     store: Store<()>,
@@ -55,7 +63,7 @@ impl InBox {
     }
 
     /// Hands a text over and gives back what comes out.
-    fn ask(&mut self, name: &str, text: &str, end: Instant) -> Result<Option<String>, Failure> {
+    fn ask(&mut self, name: &str, text: &str, end: Instant) -> Result<Option<Value>, Failure> {
         let length = u32::try_from(text.len()).map_err(|_| Failure::Broken)?;
         let place: u32 = self.call("space", length + 1, end)?;
         let bytes = [text.as_bytes(), &[0]].concat();
@@ -67,20 +75,16 @@ impl InBox {
         let (place, length) = ((answer >> 32) as usize, answer as u32 as usize);
         let memory = self.memory.data(&self.store);
         let answer = memory.get(place..).and_then(|rest| rest.get(..length));
-        let (kind, text) = answer
+        let (kind, answer) = answer
             .and_then(<[u8]>::split_first)
             .ok_or(Failure::Broken)?;
-        if is_late {
-            return Err(Failure::Late);
-        }
-        if text.len() > LONGEST {
-            return Err(Failure::Rubbish("the answer is too long".to_owned()));
-        }
-        let text = String::from_utf8_lossy(text).into_owned();
+        let failure = Failure::thrown(&String::from_utf8_lossy(answer));
         match *kind {
-            NOTHING => Ok(None),
-            PICTURE => Ok(Some(text)),
-            _ => Err(Failure::thrown(&text)),
+            // A full memory makes everything slow, so it says more than that the answer is late.
+            THROWN if !is_late || failure == Failure::TooMuchMemory => Err(failure),
+            _ if is_late => Err(Failure::Late),
+            PICTURE => values::read(answer).map(Some).ok_or(Failure::Broken),
+            _ => Ok(None),
         }
     }
 
@@ -127,8 +131,8 @@ impl Engine for InBox {
         self.ask("run", script, end).map(|_| ())
     }
 
-    fn hear(&mut self, event: &str) -> Result<Option<String>, Failure> {
-        let end = (self.clock)() + ANSWER;
+    fn hear(&mut self, event: &str, time: Duration) -> Result<Option<Value>, Failure> {
+        let end = (self.clock)() + time;
         self.ask("hear", event, end)
     }
 }

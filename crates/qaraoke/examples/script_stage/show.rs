@@ -188,7 +188,10 @@ impl Render for Show {
                 let row = text_size * theme::LINE_HEIGHT;
                 let top = unit * placed.y - row / 2.;
                 if shade > 0. {
-                    let band = Bounds::new(point(px(0.), top), size(viewport.width, row * 2.));
+                    let band = Bounds::new(
+                        point(viewport.width * ((1. - flash::WORDS) / 2.), top),
+                        size(viewport.width * flash::WORDS, row * 2.),
+                    );
                     window.paint_quad(fill(
                         band,
                         Rgba {

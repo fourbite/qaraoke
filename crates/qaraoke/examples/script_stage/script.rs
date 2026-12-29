@@ -143,7 +143,7 @@ impl Shared {
                 return None;
             }
             if let Some(event) = state.to_hear.pop_front() {
-                state.due = Some(clock() + ANSWER);
+                state.due = Some(clock() + time_for(&event));
                 return Some(event);
             }
             state.due = None;
@@ -155,6 +155,14 @@ impl Shared {
     }
 }
 
+fn time_for(event: &Value) -> Duration {
+    if event["what"] == "start" {
+        LOAD
+    } else {
+        ANSWER
+    }
+}
+
 fn work(way: Way, package: &Package, shared: &Shared, clock: &Clock) -> Result<(), Failure> {
     let start = clock();
     shared.lock().due = Some(start + 2 * LOAD);
@@ -163,7 +171,7 @@ fn work(way: Way, package: &Package, shared: &Shared, clock: &Clock) -> Result<(
     let mut in_a_row = 0;
     while let Some(event) = shared.next(clock) {
         let asked = clock();
-        let answer = answer(engine.as_mut(), &event, package);
+        let answer = answer(engine.as_mut(), &event, time_for(&event), package);
         let took = clock() - asked;
         let mut state = shared.lock();
         state.report.answers.push(took);
@@ -190,9 +198,10 @@ fn work(way: Way, package: &Package, shared: &Shared, clock: &Clock) -> Result<(
 fn answer(
     engine: &mut dyn Engine,
     event: &Value,
+    time: Duration,
     package: &Package,
 ) -> Result<Option<Picture>, Failure> {
-    let Some(answer) = engine.hear(&event.to_string())? else {
+    let Some(answer) = engine.hear(&event.to_string(), time)? else {
         return Ok(None);
     };
     let picture = Picture::read(&answer, &package.images);

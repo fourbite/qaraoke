@@ -20,6 +20,7 @@ mod script;
 mod show;
 #[cfg(test)]
 mod tests;
+mod values;
 
 use std::{
     env,
@@ -172,6 +173,28 @@ fn answers(way: Way) {
         }
         report(&script);
     }
+    // How many shapes fit into the time.
+    for count in [50, 100, 200, 300, 500] {
+        let source =
+            include_str!("scripts/paper/script.js").replace("ON_BEATS = false", "ON_BEATS = true");
+        let package = Package {
+            name: format!("{count} new shapes with every beat"),
+            script: source.replace("PIECES = 500", &format!("PIECES = {count}")),
+            images: Vec::new(),
+        };
+        let script = Script::start(way, package, clock());
+        script.tell(party::start(178.));
+        for event in party::events(0..20_000, &[]) {
+            while !script.is_idle() {
+                thread::sleep(Duration::from_micros(200));
+            }
+            script.tell(event);
+        }
+        while !script.is_idle() {
+            thread::sleep(Duration::from_millis(1));
+        }
+        report(&script);
+    }
 }
 
 fn bad_ones(way: Way) {
@@ -185,7 +208,7 @@ fn bad_ones(way: Way) {
         let script = Script::start(way, package, clock());
         let start = Instant::now();
         while script.end().is_none() && start.elapsed() < Duration::from_secs(20) {
-            script.tell(party::start(178.));
+            script.tell(serde_json::json!({"what": "beat"}));
             thread::sleep(Duration::from_millis(1));
         }
         println!(
@@ -217,8 +240,11 @@ fn memory(way: Way, count: usize) {
 
 fn pictures(folder: &str) {
     let lyrics = party::lyrics(Duration::from_secs(60));
+    // It stands still, so that a script is never late here.
+    let start = Instant::now();
+    let clock: Clock = Arc::new(move || start);
     for (name, count) in [("one", 1), ("two", 2), ("three", 3)] {
-        let scripts = party::scripts(Way::Box, count, &clock());
+        let scripts = party::scripts(Way::Box, count, &clock);
         let mut screen = Screen::new(1920., 1080., Show::new(lyrics.clone(), scripts));
         screen.show(|show| show.tell(&party::start(1920. / 10.8)));
         let mut told = 0;

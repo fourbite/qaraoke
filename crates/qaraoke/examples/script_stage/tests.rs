@@ -23,11 +23,17 @@ const fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
 }
 
-/// Goes on by this much with each look.
+/// Goes on by this much with each look of a script, and stands still for everybody else.
 fn fake_clock(step: Duration) -> Clock {
     let start = Instant::now();
     let looks = AtomicU64::new(0);
-    Arc::new(move || start + step * looks.fetch_add(1, Ordering::Relaxed) as u32)
+    Arc::new(move || {
+        let is_script = thread::current()
+            .name()
+            .is_some_and(|name| name.starts_with("script "));
+        let looks = looks.fetch_add(is_script.into(), Ordering::Relaxed);
+        start + step * looks as u32
+    })
 }
 
 /// So slow that nothing here is late by accident.
@@ -264,23 +270,41 @@ fn two_misses_are_forgiven_and_the_third_in_a_row_is_not() {
 fn a_script_that_hides_that_its_memory_is_full_gets_no_more_of_it() {
     let source = "const all = [];
         function hear() {
-            try { for (;;) all.push(new Uint8Array(1000000)); } catch (error) {}
-            return {shapes: [{text: String(all.length), at: [0, 0]}]};
+            try { for (;;) all.push(new Uint8Array(100000)); } catch (error) {}
+            const count = all.length;
+            all.length -= 10;
+            return {shapes: [{text: String(count), at: [0, 0]}]};
         }";
     for way in Way::ALL {
         let script = start(way, source, patient());
         (0..5).for_each(|_| script.tell(json!({})));
         wait("full", || script.is_idle());
+        assert_eq!(script.end(), None, "{way:?}");
         let picture = script.picture().expect("it goes on");
         let shapes = picture.at(Duration::ZERO);
         let Form::Text { text, .. } = shapes[0].form else {
             panic!("a text");
         };
         assert!(
-            (20..=33).contains(&text.parse().unwrap()),
-            "{way:?}: {text} MB"
+            (200..=335).contains(&text.parse().unwrap()),
+            "{way:?}: {text}"
         );
     }
+}
+
+#[test]
+fn what_the_box_gives_back_is_read_with_care() {
+    let good = [
+        6, 4, 1, 0, 0, 0, b'a', 5, 3, 0, 0, 0, 0, 0, 0, 0xF8, 0x3F, 2, 0, 7, 7,
+    ];
+    assert_eq!(values::read(&good), Some(json!({"a": [1.5, true, null]})));
+    for end in 0..good.len() {
+        assert_eq!(values::read(&good[..end]), None, "{end} bytes");
+    }
+    assert_eq!(values::read(&[good.as_slice(), &[0]].concat()), None);
+    assert_eq!(values::read(&[4, 255, 255, 255, 255]), None);
+    assert_eq!(values::read(&[9]), None);
+    assert_eq!(values::read(&[5; 100_000]), None);
 }
 
 #[test]
@@ -334,7 +358,7 @@ fn our_scripts_draw_the_same_in_both_ways_without_a_miss() {
 }
 
 fn read(answer: serde_json::Value) -> Result<Picture, String> {
-    Picture::read(&answer.to_string(), &["cat.png".to_owned()])
+    Picture::read(&answer, &["cat.png".to_owned()])
 }
 
 #[test]
@@ -369,8 +393,6 @@ fn a_picture_with_something_wrong_is_not_taken() {
     ] {
         assert!(read(wrong.clone()).is_err(), "{wrong}");
     }
-    assert!(Picture::read("{", &[]).is_err());
-    assert!(Picture::read(&"[".repeat(100_000), &[]).is_err());
     assert!(read(json!({"shapes": [{"image": "cat.png", "at": [1, 2, 3, 4]}]})).is_ok());
 }
 

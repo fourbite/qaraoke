@@ -2,7 +2,7 @@
 
 use std::{
     sync::{Arc, Mutex},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use rquickjs::{
@@ -10,7 +10,7 @@ use rquickjs::{
     context::intrinsic::{Eval, Json, MapSet, Promise, Proxy, RegExp, RegExpCompiler, TypedArrays},
 };
 
-use super::engine::{ANSWER, Clock, Engine, FIRST, Failure, LOAD, LONGEST, MEMORY, STACK};
+use super::engine::{Clock, Engine, FIRST, Failure, LOAD, LONGEST, MEMORY, STACK};
 
 pub struct InApp {
     context: Context,
@@ -49,22 +49,29 @@ impl InApp {
 
     fn within<R>(
         &self,
-        time: std::time::Duration,
+        time: Duration,
         work: impl for<'js> FnOnce(&Ctx<'js>) -> rquickjs::Result<R>,
     ) -> Result<R, Failure> {
         let end = (self.clock)() + time;
         *self.end.lock().expect("nothing fails with it") = end;
         let result = self.context.with(|ctx| {
             work(&ctx).catch(&ctx).map_err(|error| match error {
-                CaughtError::Exception(error) => Failure::thrown(&error.to_string()),
+                CaughtError::Exception(error) => {
+                    let name: String = error.get("name").unwrap_or_default();
+                    let message = error.message().unwrap_or_default();
+                    Failure::thrown(&format!("{name}: {message}"))
+                }
                 CaughtError::Value(value) => Failure::Threw(text_of(&value)),
                 CaughtError::Error(error) => Failure::Threw(error.to_string()),
             })
         });
-        if (self.clock)() >= end {
-            return Err(Failure::Late);
+        let is_late = (self.clock)() >= end;
+        match result {
+            // A full memory makes everything slow, so it says more than that the answer is late.
+            Err(Failure::TooMuchMemory) => result,
+            _ if is_late => Err(Failure::Late),
+            _ => result,
         }
-        result
     }
 }
 
@@ -79,8 +86,8 @@ impl Engine for InApp {
         })
     }
 
-    fn hear(&mut self, event: &str) -> Result<Option<String>, Failure> {
-        let answer = self.within(ANSWER, |ctx| {
+    fn hear(&mut self, event: &str, time: Duration) -> Result<Option<serde_json::Value>, Failure> {
+        let answer = self.within(time, |ctx| {
             let heard = ctx.json_parse(event)?;
             let hear: Function = ctx.globals().get("hear")?;
             let answer: Value = hear.call((heard,))?;
@@ -90,12 +97,16 @@ impl Engine for InApp {
             let text = ctx.json_stringify(answer)?;
             text.map(|text| text.to_string()).transpose()
         })?;
-        match answer {
-            Some(text) if text.len() > LONGEST => {
-                Err(Failure::Rubbish("the answer is too long".to_owned()))
-            }
-            answer => Ok(answer),
+        let Some(answer) = answer else {
+            return Ok(None);
+        };
+        if answer.len() > LONGEST {
+            return Err(Failure::Rubbish("the answer is too long".to_owned()));
         }
+        let answer = serde_json::from_str(&answer);
+        answer
+            .map(Some)
+            .map_err(|_| Failure::Rubbish("the answer cannot be read".to_owned()))
     }
 }
 

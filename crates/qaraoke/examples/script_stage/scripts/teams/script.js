@@ -13,7 +13,7 @@ function side(team, number) {
     const x = number ? width - 13 : 1;
     const mean = team.sung ? team.points / team.sung : 0;
     // A shape cannot grow, so the bar comes up from behind the name.
-    const height = 0.3 * mean, before = 0.3 * team.before;
+    const height = 0.23 * mean, before = 0.23 * team.before;
     return [
         { rect: [x, 2, 12, 9], round: 1.5, color: turn === number ? team.color : "#26263a" },
         { text: team.name, at: [x + 6, 6.5], size: 4.5, color: turn === number ? "#0b0b12" : "#f5f3ff" },

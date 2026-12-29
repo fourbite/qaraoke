@@ -6,17 +6,20 @@ use std::{
     time::{Duration, Instant},
 };
 
+use serde_json::Value;
+
 /// Gives the time. A test brings its own, which goes on each time that somebody looks.
 pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
 /// How long a script may think about one answer.
 pub const ANSWER: Duration = Duration::from_millis(50);
 
-/// How long it may take to load. It happens once, before the song.
+/// How long it may take to load, and also to give its first picture. Nothing waits for either.
 pub const LOAD: Duration = Duration::from_millis(500);
 
-/// What a script that is late still gets, to end what it does by itself. After that it is taken for stuck.
-pub const GRACE: Duration = Duration::from_millis(100);
+/// What a script that is late still gets, to end what it does by itself. After that it is taken for stuck. The engine only
+/// looks now and then whether it should end, and in the closed box that can take a tenth of a second.
+pub const GRACE: Duration = Duration::from_millis(450);
 
 /// For the objects of a script. `glue.c` has the same numbers for the closed box.
 pub const MEMORY: usize = 32 * 1024 * 1024;
@@ -26,9 +29,12 @@ pub const STACK: usize = 256 * 1024;
 pub const LONGEST: usize = 256 * 1024;
 
 /// Runs in front of each script. QuickJS takes the start of `Math.random` from the system, and there is no way to give it
-/// another one from outside. It has no `Date` and no `performance` here.
+/// another one from outside. It has no `Date` and no `performance` here. `Atomics` can wait for a time, and only the
+/// engine in the app has it.
 pub const FIRST: &str = "
 {
+    delete globalThis.Atomics;
+    delete globalThis.SharedArrayBuffer;
     let seed = 181;
     Math.random = () => {
         seed = (seed + 0x6D2B79F5) | 0;
@@ -73,8 +79,8 @@ impl Failure {
 pub trait Engine {
     fn load(&mut self, script: &str) -> Result<(), Failure>;
 
-    /// Calls `hear` of the script with an event in JSON. It gives JSON back, or nothing.
-    fn hear(&mut self, event: &str) -> Result<Option<String>, Failure>;
+    /// Calls `hear` of the script with an event in JSON, and gives it this long. It gives something back, or nothing.
+    fn hear(&mut self, event: &str, time: Duration) -> Result<Option<Value>, Failure>;
 }
 
 /// The two ways.

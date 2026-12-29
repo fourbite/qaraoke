@@ -134,9 +134,7 @@ impl Picture {
     }
 
     /// The text of an error is for the one who makes the script.
-    pub fn read(answer: &str, images: &[String]) -> Result<Self, String> {
-        let answer: Value =
-            serde_json::from_str(answer).map_err(|_| "the answer is not JSON".to_owned())?;
+    pub fn read(answer: &Value, images: &[String]) -> Result<Self, String> {
         let answer = answer.as_object().ok_or("the answer is not an object")?;
         let mut left = MOST_SHAPES;
         Ok(Self {

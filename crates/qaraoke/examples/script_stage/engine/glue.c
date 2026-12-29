@@ -1,5 +1,6 @@
-// What stands between the closed box and QuickJS: run a script, call its `hear` with JSON, and give back JSON.
+// What stands between the closed box and QuickJS: run a script, call its `hear` with JSON, and give back what it answers.
 // The host shares nothing with it but the memory. `build.sh` turns it and QuickJS into `quickjs.wasm`.
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -119,6 +120,112 @@ EXPORT("open") int32_t open_engine(void) {
            !JS_AddIntrinsicTypedArrays(context) && !JS_AddIntrinsicPromise(context);
 }
 
+// The answer goes over as values and not as JSON. Most of it is numbers, and it takes the engine long to write one as a
+// text here. `values.rs` reads this.
+enum { NONE, FALSE, TRUE, NUMBER, TEXT, LIST, OBJECT, END };
+
+#define LONGEST (256 * 1024)
+#define DEEPEST 32
+
+static size_t room, used;
+
+static bool add(const void *bytes, size_t length) {
+    if (length > LONGEST - used) {
+        JS_ThrowRangeError(context, "the answer is too long");
+        return false;
+    }
+    if (used + length > room) {
+        size_t more = (used + length) * 2;
+        uint8_t *larger = realloc(answer, more);
+        if (!larger)
+            abort();
+        answer = larger;
+        room = more;
+    }
+    memcpy(answer + used, bytes, length);
+    used += length;
+    return true;
+}
+
+static bool add_byte(uint8_t byte) { return add(&byte, 1); }
+
+static bool add_text(JSValueConst value) {
+    size_t length;
+    const char *text = JS_ToCStringLen(context, &length, value);
+    if (!text)
+        return false;
+    uint32_t count = length;
+    bool is_done = add_byte(TEXT) && add(&count, 4) && add(text, length);
+    JS_FreeCString(context, text);
+    return is_done;
+}
+
+static bool add_value(JSValueConst value, int depth);
+
+// Takes the value.
+static bool add_part(JSValue value, int depth) {
+    if (JS_IsException(value))
+        return false;
+    bool is_done = add_value(value, depth + 1);
+    JS_FreeValue(context, value);
+    return is_done;
+}
+
+static bool add_list(JSValueConst list, int depth) {
+    int64_t length;
+    if (JS_GetLength(context, list, &length) || !add_byte(LIST))
+        return false;
+    for (int64_t at = 0; at < length; at++)
+        if (!add_part(JS_GetPropertyInt64(context, list, at), depth))
+            return false;
+    return add_byte(END);
+}
+
+static bool add_object(JSValueConst object, int depth) {
+    JSPropertyEnum *names;
+    uint32_t count;
+    if (!add_byte(OBJECT) ||
+        JS_GetOwnPropertyNames(context, &names, &count, object, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY))
+        return false;
+    bool is_done = true;
+    for (uint32_t at = 0; at < count && is_done; at++) {
+        JSValue value = JS_GetProperty(context, object, names[at].atom);
+        if (JS_IsUndefined(value))
+            continue;
+        JSValue name = JS_AtomToString(context, names[at].atom);
+        is_done = !JS_IsException(name) && add_text(name);
+        JS_FreeValue(context, name);
+        if (is_done)
+            is_done = add_part(value, depth);
+        else
+            JS_FreeValue(context, value);
+    }
+    JS_FreePropertyEnum(context, names, count);
+    return is_done && add_byte(END);
+}
+
+static bool add_value(JSValueConst value, int depth) {
+    if (depth > DEEPEST) {
+        JS_ThrowRangeError(context, "the answer is too deep");
+        return false;
+    }
+    if (JS_IsNumber(value)) {
+        double number;
+        return !JS_ToFloat64(context, &number, value) && add_byte(NUMBER) && add(&number, 8);
+    }
+    if (JS_IsString(value))
+        return add_text(value);
+    if (JS_IsBool(value))
+        return add_byte(JS_VALUE_GET_BOOL(value) ? TRUE : FALSE);
+    if (JS_IsArray(value))
+        return add_list(value, depth);
+    if (JS_IsObject(value) && !JS_IsFunction(context, value))
+        return add_object(value, depth);
+    return add_byte(NONE);
+}
+
+static uint64_t place_of(size_t length) { return (uint64_t)(uintptr_t)answer << 32 | (uint32_t)length; }
+
 // Takes the text, which ends with a zero, and frees it.
 EXPORT("run") uint64_t run(char *script, size_t length) {
     JSValue result = JS_Eval(context, script, length, "script", JS_EVAL_TYPE_GLOBAL);
@@ -144,7 +251,11 @@ EXPORT("hear") uint64_t hear(char *event, size_t length) {
         return give_exception();
     if (JS_IsUndefined(result))
         return give(NOTHING, "", 0);
-    JSValue text = JS_JSONStringify(context, result, JS_UNDEFINED, JS_UNDEFINED);
+    free(answer);
+    answer = NULL;
+    room = used = 0;
+    add_byte(PICTURE);
+    bool is_done = add_value(result, 0);
     JS_FreeValue(context, result);
-    return JS_IsException(text) ? give_exception() : give_value(PICTURE, text);
+    return is_done ? place_of(used) : give_exception();
 }

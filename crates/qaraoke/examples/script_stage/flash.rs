@@ -74,14 +74,20 @@ pub fn light(background: Rgba, layers: &[Layer], width: f32) -> Light {
     cells.map(|cell| theme::luminance(cell.map(theme::linear)))
 }
 
-/// The brightest place between these two heights.
+/// The part of the width that words can be on, and where it is dark behind them.
+pub const WORDS: f32 = 0.7;
+
+/// The brightest place for words between these two heights.
 pub fn brightest(light: &Light, from: f32, to: f32) -> f32 {
     let rows = light.chunks(COLUMNS).enumerate();
     let near = rows.filter(|(row, _)| {
         let top = *row as f32 * 100. / ROWS as f32;
         top < to && top + 100. / ROWS as f32 > from
     });
-    near.flat_map(|(_, row)| row).copied().fold(0., f32::max)
+    let free = (COLUMNS as f32 * (1. - WORDS) / 2.) as usize;
+    near.flat_map(|(_, row)| &row[free..COLUMNS - free])
+        .copied()
+        .fold(0., f32::max)
 }
 
 /// Left, top, right and bottom.

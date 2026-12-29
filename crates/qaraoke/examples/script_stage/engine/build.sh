@@ -5,7 +5,7 @@
 # The one here was made on macOS with wasi-sdk 35.0 (SHA-256 of the archive for arm64:
 # 257b6c4cf1fa06006418c59e7c53a5ccf7d7020a8f18698ddef5550c17db3109) and rquickjs-sys 0.15.0
 # (a0204d8d85764c3e52c58764a91cfcd962d4f3eeb7cba6f37f570e86d4c3a940). Its own SHA-256 is
-# 9968c305e2be266dc82fdc35fc96a68b25c9fd7d9b6beaa608d83a84bb39a8f4.
+# 8b56b6d9f9e4cb3a9a54b9f2f7d01f00a2481b09cc8e59f68f2dcf6b0a57a40e.
 set -euo pipefail
 sdk=$1 source=$2/quickjs
 cd "$(dirname "$0")"
