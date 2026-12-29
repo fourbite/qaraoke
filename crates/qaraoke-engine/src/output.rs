@@ -2,6 +2,7 @@
 
 use std::{
     fmt,
+    sync::mpsc::Sender,
     time::{Duration, Instant},
 };
 
@@ -24,12 +25,15 @@ pub struct Output {
     stream: Stream,
     device: SoundDevice,
     signs: Signs,
+    _watch: Option<Sender<()>>,
 }
 
 /// The devices that are connected now. This asks each of them, so it can take a moment.
 // untested: the computers of the tests may have none
 pub fn output_devices() -> Vec<SoundDevice> {
-    SoundDevice::all(cpal::default_host().output_devices())
+    let mut devices = SoundDevice::all(cpal::default_host().output_devices());
+    devices.retain(|device| !device.is_nothing());
+    devices
 }
 
 impl Output {
@@ -77,13 +81,19 @@ impl Output {
         device: &Device,
         sound_font: &SoundFont,
     ) -> Result<(Self, Controls), OutputError> {
+        let about = SoundDevice::new(device)?;
+        if about.is_nothing() {
+            return Err(OutputError::NoDevice);
+        }
         let config = device.default_output_config()?;
         let (renderer, controls) = connect(sound_font, config.sample_rate())?;
+        let config = about.stream_config(config.into());
         let signs = Signs::default();
         let dropouts = controls.dropouts().clone();
         let output = Self {
-            stream: build_stream(device, config.into(), renderer, &signs, dropouts)?,
-            device: SoundDevice::new(device)?,
+            stream: build_stream(device, config, renderer, &signs, dropouts)?,
+            _watch: about.watch(&signs, is_there),
+            device: about,
             signs,
         };
         output.signs.had_sound(output.now());
@@ -108,6 +118,12 @@ impl Output {
     pub fn is_lost(&self) -> bool {
         self.signs.is_lost(self.now())
     }
+}
+
+// untested: the computers of the tests may have none
+fn is_there(id: &str) -> bool {
+    let id = id.parse().ok();
+    id.is_some_and(|id| cpal::default_host().device_by_id(&id).is_some())
 }
 
 // untested: only a real speaker calls these

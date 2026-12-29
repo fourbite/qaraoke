@@ -99,7 +99,9 @@ pub struct Input {
 /// The microphones that are connected now. Nobody has to allow this, and none of them listens.
 // untested: the computers of the tests may have none
 pub fn input_devices() -> Vec<SoundDevice> {
-    SoundDevice::all(cpal::default_host().input_devices())
+    let mut devices = SoundDevice::all(cpal::default_host().input_devices());
+    devices.retain(|device| !device.hears_a_speaker());
+    devices
 }
 
 impl Input {
@@ -116,10 +118,14 @@ impl Input {
 
     // untested: only a real microphone opens
     fn open_device(device: &Device) -> Result<(Self, Heard), InputError> {
+        let about = SoundDevice::new(device)?;
+        if about.hears_a_speaker() {
+            return Err(InputError::Away);
+        }
         let config = device.default_input_config()?;
         let (ear, heard) = listen(config.sample_rate());
         let signs = Signs::default();
-        build_stream(device, config.into(), ear, &signs)
+        build_stream(device, about.stream_config(config.into()), ear, &signs)
             .map(|stream| (Self { stream, signs }, heard))
             .map_err(InputError::from)
     }

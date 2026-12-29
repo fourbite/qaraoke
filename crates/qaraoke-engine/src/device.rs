@@ -4,15 +4,23 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc::{self, RecvTimeoutError, Sender},
     },
+    thread,
     time::Duration,
 };
 
-use cpal::{Device, ErrorKind, StreamInstant, traits::DeviceTrait};
+use cpal::{BufferSize, Device, ErrorKind, StreamConfig, StreamInstant, traits::DeviceTrait};
 
 /// A device works many times a second. One that has not for this long is gone, also when the system never
 /// says so. A wireless one may take a second or two to start.
 const SILENCE: Duration = Duration::from_secs(5);
+
+/// The start of the id of each device of a sound server on Linux: PipeWire, or PulseAudio before it.
+const SERVER: &str = "pulseaudio:";
+
+/// The time between two looks whether a device of the server is still there.
+const LOOK: Duration = Duration::from_millis(500);
 
 /// A speaker or a microphone.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,6 +40,50 @@ impl SoundDevice {
             Err(_) => id.clone(),
         };
         Ok(Self { id, name })
+    }
+
+    fn is_on_server(&self) -> bool {
+        self.id.starts_with(SERVER)
+    }
+
+    /// The server has this one when there is no speaker, so that programs play on into nothing.
+    pub(crate) fn is_nothing(&self) -> bool {
+        self.id.strip_prefix(SERVER) == Some("auto_null")
+    }
+
+    /// The server also lists what each speaker plays as something to listen to.
+    pub(crate) fn hears_a_speaker(&self) -> bool {
+        self.is_on_server() && self.id.ends_with(".monitor")
+    }
+
+    /// The server would keep two seconds of sound when nobody asks for less, and a new key would be heard only after
+    /// them. This is 25 milliseconds, twice.
+    pub(crate) fn stream_config(&self, mut config: StreamConfig) -> StreamConfig {
+        if self.is_on_server() {
+            config.buffer_size = BufferSize::Fixed((config.sample_rate / 40).max(1));
+        }
+        config
+    }
+
+    /// The server moves the sound of a device that went to another one, or to none, and says nothing. So this looks
+    /// for the device, until what it gives is dropped. The other systems say it themselves.
+    pub(crate) fn watch(
+        &self,
+        signs: &Signs,
+        is_there: impl Fn(&str) -> bool + Send + 'static,
+    ) -> Option<Sender<()>> {
+        let (id, signs) = (self.id.clone(), signs.clone());
+        self.is_on_server().then(|| {
+            let (open, closed) = mpsc::channel();
+            thread::spawn(move || {
+                while closed.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout) {
+                    if !is_there(&id) {
+                        return signs.fail();
+                    }
+                }
+            });
+            open
+        })
     }
 
     // untested: the computers of the tests may have none
@@ -116,6 +168,73 @@ mod tests {
     fn a_time_counts_from_the_start_of_the_clock() {
         let time = since_start(StreamInstant::new(3, 500_000_000));
         assert_eq!(time, Duration::from_millis(3500));
+    }
+
+    fn device(id: &str) -> SoundDevice {
+        SoundDevice {
+            id: id.to_owned(),
+            name: String::new(),
+        }
+    }
+
+    #[test]
+    fn some_devices_of_a_sound_server_are_none() {
+        assert!(device("pulseaudio:auto_null").is_nothing());
+        assert!(!device("pulseaudio:alsa_output.pci").is_nothing());
+        assert!(!device("alsa:auto_null").is_nothing());
+        assert!(device("pulseaudio:alsa_output.pci.monitor").hears_a_speaker());
+        assert!(!device("pulseaudio:alsa_input.pci").hears_a_speaker());
+        assert!(!device("alsa:my.monitor").hears_a_speaker());
+    }
+
+    #[test]
+    fn only_a_sound_server_is_asked_for_short_buffers() {
+        let config = StreamConfig {
+            channels: 2,
+            sample_rate: 48_000,
+            buffer_size: BufferSize::Default,
+        };
+        let size = |id, config| device(id).stream_config(config).buffer_size;
+        assert_eq!(size("pulseaudio:a", config), BufferSize::Fixed(1200));
+        assert_eq!(size("alsa:default", config), BufferSize::Default);
+        // The server takes every rate from 1 on, and no buffer without a frame.
+        let slow = StreamConfig {
+            sample_rate: 8,
+            ..config
+        };
+        assert_eq!(size("pulseaudio:a", slow), BufferSize::Fixed(1));
+    }
+
+    #[test]
+    fn a_device_that_the_server_does_not_have_any_more_is_lost() {
+        let signs = Signs::default();
+        let (look, looks) = mpsc::channel();
+        let is_there = move |id: &str| {
+            assert_eq!(id, "pulseaudio:a");
+            looks.recv().unwrap()
+        };
+        let watch = device("pulseaudio:a").watch(&signs, is_there);
+        look.send(true).unwrap();
+        look.send(false).unwrap();
+        let end = std::time::Instant::now() + Duration::from_secs(20);
+        while !signs.has_failed() {
+            assert!(std::time::Instant::now() < end, "nobody looks");
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(watch.is_some());
+        assert!(device("alsa:a").watch(&signs, |_| false).is_none());
+    }
+
+    #[test]
+    fn nobody_looks_for_a_device_that_was_closed() {
+        let signs = Signs::default();
+        let (asked, is_asked) = mpsc::channel();
+        let watch = device("pulseaudio:a").watch(&signs, move |_| asked.send(()).is_ok());
+        is_asked.recv().unwrap();
+        drop(watch);
+        // The thread ends, and what it asks with goes too.
+        while is_asked.recv().is_ok() {}
+        assert!(!signs.has_failed());
     }
 
     #[test]
