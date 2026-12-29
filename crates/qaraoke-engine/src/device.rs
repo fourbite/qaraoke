@@ -34,8 +34,8 @@ pub(crate) fn host() -> Arc<Host> {
 }
 
 /// Only the server has a connection, and it ends when the server does. The other systems are asked anew each time.
+// untested: the computers of the tests have no server. `packaging/linux/try.sh` has one and starts it again
 fn is_connected(host: &Host) -> bool {
-    // untested: the computers of the tests have no server, `packaging/linux/try.sh` has one and starts it again
     is_server(&format!("{}:", host.id())) && !host.devices().is_err_and(|error| is_gone(&error))
 }
 
