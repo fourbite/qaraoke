@@ -66,10 +66,10 @@ pub const APP_NAME: &str = "Qaraoke";
 
 /// What is new in a version, in one line, and that version. Each release has another one, see `docs/release.md`.
 pub const NEW: (&str, Text) = (
-    "0.2.0",
+    "0.3.0",
     text(
-        "ให้เนื้อเพลงขึ้นทีวีได้ เก็บเพลงโปรดได้ และมีภาษาอังกฤษ",
-        "lyrics on the television, favourites, and Thai or English",
+        "จองเพลงจากมือถือได้ และมีคะแนนให้คนที่ร้องกับไมค์",
+        "songs from your guests' phones, and a score for who sings with a microphone",
     ),
 );
 
