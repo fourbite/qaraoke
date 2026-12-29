@@ -113,10 +113,21 @@ people who want to mix: other players already serve musicians well.
 | Id | Requirement |
 |---|---|
 | U-1 | The app looks for a newer version when it starts and once a day, loads it in the background, and installs it when it closes. Nothing is installed while it is open, and nothing about it covers a song |
-| U-2 | It can be turned off, and then nothing goes over the network. The settings say what is asked and where. In an app that cannot update itself, they say so and what to do |
+| U-2 | It can be turned off, and then nothing goes over the internet. The settings say what is asked and where. In an app that cannot update itself, they say so and what to do |
 | U-3 | Only a version whose SHA-256 is right is installed, and on macOS only one with the signature of the same team |
 | U-4 | After a download that was broken, cut off or changed, the app stays as it is, and the next look tries again. Without a network nothing is said |
 | U-5 | The first start of another version says once, in one line, what is new. A key opens the rest |
+
+### Phones, from 0.3 on
+
+| Id | Requirement |
+|---|---|
+| P-1 | Guests can search, add songs, see the queue and take back their own songs with a phone on the home network, without an app or an account. The app works the same without it |
+| P-2 | It is off at every start, and nothing listens then. The first time, the app says who can use it before anybody can |
+| P-3 | While it is on, the settings show a QR code, the address and how many phones there are. The idle screen and the break show a small code, and the stage never does |
+| P-4 | One key sends all phones away at once and makes a new code |
+| P-5 | It turns off when the network goes, and does not come back by itself. The settings say why, and what to check when a phone does not get through |
+| P-6 | No phone makes the lyrics wait. [Phones on the home network](remote.md) has the limits, and what stops somebody who wants to do harm |
 
 ### When something goes wrong
 
@@ -144,7 +155,7 @@ These are targets until the first measurements. Measure a release build with a g
 | N-4 | No audio dropout in two hours of play |
 | N-5 | 300 MB of memory or less with the bundled SoundFont |
 | N-6 | A steady frame rate while lyrics fill. The idle screen draws at most 30 frames a second |
-| N-7 | 0.1 opens no network connection. From 0.2 on, only updates do (U-1), and none when they are turned off |
+| N-7 | 0.1 opens no network connection. From 0.2 on, only updates do (U-1), and none when they are turned off. From 0.3 on, phones on the home network can connect while somebody lets them (P-2) |
 
 ## 5. Privacy
 
@@ -163,5 +174,7 @@ their own mail program or browser.
 From 0.2 on, the app asks GitHub for the list of versions, and loads a newer one from there. GitHub sees the address of the
 computer on the network, as with every page. The request does not say which version asks. It can be turned off.
 
-A later version may offer a phone remote on the home network, and optional sign-in to sync
-favourites; each can be turned off, and singing never depends on them.
+From 0.3 on, guests can add songs from their phones. That stays in the home network and is off until somebody turns it on. Everybody
+who has the code sees the queue, with the names in it. The name that a guest gives is kept like one that is typed at the computer.
+
+A later version may offer optional sign-in to sync favourites. It can be turned off, and singing never depends on it.

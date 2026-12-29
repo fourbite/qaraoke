@@ -169,7 +169,7 @@ pub const UPDATES_ON: Text = text(
     "เปิด ถามแค่ GitHub ว่ามีรุ่นไหนบ้าง",
     "On. Asks only GitHub for the list of versions",
 );
-pub const UPDATES_OFF: Text = text("ปิด ไม่ใช้เน็ตเลย", "Off. Nothing goes over the network");
+pub const UPDATES_OFF: Text = text("ปิด ไม่ใช้อินเทอร์เน็ตเลย", "Off. Nothing goes over the internet");
 /// Whether the app updates itself, or why it cannot, and what to do then.
 pub fn updates(is_on: Result<bool, NoUpdates>) -> Text {
     match is_on {

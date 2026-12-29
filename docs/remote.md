@@ -1,8 +1,8 @@
 # Phones on the home network
 
 `qaraoke-remote` is a small server that lets phones in the same room ask for songs. It is the first part of Qaraoke
-that listens on a network, so this page says who could do harm with it and what stops them. The app does not start it
-yet: the [switch](https://github.com/fourbite/qaraoke/issues/76) comes after it.
+that listens on a network, so this page says who could do harm with it and what stops them. It is off at every start of
+the app. [The settings](design.md#phones) turn it on, and say the first time who can use it.
 
 ## What a phone can do
 
@@ -39,12 +39,12 @@ When something is refused, the answer is `{"error": "…"}`:
 | Who | What they could try | What stops them |
 |---|---|---|
 | Somebody on the internet | Reach the server through the router | It listens only on the address of this computer in the home network. Who is not in the same network, by its mask, does not get a single byte. A VPN is never taken for the home network |
-| Somebody in the same Wi-Fi without the code | Look around, or guess the code | Whatever is wrong with a request, the answer is the same `not found`. The code is new each time the server starts and has 8 letters out of 32: at 10,000 tries a second, half of all codes take almost two years |
+| Somebody in the same Wi-Fi without the code | Look around, or guess the code | Whatever is wrong with a request, the answer is the same `not found`. The code is new each time the server starts, and whenever somebody asks for a new one. It has 8 letters out of 32: at 10,000 tries a second, half of all codes take almost two years |
 | Another website, open in a browser at home | Send requests from there, also with a name that leads to our address | `Host` has to be our address and not a name. `Origin` and `Sec-Fetch-Site`, when they are there, have to be of our page, and a change needs an `Origin`. No answer allows another website to read it. Only the page itself opens from anywhere, because people send the link in a chat |
 | Another website that has the code | Put the page into its own, and lead somebody to tap on it | The page opens only as a window of its own: `Sec-Fetch-Dest`, when it is there, has to be `document`, and `frame-ancestors` forbids the rest |
 | A song or a name with code in it | Run in the page of other guests | The page shows texts only as texts. It runs no script but its own, which it names by its hash, and it can only reach its own server |
 | A guest who wants more | Read files or settings, remove songs of others | A song is a number that the server made up, and a path never comes in or goes out. Taking back needs the key of the phone that added the song, and no answer has a key |
-| A guest who disturbs | Fill the queue, or ask without an end | The limits below. A name has no signs that turn the text around it. Turning the server off stops everything at once, and the songs can be removed like all others |
+| A guest who disturbs | Fill the queue, or ask without an end | The limits below. A name has no signs that turn the text around it. Cmd + Shift + P sends all phones away at once, and the songs can be removed like all others |
 | A broken or hostile request | Crash the app, or take its memory or time | Everything has a limit before it is read. The threads of the server never touch the library or the sound. A test sends random and damaged requests in each run of the CI |
 
 ## Limits
@@ -66,17 +66,22 @@ repeaters, several phones have one address and share its limits. Their songs sta
 The page asks for the queue every 3 seconds while somebody sees it, and for songs 0.3 seconds after the last letter. When
 it hears `often`, it waits a second or two and tries again, at most four times. Nothing else is sent twice by itself.
 
-The limit for all is there for the lyrics: a search runs on the thread that draws them.
+The limit for all is there for the lyrics: the app answers on the thread that draws them, one request at a time. A search
+goes through all songs, so it runs on another one, also one at a time.
 
 ## What it does not stop
 
 - **Somebody who can read the Wi-Fi** sees the code, the names and the keys. There is no encryption, because a browser
   would warn everybody about the certificate of a computer at home. What they get is what a guest can do.
-- **Everybody who has the code** is a guest, also when a guest gave it to them. Turning the server off and on makes a
-  new one.
+- **Everybody who has the code** is a guest, also when a guest gave it to them. Cmd + Shift + P
+  makes a new one, and nobody with the old one gets through any more.
 - **A name is not checked.** A guest can sign as somebody else, as with paper and pen.
 - **Somebody in the same Wi-Fi with many addresses** can use up the connections or, with the code, the places for
   phones. Then no phone gets through, and singing goes on.
+
+- **Another network with the same addresses.** The app looks every 3 seconds whether the computer still has its address,
+  and turns the server off when not. It does not come back by itself. A computer that wakes up in another network and
+  gets the same address there does not notice. The code still keeps everybody in it out.
 
 ## What it keeps
 

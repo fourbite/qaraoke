@@ -26,7 +26,7 @@ When the party is over, press Cmd + Q. The queue is there again the next time.
 From 0.2 on, Qaraoke updates itself. It looks for a new version when it starts and once a day, and installs it when you
 close the app, never during a song. The next start says what is new, and Cmd + U shows the rest. The app only asks GitHub for the list of versions
 and gets a new one from there. To turn it off, press Cmd + , and go down to `Update by itself`, then press Enter. Nothing goes
-over the network then. An app that is not in Applications may not be able to update itself. That row says so, and what to do:
+over the internet then. An app that is not in Applications may not be able to update itself. That row says so, and what to do:
 `Not here. Move the app to Applications first`.
 
 ## Add your songs
@@ -134,6 +134,23 @@ The app remembers the key, the speed and the guide melody of each song.
 ![The summary of a night](../images/summary.png)
 
 ![The countdown and the greeting](../images/released/new-year.png)
+
+### Songs from your guests' phones
+
+From 0.3 on, guests can look for songs and add them with their own phones. They need no app, only the same Wi-Fi as the
+computer.
+
+1. Press Cmd + , and go down to `Songs from phones`. Press Enter. The first time, Qaraoke says who can use it, and Enter again turns it on.
+2. Guests scan the code, or type the address below it into their browser. The clock and the break between songs have a small code too.
+3. A guest gives a name once. It stands before their songs in the queue. You can move or remove these songs like all others.
+
+![The settings while phones can join](../images/settings-phones.png)
+
+- **Somebody plays tricks?** Press Cmd + Shift + P on any screen. All phones are out at once, and only who scans the new code comes back.
+- **A phone cannot open it?** Look whether it is in the same Wi-Fi, and not in one for guests that keeps devices apart. When the
+  computer asks whether Qaraoke may take connections, allow it. On a Mac you find that later in System Settings, Network, Firewall, and on
+  Windows in Windows Security, Firewall. A VPN on the phone or the computer can be in the way too.
+- **It is off** each time Qaraoke starts, and when the computer leaves the Wi-Fi.
 
 ### Make it look like your party
 

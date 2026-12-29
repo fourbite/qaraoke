@@ -231,6 +231,12 @@ keeps its place while it does not show, for the same reason.
 Any other key or the mouse leaves the idle screen, and does nothing else. Only a letter also goes into the search. With "reduce
 motion" on, the clock changes its place once a minute.
 
+While [phones](#phones) can join, a small code for them is next to the clock, with `สแกนเพื่อจองเพลง` or `Scan to add a song`
+below it. It moves with the clock and goes with it after 15 minutes. The break has the same one in its lower right corner. The stage never
+has one. On a second display it is where the clock and the break are.
+
+![The code for phones next to the clock, and in the break](images/phones-invited.png)
+
 ![The idle screen, with the small time of the new year in its corner](images/idle.png)
 
 ### Summary of the night
@@ -283,7 +289,7 @@ flashes are dangerous to some people.
 ### Settings
 
 One page: folders, sound (device, volume, lyric timing, SoundFont), the display of the lyrics, theme, background
-picture, countdown, the song to guess, what was sung, language, updates, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
+picture, countdown, the song to guess, phones, what was sung, language, updates, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
 
 Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
 by 5%, the lyric timing by 0.05 seconds, the display of the lyrics between `จอเดียวกัน` or
@@ -313,7 +319,7 @@ keeps a copy, so the original may go away. A picture that is damaged or too big 
 
 `อัปเดตเอง` or `Update by itself` is on at first. Enter turns it off and on, and the row says what the app asks for, and
 where: `เปิด ถามแค่ GitHub ว่ามีรุ่นไหนบ้าง` or `On. Asks only GitHub for the list of versions`, and off
-`ปิด ไม่ใช้เน็ตเลย` or `Off. Nothing goes over the network`. Nothing else is said about an update until it is there.
+`ปิด ไม่ใช้อินเทอร์เน็ตเลย` or `Off. Nothing goes over the internet`. Nothing else is said about an update until it is there.
 
 An app that cannot update itself says so there instead, and Enter does nothing on that row:
 
@@ -344,6 +350,25 @@ down, so that no key answers its own question.
 The row of the language is `ภาษา / Language` in both, for somebody who cannot read the one that is on. Until
 somebody chooses, the language is the one of the system: Thai on a Thai system, and English on every other. A
 change shows at once on every screen, and the song goes on.
+
+#### Phones
+
+`ให้มือถือจองเพลง` or `Songs from phones` lets guests add songs from [their phones](#phone). It is off at every start. The first
+time, Enter shows who can use it, and a second Enter turns it on. After that, one Enter does. While it is on, this is above the rows:
+
+- **The code to scan,** dark on white in every theme, and the address to type, with its secret part in `accent`.
+- **What to check** when a phone cannot open it, as long as there is none: the same Wi-Fi, the firewall, and a VPN. The app
+  cannot see why a phone does not get through.
+- **The key for a new code.** Cmd + Shift + P works on every screen. All phones are out at once, and their songs stay. The
+  stage says so for 2 seconds, and so does the bottom of the picker.
+
+The row says how many phones are there. One that asked for nothing for two minutes is gone. When the network goes, phones are off,
+and the settings say why. They stay off, because the next network may be one with strangers in it.
+
+A song from a phone has the name of its guest in the queue, and goes like any other. When nobody sings or waits it starts at once,
+and its stage opens unless somebody was at the computer in the last 10 seconds or is in the middle of a search.
+
+![The settings while phones can join, in Thai and in English](images/settings-phones.png)
 
 Enter on the lyric timing starts its test. The song waits, a drum sounds every second, and a small light at
 the top goes on with the lyrics. It never flashes more than twice in a second.
@@ -445,6 +470,7 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Cmd + Shift + S | Summary of the night, and back, once however long it is held down. There, Enter saves it as a picture | |
 | Cmd + Shift + F | Lyrics on the next display, and back into the first window | The same |
 | Cmd + , | Settings, once however long it is held down | The same |
+| Cmd + Shift + P | While phones can join: all of them are out, and there is a new code, once however long it is held down | The same |
 | Cmd + R | Report a problem, and back, once however long it is held down | The same |
 | Cmd + Q, only on macOS | End the app, without a question | The same |
 | Cmd + W, only on macOS | Close the window, which ends the app | The same |
@@ -506,6 +532,13 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Not a picture | `เปิดภาพนี้ไม่ได้ ใช้พื้นหลังเดิมต่อ ลองไฟล์ JPEG, PNG หรือ WebP` | `This picture does not open. The background stays as it was. Try a JPEG, PNG or WebP file` |
 | A picture that is too big | `ภาพนี้ใหญ่เกินไป ใช้พื้นหลังเดิมต่อ ลองภาพที่ไม่เกิน 25 ล้านพิกเซล` | `This picture is too big. The background stays as it was. Try one with up to 25 megapixels` |
 | A picture that cannot be saved | `บันทึกพื้นหลังไม่ได้ ใช้แบบเดิมต่อ ลองดูว่าดิสก์ยังมีที่ว่าง` | `Cannot save the background. It stays as it was. See if the disk still has room` |
+| Before phones can join for the first time | `ทุกคนใน Wi-Fi เดียวกันที่มีโค้ดจองเพลงได้` | `Anyone in the same Wi-Fi who has the code can add songs` |
+| Phones can join | `เปิด มีมือถือ 3 เครื่อง` | `On, 3 phones` |
+| No phone has come | `มือถือเปิดไม่ได้? ดูว่าใช้ Wi-Fi เดียวกับคอมพิวเตอร์ ไฟร์วอลล์ให้ Qaraoke รับการเชื่อมต่อ และปิด VPN แล้ว` | `A phone cannot open it? See that it has the same Wi-Fi as this computer, that the firewall lets Qaraoke take connections, and that no VPN is on` |
+| A new code | `มือถือทุกเครื่องออกแล้ว มีโค้ดใหม่` | `All phones are out. There is a new code` |
+| No network for phones | `คอมพิวเตอร์ยังไม่ได้ต่อ Wi-Fi หรือเน็ตบ้าน ต่อแล้วเปิดให้มือถือจองอีกครั้ง` | `This computer is in no home network. Connect it to your Wi-Fi, then turn phones on again` |
+| The system does not let phones in | `เปิดให้มือถือจองไม่ได้ ดูว่าไฟร์วอลล์ให้ Qaraoke รับการเชื่อมต่อ แล้วลองอีกครั้ง` | `Phones cannot join. See that the firewall lets Qaraoke take connections, then try again` |
+| The network goes while phones are there | `Wi-Fi หลุดหรือเปลี่ยนไป จึงปิดการจองจากมือถือ ต่อแล้วเปิดอีกครั้ง` | `The Wi-Fi went away or is another one, so phones are off. Connect it, then turn them on again` |
 | Test of the lyric timing | `กด Left/Right จนไฟกะพริบพร้อมเสียงกลอง` | `Press Left/Right until the light blinks with the drum` |
 | Only one display, in the settings | `จอเดียวกัน เพราะต่ออยู่จอเดียว` | `The same display, there is no other` |
 | Next song, on the picker | `เริ่มใน 8 วินาที` | `Starts in 8 seconds` |
