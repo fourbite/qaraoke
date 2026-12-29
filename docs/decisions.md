@@ -227,6 +227,8 @@ listening to one that nobody chose would be wrong. So there is no default, and t
   and was audited twice. `wasmtime` is faster, but brings a compiler, and most song files are small.
 - **It goes from step to step in a loop** (`portable-dispatch`). Its other way is up to three times as fast, but needs the
   compiler to turn calls into jumps. Where that fails, a plugin overflows the stack and ends the app.
+- **Its code has a limit of 1 MB,** far less than the file. Translated, code can take over a hundred times as much memory, and
+  over four hundred times with functions and blocks that have more than one result, so those are off.
 - **They give back `.kar` or NCN,** no form of their own. Nothing behind the reader changes, and there is no second way into
   the player.
 - **No store and no list.** Somebody would have to look after it, and the app would need the network for one more thing.

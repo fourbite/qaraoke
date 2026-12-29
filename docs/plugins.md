@@ -24,15 +24,17 @@ Other kinds, such as backgrounds, can come when somebody needs them.
 | Files | It sees the bytes it is given and the endings of their names. Not the names, not the folder, no other file |
 | Network, clock, screen, sound | None of them |
 | Memory | 64 MB |
-| Work | 200 million steps for one file, about a second on a slow computer. Steps are counted, not time, so a slow computer gives the same answer. [How this was found](#how-many-steps) |
+| Work | 200 million steps for one file. Ordinary work takes about a second at most, but a plugin that is made to be slow can take [far longer](#how-many-steps). Steps are counted, not time, so a slow computer gives the same answer |
 | Its answer | The [limits](formats.md#limits) of the files it gives back, or up to 200 characters that say why it cannot read this one |
 
 It runs in the background, where songs are read, and never where the sound is made. A file on which it stops or takes too
-much is skipped with a reason, like every broken file. Singing goes on.
+much is skipped with a reason, like every broken file. Singing goes on. The app can stop it at any time, such as when the
+plugin is turned off or the app ends.
 
 ## One file
 
-A plugin is one `.wasm` file, up to 16 MB, with
+A plugin is one `.wasm` file, up to 16 MB. Up to 1 MB of that can be code, which is all but the data and the sections with a
+name. It has
 
 - **a custom section** named `qaraoke`, up to 4 KB of JSON:
 
@@ -57,6 +59,12 @@ It imports nothing: a file that does is refused. So is one that
 - has a start function. What has to be done first belongs in `qaraoke_space`
 - has more than one memory, more than one table or one with over 100,000 places, over 10,000 functions, or over 1,000 globals
   or pieces of data. No reader needs that many, and such files can take long to load
+- has a function with over 32 parameters or about 30,000 locals, or functions of under 40 bytes on average, once all of them
+  together have 1,000 bytes. Compilers put such small functions into others when they optimize
+- needs a feature that is not there: SIMD, exceptions, 64-bit memory, functions and blocks with more than one result, or sums
+  in the place of a piece of data
+
+[What the compilers make](#what-the-compilers-make) by default fits.
 
 Places and lengths are numbers without a sign. All of an answer together has up to 5 MB.
 
@@ -72,22 +80,44 @@ Each file gets a fresh start. Nothing stays from one song to the next.
 
 ### How many steps
 
-`cargo run --release -p qaraoke-plugins --example steps -- steps` measures it. On 2026-12-29:
+`cargo run --release -p qaraoke-plugins --example steps` measures it. On 2026-12-29:
 
 | | Steps | Apple M-series | GitHub's Windows machine | GitHub's Mac with Intel, a slow one |
 |---|---|---|---|---|
-| **A reader of 4 MB**, the largest song: takes each byte, changes it, adds it to a checksum, writes it, and copies all of it once more | 155 million | 0.2 s | 0.4 s | 0.7 s |
-| **All steps**, spent on numbers | 200 million | 0.3 to 0.6 s | 0.2 to 0.5 s | 0.8 to 1.4 s |
-| **All steps**, spent on what is slowest there: reading all over the 64 MB, rounding fractions, or calls through a table | 200 million | 1.9 s | 2.4 s | 3.3 s |
-
-The rows with all steps are worked out from the time for each step in a longer run.
+| **A reader of 4 MB**, the largest song: takes each byte, changes it, adds it to a checksum, writes it, and copies all of it once more | 155 million | 0.2 s | 0.4 s | 0.7 to 1.1 s |
+| **All steps**, spent on numbers | 200 million | 0.3 to 0.6 s | 0.2 to 0.5 s | 0.8 to 1.7 s |
+| **All steps**, spent on what is slow there: reading all over the 64 MB with some work in between, rounding fractions, or calls | 200 million | 1.9 s | 2.4 s | 3.3 to 4.8 s |
+| **All steps**, spent on waiting for the memory: a chain through the 64 MB, each place far from the one before | 200 million | 18 s | 21 s | 18 s |
 
 So the largest song fits, and most songs are far smaller. Only a plugin that is made to be slow takes much longer than a
-second, and it takes that in the background. The number can go up later, but not down: a plugin that reads a file today has to
+second, and it takes that in the background. The last row is the worst we know. Fewer steps would not leave enough for a song
+of 4 MB, so a read can be stopped instead: a plugin gets its steps in portions of a million, and before each one the app can
+say that nobody wants the answer any more. A portion took up to a tenth of a second here. The number can go up later, but not down: a plugin that reads a file today has to
 read it in every later version.
 
-Adding a plugin has no steps to count, because it is only translated then. `-- files` measures that with files made to be slow:
-16 MB took up to half a second, and 2 seconds on the Mac with Intel.
+### How much memory it takes to add one
+
+Adding a plugin has no steps to count, because it is only translated then. A few bytes of code can become a hundred times as
+much, so the code has a limit of its own. `cargo test --release -p qaraoke-plugins --test adding -- --nocapture` adds the worst
+files we found, each with 1 MB of code and 14 MB of data. On 2026-12-29:
+
+| | Most memory | Of that, stays with the plugin | Time |
+|---|---|---|---|
+| **Loops inside loops**, the most memory | 175 MB | 111 MB | under 0.1 s |
+| **Functions with 30,000 locals**, the most time | 80 MB | 15 MB | 0.7 s on Apple M-series, 2 s on GitHub's Windows machine, the same on its Mac with Intel |
+
+64 MB of the most is the memory of the plugin itself, which it has only for a moment here. The test fails when one of them takes
+over 192 MB. The limit on code can go up later, but not down, like the number of steps.
+
+### What the compilers make
+
+Tried on 2026-12-29 with a small reader in each language:
+
+| | |
+|---|---|
+| **Rust** 1.100, `wasm32-unknown-unknown` | Fits, with and without `--release`: 163 and 91 KB with texts, lists and a `HashMap` |
+| **C**, clang 18, `--target=wasm32 -nostdlib` | Fits, from `-O0` to `-O2` and with `-Os` |
+| **AssemblyScript** 0.28 | Needs `--runtime minimal --exportStart start --use abort=`. By default it imports `abort` and has a start function, and both are refused |
 
 ## In the app
 
