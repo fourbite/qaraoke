@@ -9,7 +9,7 @@ use std::{
 
 use gpui::{AppContext, Context, EventEmitter, Task};
 use qaraoke_engine::{
-    Command, Key, OutputDevice, OutputError, SoundFont, Speed, State, Strengths, Volume,
+    Command, Key, OutputError, SoundDevice, SoundFont, Speed, State, Strengths, Volume,
 };
 use qaraoke_library::SongSettings;
 use qaraoke_song::{Channel, LyricLine, Music, Problem, Song, follow_melody};
@@ -327,7 +327,7 @@ impl Player {
     }
 
     /// The device that plays, which is not the chosen one while that is away.
-    pub fn speaker(&self) -> Option<&OutputDevice> {
+    pub fn speaker(&self) -> Option<&SoundDevice> {
         match &self.sound {
             Sound::Ready(speaker) => Some(speaker.device.about()),
             _ => None,
@@ -676,6 +676,11 @@ impl Player {
     /// Whether the user wants to hear the song that is on.
     pub fn is_playing(&self) -> bool {
         self.song.as_ref().is_some_and(|song| song.is_playing)
+    }
+
+    /// Whether somebody can sing along now: a song is on, and nothing holds it but a missing speaker.
+    pub fn wants_voice(&self) -> bool {
+        self.is_playing() && !self.is_held && !self.is_testing
     }
 
     /// Goes on with a paused song. Without a song it does nothing, because the speaker still has the

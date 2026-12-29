@@ -10,8 +10,8 @@ use qaraoke_library::{News, OpenError, ScanProgress};
 use qaraoke_song::Channel;
 
 use crate::{
-    background::Refusal, language::Language, player::Trouble, reader, theme::Theme,
-    updates::NoUpdates,
+    background::Refusal, language::Language, microphone::Deaf, player::Trouble, reader,
+    theme::Theme, updates::NoUpdates,
 };
 
 /// One text in every language. Leaving one out does not compile.
@@ -163,6 +163,41 @@ pub const SPEAKER_AWAY: Text = text(
     "ลำโพงที่เลือกไว้ ยังไม่ได้เชื่อมต่อ",
     "The speaker you chose is not connected",
 );
+pub const MICROPHONE: Text = text("ไมโครโฟน", "Microphone");
+pub const NO_MICROPHONE: Text = text("ไม่ใช้", "Not used");
+pub const MICROPHONE_AWAY: Text = text(
+    "ไมโครโฟนที่เลือกไว้ ยังไม่ได้เชื่อมต่อ",
+    "The microphone you chose is not connected",
+);
+/// For somebody who thinks about choosing one.
+pub const WHEN_IT_LISTENS: Text = text(
+    "ฟังเฉพาะตอนเพลงเล่น และไม่บันทึกเสียง",
+    "Listens only while a song plays, and never saves the sound",
+);
+/// Before macOS 13 the settings had another name and other parts, so this has only the words that both have.
+const REFUSED_MACOS: Text = text(
+    "Qaraoke ใช้ไมโครโฟนไม่ได้ เปิดได้ที่ การตั้งค่าของ macOS ในส่วนความเป็นส่วนตัว > ไมโครโฟน",
+    "Qaraoke may not use the microphone. Allow it in the settings of macOS, under Privacy > Microphone",
+);
+const REFUSED_WINDOWS: Text = text(
+    "Qaraoke ใช้ไมโครโฟนไม่ได้ เปิดได้ที่ การตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > ไมโครโฟน",
+    "Qaraoke may not use the microphone. Allow it in Settings > Privacy & security > Microphone",
+);
+const CHOOSE_AGAIN: Text = text(
+    "เลือกไมโครโฟนอีกครั้งเพื่ออนุญาต",
+    "Choose the microphone again to allow it",
+);
+
+/// What to do when the chosen microphone does not listen.
+pub fn deaf(deaf: Deaf) -> Text {
+    match deaf {
+        // untested: here, the CI on Windows runs it
+        Deaf::Refused if cfg!(windows) => REFUSED_WINDOWS,
+        Deaf::Refused => REFUSED_MACOS,
+        Deaf::Forgotten => CHOOSE_AGAIN,
+    }
+}
+
 pub const UPDATES: Text = text("อัปเดตเอง", "Update by itself");
 /// What goes over the network, and where to.
 pub const UPDATES_ON: Text = text(
@@ -968,6 +1003,11 @@ mod tests {
             no_guide(),
             NOT_READ.into(),
             SPEAKER_AWAY.into(),
+            MICROPHONE_AWAY.into(),
+            WHEN_IT_LISTENS.into(),
+            REFUSED_MACOS.into(),
+            REFUSED_WINDOWS.into(),
+            CHOOSE_AGAIN.into(),
             SOUND_FONT_REFUSED.into(),
             refused_picture(Refusal::Broken).into(),
             refused_picture(Refusal::TooLarge).into(),
@@ -994,6 +1034,14 @@ mod tests {
         let texts: Vec<_> = texts.map(|text| text.replace("Ctrl", "Cmd")).collect();
         let in_table: Vec<_> = table.split('`').skip(1).step_by(2).collect();
         assert_eq!(in_table, texts);
+    }
+
+    #[test]
+    fn a_refused_microphone_has_the_way_on_this_system() {
+        let way = deaf(Deaf::Refused).english;
+        assert_eq!(way.contains("the settings of macOS,"), !cfg!(windows));
+        assert_eq!(way.contains("in Settings >"), cfg!(windows));
+        assert_eq!(deaf(Deaf::Forgotten), CHOOSE_AGAIN);
     }
 
     #[test]

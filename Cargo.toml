@@ -54,6 +54,7 @@ sha2 = "0.11"
 ureq = { version = "~3.4.2", default-features = false, features = ["rustls"] }
 
 # What GPUI does not ask the system. GPUI uses the same versions.
+block2 = "0.6.2"
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSAccessibility", "NSApplication", "NSGraphics", "NSResponder", "NSScreen", "NSWorkspace"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSArray", "NSDictionary", "NSLocale", "NSProcessInfo", "NSString", "NSValue"] }

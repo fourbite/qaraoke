@@ -50,6 +50,8 @@ pub struct Report {
     pub started: usize,
     pub ended: usize,
     pub done: HashSet<Discriminant<Action>>,
+    /// How many looks found the microphone open, and how many there were. `None` for a run without one.
+    pub microphone: Option<[usize; 2]>,
 }
 
 impl Report {
@@ -80,6 +82,13 @@ impl Report {
     pub fn error(&mut self, time: Duration, text: &str) {
         self.errors += 1;
         self.at(time, &format!("ERROR: {text}"));
+    }
+
+    /// Notes whether the microphone listens at a moment when it should.
+    pub fn listened(&mut self, is_listening: bool) {
+        let [open, looks] = self.microphone.get_or_insert_default();
+        *open += usize::from(is_listening);
+        *looks += 1;
     }
 
     /// Notes what the speakers have counted since the last look.
@@ -117,13 +126,20 @@ impl Report {
         is_met
     }
 
-    fn checks(&self, numbers: Numbers) -> [Check; 8] {
+    fn checks(&self, numbers: Numbers) -> Vec<Check> {
         let memory: Option<Vec<u64>> = self.memory.iter().copied().collect();
         let growth = memory.as_deref().and_then(growth);
         let most = memory.and_then(|memory| memory.into_iter().max());
         let time = |time: Option<Duration>| time.map_or(MISSING.to_owned(), |t| format!("{t:.1?}"));
         let at_most_300 = "300 MB or less";
-        [
+        // It needs a moment at the start of each song.
+        let microphone = self.microphone.map(|[open, looks]| Check {
+            name: "Microphone",
+            target: "open for 90% of the songs",
+            measured: format!("{open} of {looks} looks"),
+            is_met: open * 10 >= looks * 9,
+        });
+        let checks = [
             Check {
                 name: "Dropouts (N-4)",
                 target: "none",
@@ -178,7 +194,8 @@ impl Report {
                 measured: time(numbers.search),
                 is_met: numbers.search.is_some_and(|search| search <= SEARCH),
             },
-        ]
+        ];
+        checks.into_iter().chain(microphone).collect()
     }
 }
 
@@ -295,6 +312,17 @@ mod tests {
         );
         let run = "Most memory during the run (N-5)";
         assert_eq!(not_met(|r, _| r.memory[3] = Some(MEMORY + 1)), [run]);
+    }
+
+    #[test]
+    fn a_microphone_that_was_seldom_open_is_a_no() {
+        let looks = |open| move |r: &mut Report, _: &mut Numbers| r.microphone = Some([open, 100]);
+        assert_eq!(not_met(looks(90)), [""; 0]);
+        assert_eq!(not_met(looks(89)), ["Microphone"]);
+        let mut report = Report::default();
+        report.listened(true);
+        report.listened(false);
+        assert_eq!(report.microphone, Some([1, 2]));
     }
 
     #[test]

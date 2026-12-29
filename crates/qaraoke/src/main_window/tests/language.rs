@@ -212,6 +212,7 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
         let middle = row * 0.5 - 2. * text_size;
         for text in [
             words::SPEAKER_AWAY,
+            words::MICROPHONE_AWAY,
             words::TRY,
             words::NO_FILE,
             words::CLEAR_HISTORY,

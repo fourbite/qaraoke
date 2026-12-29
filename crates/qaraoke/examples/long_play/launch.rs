@@ -22,6 +22,7 @@ use gpui::{App, AppContext, Entity, QuitMode, Window};
 use qaraoke::{
     log::Event,
     main_window::{self, MainWindow, Start},
+    microphones::SystemMicrophones,
     speakers::SystemSpeakers,
     system::System,
     updates::NoUpdates,
@@ -148,6 +149,7 @@ pub fn run(data_folder: PathBuf, sound_font: PathBuf) {
         logs: None,
         unfinished: None,
         speakers: Arc::new(SystemSpeakers),
+        microphones: Arc::new(SystemMicrophones),
         updates: Err(NoUpdates::Built),
         system: System {
             log: Rc::new(move |event| {

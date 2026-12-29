@@ -5,7 +5,7 @@ mod common;
 use std::{f32::consts::TAU, sync::Arc, time::Duration};
 
 use common::{RATE, midi, sound_font_bytes};
-use qaraoke_engine::{Command, NoteFinder, SoundFont, Speed, SungNote, connect};
+use qaraoke_engine::{Command, NoteFinder, SoundFont, Speed, SungNote, connect, listen};
 use qaraoke_song::Music;
 
 /// A microphone gives buffers of about 10 ms, and their length does not fit the rhythm of the finder.
@@ -455,6 +455,26 @@ fn a_note_belongs_to_the_place_in_the_song_that_the_singer_heard() {
         // Only the moments at which one note goes over to the next may be wrong.
         assert!(right * 100 >= all * 93, "{right} of {all} at {speed}%");
     }
+}
+
+/// The whole way from the callback of a microphone with two channels to the notes.
+#[test]
+fn the_sound_of_a_microphone_gives_notes_with_their_times() {
+    let voice = tone(220.0, RATE, 1.0);
+    let (mut ear, mut heard) = listen(RATE);
+    let mut finder = NoteFinder::new(heard.sample_rate());
+    let start = Duration::from_secs(5);
+    let mut notes = Vec::new();
+    for (number, buffer) in voice.chunks(BUFFER).enumerate() {
+        let both: Vec<f32> = buffer.iter().flat_map(|sample| [*sample; 2]).collect();
+        let late = Duration::from_secs_f64((number * BUFFER) as f64 / f64::from(RATE));
+        ear.take(&both, 2, start + late);
+        heard.take(|samples, sung_at| notes.extend(finder.hear(samples, sung_at)));
+    }
+    assert!(notes.len() >= 45, "{}", notes.len());
+    assert!(notes.iter().all(|sung| (sung.note - 57.0).abs() < 0.1));
+    let second = start..start + Duration::from_secs(1);
+    assert!(notes.iter().all(|sung| second.contains(&sung.sung_at)));
 }
 
 /// Only a release build says something about the time:

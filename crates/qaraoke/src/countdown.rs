@@ -14,7 +14,8 @@ use std::{
 };
 
 use gpui::{
-    App, Context, Div, Entity, Pixels, Render, Size, Task, Window, div, prelude::*, relative,
+    App, Context, Div, Entity, Pixels, Point, Render, Size, Task, Window, div, point, prelude::*,
+    relative,
 };
 use jiff::{SignedDuration, Timestamp, ZonedDateTime, tz::TimeZone};
 
@@ -111,6 +112,14 @@ impl Countdown {
         self.shown.is_some()
     }
 
+    /// Where a sign can stand in the free corner: its distance from the right end of the window, and how far
+    /// down its middle is. It makes room for the small time.
+    pub fn beside(&self, window: Size<Pixels>) -> Point<Pixels> {
+        let text_size = small_text_size(window);
+        let right = if self.is_shown() { 3.75 } else { 0.5 };
+        point(text_size * right, text_size * 1.25)
+    }
+
     /// Takes in the time, and gives how long it is until the next full second.
     fn look(&mut self, cx: &mut Context<Self>) -> Duration {
         let now = (self.clock)();
@@ -157,9 +166,9 @@ impl Render for Countdown {
 }
 
 /// The width that every screen leaves free at the right end of its top, also when nothing is there, so
-/// that nothing moves when the small time comes.
+/// that nothing moves when the small time or the sign of the microphone comes.
 pub fn corner(window: Size<Pixels>) -> Pixels {
-    small_text_size(window) * 4.
+    small_text_size(window) * 5.
 }
 
 fn small_text_size(window: Size<Pixels>) -> Pixels {

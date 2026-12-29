@@ -12,6 +12,8 @@ pub mod idle;
 pub mod language;
 pub mod log;
 pub mod main_window;
+pub mod microphone;
+pub mod microphones;
 #[cfg(test)]
 mod off_screen;
 pub mod picker;

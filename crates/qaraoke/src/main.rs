@@ -14,6 +14,7 @@ use gpui::{AppContext, QuitMode};
 use qaraoke::{
     log,
     main_window::{self, MainWindow, Start},
+    microphones::SystemMicrophones,
     speakers::SystemSpeakers,
     system::System,
     updates::{Found, Installed, NoUpdates, Source, Updates},
@@ -75,6 +76,7 @@ fn start(
         unfinished: None,
         data_folder: data_folder().ok_or("there is no home folder to keep the library in")?,
         speakers: Arc::new(SystemSpeakers),
+        microphones: Arc::new(SystemMicrophones),
         updates,
         system: System::default(),
     })
