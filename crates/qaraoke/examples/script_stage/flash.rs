@@ -75,7 +75,7 @@ pub fn light(background: Rgba, layers: &[Layer], width: f32) -> Light {
 }
 
 /// The part of the width that words can be on, and where it is dark behind them.
-pub const WORDS: f32 = 0.7;
+pub const WORDS: f32 = 0.6;
 
 /// The brightest place for words between these two heights.
 pub fn brightest(light: &Light, from: f32, to: f32) -> f32 {
