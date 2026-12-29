@@ -228,6 +228,7 @@ mod tests {
         assert!(options.titlebar.is_none());
         assert!(!options.is_movable && !options.is_resizable && !options.is_minimizable);
         assert!(!options.focus);
+        assert_eq!(options.app_id.as_deref(), Some("dev.fourbite.qaraoke"));
         assert_eq!(options.inactive_frame_interval, None);
     }
 }

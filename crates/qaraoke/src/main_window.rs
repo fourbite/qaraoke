@@ -1517,7 +1517,11 @@ pub fn open<V: Render>(
     cx.set_window_appearance(Some(WindowAppearance::Dark));
 
     let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
-    let options = WindowOptions {
+    cx.open_window(options(bounds), root)
+}
+
+fn options(bounds: Bounds<Pixels>) -> WindowOptions {
+    WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(960.), px(600.))),
         app_id: Some(APP_ID.to_owned()),
@@ -1526,8 +1530,7 @@ pub fn open<V: Render>(
             ..Default::default()
         }),
         ..Default::default()
-    };
-    cx.open_window(options, root)
+    }
 }
 
 /// Who chose a song.

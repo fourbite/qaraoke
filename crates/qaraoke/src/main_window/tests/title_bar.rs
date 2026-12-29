@@ -142,3 +142,13 @@ fn every_edge_can_be_pulled() {
         assert_eq!(party.piece(name), Some(Bounds::new(corner, size)), "{name}");
     }
 }
+
+#[test]
+fn the_desktop_knows_the_window_by_the_name_of_the_app() {
+    let bounds = Bounds::new(point(px(0.), px(0.)), size(px(1280.), px(800.)));
+    let options = options(bounds);
+    assert_eq!(options.window_bounds.unwrap().get_bounds(), bounds);
+    assert_eq!(options.window_min_size, Some(size(px(960.), px(600.))));
+    assert_eq!(options.app_id.as_deref(), Some("dev.fourbite.qaraoke"));
+    assert_eq!(options.titlebar.unwrap().title.unwrap(), words::APP_NAME);
+}

@@ -29,6 +29,7 @@ pub fn about_display(display: &dyn PlatformDisplay) -> About {
     }
 }
 
+// untested: a test cannot change the variables of its own process. `language_from` has the tests
 pub fn language() -> Language {
     language_from(|name| env::var(name).ok())
 }

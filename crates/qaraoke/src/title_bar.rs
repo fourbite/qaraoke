@@ -159,3 +159,22 @@ fn cursor(edge: ResizeEdge) -> CursorStyle {
         TopRight | BottomLeft => CursorStyle::ResizeUpRightDownLeft,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cursor_shows_which_way_an_edge_goes() {
+        use ResizeEdge::*;
+
+        for (edges, shown) in [
+            ([Top, Bottom], CursorStyle::ResizeUpDown),
+            ([Left, Right], CursorStyle::ResizeLeftRight),
+            ([TopLeft, BottomRight], CursorStyle::ResizeUpLeftDownRight),
+            ([TopRight, BottomLeft], CursorStyle::ResizeUpRightDownLeft),
+        ] {
+            assert_eq!(edges.map(cursor), [shown; 2]);
+        }
+    }
+}
