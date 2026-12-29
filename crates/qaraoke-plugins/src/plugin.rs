@@ -1,5 +1,7 @@
 //! Loads a plugin, and hands it one file at a time.
 
+use std::ops::Range;
+
 use wasmi::{
     CompilationMode, Config, EnforcedLimits, Engine, Error, ExternType, Instance, Linker, Module,
     Store, StoreLimits, StoreLimitsBuilder, TrapCode, WasmParams, WasmResults, errors::ErrorKind,
@@ -155,26 +157,29 @@ impl Plugin {
 /// Looks for our section, and into nothing else.
 fn find_section(file: &[u8]) -> Result<&[u8], Refusal> {
     let mut rest = file.strip_prefix(HEAD).ok_or(Refusal::NotWebAssembly)?;
-    while let Some((&kind, section)) = rest.split_first() {
-        let (section, next) = split_counted(section).ok_or(Refusal::NotWebAssembly)?;
+    while let Some((&kind, counted)) = rest.split_first() {
+        let place = find_counted(counted).ok_or(Refusal::NotWebAssembly)?;
+        rest = &counted[place.end..];
         if kind == CUSTOM {
-            let (name, content) = split_counted(section).ok_or(Refusal::NotWebAssembly)?;
-            if name == SECTION.as_bytes() {
+            let section = &counted[place];
+            let name = find_counted(section).ok_or(Refusal::NotWebAssembly)?;
+            let content = &section[name.end..];
+            if section[name] == *SECTION.as_bytes() {
                 return Ok(content);
             }
         }
-        rest = next;
     }
     Err(Refusal::NoSection)
 }
 
-/// Splits after as many bytes as the number in front of them says. It has 7 bits in each byte, the lowest first.
-fn split_counted(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+/// Finds the bytes that the number in front of them counts. It has 7 bits in each byte, the lowest first.
+fn find_counted(bytes: &[u8]) -> Option<Range<usize>> {
     let last = bytes.iter().take(5).position(|byte| byte & 0x80 == 0)?;
-    let (number, rest) = bytes.split_at(last + 1);
-    let digits = number.iter().rev();
-    let length = digits.fold(0, |sum, byte| sum << 7 | u64::from(byte & 0x7F));
-    rest.split_at_checked(usize::try_from(length).ok()?)
+    let digits = bytes[..=last].iter().rev();
+    let length = digits.fold(0, |sum, byte| (sum << 7) + u64::from(byte & 0x7F));
+    let start = last + 1;
+    let end = start.checked_add(usize::try_from(length).ok()?)?;
+    (end <= bytes.len()).then_some(start..end)
 }
 
 fn engine() -> Engine {

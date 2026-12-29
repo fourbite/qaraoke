@@ -87,7 +87,7 @@ second, and it takes that in the background. The number can go up later, but not
 read it in every later version.
 
 Adding a plugin has no steps to count, because it is only translated then. `-- files` measures that with files made to be slow:
-16 MB took up to half a second.
+16 MB took up to half a second, and 2 seconds on the Mac with Intel.
 
 ## In the app
 
