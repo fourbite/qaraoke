@@ -56,11 +56,8 @@ fn main() {
 }
 
 fn read_way(name: &str) -> Way {
-    match name {
-        "box" => Way::Box,
-        "app" => Way::App,
-        _ => panic!("box or app"),
-    }
+    let is_it = |way: &Way| format!("{way:?}").eq_ignore_ascii_case(name);
+    Way::ALL.into_iter().find(is_it).expect("box or app")
 }
 
 fn clock() -> Clock {

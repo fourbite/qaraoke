@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 use gpui::{
     App, Bounds, Context, Corners, DecorationRun, Pixels, Point, Render, RenderImage, Rgba,
-    ShapedLine, TextAlign, TextRun, Window, canvas, div, fill, font, point, prelude::*, px, size,
+    ShapedLine, TextAlign, TextRun, Window, canvas, div, fill, font, point, prelude::*, size,
     transparent_black,
 };
 use qaraoke::theme::{self, Theme};
