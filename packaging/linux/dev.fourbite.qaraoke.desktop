@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Qaraoke
+Comment=Karaoke at home
+Comment[th]=คาราโอเกะที่บ้าน
+Exec=qaraoke
+Icon=dev.fourbite.qaraoke
+StartupWMClass=dev.fourbite.qaraoke
+Categories=AudioVideo;Audio;Player;
+Terminal=false

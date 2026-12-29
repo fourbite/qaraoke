@@ -1,6 +1,6 @@
 name: Packages
 
-# Makes the packages of both systems and tries an update with them. It only reads: release.yml calls it for a
+# Makes the packages of all systems and tries an update with them. It only reads: release.yml calls it for a
 # version tag and makes the draft. Signing is done by a person, as in docs/release.md.
 on:
   workflow_call:
@@ -18,6 +18,9 @@ on:
       - crates/qaraoke/Cargo.toml
       - crates/qaraoke/build.rs
       - crates/qaraoke/src/main.rs
+      - crates/qaraoke/src/system/linux.rs
+      - crates/qaraoke-engine/src/device.rs
+      - crates/qaraoke-engine/Cargo.toml
       - crates/qaraoke/src/updates.rs
       - crates/qaraoke/src/updates/**
       - crates/qaraoke-library/examples/kept.rs
@@ -50,6 +53,9 @@ jobs:
             runner: macos-15
           - system: windows
             runner: windows-2022
+          # The app runs with the C library of this system and every later one.
+          - system: linux
+            runner: ubuntu-24.04
     defaults:
       run:
         shell: bash
@@ -58,7 +64,18 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      - uses: ./.github/actions/linux-packages
+        if: matrix.system == 'linux'
+        with:
+          more: squashfs-tools xvfb openbox xdotool
       - run: packaging/${{ matrix.system }}/build.sh
+      - name: A desktop for the app
+        if: matrix.system == 'linux'
+        run: |
+          Xvfb :7 -screen 0 1600x900x24 &
+          echo DISPLAY=:7 >>"$GITHUB_ENV"
+          sleep 2
+          DISPLAY=:7 openbox &
       - run: packaging/try-update.sh
         timeout-minutes: 15
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -96,9 +113,58 @@ jobs:
           path: pictures
           retention-days: 7
 
+  linux:
+    name: Try the AppImage (${{ matrix.image }}, ${{ matrix.desktop }})
+    needs: packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest one that the notes of a release promise, and the current ones.
+          - image: ubuntu:24.04
+            desktop: x11
+          - image: ubuntu:26.10
+            desktop: wayland
+          - image: fedora:45
+            desktop: x11
+          - image: fedora:45
+            desktop: wayland
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-linux
+          path: files
+      # An AppImage is a disk that a person opens, and a container may not do that by itself.
+      - run: |
+          mkdir pictures
+          docker run --rm --env CI --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined \
+            --volume "$PWD:/work" "$IMAGE" \
+            bash -c '/work/packaging/linux/try.sh "$0" /work/files/*.AppImage /work/pictures' "$DESKTOP"
+        env:
+          IMAGE: ${{ matrix.image }}
+          DESKTOP: ${{ matrix.desktop }}
+      - name: Name the pictures
+        id: name
+        if: always()
+        run: echo "name=pictures-${IMAGE/:/-}-$DESKTOP" >>"$GITHUB_OUTPUT"
+        env:
+          IMAGE: ${{ matrix.image }}
+          DESKTOP: ${{ matrix.desktop }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: pictures
+          retention-days: 7
+
   draft:
     name: Check the files and write the notes
-    needs: [packages, windows-11]
+    needs: [packages, windows-11, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

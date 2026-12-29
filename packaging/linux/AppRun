@@ -1,0 +1,3 @@
+#!/bin/sh
+# What the AppImage starts. Nothing is set here that other programs would get from the app, such as its updater.
+exec "$(dirname "$(readlink -f "$0")")/usr/bin/qaraoke" "$@"

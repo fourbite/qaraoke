@@ -1,11 +1,12 @@
 #!/bin/bash
-# Tries an update from a local folder, on macOS and in the Git Bash of Windows, after build.sh made the app. Makes
+# Tries an update from a local folder, on macOS, on Linux and in the Git Bash of Windows, after build.sh made the app. Makes
 # two made-up versions of it, installs the first and starts it without a network. That one refuses a package that was
 # changed, finds the second version by itself, and is replaced by it when it is closed as a person closes it. Each
 # time, songs, settings and queue have to be there. On Windows it also removes the app.
 #
 # Everything is in a folder of its own, away from a Qaraoke that is installed. With DEVELOPER_ID and
-# NOTARY_PROFILE, as in macos/pack.sh, macOS has to accept the app before and after.
+# NOTARY_PROFILE, as in macos/pack.sh, macOS has to accept the app before and after. On Linux it needs X11 with a window
+# manager, and xdotool.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -65,6 +66,72 @@ case $(uname -s) in
     remove() {
       rm -rf "$installed"
     }
+    inside() {
+      echo "$installed/$parts"
+    }
+    # Of the app that runs, which is not the file any more when somebody replaced it.
+    running_version() {
+      version
+    }
+    ;;
+  Linux)
+    app=target/packaging/Qaraoke.AppDir
+    installed=$work/apps/Qaraoke.AppImage
+    parts=usr/bin
+    data=$work/home/.local/share/Qaraoke
+    log=$work/home/.local/state/Qaraoke/qaraoke.log
+    mkdir -p "$work/home" "$work/apps"
+    # It must be opened as people open it, and not unpacked.
+    unset APPIMAGE_EXTRACT_AND_RUN XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
+    offline=/sys/fs/cgroup/qaraoke-offline
+    # Only on a computer of CI, because this needs an administrator.
+    [ -z "${CI:-}" ] || {
+      sudo mkdir -p "$offline"
+      sudo iptables -A OUTPUT ! -o lo -m cgroup --path qaraoke-offline -j REJECT
+    }
+
+    pack() {
+      packaging/linux/pack.sh "$app" "$1" "$work/release-$1"
+    }
+    install() {
+      cp "$work/release-$old"/*.AppImage "$installed"
+      # As the notes of a release say.
+      chmod +x "$installed"
+    }
+    start() {
+      (
+        [ -z "${CI:-}" ] || echo "$BASHPID" | sudo tee "$offline/cgroup.procs" >/dev/null
+        HOME=$work/home exec "$installed" "$@"
+      ) &
+    }
+    close() {
+      xdotool search --onlyvisible --class dev.fourbite.qaraoke windowquit
+    }
+    unpack() {
+      rm -rf "$work/inside"
+      mkdir "$work/inside"
+      (cd "$work/inside" && "$installed" --appimage-extract "$@" >/dev/null)
+    }
+    version_in() {
+      sed -n 's|.*<version>\(.*\)</version>.*|\1|p' "$1/sq.version"
+    }
+    version() {
+      unpack usr/bin/sq.version && version_in "$work/inside/squashfs-root/usr/bin"
+    }
+    running_version() {
+      version_in "$(dirname "$(readlink "/proc/$1/exe")")"
+    }
+    inside() {
+      unpack
+      echo "$work/inside/squashfs-root/$parts"
+    }
+    look_at_the_signature() {
+      # There is none. But nothing of the computer that built it must be needed.
+      ! LD_LIBRARY_PATH='' ldd "$app/usr/bin/qaraoke" | grep "not found" || fail "a library is not there"
+    }
+    remove() {
+      rm "$installed"
+    }
     ;;
   *)
     work=$(cygpath -ml "$work")
@@ -109,6 +176,9 @@ case $(uname -s) in
       "$installed/Update.exe" --silent uninstall
       [ ! -e "$installed/current" ] || fail "the app is still there after it was removed"
     }
+    inside() {
+      echo "$installed/current"
+    }
     ;;
 esac
 
@@ -118,8 +188,8 @@ kept() {
 
 # Every file of the app that was built is in the one that is installed.
 look_inside() {
-  local from=$app/$parts to=$installed/$parts file
-  [ -d "$installed/Contents" ] || to=$installed/current
+  local from=$app/$parts to file
+  to=$(inside)
   for file in GeneralUser-GS.sf2 "Licenses/Rust packages.txt" Licenses/Velopack.txt; do
     [ -s "$from/$file" ] || fail "$file is not in the app"
   done
@@ -199,7 +269,7 @@ look "$old"
 echo "a package that was changed is refused"
 
 offer "$work/release-$new" "a newer version is ready"
-if [ "$(uname -s)" = Darwin ]; then
+if [[ $(uname -s) = Darwin || $(uname -s) = Linux ]]; then
   # Somebody opens it again at once. It waits for the updater, and is the new one then.
   start
   running=$!
@@ -211,6 +281,7 @@ done
 if [ -n "$running" ]; then
   sleep 5
   kill -0 "$running" 2>/dev/null || fail "the app that was opened again is gone"
+  [ "$(running_version "$running")" = "$new" ] || fail "the app that was opened again is still the old one"
   kill "$running"
   wait "$running" 2>/dev/null || true
   running=
