@@ -36,7 +36,15 @@ const LOOK_PAUSE: Duration = Duration::from_secs(3);
 /// mean nothing on another one. Whether the app updates itself is for each computer to say: a file from somebody else
 /// must not turn that off.
 pub fn goes_along(setting: &str) -> bool {
-    let all = [BACKGROUND, COUNTDOWN, GUESS, LANGUAGE, THEME, sound::VOLUME];
+    let all = [
+        BACKGROUND,
+        COUNTDOWN,
+        GUESS,
+        LANGUAGE,
+        SCORE,
+        THEME,
+        sound::VOLUME,
+    ];
     all.contains(&setting)
 }
 

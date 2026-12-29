@@ -1,7 +1,9 @@
 //! Files that somebody asked for, in the place that they chose.
 
 use std::{
-    env, fs, io,
+    env,
+    fs::{self, File},
+    io::{self, Write},
     path::{Path, PathBuf},
 };
 
@@ -23,16 +25,24 @@ pub fn with_ending(file: PathBuf, ending: &str) -> PathBuf {
     }
 }
 
-/// Puts a file there as a whole. The one that somebody replaces stays when that does not work.
+/// Puts a file there as a whole. The one that somebody replaces stays when that does not work, also when a USB stick is
+/// pulled out right after.
 pub fn write(file: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut name = file.as_os_str().to_owned();
     name.push(".qaraoke");
     let unfinished = PathBuf::from(name);
-    let written = fs::write(&unfinished, bytes).and_then(|()| fs::rename(&unfinished, file));
+    let written = write_through(&unfinished, bytes).and_then(|()| fs::rename(&unfinished, file));
     if written.is_err() {
         let _ = fs::remove_file(&unfinished);
     }
     written
+}
+
+/// All of it is on the disk after this, and not only on its way there.
+fn write_through(file: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = File::create(file)?;
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 #[cfg(test)]

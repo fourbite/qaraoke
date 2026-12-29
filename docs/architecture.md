@@ -381,7 +381,9 @@ nothing about sound, nor in the picker, because the stage, the settings and the 
 it too. It says when a song starts and ends, and what comes next. The window decides what to show.
 
 What is new comes back in order, and the interface takes it in with `update`. When saving fails, for
-example on a full disk, the app goes on with what is in memory and says so.
+example on a full disk, the app goes on with what is in memory and says so. What the user did is kept in its order, and goes
+first when something is saved again, at the latest with the next look for new songs. What a scan found is not kept, because
+the next scan finds it again.
 
 `Host` also changes what is remembered for the song that is on: first in the library, then in the player. An
 encoding is the exception. The song is read with it first, in the background, and it is kept only when
@@ -443,18 +445,24 @@ it opens in any editor, with some lines for people first and a format number.
   something is kept for it. So a backup needs no drive. A song that was never read since version 8 of the database goes by its path.
 - **A song that is not here yet** has everything under `digest:<digest>` in place of a path, in the same tables. When a scan
   finds it, all of that moves to its path before the song can be seen, and it is read again when an encoding came along.
+  The song and the move are saved together. When that is refused, the next scan finds both again.
 - **The library is closed while a backup goes in**, and only while no song is on or on its way. One transaction puts both
   together, and the library opens as at the start. So the ids of the history can be given anew, and nothing changes in
-  between. It is refused while the last change is not on the disk, because closing would lose it. `Host` keeps the queue
+  between. It is refused while a change is not on the disk, because closing would lose it. `Host` keeps the queue
   meanwhile and gives it back, because phones know its entries by their ids.
 - **What is here wins.** `Kept::put_together` is a pure function. Two entries of the history are one when they have the same
   song and second, so a file can go in twice. The two histories come together by time, each in its own order.
 - **Settings of the app** go through `goes_along` in both directions. A speaker or the path of a file means nothing on
   another computer, and a made-up file must not set one. Neither must it turn off the updates, so these are not in it.
 - **Songs made here** have a mark, `Library::mark_made_here`, and only their files are in a backup. They go into the folder of
-  the demo song, never over a file, and are read once as a check.
-- **A file is untrusted input.** At most 100 MB are read, and all of it is checked before anything changes. A backup is
-  checked in the same way before it is written.
+  the demo song, never over a file, and are read once as a check. One that does not open is left out when the backup is
+  made, so that it does not spoil the rest.
+- **A file is untrusted input.** At most 100 MB are read, and all of it is checked before anything changes. Paths and values
+  have a longest length, and so have the paths of the whole history together, because a small file can name one long path
+  many times. A backup is checked in the same way before it is written.
+- **A score goes along** only next to a name, and only to an entry with the same name.
+- **A damaged database is not replaced here.** That is an error, and opening the library after it replaces the database and
+  says so.
 
 ### The last night
 

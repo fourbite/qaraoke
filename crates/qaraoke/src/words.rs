@@ -797,8 +797,8 @@ pub fn about_backup() -> Vec<String> {
             "A backup of Qaraoke, for karaoke at home.",
         ),
         text(
-            "ในนี้มีชื่อของคนที่ร้อง ใครร้องเมื่อไร เพลงโปรด การตั้งค่า และเพลงที่ทำเองในแอป",
-            "It has the names of people who sang, who sang when, the favourites, the settings, and the songs made in the app.",
+            "ในนี้มีชื่อของคนที่ร้อง ใครร้องเมื่อไร ได้คะแนนเท่าไร เพลงโปรด การตั้งค่า และเพลงที่ทำเองในแอป",
+            "It has the names of people who sang, who sang when and with which score, the favourites, the settings, and the songs made in the app.",
         ),
         text(
             "ไม่มีเพลงจากที่อื่น เพลงเหล่านั้นอยู่ในนี้แค่เป็นรหัส หรือชื่อไฟล์และโฟลเดอร์",
