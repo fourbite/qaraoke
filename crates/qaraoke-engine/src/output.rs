@@ -40,7 +40,7 @@ impl Output {
     /// Opens the device with this id. When it is away or does not work, or without an id, the one that
     /// the system uses.
     pub fn open(id: Option<&str>, sound_font: &SoundFont) -> Result<(Self, Controls), OutputError> {
-        let host = host();
+        let host = host(); // untested: on a computer with a speaker, a test would open it
         let chosen = id.and_then(|id| host.device_by_id(&id.parse().ok()?));
         if let Some(Ok(opened)) = chosen.map(|device| Self::open_device(&device, sound_font)) {
             return Ok(opened);

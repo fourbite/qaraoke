@@ -29,6 +29,7 @@ static HOST: Kept<Host> = Kept(Mutex::new(None));
 
 /// What everybody here asks for devices. A host of the server is a connection that stays when the host is dropped, and
 /// the server has 64 for all programs. So there is one for the whole process. This can take a moment.
+// untested: without a server each host is as good as the next. `packaging/linux/try.sh` counts the connections
 pub(crate) fn host() -> Arc<Host> {
     HOST.get(is_connected, cpal::default_host)
 }
