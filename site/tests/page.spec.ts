@@ -187,6 +187,9 @@ test.describe("a phone", () => {
     // The song has ended.
     await mainButtons(page).first().click()
     await expect(mainButtons(page)).toHaveText(["Stop", send])
+    await page.waitForFunction(
+      () => document.querySelector("audio")!.duration > 0
+    )
     await page.evaluate(() => {
       const sound = document.querySelector("audio")!
       sound.currentTime = sound.duration - 0.3
