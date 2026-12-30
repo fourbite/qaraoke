@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -368,25 +369,37 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
     def test_the_budget_follows_the_change_between_its_limits(self):
         song, app = ["qaraoke-song"], ["qaraoke"]
         self.assertEqual(gate.budget(song), 5 * 60)
-        self.assertEqual(gate.budget(song * 100_000), 30 * 60)
+        self.assertEqual(gate.budget(song * 100_000), 60 * 60)
         self.assertEqual(gate.budget(song * 100), 60 + 500)
-        self.assertEqual(gate.budget(app * 10), 720 + 700)
-        self.assertEqual(gate.budget(["qaraoke-engine"] + song + app * 10), 60 + 720 + 710)
+        self.assertEqual(gate.budget(app * 10), 1800 + 800)
+        self.assertEqual(gate.budget(["qaraoke-engine"] + song + app * 10), 60 + 1800 + 810)
+
+    def test_a_slow_machine_comes_to_the_end(self):
+        # Part 5 of 16 of #154: 604 s for the unchanged code, then two at a time: 685 s for the mutant that builds GPUI
+        # again, 159 s for each other one of the app, and 54 s for each one of another crate.
+        slow = 604 + (685 + 10 * 159 + 14 * 54) / 2
+        self.assertGreater(gate.budget(["qaraoke"] * 11 + ["qaraoke-library"] * 14), slow * 1.25)
+
+    def test_the_job_ends_later_than_the_gate(self):
+        workflow = (Path(gate.__file__).parent.parent / ".github/workflows/quality.yml").read_text()
+        job = re.search(r"^  mutants:\n(?:(?:    .*)?\n)+", workflow, re.M)[0]
+        minutes = int(re.search(r"^    timeout-minutes: (\d+)$", job, re.M)[1])
+        self.assertGreaterEqual(minutes * 60 - gate.LONGEST, 15 * 60)
 
     def test_a_larger_change_gets_more_runners(self):
         for packages, count in [
             ([], 1),
             (["qaraoke-song"] * 180, 1),
             (["qaraoke-song"] * 181, 2),
-            (["qaraoke"] * 12, 1),
-            (["qaraoke"] * 13, 2),
+            (["qaraoke"] * 11, 1),
+            (["qaraoke"] * 12, 2),
             (["qaraoke"] * 200, 16),
             (["qaraoke"] * 10_000, 16),
         ]:
             self.assertEqual(gate.shards(packages), [f"{number}/{count}" for number in range(count)], len(packages))
             # The usual share of a runner fits into its time.
             if len(packages) < 10_000:
-                self.assertLess(gate.budget(packages[::count]), 30 * 60)
+                self.assertLess(gate.budget(packages[::count]), 60 * 60)
 
     def test_a_mutant_without_a_result_is_noticed(self):
         mutants = [gate.Mutant("a", "x.rs", 1, "killed"), gate.Mutant("b", "x.rs", 2, "unknown")]
@@ -486,7 +499,8 @@ class WholeRun(unittest.TestCase):
         return f"SF:{self.root / KAR}\n{lines}end_of_record\n"
 
     def control(self):
-        return {"scenario": "Baseline", "summary": "Success", "log": BASELINE_LOG}
+        phases = [{"phase": "Build", "duration": 516.4}, {"phase": "Test", "duration": 88.8}]
+        return {"scenario": "Baseline", "summary": "Success", "log": BASELINE_LOG, "phase_results": phases}
 
     def mutant(self, summary, log):
         return outcome(summary) | {"log": log}
@@ -504,6 +518,14 @@ class WholeRun(unittest.TestCase):
         self.assertRegex(printed, r"Mutants: 1, {'killed': 1}, in \d{1,2} s of 300 s\.")
         self.assertIn("Control: the unchanged copy passes the same tests", printed)
         self.assertIn("### Mutation: passed", (self.root.parent / "summary.md").read_text())
+
+    def test_the_report_shows_a_slow_machine(self):
+        with mock.patch.object(gate, "processor", return_value="Some CPU @ 2 GHz"):
+            _, printed = self.judge()
+        self.assertIn("Machine: Some CPU @ 2 GHz. Unchanged code: build 516 s, test 89 s.", printed)
+
+    def test_the_processor_has_a_name(self):
+        self.assertTrue(gate.processor().strip())
 
     def test_mutation_waits_for_its_label(self):
         status, printed = self.judge(with_mutation=False)
