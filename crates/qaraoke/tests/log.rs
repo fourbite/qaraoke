@@ -144,7 +144,7 @@ fn deletes_the_log_and_goes_on() {
     start(&folder_of_the_test());
     log::write(Event::LibraryNotSaved);
     assert_eq!(log::delete().recv_blocking(), Ok(true));
-    log::write(Event::SpeakerOpened);
+    log::write(Event::SpeakerOpened(Some(2048)));
     log::end();
 }
 
@@ -386,7 +386,7 @@ fn a_log_that_was_deleted_starts_again_with_the_version() {
     let version = format!("Qaraoke {} ", env!("CARGO_PKG_VERSION"));
     assert!(lines[0].contains(&version) && lines[0].contains(std::env::consts::OS));
     assert!(
-        lines[1].ends_with(&Event::SpeakerOpened.to_string()),
+        lines[1].ends_with(&Event::SpeakerOpened(Some(2048)).to_string()),
         "{log}"
     );
     assert!(!folder.has_mark());

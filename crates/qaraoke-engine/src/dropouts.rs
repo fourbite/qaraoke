@@ -19,6 +19,9 @@ const GAPS: usize = 32;
 /// late while all was well, and at least 1.7 ms when sound was missing.
 const SHAKE: Duration = Duration::from_millis(1);
 
+/// A gap that is longer than this is a hole also in a large buffer, of which it is only a small part.
+const HOLE: Duration = Duration::from_millis(6);
+
 /// How often the sound of one speaker had a hole, by what was seen. One hole can be seen in more than one
 /// way.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -140,7 +143,7 @@ impl Watch {
         };
         let gap = heard_at.saturating_sub(next.heard_at);
         let wait = asked_at.saturating_sub(next.asked_at);
-        if gap > length / 2 && wait > SHAKE {
+        if gap > (length / 2).min(HOLE) && wait > SHAKE {
             self.dropouts.was_late(gap);
         }
     }
@@ -248,6 +251,17 @@ mod tests {
             let missing = [(length, 0), (2 * length, length as i64), (length, 0)];
             assert_eq!(late_steps(frames, &missing), 1, "{frames}");
         }
+    }
+
+    #[test]
+    fn a_hole_counts_the_same_in_a_large_buffer() {
+        // 7 ms are less than half of 2,048 frames, and somebody hears them.
+        let length = 46_440;
+        assert_eq!(late_steps(2048, &[(length + 7000, 7000), (length, 0)]), 1);
+        assert_eq!(late_steps(2048, &[(length + 6000, 6000), (length, 0)]), 0);
+        // The clock of headphones moves, and nothing is missing.
+        let moves = [(length + 400, 10_000), (length, -10_000), (length - 400, 0)];
+        assert_eq!(late_steps(2048, &moves.repeat(20)), 0);
     }
 
     #[test]

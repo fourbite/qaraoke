@@ -198,7 +198,7 @@ fn a_song_that_counts_is_kept_with_the_time_when_the_app_closes() {
     party.play(ms(11_000));
     let now = room.lock().unwrap().time.clone().unwrap();
     let now = now.timestamp().as_second();
-    assert_eq!(party.logged(), [Event::SpeakerOpened]);
+    assert_eq!(party.logged(), [Event::SpeakerOpened(Some(2048))]);
     drop_party(party, |folder| {
         let times = Party::times(&folder);
         assert!(
