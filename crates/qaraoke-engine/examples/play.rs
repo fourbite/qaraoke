@@ -6,8 +6,11 @@ use std::{
     error::Error,
     io::BufRead,
     path::Path,
-    sync::Arc,
-    sync::mpsc::{self, RecvTimeoutError},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, RecvTimeoutError},
+    },
     time::Duration,
 };
 
@@ -25,6 +28,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let music = Music::from_midi(&std::fs::read(song)?)?;
     let length = music.duration();
+    // macOS keeps the session of a program that ends while its speaker is open. So Ctrl + C only ends the loop.
+    let is_stopped = Arc::new(AtomicBool::new(false));
+    let stop = is_stopped.clone();
+    ctrlc::set_handler(move || stop.store(true, Ordering::Relaxed))?;
     let (output, mut controls) = Output::open(None, &SoundFont::open(Path::new(sounds))?)?;
     controls.send(Command::Load(Arc::new(music)))?;
     controls.send(Command::Play)?;
@@ -33,6 +40,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let lines = read_lines();
     let mut has_input = true;
     while !output.is_lost() {
+        if is_stopped.load(Ordering::Relaxed) {
+            return Ok(());
+        }
         let line = if has_input {
             lines.recv_timeout(Duration::from_millis(200))
         } else {

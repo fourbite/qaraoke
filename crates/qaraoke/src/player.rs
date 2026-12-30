@@ -7,15 +7,18 @@ use std::{
     time::Duration,
 };
 
-use gpui::{AppContext, Context, EventEmitter, Task};
+use async_channel::{Receiver, Sender};
+use gpui::{AppContext, BackgroundExecutor, Context, EventEmitter, Task};
 use qaraoke_engine::{
-    Command, Heard, Key, OutputError, SoundDevice, SoundFont, Speed, State, Strengths, Volume,
+    Command, Controls, Heard, Key, OutputError, SoundDevice, SoundFont, Speed, State, Strengths,
+    Volume,
 };
 use qaraoke_library::SongSettings;
 use qaraoke_song::{Channel, LyricLine, Music, Problem, Song, follow_melody};
 
 use crate::{
     beat::{self, BeatPlace},
+    ending,
     reader::{self, Melody},
     speakers::{Device, Speaker, Speakers},
 };
@@ -262,12 +265,34 @@ pub struct Place {
     pub is_moving: bool,
 }
 
+/// A speaker that is open.
+struct Open {
+    controls: Controls,
+    device: Box<dyn Device>,
+    /// After the device, so that this goes when that one is gone.
+    _is_open: Sender<()>,
+}
+
+impl Open {
+    fn new(Speaker { controls, device }: Speaker, is_open: Sender<()>) -> Self {
+        Self {
+            controls,
+            device,
+            _is_open: is_open,
+        }
+    }
+}
+
+/// Where a speaker arrives that is being opened. When the app ends, nobody can take what a task gives, but this can
+/// still be closed and emptied.
+type Arrival = Receiver<Result<Open, OutputError>>;
+
 enum Sound {
     Missing(Trouble),
     Opening,
     /// The speaker is gone and the app looks for another one, for as long as somebody needs it.
     Lost,
-    Ready(Box<Speaker>),
+    Ready(Box<Open>),
 }
 
 pub struct Player {
@@ -281,6 +306,13 @@ pub struct Player {
     sound: Sound,
     played: Played,
     opening: Option<Task<()>>,
+    arrival: Option<Arrival>,
+    /// Every speaker has a copy, from before it is opened until it is gone. Without this one the app ends, and
+    /// no other speaker opens.
+    is_open: Option<Sender<()>>,
+    /// Closed when no speaker has a copy any more.
+    all_gone: Receiver<()>,
+    executor: BackgroundExecutor,
     /// Reads a SoundFont. The speaker goes on, or is looked for, in the meantime.
     loading: Option<Task<()>>,
     reading: Option<Task<()>>,
@@ -298,9 +330,17 @@ pub struct Player {
 
 impl EventEmitter<PlayerEvent> for Player {}
 
+impl Drop for Player {
+    /// With the last window, this goes before the app hears that it should quit.
+    fn drop(&mut self) {
+        self.let_go();
+    }
+}
+
 /// The speaker.
 impl Player {
-    pub fn new(speakers: Arc<dyn Speakers>) -> Self {
+    pub fn new(speakers: Arc<dyn Speakers>, cx: &Context<Self>) -> Self {
+        let (is_open, all_gone) = async_channel::bounded(1);
         Self {
             speakers,
             chosen: None,
@@ -310,6 +350,10 @@ impl Player {
             sound: Sound::Missing(Trouble::NoSoundFont),
             played: Played::default(),
             opening: None,
+            arrival: None,
+            is_open: Some(is_open),
+            all_gone,
+            executor: cx.background_executor().clone(),
             loading: None,
             reading: None,
             next: None,
@@ -318,6 +362,37 @@ impl Player {
             is_held: false,
             is_testing: false,
             ticking: None,
+        }
+    }
+
+    /// Holds up the end of the app until every speaker is gone, also one that is still being opened: macOS keeps
+    /// the session of a program that ends before that, and its sound service stays busy with it.
+    pub fn let_go_at_end(&mut self, cx: &mut Context<Self>) {
+        cx.on_app_quit(|this, _| {
+            this.let_go();
+            async {}
+        })
+        .detach();
+        let all_gone = self.all_gone.clone();
+        let wait = async move {
+            let _ = all_gone.recv().await;
+        };
+        ending::wait_for(wait, cx).detach();
+    }
+
+    fn let_go(&mut self) {
+        (self.is_open, self.opening) = (None, None);
+        self.refuse_arrival();
+        self.set_sound(Sound::Opening);
+    }
+
+    /// The speaker that is being opened is not wanted any more, also when it has just arrived.
+    fn refuse_arrival(&mut self) {
+        if let Some(arrival) = self.arrival.take() {
+            arrival.close();
+            if let Ok(Ok(speaker)) = arrival.try_recv() {
+                self.send_away(speaker);
+            }
         }
     }
 
@@ -330,7 +405,7 @@ impl Player {
         cx: &mut Context<Self>,
     ) {
         if self.sound_font.is_none() {
-            self.set_sound(Sound::Opening, cx);
+            self.set_sound(Sound::Opening);
         }
         let read = cx.background_spawn(async move {
             let open = |file: PathBuf| Some((SoundFont::open(&file).ok()?, file));
@@ -408,7 +483,7 @@ impl Player {
     /// Opens a speaker in the place of the one from before. The song goes on with it.
     fn open_speaker(&mut self, cx: &mut Context<Self>) {
         self.set_aside();
-        self.set_sound(Sound::Opening, cx);
+        self.set_sound(Sound::Opening);
         self.look_for_speaker(cx);
     }
 
@@ -419,7 +494,7 @@ impl Player {
             return self.open_speaker(cx);
         }
         self.set_aside();
-        self.set_sound(Sound::Lost, cx);
+        self.set_sound(Sound::Lost);
         self.look_for_speaker(cx);
     }
 
@@ -428,35 +503,45 @@ impl Player {
     }
 
     fn look_for_speaker(&mut self, cx: &mut Context<Self>) {
-        let Some((_, sound_font)) = self.sound_font.clone() else {
+        if self.sound_font.is_none() {
             return self.fail(self.trouble().unwrap_or(Trouble::NoSoundFont), cx);
-        };
-        let (speakers, chosen) = (self.speakers.clone(), self.chosen.clone());
-        let mut has_to_wait = matches!(self.sound, Sound::Lost);
+        }
+        let has_to_wait = matches!(self.sound, Sound::Lost);
         self.opening = Some(cx.spawn(async move |this, cx| {
-            loop {
-                if has_to_wait {
-                    cx.background_executor().timer(LOOK_PAUSE).await;
-                }
-                let (speakers, chosen) = (speakers.clone(), chosen.clone());
-                let sound_font = sound_font.clone();
-                let opened = cx
-                    .background_spawn(async move { speakers.open(chosen.as_deref(), &sound_font) })
-                    .await;
-                let looks_again = this.update(cx, |this, cx| this.speaker_opened(opened, cx));
-                has_to_wait = true;
-                if !matches!(looks_again, Ok(true)) {
-                    return;
-                }
+            if has_to_wait {
+                cx.background_executor().timer(LOOK_PAUSE).await;
+            }
+            // Nothing here may belong to a speaker, because this task still exists when the app ends.
+            while let Ok(Some(arrived)) = this.update(cx, Self::begin_opening)
+                && let Ok(opened) = arrived.recv().await
+                && let Ok(true) = this.update(cx, |this, cx| this.speaker_opened(opened, cx))
+            {
+                cx.background_executor().timer(LOOK_PAUSE).await;
             }
         }));
         cx.notify();
     }
 
+    /// Opens a speaker in the background and gives the place where it arrives. `None` when the app ends.
+    fn begin_opening(&mut self, cx: &mut Context<Self>) -> Option<Arrival> {
+        self.refuse_arrival();
+        let ((_, sound_font), is_open) = self.sound_font.clone().zip(self.is_open.clone())?;
+        let (speakers, chosen) = (self.speakers.clone(), self.chosen.clone());
+        let (arrives, arrived) = async_channel::bounded(1);
+        self.arrival = Some(arrived.clone());
+        cx.background_spawn(async move {
+            let opened = speakers.open(chosen.as_deref(), &sound_font);
+            // One that nobody wants any more goes again here.
+            let _ = arrives.try_send(opened.map(|speaker| Open::new(speaker, is_open)));
+        })
+        .detach();
+        Some(arrived)
+    }
+
     /// Gives whether the app has to look again.
     fn speaker_opened(
         &mut self,
-        opened: Result<Speaker, OutputError>,
+        opened: Result<Open, OutputError>,
         cx: &mut Context<Self>,
     ) -> bool {
         match opened {
@@ -466,7 +551,7 @@ impl Player {
                 let mut played = self.played.lock().unwrap_or_else(PoisonError::into_inner);
                 *played = speaker.controls.take_played();
                 drop(played);
-                self.set_sound(Sound::Ready(Box::new(speaker)), cx);
+                self.set_sound(Sound::Ready(Box::new(speaker)));
                 cx.emit(PlayerEvent::SpeakerOpened);
                 let has_next = self.next.is_some();
                 self.start_next(cx);
@@ -477,7 +562,7 @@ impl Player {
                 false
             }
             Err(_) if self.needs_speaker() => {
-                self.set_sound(Sound::Lost, cx);
+                self.set_sound(Sound::Lost);
                 cx.notify();
                 true
             }
@@ -518,19 +603,24 @@ impl Player {
         cx.notify();
     }
 
-    /// Letting go of a device takes about 50 ms, and nobody knows how long for one that is lost. So the
-    /// old speaker goes in the background, without a sound.
-    fn set_sound(&mut self, sound: Sound, cx: &Context<Self>) {
+    fn set_sound(&mut self, sound: Sound) {
         let old = std::mem::replace(&mut self.sound, sound);
-        if let Sound::Ready(mut speaker) = old {
-            let _ = speaker.controls.send(Command::Stop);
-            cx.background_spawn(async move { drop(speaker) }).detach();
+        if let Sound::Ready(speaker) = old {
+            self.send_away(*speaker);
         }
+    }
+
+    /// Letting go of a device takes about 50 ms, and nobody knows how long for one that is lost. So the
+    /// speaker goes in the background, without a sound.
+    fn send_away(&self, mut speaker: Open) {
+        let _ = speaker.controls.send(Command::Stop);
+        let work = move || drop(speaker);
+        self.executor.spawn_blocking(work).detach();
     }
 
     /// Nothing can be heard any more, so no song is on.
     fn fail(&mut self, trouble: Trouble, cx: &mut Context<Self>) {
-        self.set_sound(Sound::Missing(trouble), cx);
+        self.set_sound(Sound::Missing(trouble));
         self.cancel();
         self.leave_song(cx);
         self.is_testing = false;

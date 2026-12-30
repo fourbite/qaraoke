@@ -159,6 +159,11 @@ struct Room {
     opened: usize,
     /// How many speakers were let go.
     closed: usize,
+    /// How many were still open when the app had ended. After that a test lets go of all that is left, and a real app
+    /// does not.
+    left_open: Option<usize>,
+    /// Letting go of a speaker takes until this is false again.
+    hangs: Arc<AtomicBool>,
     logged: Vec<Event>,
     updates: Result<Arc<dyn Updates>, NoUpdates>,
     network: phones::TestNetwork,
@@ -186,6 +191,8 @@ impl Default for Room {
             is_unplugged: false,
             opened: 0,
             closed: 0,
+            left_open: None,
+            hangs: Arc::default(),
             logged: Vec::new(),
             updates: Err(NoUpdates::Built),
             network: phones::TestNetwork::default(),
@@ -236,6 +243,12 @@ fn system(room: &Arc<Mutex<Room>>) -> System {
 
 impl Drop for TestSpeaker {
     fn drop(&mut self) {
+        let hangs = self.room.lock().unwrap().hangs.clone();
+        // With an end, so that a test fails when this keeps its own thread busy.
+        let start = Instant::now();
+        while hangs.load(Ordering::Relaxed) && start.elapsed() < ms(20_000) {
+            std::thread::sleep(ms(10));
+        }
         self.room.lock().unwrap().closed += 1;
     }
 }
@@ -799,11 +812,21 @@ fn drop_party(party: Party, next: impl FnOnce(Folder)) {
 
 /// Ends the app at once, whatever it still does in the background. As in the real app, nothing runs after this.
 fn end_app(party: Party, closes_window: bool) -> Folder {
+    let (folder, waited) = time_the_end(party, closes_window);
+    assert!(
+        waited < ms(5000),
+        "it waited for something that never comes"
+    );
+    folder
+}
+
+/// The same, with the time that it took.
+fn time_the_end(party: Party, closes_window: bool) -> (Folder, Duration) {
     let Party {
         mut cx,
         window,
         folder,
-        ..
+        room,
     } = party;
     // Otherwise the test gives up waiting after a random number of steps.
     cx.executor().set_block_on_ticks(1000..=1000);
@@ -811,16 +834,19 @@ fn end_app(party: Party, closes_window: bool) -> Folder {
         cx.update(|window, _| window.remove_window());
     }
     let start = cx.executor().now();
-    TestAppContext::update(&cx, |cx| {
-        drop(window);
-        cx.shutdown();
-    });
-    let waited = cx.executor().now() - start;
-    assert!(
-        waited < ms(5000),
-        "it waited for something that never comes"
-    );
-    folder
+    if closes_window {
+        // All that belongs to the window is gone before the app hears that it should quit.
+        TestAppContext::update(&cx, |_| drop(window));
+        TestAppContext::update(&cx, |cx| cx.shutdown());
+    } else {
+        TestAppContext::update(&cx, |cx| {
+            drop(window);
+            cx.shutdown();
+        });
+    }
+    let left_open = speaker::open_speakers(&room);
+    room.lock().unwrap().left_open = Some(left_open);
+    (folder, cx.executor().now() - start)
 }
 
 #[test]
