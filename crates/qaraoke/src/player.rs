@@ -14,7 +14,7 @@ use qaraoke_song::{Channel, LyricLine, Music, Problem, Song};
 use crate::{
     beat::{self, BeatPlace},
     reader::{self, Melody},
-    speakers::{Speaker, Speakers},
+    speakers::{Device, Speaker, Speakers},
 };
 
 /// How often the player looks whether the song has ended, and the progress on the picker moves.
@@ -285,12 +285,21 @@ impl Player {
         self.speakers.clone()
     }
 
-    /// The device that plays, which is not the chosen one while that is away.
-    pub fn speaker(&self) -> Option<&OutputDevice> {
+    fn device(&self) -> Option<&dyn Device> {
         match &self.sound {
-            Sound::Ready(speaker) => Some(speaker.device.about()),
+            Sound::Ready(speaker) => Some(speaker.device.as_ref()),
             _ => None,
         }
+    }
+
+    /// The device that plays, which is not the chosen one while that is away.
+    pub fn speaker(&self) -> Option<&OutputDevice> {
+        self.device().map(Device::about)
+    }
+
+    /// The frames in a buffer of the device that plays, when that is known.
+    pub fn buffer_size(&self) -> Option<u32> {
+        self.device()?.buffer_size()
     }
 
     pub fn volume(&self) -> Volume {
