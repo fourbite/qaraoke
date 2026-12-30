@@ -4,6 +4,7 @@ use gpui::{Bounds, Decorations, Modifiers, MouseButton, ResizeEdge, Tiling, poin
 
 use super::{
     microphone::room,
+    new_year::{at, eve, room_at},
     score::{RIGHT, tunes},
     summary::key_for_it,
     taps::add_music,
@@ -149,6 +150,16 @@ fn every_page_is_the_same_below_the_bar_as_in_a_window_of_that_size() {
             compare(&mut party, &mut screen, "the taps on the words".to_owned());
         }
     }
+    let (mut party, mut screen) = drawn_party_in(two_songs(), room_at(eve("20:00:00")));
+    party.use_sound_font();
+    party.add_folder();
+    party.turn_moving_on();
+    party.sing("Moon");
+    party.press("space");
+    compare(&mut party, &mut screen, "the moving picture".to_owned());
+    // The fireworks are there, and the clock stands still.
+    party.set_time(at("2027-01-01T00:00:02"));
+    compare(&mut party, &mut screen, "the new year".to_owned());
     assert_eq!(others, Vec::<String>::new());
 }
 
