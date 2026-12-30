@@ -11,6 +11,7 @@ import argparse
 import json
 import math
 import os
+import platform
 import re
 import signal
 import subprocess
@@ -49,10 +50,11 @@ class Pace(NamedTuple):
 
 # On a GitHub runner the unchanged code took 10 to 26 seconds, and a mutant 3 to 8 on average. A bit more leaves room.
 PACE = Pace(60, 10)
-# The first build with its tests took 345 to 349 seconds. GPUI is built again then, for the second mutant at a time,
-# and the first one goes on alone meanwhile. A mutant that no test noticed took 138 seconds.
-APP_PACE = Pace(12 * 60, 140)
-SHORTEST, LONGEST = 5 * 60, 30 * 60
+# On a slow runner the first build took 516 seconds and its tests 88. GPUI is built again then, for the second mutant
+# at a time, which took up to 685, and the first one goes on alone meanwhile. After that a mutant took 159 on average.
+APP_PACE = Pace(30 * 60, 160)
+# The job in quality.yml has to end later than LONGEST, so that the report is always printed.
+SHORTEST, LONGEST = 5 * 60, 60 * 60
 # The mutants of a change are shared out, so that each runner has about this many seconds of them.
 SHARD_SECONDS = 15 * 60
 # Enough for 200 mutants of the app. GitHub gives us 20 runners at once, and other jobs need some too.
@@ -568,19 +570,30 @@ class Mutant(NamedTuple):
 class Mutation(NamedTuple):
     summary: str
     tests: dict[str, int]
+    # The seconds that the unchanged code took, for the build and for the tests.
+    took: dict[str, float]
     mutants: list[Mutant]
 
 
 def read_mutation(folder: Path) -> Mutation:
-    summary, tests, mutants = "Missing", {}, []
+    summary, tests, took, mutants = "Missing", {}, {}, []
     skipped = skipped_lines(ROOT)
     for outcome in json.loads((folder / "outcomes.json").read_text())["outcomes"]:
         log = (folder / outcome["log_path"]).read_text(encoding="utf-8", errors="replace")
         if outcome["scenario"] == "Baseline":
             summary, tests = outcome["summary"], test_counts(log)
+            took = {phase["phase"].lower(): phase["duration"] for phase in outcome["phase_results"]}
         elif is_judged(mutant := outcome["scenario"]["Mutant"], skipped):
             mutants.append(Mutant(mutant["name"], mutant["file"], mutant["span"]["start"]["line"], verdict(outcome, log)))
-    return Mutation(summary, tests, mutants)
+    return Mutation(summary, tests, took, mutants)
+
+
+def processor() -> str:
+    """The name of the processor, because GitHub's machines are not equally fast."""
+    # Only Linux has this file.
+    info = Path("/proc/cpuinfo")
+    name = re.search(r"^model name\s*: (.+)$", info.read_text(), re.M) if info.exists() else None
+    return name[1] if name else platform.machine()
 
 
 # The report
@@ -635,6 +648,8 @@ def judge_mutation(report: Report, base: str, tests: dict[str, int], shard: str)
     result = read_mutation(OUTPUT / "mutants.out")
     counts = Counter(mutant.verdict for mutant in result.mutants)
     report.say(f"\nMutants: {len(listed)}, {dict(counts)}, in {took:.0f} s of {seconds} s.")
+    unchanged = ", ".join(f"{phase} {duration:.0f} s" for phase, duration in result.took.items())
+    report.say(f"Machine: {processor()}. Unchanged code: {unchanged or 'no result'}.")
 
     control = control_problem(result.summary, result.tests, tests, set(packages))
     report.say(f"Control: {control or f'the unchanged copy passes the same tests as the coverage run, {result.tests}'}.")

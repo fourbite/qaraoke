@@ -46,10 +46,16 @@ result.
   the compiler reports an error in the mutated file. Everything else has no clear result, and that is a
   failure.
 - **More runners for a larger change.** The mutants are shared out to 1 to 16 runners, by the time they take. One of the
-  app takes about 14 times as long as one of another crate, 140 seconds. 16 runners are enough for 200 of them. `Changed code with mutation` is good only
+  app takes about 16 times as long as one of another crate, 160 seconds. 16 runners are enough for 200 of them. `Changed code with mutation` is good only
   when all of them are.
-- **Time budget.** 5 to 30 minutes for each runner, by its number of mutants. When it runs out, the mutants that
-  are left have no result, so the check fails, but the report still says what was found.
+- **Time budget.** 5 to 60 minutes for each runner, by its number of mutants. When it runs out, the mutants that
+  are left have no result, so the check fails, but the report still says what was found. The job itself ends after
+  85 minutes, because on a slow machine about 12 pass before the first mutant.
+- **Where the times come from.** GitHub's machines are not equally fast, so the budget counts on the slow ones, as
+  measured on 30 December 2026 with [five parts of #154](https://github.com/fourbite/qaraoke/actions/runs/52662231839).
+  The unchanged code of the app took 365 to 516 seconds to build and 63 to 89 for its tests. GPUI is built once more
+  for the second mutant at a time, which took up to 685. After that a mutant of the app took 159 on average on the
+  slowest machine. The report names the processor and the time of the first build, so that a slow machine is seen.
 - **6 GB of memory for each process, on Linux.** Some mutants make a test ask for memory without an end. That test then fails
   alone, and does not take the runner with it.
 - **An optimized build for the app.** With a mutant of the app, everything but the app itself is optimized. Its tests

@@ -69,8 +69,9 @@ jobs:
     name: Mutants (${{ matrix.shard }})
     needs: plan
     runs-on: ubuntu-24.04
-    # The gate ends the mutants itself after 30 minutes at most, and still says what it found.
-    timeout-minutes: 45
+    # The gate ends the mutants itself after 60 minutes at most, and still says what it found. On a slow machine about
+    # 12 minutes pass before the first one.
+    timeout-minutes: 85
     strategy:
       fail-fast: false
       matrix:
