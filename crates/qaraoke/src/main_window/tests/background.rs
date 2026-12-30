@@ -23,7 +23,7 @@ impl Folder {
 }
 
 impl Party {
-    fn theme(&mut self) -> Theme {
+    pub(super) fn theme(&mut self) -> Theme {
         self.cx.read(Theme::current)
     }
 

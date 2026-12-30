@@ -290,12 +290,13 @@ fn a_jump_ends_the_piece_that_is_held() {
     }
 }
 
-/// The library of the folder takes no setting until there is one with the name `room`.
+/// The library of the folder takes no setting until there is one with the name `room`, which can come together with the
+/// ones that were refused before.
 fn fill_disk(folder: &Folder) {
     let database = rusqlite::Connection::open(folder.0.join("data/library.db")).unwrap();
-    let refuse = "CREATE TRIGGER full BEFORE INSERT ON settings
-         WHEN NEW.name <> 'room' AND NOT EXISTS (SELECT 1 FROM settings WHERE name = 'room')
-         BEGIN SELECT RAISE(ABORT, 'full'); END";
+    let refuse =
+        "CREATE TABLE needs (room TEXT REFERENCES settings (name) DEFERRABLE INITIALLY DEFERRED);
+         CREATE TRIGGER full AFTER INSERT ON settings BEGIN INSERT INTO needs VALUES ('room'); END";
     database.execute_batch(refuse).unwrap();
 }
 

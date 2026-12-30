@@ -12,34 +12,37 @@ use std::{
 };
 
 use crate::{
+    digest::Digest,
     folder,
+    kept::{Files, Kept},
     scan::{Finding, Known, Target, Task},
     song::{News, ScanProgress},
-    store::{Change, Content, Scanned, Store},
+    store::{Change, Content, InFiles, Scanned, Store},
     watch::{Looked, Watches},
 };
 
 /// What the storage thread is asked to do. It is done in this order, but what a scan found waits until
 /// nothing else does.
 pub(crate) enum Job {
-    AddFolder(PathBuf),
-    RemoveFolder(PathBuf),
+    /// Whether the folder is in the library from now on.
+    Folder(PathBuf, bool),
     /// Looks for changes in every folder.
     Scan,
     Watch(WatchJob),
     /// Reads one song again.
     Read(PathBuf),
-    Save(SaveJob),
+    Save(Change),
     Found(Finding),
-    /// Answers when every change by the user before it is saved.
-    Flush(#[expect(dead_code, reason = "dropping it is the answer")] Sender<()>),
+    Answer(Question),
     Close,
 }
 
-pub(crate) enum SaveJob {
-    One(Change),
-    /// All settings with their names, after some of them could not be saved.
-    Settings(HashMap<String, String>),
+/// Asked for after every change by the user before it is saved.
+pub(crate) enum Question {
+    /// Only whether it is so far.
+    IsDone(#[expect(dead_code, reason = "dropping it is the answer")] Sender<()>),
+    /// Everything for a backup. The answer is dropped when that cannot be read or was not saved.
+    Kept(Sender<(Kept, Files)>),
 }
 
 pub(crate) enum WatchJob {
@@ -61,12 +64,19 @@ pub(crate) enum Update {
         away: HashSet<PathBuf>,
     },
     Scanned(Scanned),
+    /// What was kept for a song that was not here belongs to this path now.
+    Found {
+        digest: Digest,
+        path: PathBuf,
+        /// How many of its entries in the history were there twice.
+        twice: u32,
+    },
     Available(PathBuf, bool),
     Gone(Vec<PathBuf>),
     /// `None` when no scan runs.
     Progress(Option<ScanProgress>),
-    /// Every setting that was there when somebody asked for that is on disk.
-    SettingsSaved,
+    /// Whether everything that the user did is on disk now. Told when that changes.
+    Saved(bool),
     News(News),
 }
 
@@ -79,9 +89,18 @@ pub(crate) struct Keeper {
     notify: Box<dyn Fn() + Send>,
     scans: Scans,
     watches: Watches,
+    /// The songs that something is kept for and that are not here yet.
+    waiting: HashSet<Digest>,
     /// Who waits until no look and no scan goes on.
-    waiting: Vec<Sender<()>>,
-    /// The last change could not be saved.
+    listeners: Vec<Sender<()>>,
+    /// What the user did and the disk refused, in its order. It goes first whenever something is saved. What a
+    /// scan found is not here, because the next scan finds it again.
+    ///
+    /// One that is refused for good would hold back all others until the app starts again. None is known.
+    unsaved: Vec<Change>,
+    /// What the interface knows about `unsaved`: whether it is empty.
+    is_all_saved: bool,
+    /// The user heard that something could not be saved, and since then nothing was.
     is_broken: bool,
 }
 
@@ -98,6 +117,7 @@ impl Keeper {
     pub fn new(
         store: Store,
         folders: Vec<PathBuf>,
+        waiting: HashSet<Digest>,
         tasks: Sender<Task>,
         updates: Sender<Update>,
         watches: Watches,
@@ -112,7 +132,10 @@ impl Keeper {
             notify: Box::new(notify),
             scans: Scans::default(),
             watches,
-            waiting: Vec::new(),
+            waiting,
+            listeners: Vec::new(),
+            unsaved: Vec::new(),
+            is_all_saved: true,
             is_broken: false,
         }
     }
@@ -124,49 +147,38 @@ impl Keeper {
             self.answer_waiting();
         }
         self.stop_scan();
+        self.save_again();
     }
 
     fn handle(&mut self, job: Job) {
         match job {
-            Job::AddFolder(folder) => self.add_folder(folder),
-            Job::RemoveFolder(folder) => self.remove_folder(&folder),
+            Job::Folder(folder, is_in) => self.put_folder(folder, is_in),
             Job::Scan => {
                 let folders = self.folders.clone().into_iter();
                 folders.for_each(|folder| self.request(Target::Folder(folder)));
             }
             Job::Watch(job) => self.watch(job),
             Job::Read(path) => self.request(Target::Song(path)),
-            Job::Save(job) => self.save_job(job),
+            Job::Save(change) => self.save([change]),
+            Job::Answer(Question::Kept(answer)) => self.back_up(&answer),
             Job::Found(finding) => self.take(finding),
-            // Whoever waits hears that the job is dropped.
-            Job::Flush(_) | Job::Close => {}
-        }
-    }
-
-    fn save_job(&mut self, job: SaveJob) {
-        match job {
-            SaveJob::One(change) => _ = self.save(&[change]),
-            SaveJob::Settings(settings) => {
-                let changes = settings.into_iter();
-                let changes: Vec<_> = changes
-                    .map(|(name, value)| Change::Setting(name, value))
-                    .collect();
-                if self.save(&changes) {
-                    self.tell(Update::SettingsSaved);
-                }
-            }
+            // Whoever waits hears that the question is dropped.
+            Job::Answer(Question::IsDone(_)) | Job::Close => {}
         }
     }
 
     fn watch(&mut self, job: WatchJob) {
         match job {
-            WatchJob::Look { now, ends_rest } => self.watches.look(&self.folders, now, ends_rest),
+            WatchJob::Look { now, ends_rest } => {
+                self.save_again();
+                self.watches.look(&self.folders, now, ends_rest);
+            }
             WatchJob::Looked(looked) => {
                 if let Some(looked) = self.watches.take(looked) {
                     self.take_looked(looked);
                 }
             }
-            WatchJob::Wait(done) => self.waiting.push(done),
+            WatchJob::Wait(done) => self.listeners.push(done),
         }
     }
 
@@ -187,13 +199,21 @@ impl Keeper {
     fn answer_waiting(&mut self) {
         if self.scans.running.is_none() && !self.watches.is_looking() {
             // Dropping one answers it too.
-            self.waiting.clear();
+            self.listeners.clear();
+        }
+    }
+
+    fn put_folder(&mut self, folder: PathBuf, is_in: bool) {
+        if is_in {
+            self.add_folder(folder);
+        } else {
+            self.remove_folder(&folder);
         }
     }
 
     fn add_folder(&mut self, folder: PathBuf) {
         if !self.folders.contains(&folder) {
-            self.save(&[Change::Folder(folder.clone(), true)]);
+            self.save([Change::Folder(folder.clone(), true)]);
             self.folders.push(folder.clone());
             self.tell_folders();
         }
@@ -212,7 +232,7 @@ impl Keeper {
         }
         let paths = self.known().into_keys();
         let gone: Vec<_> = paths.filter(|path| self.owner(path).is_none()).collect();
-        self.save(&[
+        self.save([
             Change::Folder(folder.to_owned(), false),
             Change::Gone(gone.clone()),
         ]);
@@ -295,8 +315,9 @@ impl Keeper {
             _ if self.is_stopped() => {}
             Finding::Changed {
                 scanned,
+                digest,
                 is_new_song,
-            } => self.take_changed(scanned, is_new_song),
+            } => self.take_changed(scanned, digest, is_new_song),
             Finding::Same {
                 path,
                 is_song,
@@ -311,24 +332,65 @@ impl Keeper {
             Finding::Unsettled => {}
             Finding::Unavailable(path) => self.set_available(path, false),
             Finding::Gone(paths) => {
-                self.save(&[Change::Gone(paths.clone())]);
+                self.save_found(&[Change::Gone(paths.clone())]);
                 self.tell(Update::Gone(paths));
             }
         }
     }
 
-    fn take_changed(&mut self, scanned: Scanned, is_new_song: bool) {
+    fn take_changed(&mut self, scanned: Scanned, digest: Option<Digest>, is_new_song: bool) {
         // The folder of a single song may be gone by now.
         if self.owner(&scanned.path).is_some() {
             let is_song = matches!(scanned.content, Content::Song(_));
-            self.save(&[Change::Scanned(scanned.clone())]);
+            let path = scanned.path.clone();
+            let awaited = digest.clone().filter(|one| self.waiting.contains(one));
+            let files = digest.map(|digest| InFiles {
+                digest,
+                was_awaited: awaited.is_some(),
+            });
+            let change = Change::Scanned(scanned.clone(), files);
+            // Before the song itself, so that nobody sees it without what was kept for it.
+            match awaited {
+                Some(digest) => self.found(path, digest, change),
+                None => _ = self.save_found(&[change]),
+            }
             self.tell(Update::Scanned(scanned));
             self.count(is_song, is_new_song);
         }
     }
 
+    /// Something was kept for this song before it was here. When it cannot be saved, it waits for the next scan.
+    fn found(&mut self, path: PathBuf, digest: Digest, scanned: Change) {
+        let twice = self.store.sung_twice(&path, &digest);
+        let twice = self.or_report(twice);
+        if !self.save_found(&[scanned]) {
+            return;
+        }
+        self.waiting.remove(&digest);
+        self.tell(Update::Found {
+            digest,
+            path: path.clone(),
+            twice,
+        });
+        let encodings = self.store.encodings();
+        if self.or_report(encodings).contains_key(&path) {
+            self.request(Target::Song(path));
+        }
+    }
+
+    fn back_up(&mut self, answer: &Sender<(Kept, Files)>) {
+        self.save_again();
+        let kept = self.store.kept();
+        let kept = kept.and_then(|kept| Ok((kept, self.store.files()?)));
+        if let Ok(kept) = kept
+            && self.unsaved.is_empty()
+        {
+            let _ = answer.send(kept);
+        }
+    }
+
     fn set_available(&mut self, path: PathBuf, is_available: bool) {
-        self.save(&[Change::Available(path.clone(), is_available)]);
+        self.save_found(&[Change::Available(path.clone(), is_available)]);
         self.tell(Update::Available(path, is_available));
     }
 
@@ -349,12 +411,39 @@ impl Keeper {
         self.or_report(known)
     }
 
-    /// Gives whether that worked.
-    fn save(&mut self, changes: &[Change]) -> bool {
-        let result = self.store.save(changes);
+    /// Saves what the user did, now or as soon as the disk takes it.
+    fn save(&mut self, changes: impl IntoIterator<Item = Change>) {
+        for change in changes {
+            // Only the last value counts, and the work of a long evening with a full disk would fill the memory.
+            if let Change::Setting(name, _) = &change {
+                self.unsaved
+                    .retain(|old| !matches!(old, Change::Setting(other, _) if other == name));
+            }
+            self.unsaved.push(change);
+        }
+        self.save_found(&[]);
+    }
+
+    /// Tries what was refused once more.
+    fn save_again(&mut self) {
+        if !self.unsaved.is_empty() {
+            self.save_found(&[]);
+        }
+    }
+
+    /// Saves what a scan found, behind all that was refused before. Gives whether that worked.
+    fn save_found(&mut self, changes: &[Change]) -> bool {
+        let result = self.store.save(self.unsaved.iter().chain(changes));
         let is_saved = result.is_ok();
+        if is_saved {
+            self.unsaved.clear();
+            self.is_broken = false;
+        }
+        let is_all_saved = self.unsaved.is_empty();
+        if std::mem::replace(&mut self.is_all_saved, is_all_saved) != is_all_saved {
+            self.tell(Update::Saved(is_all_saved));
+        }
         self.or_report(result);
-        self.is_broken &= !is_saved;
         is_saved
     }
 
@@ -405,10 +494,17 @@ mod tests {
     use std::{fs, sync::mpsc};
 
     use super::*;
+    use crate::{night::SungSong, taste::TasteChange};
 
     fn not_saved(updates: &Receiver<Update>) -> usize {
         let is_not_saved = |update: &Update| matches!(update, Update::News(News::NotSaved(_)));
         updates.try_iter().filter(is_not_saved).count()
+    }
+
+    fn back_up(keeper: &mut Keeper) -> Result<(Kept, Files), mpsc::RecvError> {
+        let (answer, kept) = mpsc::channel();
+        keeper.handle(Job::Answer(Question::Kept(answer)));
+        kept.recv()
     }
 
     fn data_folder(name: &str) -> PathBuf {
@@ -422,7 +518,15 @@ mod tests {
         let (tasks, task_list) = mpsc::channel();
         let (updates, update_list) = mpsc::channel();
         let watches = Watches::new(|_| {});
-        let keeper = Keeper::new(store, Vec::new(), tasks, updates, watches, || {});
+        let keeper = Keeper::new(
+            store,
+            Vec::new(),
+            HashSet::new(),
+            tasks,
+            updates,
+            watches,
+            || {},
+        );
         (keeper, task_list, update_list)
     }
 
@@ -474,7 +578,7 @@ mod tests {
         let (mut keeper, _tasks, updates) = keeper_in(&folder);
         let set = || {
             let change = Change::Setting("volume".to_owned(), "80".to_owned());
-            Job::Save(SaveJob::One(change))
+            Job::Save(change)
         };
 
         for _ in 0..2 {
@@ -485,10 +589,166 @@ mod tests {
             keeper.handle(Job::Read("/a.kar".into()));
             keeper.handle(set());
             assert_eq!(not_saved(&updates), 0);
+            // What is only in memory would be missing in a backup.
+            assert!(back_up(&mut keeper).is_err());
             keeper.store.refuse_changes(false);
             keeper.handle(set());
             assert_eq!(not_saved(&updates), 0);
+            assert!(back_up(&mut keeper).is_ok());
         }
+        drop(keeper);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn what_was_refused_is_saved_as_soon_as_that_works() {
+        let folder = data_folder("refused");
+        let (mut keeper, _tasks, _updates) = keeper_in(&folder);
+        let set = |value: &str| Job::Save(Change::Setting("volume".into(), value.into()));
+        let volume = |keeper: &Keeper| keeper.store.kept().unwrap().settings.remove("volume");
+        let look = || {
+            Job::Watch(WatchJob::Look {
+                now: Instant::now(),
+                ends_rest: false,
+            })
+        };
+        // Another change takes it along, in the order in which the user did it.
+        keeper.store.refuse_changes(true);
+        keeper.handle(set("10"));
+        keeper.handle(set("20"));
+        keeper.store.refuse_changes(false);
+        keeper.handle(Job::Save(Change::Setting("theme".into(), "sea".into())));
+        assert_eq!(volume(&keeper).as_deref(), Some("20"));
+        // Without one, the next look does it.
+        keeper.store.refuse_changes(true);
+        keeper.handle(set("30"));
+        keeper.handle(look());
+        keeper.store.refuse_changes(false);
+        assert_eq!(volume(&keeper).as_deref(), Some("20"));
+        keeper.handle(look());
+        assert_eq!(volume(&keeper).as_deref(), Some("30"));
+        // A backup has it, and does not go out without it.
+        keeper.store.refuse_changes(true);
+        keeper.handle(set("40"));
+        assert!(back_up(&mut keeper).is_err());
+        keeper.store.refuse_changes(false);
+        let (kept, _) = back_up(&mut keeper).unwrap();
+        assert_eq!(kept.settings["volume"], "40");
+        // Only the last value of a setting waits, however often it changes.
+        keeper.store.refuse_changes(true);
+        for job in [
+            set("45"),
+            Job::Save(Change::Setting("theme".into(), "day".into())),
+            set("46"),
+        ] {
+            keeper.handle(job);
+        }
+        assert_eq!(keeper.unsaved.len(), 2);
+        keeper.store.refuse_changes(false);
+        // The end is the last time to try.
+        keeper.store.refuse_changes(true);
+        keeper.handle(set("50"));
+        keeper.store.refuse_changes(false);
+        let (sender, jobs) = mpsc::channel();
+        drop(sender);
+        keeper.run(jobs);
+        let (store, ..) = Store::open(&folder).unwrap();
+        assert_eq!(store.kept().unwrap().settings["volume"], "50");
+        drop(store);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_song_that_was_not_saved_does_not_stop_a_backup() {
+        let folder = data_folder("scan");
+        let (mut keeper, _tasks, updates) = keeper_in(&folder);
+        keeper.store.refuse_changes(true);
+        keeper.handle(Job::Found(Finding::Gone(vec!["/a.kar".into()])));
+        assert_eq!(not_saved(&updates), 1);
+        // The next scan finds that again.
+        assert!(back_up(&mut keeper).is_ok());
+        drop(keeper);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// Each song that comes looks for what was kept for it, and must not go through the whole history for that.
+    #[test]
+    fn many_songs_that_were_awaited_come_in_a_time_that_nobody_notices() {
+        const SONGS: usize = 300;
+        let folder = data_folder("awaited");
+        let (mut keeper, _tasks, updates) = keeper_in(&folder);
+        keeper.folders.push("/songs".into());
+        let digests: Vec<_> = (0..SONGS)
+            .map(|number| Digest::of_bytes(&number.to_le_bytes()))
+            .collect();
+        // One entry for each of them, and a long history of another song.
+        let sung = |at: usize| SungSong {
+            id: 0,
+            path: digests
+                .get(at)
+                .map_or("/songs/a.kar".into(), Digest::waiting_path),
+            singer: None,
+            at: at as i64,
+            seconds: 0,
+            score: None,
+        };
+        let kept = Kept {
+            history: (0..200_000).map(sung).collect(),
+            ..Kept::default()
+        };
+        keeper.store.replace_kept(&kept, None).unwrap();
+        keeper.waiting = digests.iter().cloned().collect();
+        let begin = Instant::now();
+        for (number, digest) in digests.iter().enumerate() {
+            keeper.handle(Job::Found(Finding::Changed {
+                scanned: Scanned {
+                    path: format!("/songs/{number}.kar").into(),
+                    fingerprint: String::new(),
+                    is_available: true,
+                    content: Content::Skipped(String::new()),
+                },
+                digest: Some(digest.clone()),
+                is_new_song: false,
+            }));
+        }
+        // It takes most of a minute when each of them reads all entries, and less than a second otherwise.
+        let took = begin.elapsed();
+        assert!(took < std::time::Duration::from_secs(20), "{took:?}");
+        let is_found = |update: &Update| matches!(update, Update::Found { .. });
+        assert_eq!(updates.try_iter().filter(is_found).count(), SONGS);
+        let history = keeper.store.kept().unwrap().history;
+        assert!(history.iter().all(|sung| sung.path.starts_with("/songs")));
+        drop(keeper);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn entries_that_are_there_twice_are_counted() {
+        let folder = data_folder("twice");
+        let (mut keeper, _tasks, _updates) = keeper_in(&folder);
+        let digest = Digest::of_bytes(b"a song");
+        let (song, waiting) = (PathBuf::from("/a.kar"), digest.waiting_path());
+        let sung = [
+            (&song, 100),
+            (&song, 200),
+            (&song, 300),
+            (&waiting, 200),
+            (&waiting, 300),
+            (&waiting, 400),
+        ];
+        assert_eq!(keeper.store.sung_twice(&song, &digest).unwrap(), 0);
+        for (id, (path, at)) in (1..).zip(sung) {
+            let song = SungSong {
+                id,
+                path: path.clone(),
+                singer: None,
+                at,
+                seconds: 0,
+                score: None,
+            };
+            keeper.handle(Job::Save(Change::Taste(TasteChange::Sung(song))));
+        }
+        assert_eq!(keeper.store.sung_twice(&song, &digest).unwrap(), 2);
         drop(keeper);
         fs::remove_dir_all(folder).unwrap();
     }

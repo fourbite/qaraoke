@@ -1,8 +1,10 @@
 //! The interface in Thai and English.
 
 use gpui::{TextRun, font};
+use qaraoke_library::BackupContents;
 
 use super::*;
+use crate::backups::Failure;
 
 fn room(language: Language) -> Arc<Mutex<Room>> {
     Arc::new(Mutex::new(Room {
@@ -203,6 +205,8 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
             words::GUIDE,
             words::REMOVE_FOLDER,
             words::COPIED,
+            words::PUT_IN,
+            words::SAVED,
         ];
         let others = others.map(|text| (*text.of(language)).to_owned());
         let away = words::songs_in(10_000, false).of(language).clone();
@@ -223,6 +227,9 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
             words::NO_NEW_SONGS,
             words::YOUR_PICTURE,
             words::OPENING,
+            words::SAVE_BACKUP,
+            words::BRING_BACK,
+            words::BROUGHT_BACK,
         ] {
             texts.push(((*text.of(language)).to_owned(), 1., middle));
         }
@@ -231,12 +238,35 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
             added: 10_000,
             skipped: 1000,
         };
+        let backup = BackupContents {
+            favourites: 1000,
+            sung: 10_000,
+            names: 100,
+            ..BackupContents::default()
+        };
         for text in [
             words::scanning(progress),
             words::found(progress),
             words::remove_folder_question("Karaoke"),
+            words::in_backup(&backup),
+            words::backup_question(&backup),
         ] {
             texts.push((text.of(language).clone(), 1., middle));
+        }
+        // Alone in its line at the bottom.
+        let left_out = [(1, 0), (0, 1000)].map(|(unread, unknown)| BackupContents {
+            unread,
+            unknown,
+            ..backup
+        });
+        let left_out = left_out.map(|contents| words::left_out(&contents).unwrap());
+        let failures = Failure::ALL.map(|failure| words::no_backup(failure).into());
+        let made = words::made_in_backup(&BackupContents {
+            made: 100,
+            ..backup
+        });
+        for text in left_out.into_iter().chain(failures).chain(made) {
+            texts.push((text.of(language).clone(), 1., row));
         }
         let codes = codes.map(|code| *words::reason(code).of(language));
         texts.extend(codes.map(|text| (text.to_owned(), 1., skipped * 0.5)));

@@ -6,12 +6,12 @@ use std::time::Duration;
 
 use gpui::App;
 use jiff::civil::Date;
-use qaraoke_library::{News, OpenError, ScanProgress};
+use qaraoke_library::{BackupContents, News, OpenError, ScanProgress};
 use qaraoke_song::Channel;
 
 use crate::{
-    background::Refusal, language::Language, microphone::Deaf, phones::NoPhones, player::Trouble,
-    reader, theme::Theme, updates::NoUpdates,
+    background::Refusal, backups::Failure, language::Language, microphone::Deaf, phones::NoPhones,
+    player::Trouble, reader, theme::Theme, updates::NoUpdates,
 };
 
 /// One text in every language. Leaving one out does not compile.
@@ -360,6 +360,14 @@ pub const CLEAR_HISTORY_QUESTION: Text = text(
 );
 pub const CLEAR: Text = text("Enter ล้างเลย", "Enter to clear");
 pub const NO_HISTORY: Text = text("ยังไม่มีประวัติ", "Nothing yet");
+pub const BACKUP: Text = text("สำรองข้อมูล", "Backup");
+pub const SAVE_BACKUP: Text = text("เก็บทุกอย่างไว้ในไฟล์เดียว", "Keep everything in one file");
+pub const SAVED: Text = text("เก็บแล้ว", "Saved");
+pub const SAVING: Text = text("กำลังเก็บ", "Saving");
+pub const BRING_BACK: Text = text("ใส่จากไฟล์ที่เก็บไว้", "Bring back from a file");
+pub const PUT_IN: Text = text("Enter ใส่เลย", "Enter to put it in");
+pub const PUTTING_IN: Text = text("กำลังใส่", "Putting it in");
+pub const BROUGHT_BACK: Text = text("ใส่ครบแล้ว", "All of it is here now");
 /// In both at once, for somebody who cannot read the one that is on.
 pub const LANGUAGE: &str = "ภาษา / Language";
 pub const CHANGE: Text = text("ปรับ", "Change");
@@ -791,6 +799,126 @@ pub fn plays_on(speaker: &str) -> Text<String> {
     }
 }
 
+/// How much is in a backup.
+pub fn in_backup(contents: &BackupContents) -> Text<String> {
+    let BackupContents {
+        favourites,
+        sung,
+        names,
+        ..
+    } = contents;
+    Text {
+        thai: format!("เพลงโปรด {favourites} ร้อง {sung} ครั้ง ชื่อคน {names}"),
+        english: format!("favourites {favourites}, sung {sung}, names {names}"),
+    }
+}
+
+pub fn backup_question(contents: &BackupContents) -> Text<String> {
+    let contents = in_backup(contents);
+    Text {
+        thai: format!("ใส่ไหม {}", contents.thai),
+        english: format!("Add {}?", contents.english),
+    }
+}
+
+/// The songs that were made here have their files in the backup. Nobody made one in most libraries.
+pub fn made_in_backup(contents: &BackupContents) -> Option<Text<String>> {
+    let made = contents.made;
+    (made > 0).then(|| Text {
+        thai: format!("มีเพลงที่ทำเอง {made} เพลงอยู่ในไฟล์ด้วย"),
+        english: format!("Your own songs are in the file too: {made}"),
+    })
+}
+
+/// About the songs that a backup has not, or not in a way that helps on another computer.
+pub fn left_out(contents: &BackupContents) -> Option<Text<String>> {
+    let BackupContents {
+        unread, unknown, ..
+    } = contents;
+    if *unread > 0 {
+        return Some(Text {
+            thai: format!("เพลงที่ทำเอง {unread} เพลงไม่ได้อยู่ในไฟล์ เพราะเปิดไม่ได้ ต่อไดรฟ์แล้วเก็บอีกครั้ง"),
+            english: format!(
+                "Your own songs that do not open are not in the file: {unread}. Connect their drive, save again"
+            ),
+        });
+    }
+    (*unknown > 0).then(|| Text {
+        thai: format!("เครื่องอื่นจะหาไม่เจอ {unknown} เพลง ต่อไดรฟ์ของเพลง เปิด Qaraoke แล้วเก็บอีกครั้ง"),
+        english: format!(
+            "Songs that another computer cannot find: {unknown}. Connect their drive, look again and save again"
+        ),
+    })
+}
+
+/// Why nothing was saved, or nothing came back.
+pub fn no_backup(failure: Failure) -> Text {
+    match failure {
+        Failure::Singing => text(
+            "มีคนร้องอยู่ จบเพลงก่อนแล้วค่อยใส่",
+            "Somebody sings. Bring it back after the song",
+        ),
+        Failure::NotWritten => text(
+            "เก็บไฟล์ไม่ได้ ลองเก็บไว้ที่อื่น หรือดูว่าดิสก์ยังมีที่ว่าง",
+            "Cannot save the file. Try another place, or see if the disk still has room",
+        ),
+        Failure::NotSaved => text(
+            "ยังทำไม่ได้ เพราะบันทึกล่าสุดลงดิสก์ไม่ได้ ดูว่าดิสก์ยังมีที่ว่าง",
+            "Not now, the last changes are not on the disk. See if it still has room",
+        ),
+        Failure::TooLarge => text(
+            "มากเกินกว่าที่ไฟล์สำรองไฟล์เดียวจะเก็บได้ ไม่มีอะไรเปลี่ยน",
+            "This is more than one backup can hold. Nothing changed",
+        ),
+        Failure::Broken => text(
+            "ไฟล์นี้ไม่ใช่ไฟล์สำรองของ Qaraoke หรือเสียหาย ไม่มีอะไรเปลี่ยน",
+            "This is no backup of Qaraoke, or it is damaged. Nothing changed",
+        ),
+        Failure::Newer => text(
+            "ไฟล์นี้มาจาก Qaraoke รุ่นใหม่กว่า อัปเดตก่อนแล้วลองอีกครั้ง ไม่มีอะไรเปลี่ยน",
+            "This is from a newer Qaraoke. Update first, then try again. Nothing changed",
+        ),
+        Failure::Unreadable => text(
+            "เปิดไฟล์นี้ไม่ได้ ไม่มีอะไรเปลี่ยน",
+            "This file does not open. Nothing changed",
+        ),
+        Failure::NotBroughtBack => text(
+            "ใส่ไม่ได้ ทุกอย่างยังเหมือนเดิม ดูว่าดิสก์ยังมีที่ว่าง",
+            "Cannot put it in. All is as it was. See if the disk still has room",
+        ),
+    }
+}
+
+/// The first lines of a backup, for whoever opens it in an editor. In both languages, because nobody knows who
+/// that is.
+pub fn about_backup() -> Vec<String> {
+    let lines = [
+        text(
+            "ไฟล์สำรองของ Qaraoke",
+            "A backup of Qaraoke, for karaoke at home.",
+        ),
+        text(
+            "ในนี้มีชื่อของคนที่ร้อง ใครร้องเมื่อไร ได้คะแนนเท่าไร เพลงโปรด การตั้งค่า และเพลงที่ทำเองในแอป",
+            "It has the names of people who sang, who sang when and with which score, the favourites, the settings, and the songs made in the app.",
+        ),
+        text(
+            "ไม่มีเพลงจากที่อื่น เพลงเหล่านั้นอยู่ในนี้แค่เป็นรหัส หรือชื่อไฟล์และโฟลเดอร์",
+            "Songs from elsewhere are not in it, only a code for each, or the name of its file and folder.",
+        ),
+        text(
+            "มีชื่อคนอยู่ ส่งให้เฉพาะคนที่ไว้ใจ",
+            "Because it has names of people, give it only to somebody you trust.",
+        ),
+        text(
+            "ใส่กลับ: เปิดการตั้งค่าใน Qaraoke แล้วเลือก ใส่จากไฟล์ที่เก็บไว้",
+            "To bring it back, open the settings of Qaraoke and choose Bring back from a file.",
+        ),
+    ];
+    let thai = lines.iter().map(|line| line.thai);
+    let english = lines.iter().map(|line| line.english);
+    thai.chain(english).map(str::to_owned).collect()
+}
+
 pub fn on_or_off(is_on: bool) -> Text {
     if is_on {
         text("เปิด", "On")
@@ -1175,6 +1303,34 @@ mod tests {
         assert_eq!(place(false).english, "Paused 0:05 / 1:00");
     }
 
+    #[test]
+    fn a_backup_says_which_songs_it_does_not_help_with() {
+        let left_out = |unread, unknown| {
+            let contents = BackupContents {
+                unread,
+                unknown,
+                ..BackupContents::default()
+            };
+            super::left_out(&contents).map(|text| text.english)
+        };
+        assert_eq!(left_out(0, 0), None);
+        // A song that is lost matters more than one that only this computer finds.
+        assert!(left_out(2, 3).unwrap().contains("not in the file: 2"));
+        assert!(left_out(0, 3).unwrap().contains("cannot find: 3"));
+    }
+
+    #[test]
+    fn a_backup_says_how_many_songs_were_made_here_when_there_are_some() {
+        let made = |made| {
+            made_in_backup(&BackupContents {
+                made,
+                ..BackupContents::default()
+            })
+        };
+        assert_eq!(made(0), None);
+        assert!(made(2).unwrap().english.ends_with(": 2"));
+    }
+
     /// The table of texts in the design has what the app says, in both languages.
     #[test]
     fn the_design_page_has_these_texts() {
@@ -1186,6 +1342,12 @@ mod tests {
             skipped: 4,
         };
         let cut_off = Trouble::Song(Problem::CutOff(Part::Words));
+        let backup = BackupContents {
+            favourites: 12,
+            sung: 340,
+            names: 5,
+            ..BackupContents::default()
+        };
         let texts = [
             NO_SONGS.into(),
             TRY_DEMO.into(),
@@ -1198,6 +1360,13 @@ mod tests {
             favourite(true),
             favourite(false),
             CLEAR_HISTORY_QUESTION.into(),
+            in_backup(&backup),
+            SAVED.into(),
+            backup_question(&backup),
+            BROUGHT_BACK.into(),
+            no_backup(Failure::Singing).into(),
+            no_backup(Failure::Broken).into(),
+            no_backup(Failure::Newer).into(),
             remove_folder_question("Karaoke"),
             songs_in(320, false),
             NO_NEW_SONGS.into(),

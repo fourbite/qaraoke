@@ -151,6 +151,7 @@ impl Picker {
             }
             HostEvent::Started => self.offer_report(false, cx),
             HostEvent::LibraryOpened
+            | HostEvent::BroughtBack(_)
             | HostEvent::LibraryNotOpened
             | HostEvent::Ended
             | HostEvent::GuestWaits { .. }

@@ -693,6 +693,7 @@ impl MainWindow {
                 self.has_wish = false;
                 self.open_stage(cx);
             }
+            HostEvent::BroughtBack(_) => self.use_settings(cx),
             HostEvent::Ended => {
                 self.busy_at = cx.background_executor().now();
                 let was_on_stage = self.screen == Screen::Stage;
@@ -718,6 +719,15 @@ impl MainWindow {
     fn library_opened(&mut self, cx: &mut Context<Self>) {
         self.offer_report(cx);
         self.place_lyrics(cx);
+        self.use_settings(cx);
+        let updates = self.host.read(cx).setting(UPDATES) != Some(OFF);
+        self.updater
+            .update(cx, |updater, cx| updater.set_on(updates, cx));
+        self.tell_update(cx);
+    }
+
+    /// Shows what the settings say about the look of the app, after a start or when a backup brought something along.
+    fn use_settings(&mut self, cx: &mut Context<Self>) {
         let chosen = self.host.read(cx).setting(LANGUAGE);
         if let Some(language) = chosen.and_then(Language::from_code) {
             language.show(cx);
@@ -731,10 +741,6 @@ impl MainWindow {
             self.countdown
                 .update(cx, |countdown, cx| countdown.set_on(false, cx));
         }
-        let updates = self.host.read(cx).setting(UPDATES) != Some(OFF);
-        self.updater
-            .update(cx, |updater, cx| updater.set_on(updates, cx));
-        self.tell_update(cx);
     }
 
     /// Whoever has another version than last time hears about it, and nobody at the very first start.

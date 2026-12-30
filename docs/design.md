@@ -370,7 +370,7 @@ flashes are dangerous to some people.
 ### Settings
 
 One page: folders, sound (device, microphone, score, volume, lyric timing, SoundFont), the display of the lyrics, theme, background
-picture, countdown, the song to guess, phones, what was sung, language, updates, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
+picture, countdown, the song to guess, phones, what was sung, backup, language, updates, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
 
 Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
 by 5%, the lyric timing by 0.05 seconds, the display of the lyrics between `จอเดียวกัน` or
@@ -438,6 +438,14 @@ Esc means no. The favourites stay. On this page Enter and Space act once for eac
 down, so that no key answers its own question.
 
 ![The question before the history is cleared](images/settings-history.png)
+
+Under it, `เก็บทุกอย่างไว้ในไฟล์เดียว` or `Keep everything in one file` asks for a place and saves a backup there, also while
+somebody sings. The row then says how much is in it, and the line at the bottom how many songs were made here. `ใส่จากไฟล์ที่เก็บไว้` or `Bring back from a file` asks for such a file, and
+the row says what it has and asks. A second Enter puts it in, and anything else means no. What is here stays, so nothing
+more is asked. The theme, the language and the other settings that came along show at once. While somebody sings, it
+says to wait for the end of the song. When something does not work, a sentence at the bottom says why.
+
+![A backup after it was saved, in Thai, and the question before one is put in, in English](images/settings-backup.png)
 
 The row of the language is `ภาษา / Language` in both, for somebody who cannot read the one that is on. Until
 somebody chooses, the language is the one of the system: Thai on a Thai system, and English on every other. A
@@ -637,6 +645,13 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | A new favourite, on the stage | `เพิ่มในเพลงโปรดแล้ว` | `Added to the favourites` |
 | No favourite any more | `เอาออกจากเพลงโปรดแล้ว` | `No longer a favourite` |
 | Before the history is cleared | `ล้างทั้งหมดไหม เพลงโปรดยังอยู่` | `Clear all of it? Favourites stay` |
+| How much is in a backup | `เพลงโปรด 12 ร้อง 340 ครั้ง ชื่อคน 5` | `favourites 12, sung 340, names 5` |
+| Behind it, after a backup is saved | `เก็บแล้ว` | `Saved` |
+| Before a backup is put in | `ใส่ไหม เพลงโปรด 12 ร้อง 340 ครั้ง ชื่อคน 5` | `Add favourites 12, sung 340, names 5?` |
+| A backup was put in | `ใส่ครบแล้ว` | `All of it is here now` |
+| A backup while somebody sings | `มีคนร้องอยู่ จบเพลงก่อนแล้วค่อยใส่` | `Somebody sings. Bring it back after the song` |
+| No backup, or a damaged one | `ไฟล์นี้ไม่ใช่ไฟล์สำรองของ Qaraoke หรือเสียหาย ไม่มีอะไรเปลี่ยน` | `This is no backup of Qaraoke, or it is damaged. Nothing changed` |
+| A backup of a newer version | `ไฟล์นี้มาจาก Qaraoke รุ่นใหม่กว่า อัปเดตก่อนแล้วลองอีกครั้ง ไม่มีอะไรเปลี่ยน` | `This is from a newer Qaraoke. Update first, then try again. Nothing changed` |
 | Before a folder is taken out | `เอา Karaoke ออกไหม ไฟล์เพลงยังอยู่` | `Remove Karaoke? The files stay` |
 | A folder that cannot be reached | `เข้าไม่ถึง 320 เพลง` | `Away, 320 songs` |
 | Looked again, nothing new | `ไม่มีเพลงใหม่` | `No new songs` |

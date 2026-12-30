@@ -4,6 +4,7 @@ mod own_songs;
 mod sound;
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
@@ -13,17 +14,17 @@ use std::{
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Subscription, Task};
 use jiff::{Timestamp, ZonedDateTime, civil::Date};
 use qaraoke_library::{
-    Folder, Library, News, Night, Now, OpenError, Queue, QueueEntry, ScanProgress, Song, SongList,
-    SongSettings, Songs,
+    Backup, BackupError, BackupOnItsWay, Folder, Library, News, Night, Now, OpenError, Queue,
+    QueueEntry, ScanProgress, Song, SongList, SongSettings, Songs,
 };
 use qaraoke_song::{Problem, SongError};
 
 use crate::{
-    demo,
+    demo, ending,
     player::{Player, PlayerEvent, SongOn, Trouble},
     reader::{self, Melody, Reader},
     score::SCORE,
-    settings_page::{GUESS, OFF},
+    settings_page::{BACKGROUND, COUNTDOWN, GUESS, LANGUAGE, OFF, THEME},
 };
 
 /// The shortest time between two looks at what a scan found. Thousands of songs come one by one, and
@@ -35,10 +36,29 @@ const LOOK_PAUSE: Duration = Duration::from_secs(3);
 
 pub use own_songs::OwnSong;
 
+/// Whether a setting goes into a backup and comes out of it. The speaker, the display and the files of this computer
+/// mean nothing on another one. Whether the app updates itself is for each computer to say: a file from somebody else
+/// must not turn that off.
+pub fn goes_along(setting: &str) -> bool {
+    let all = [
+        BACKGROUND,
+        COUNTDOWN,
+        GUESS,
+        LANGUAGE,
+        SCORE,
+        THEME,
+        sound::VOLUME,
+    ];
+    all.contains(&setting)
+}
+
 pub struct Host {
     /// `None` while it opens.
     library: Option<Result<Library, OpenError>>,
+    meanwhile: Option<Meanwhile>,
     player: Entity<Player>,
+    /// The one with the library.
+    data_folder: PathBuf,
     /// The folder for the song that comes with the app.
     demo_folder: PathBuf,
     /// For the history, and for the lists that have another order each day.
@@ -57,6 +77,16 @@ pub struct Host {
     _subscriptions: [Subscription; 3],
 }
 
+/// What there is of the library while it is closed for a backup.
+struct Meanwhile {
+    /// Its entries keep their ids, by which phones know them.
+    queue: Queue,
+    settings: HashMap<String, String>,
+    /// The settings that were changed since then, such as the words that somebody taps. The library gets them when it
+    /// is open again.
+    changed: HashMap<String, String>,
+}
+
 /// A song on its way to the stage. The queue changes when it is there.
 struct Opening {
     path: PathBuf,
@@ -68,6 +98,8 @@ struct Opening {
 
 pub enum HostEvent {
     LibraryOpened,
+    /// The library is open again, with what was in a backup when that worked.
+    BroughtBack(Result<(), BackupError>),
     /// [`Host::library_trouble`] says why.
     LibraryNotOpened,
     /// Songs came, went or changed, or one of the lists did.
@@ -122,31 +154,43 @@ impl Host {
         ];
         Self {
             library: None,
+            meanwhile: None,
             player,
             demo_folder: data_folder.join("Songs"),
+            data_folder: data_folder.clone(),
             clock,
             on: None,
             sung: None,
             opening: None,
             tried: Vec::new(),
             reading_words: None,
-            _library_news: Self::open_library(data_folder, cx),
+            _library_news: Self::open_library(data_folder, || None, cx),
             _looks: Self::keep_looking(cx),
             _subscriptions: subscriptions,
         }
     }
 
-    fn open_library(data_folder: PathBuf, cx: &Context<Self>) -> Task<()> {
+    /// `before` is done first, in the background too. It may bring back a backup and say how that went.
+    fn open_library(
+        data_folder: PathBuf,
+        before: impl FnOnce() -> Option<Result<(), BackupError>> + Send + 'static,
+        cx: &Context<Self>,
+    ) -> Task<()> {
         // One signal is enough, however many things are new.
         let (signal, news) = async_channel::bounded(1);
         let opened = cx.background_spawn(async move {
-            Library::open(&data_folder, Reader::default(), move || {
+            let brought_back = before();
+            let library = Library::open(&data_folder, Reader::default(), move || {
                 let _ = signal.try_send(());
-            })
+            });
+            (library, brought_back)
         });
         cx.spawn(async move |this, cx| {
-            let library = opened.await;
-            let _ = this.update(cx, |this, cx| this.library_opened(library, cx));
+            let (library, brought_back) = opened.await;
+            let _ = this.update(cx, |this, cx| match brought_back {
+                Some(result) => this.library_is_back(library, result, cx),
+                None => this.library_opened(library, cx),
+            });
             while let Ok(()) = news.recv().await {
                 if this.update(cx, Self::take_news).is_err() {
                     return;
@@ -163,10 +207,7 @@ impl Host {
                 cx.background_executor().timer(LOOK_PAUSE).await;
                 let now = cx.background_executor().now();
                 let looked = this.update(cx, |this, _| {
-                    this.library().inspect(|library| {
-                        library.look(now, false);
-                        library.save_again();
-                    });
+                    this.library().inspect(|library| library.look(now, false));
                 });
                 if looked.is_err() {
                     return;
@@ -201,6 +242,62 @@ impl Host {
         cx.notify();
     }
 
+    fn library_is_back(
+        &mut self,
+        mut library: Result<Library, OpenError>,
+        result: Result<(), BackupError>,
+        cx: &mut Context<Self>,
+    ) {
+        let meanwhile = self.meanwhile.take();
+        if let (Ok(library), Some(meanwhile)) = (&mut library, meanwhile) {
+            library.go_on_with_queue(meanwhile.queue);
+            for (name, value) in meanwhile.changed {
+                library.set_setting(&name, &value);
+            }
+            library.scan();
+        } else {
+            // untested: another Qaraoke has to take it in this moment
+            cx.emit(HostEvent::LibraryNotOpened);
+        }
+        self.library = Some(library);
+        self.restore_volume(cx);
+        cx.emit(HostEvent::SongsChanged);
+        cx.emit(HostEvent::BroughtBack(result));
+        cx.notify();
+    }
+
+    /// Everything for a backup, as it is now. `None` without a library.
+    pub fn back_up(&self) -> Option<BackupOnItsWay> {
+        self.library().map(Library::back_up)
+    }
+
+    /// Puts a backup together with what is here, and [`HostEvent::BroughtBack`] says how it went. The library is closed
+    /// meanwhile, so nothing happens while a song is on or on its way, and this gives `false`. What is only in memory
+    /// would be lost, so [`Host::back_up`] has to have worked just before.
+    pub fn bring_back(&mut self, backup: Backup, cx: &mut Context<Self>) -> bool {
+        if !self.is_silent() || !self.has_library() {
+            return false;
+        }
+        self.meanwhile = self.library().map(|library| Meanwhile {
+            queue: library.queue().clone(),
+            settings: library.settings().clone(),
+            changed: HashMap::new(),
+        });
+        let library = self.library.take();
+        self.sung = None;
+        let (data, songs) = (self.data_folder.clone(), self.demo_folder.clone());
+        let working = ending::begin(cx);
+        let merge = move || {
+            let _working = working;
+            // This saves what is not saved yet.
+            drop(library);
+            Some(backup.bring_back(&data, &songs, goes_along))
+        };
+        self._library_news = Self::open_library(self.data_folder.clone(), merge, cx);
+        cx.notify();
+        true
+    }
+
     fn take_news(&mut self, cx: &mut Context<Self>) {
         let news = self.library_mut().map(Library::update);
         for news in news.unwrap_or_default() {
@@ -213,7 +310,7 @@ impl Host {
         self.library.as_ref()?.as_ref().ok()
     }
 
-    fn library_mut(&mut self) -> Option<&mut Library> {
+    pub(crate) fn library_mut(&mut self) -> Option<&mut Library> {
         self.library.as_mut()?.as_mut().ok()
     }
 
@@ -221,8 +318,7 @@ impl Host {
         self.library().is_some()
     }
 
-    /// Whether every setting would still be there after the app ends, which the words for a MIDI file are too. It says
-    /// nothing about the rest of the library: a favourite or the queue that was refused is not saved again.
+    /// Whether everything that somebody did would still be there after the app ends.
     pub fn is_saved(&self) -> bool {
         self.library().is_some_and(Library::is_saved)
     }
@@ -337,6 +433,10 @@ impl Host {
     }
 
     pub fn setting(&self, name: &str) -> Option<&str> {
+        if let Some(meanwhile) = &self.meanwhile {
+            let value = meanwhile.changed.get(name);
+            return value.or(meanwhile.settings.get(name)).map(String::as_str);
+        }
         self.library()?.setting(name)
     }
 
@@ -351,7 +451,10 @@ impl Host {
     }
 
     pub fn set_setting(&mut self, name: &str, value: &str) {
-        if let Some(library) = self.library_mut() {
+        if let Some(meanwhile) = &mut self.meanwhile {
+            let (name, value) = (name.to_owned(), value.to_owned());
+            meanwhile.changed.insert(name, value);
+        } else if let Some(library) = self.library_mut() {
             library.set_setting(name, value);
         }
     }
@@ -399,6 +502,10 @@ impl Host {
     pub fn night(&self) -> Option<&Night> {
         let night = self.library()?.night();
         (night.songs() > 0).then_some(night)
+    }
+
+    pub fn today(&self) -> Date {
+        (self.clock)().date()
     }
 
     /// The day of a moment in seconds since 1970, where the user is.
@@ -510,9 +617,9 @@ impl Host {
     /// The songs that are not on yet, the next one first. After a restart that is the song that was
     /// cut off.
     pub fn waiting(&self) -> &[QueueEntry] {
-        let entries = self
-            .library()
-            .map_or(&[][..], |library| library.queue().entries());
+        let queue = self.library().map(Library::queue);
+        let queue = queue.or(self.meanwhile.as_ref().map(|meanwhile| &meanwhile.queue));
+        let entries = queue.map_or(&[][..], Queue::entries);
         entries.get(self.first_waiting()..).unwrap_or_default()
     }
 

@@ -16,6 +16,7 @@ use std::{
 use qaraoke_song::{Catcher, catch};
 
 use crate::{
+    digest::Digest,
     song::{ReadError, SongReader},
     store::{Content, Scanned},
 };
@@ -73,7 +74,12 @@ pub(crate) struct Known {
 #[derive(Debug)]
 pub(crate) enum Finding {
     /// Something new or changed.
-    Changed { scanned: Scanned, is_new_song: bool },
+    Changed {
+        scanned: Scanned,
+        /// What is in the files. `None` when they could not be read.
+        digest: Option<Digest>,
+        is_new_song: bool,
+    },
     /// As it was.
     Same {
         path: PathBuf,
@@ -191,7 +197,7 @@ fn check(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<Finding> {
     if path.to_str().is_none() {
         let reason = UNREADABLE_NAME.to_owned();
         let path = PathBuf::from(path.to_string_lossy().into_owned());
-        return Some(changed(path, String::new(), Content::Skipped(reason), task));
+        return Some(changed(path, Read::skipped(reason), task));
     }
     let known = task.known.get(path);
     let is_song = known.is_some_and(|known| known.is_song);
@@ -206,12 +212,29 @@ fn check(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<Finding> {
         // Without its first file nothing can be said about a song. The drive may be gone.
         Err(_) if !is_reachable(&path) => Finding::Unavailable(path),
         Err(ReadError::Unreadable(_)) if is_song => Finding::Unavailable(path),
-        Ok(Some((fingerprint, content))) => changed(path, fingerprint, content, task),
-        // Without a fingerprint, the next scan tries again.
+        Ok(Some(read)) => changed(path, read, task),
         Err(ReadError::Unreadable(reason) | ReadError::Broken(reason)) => {
-            changed(path, String::new(), Content::Skipped(reason), task)
+            changed(path, Read::skipped(reason), task)
         }
     })
+}
+
+/// What a look at the files of a song gave.
+struct Read {
+    fingerprint: String,
+    content: Content,
+    digest: Option<Digest>,
+}
+
+impl Read {
+    /// Without a fingerprint, the next scan tries again.
+    fn skipped(reason: String) -> Self {
+        Self {
+            fingerprint: String::new(),
+            content: Content::Skipped(reason),
+            digest: None,
+        }
+    }
 }
 
 /// Gives `None` when nothing changed since the last scan.
@@ -220,34 +243,43 @@ fn read_if_changed(
     files: &[PathBuf],
     task: &Task,
     reader: &dyn SongReader,
-) -> Result<Option<(String, Content)>, ReadError> {
+) -> Result<Option<Read>, ReadError> {
     let encoding = task.encodings.get(path).map(String::as_str);
-    let fingerprint =
-        fingerprint(files, encoding).map_err(|error| ReadError::Unreadable(error.to_string()))?;
+    let unreadable = |error: io::Error| ReadError::Unreadable(error.to_string());
+    let fingerprint = fingerprint(files, encoding).map_err(unreadable)?;
     let known = task.known.get(path);
     if known.is_some_and(|known| known.fingerprint == fingerprint) {
         return Ok(None);
     }
-    let content = match ask(|| reader.read(path, encoding)) {
-        Ok(details) => Content::Song(details),
+    let (content, digest) = match ask(|| reader.read(path, encoding)) {
+        Ok(details) => {
+            let digest = Digest::of_files(files).map_err(unreadable)?;
+            (Content::Song(details), Some(digest))
+        }
         // With a file out of reach, the reader could not know. The next scan tries again.
         Err(ReadError::Broken(reason)) if files.iter().all(|file| is_reachable(file)) => {
-            Content::Skipped(reason)
+            // The encoding that makes it a song may be waiting for it.
+            (Content::Skipped(reason), Digest::of_files(files).ok())
         }
         Err(error) => return Err(error),
     };
-    Ok(Some((fingerprint, content)))
+    Ok(Some(Read {
+        fingerprint,
+        content,
+        digest,
+    }))
 }
 
-fn changed(path: PathBuf, fingerprint: String, content: Content, task: &Task) -> Finding {
+fn changed(path: PathBuf, read: Read, task: &Task) -> Finding {
     let was_song = task.known.get(&path).is_some_and(|known| known.is_song);
     Finding::Changed {
-        is_new_song: !was_song && matches!(content, Content::Song(_)),
+        is_new_song: !was_song && matches!(read.content, Content::Song(_)),
+        digest: read.digest,
         scanned: Scanned {
             path,
-            fingerprint,
+            fingerprint: read.fingerprint,
             is_available: true,
-            content,
+            content: read.content,
         },
     }
 }
@@ -309,6 +341,46 @@ mod tests {
         };
         assert_eq!(scanned.path, Path::new("/songs/\u{FFFD}.kar"));
         assert_eq!(scanned.content, Content::Skipped("name".to_owned()));
+    }
+
+    /// A reader with a song whose second file is gone when it is looked at.
+    struct LostFile;
+
+    impl SongReader for LostFile {
+        fn files(&self, path: &Path) -> Option<Result<Vec<PathBuf>, ReadError>> {
+            Some(Ok(vec![path.to_owned(), path.join("none")]))
+        }
+
+        fn read(&self, _: &Path, _: Option<&str>) -> Result<SongDetails, ReadError> {
+            unreachable!("its files are looked at first")
+        }
+    }
+
+    #[test]
+    fn a_song_whose_files_cannot_be_looked_at_is_tried_again() {
+        let path = std::env::current_exe().unwrap();
+        let task = Task {
+            target: Target::Song(path),
+            others: Vec::new(),
+            known: HashMap::new(),
+            encodings: HashMap::new(),
+            unsettled: HashSet::new(),
+            stop: Arc::default(),
+        };
+        let mut findings = Vec::new();
+        scan(&task, &LostFile, &mut |finding| findings.push(finding));
+        let [
+            Finding::Changed {
+                scanned, digest, ..
+            },
+            Finding::Done,
+        ] = &findings[..]
+        else {
+            panic!("{findings:?}");
+        };
+        assert!(matches!(scanned.content, Content::Skipped(_)));
+        // Without them, the next scan reads it again.
+        assert_eq!((scanned.fingerprint.as_str(), digest), ("", &None));
     }
 
     /// A reader that finds no song, because the drive goes away when it looks.
