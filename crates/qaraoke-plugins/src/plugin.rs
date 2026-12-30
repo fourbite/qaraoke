@@ -34,7 +34,7 @@ const MAX_ANSWER: usize = 5 * 1024 * 1024;
 /// In characters.
 const MAX_REASON: usize = 200;
 /// docs/plugins.md says how this was found.
-const MAX_STEPS: u64 = 200_000_000;
+pub const MAX_STEPS: u64 = 200_000_000;
 /// The steps between two looks at whether the answer is still wanted. The slowest ones take a tenth of a second.
 const PORTION: u64 = 1_000_000;
 
@@ -82,6 +82,20 @@ pub enum Failure {
     Refused(String),
 }
 
+impl Failure {
+    /// A short code for the log. The app has a text for each.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Cancelled => "plugin-off",
+            Self::TooManySteps => "plugin-steps",
+            Self::TooMuchMemory => "plugin-memory",
+            Self::Stopped => "plugin-stopped",
+            Self::OutsideMemory | Self::TooLong | Self::WrongParts => "plugin-answer",
+            Self::Refused(_) => "plugin-refused",
+        }
+    }
+}
+
 /// A song in files that Qaraoke reads itself. Nobody has looked into them yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Files {
@@ -98,6 +112,8 @@ pub struct Reading {
     pub result: Result<Files, Failure>,
     /// The same for the same plugin and file on every computer, unless it was cancelled.
     pub steps: u64,
+    /// The bytes of its memory at the end, which is the most it had, because that never gets smaller.
+    pub memory: usize,
 }
 
 #[derive(Debug)]
@@ -153,12 +169,14 @@ impl Plugin {
                 Reading {
                     result,
                     steps: steps - run.left(),
+                    memory: run.memory(),
                 }
             }
             // untested: it started when it was added, so only a computer without free memory gets here
             Err(error) => Reading {
                 result: Err(failure(&error)),
                 steps: 0,
+                memory: 0,
             },
         }
     }
@@ -234,6 +252,11 @@ impl Run<'_> {
         self.store
             .set_fuel(portion)
             .map_err(|error| failure(&error))
+    }
+
+    fn memory(&self) -> usize {
+        let memory = self.instance.get_memory(&self.store, MEMORY);
+        memory.map_or(0, |memory| memory.data_size(&self.store))
     }
 
     fn left(&self) -> u64 {

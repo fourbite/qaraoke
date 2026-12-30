@@ -1,0 +1,132 @@
+//! Writes the section that says what a plugin is, while the plugin is compiled.
+
+use crate::api::API;
+
+/// What a plugin says about itself. [`reader!`](crate::reader) makes one.
+pub struct About {
+    pub name: &'static str,
+    pub version: &'static str,
+    pub by: &'static str,
+    pub page: &'static str,
+    pub opens: &'static [&'static str],
+    pub with: &'static [&'static str],
+}
+
+impl About {
+    /// How many bytes the section has.
+    pub const fn length(&self) -> usize {
+        self.write::<0>().length
+    }
+
+    /// The section, as JSON. `N` is its [`length`](Self::length).
+    pub const fn section<const N: usize>(&self) -> [u8; N] {
+        self.write().bytes
+    }
+
+    const fn write<const N: usize>(&self) -> Json<N> {
+        let json = Json::new().raw("{\"api\":").digit(API);
+        let json = json.raw(",\"name\":").text(self.name);
+        let json = json.raw(",\"version\":").text(self.version);
+        let json = json.raw(",\"by\":").text(self.by);
+        let json = json.raw(",\"page\":").text(self.page);
+        let json = json.raw(",\"opens\":").list(self.opens);
+        json.raw(",\"with\":").list(self.with).raw("}")
+    }
+}
+
+/// The start of a JSON text. What has no room is only counted.
+struct Json<const N: usize> {
+    bytes: [u8; N],
+    length: usize,
+}
+
+impl<const N: usize> Json<N> {
+    const fn new() -> Self {
+        let (bytes, length) = ([0; N], 0);
+        Self { bytes, length }
+    }
+
+    const fn byte(mut self, byte: u8) -> Self {
+        if self.length < N {
+            self.bytes[self.length] = byte;
+        }
+        self.length += 1;
+        self
+    }
+
+    const fn digit(self, number: u64) -> Self {
+        assert!(number < 10);
+        self.byte(b'0' + number as u8)
+    }
+
+    const fn raw(mut self, text: &str) -> Self {
+        let mut at = 0;
+        while at < text.len() {
+            self = self.byte(text.as_bytes()[at]);
+            at += 1;
+        }
+        self
+    }
+
+    const fn text(mut self, text: &str) -> Self {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        self = self.byte(b'"');
+        let mut at = 0;
+        while at < text.len() {
+            self = match text.as_bytes()[at] {
+                byte @ (b'"' | b'\\') => self.byte(b'\\').byte(byte),
+                byte @ ..b' ' => {
+                    let digits = [HEX[(byte >> 4) as usize], HEX[(byte & 15) as usize]];
+                    self.raw("\\u00").byte(digits[0]).byte(digits[1])
+                }
+                byte => self.byte(byte),
+            };
+            at += 1;
+        }
+        self.byte(b'"')
+    }
+
+    const fn list(mut self, texts: &[&str]) -> Self {
+        self = self.byte(b'[');
+        let mut at = 0;
+        while at < texts.len() {
+            if at > 0 {
+                self = self.byte(b',');
+            }
+            self = self.text(texts[at]);
+            at += 1;
+        }
+        self.byte(b']')
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    const ABOUT: About = About {
+        name: "คำร้อง \"LRC\"",
+        version: "1.2",
+        by: "a\\b\n\u{1f}",
+        page: "",
+        opens: &["lrc", "l2"],
+        with: &[],
+    };
+
+    #[test]
+    fn the_section_is_json_that_says_the_same() {
+        const SECTION: [u8; ABOUT.length()] = ABOUT.section();
+        let expected = json!({
+            "api": 1,
+            "name": "คำร้อง \"LRC\"",
+            "version": "1.2",
+            "by": "a\\b\n\u{1f}",
+            "page": "",
+            "opens": ["lrc", "l2"],
+            "with": [],
+        });
+        assert_eq!(serde_json::from_slice::<Value>(&SECTION).unwrap(), expected);
+    }
+}

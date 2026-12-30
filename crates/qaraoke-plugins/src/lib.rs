@@ -23,9 +23,10 @@ mod typeface;
 pub use about::About;
 pub use api::Part;
 pub use colors::{SELECTED, Token, contrast, linear, luminance, veil};
+pub use limits::MAX_MEMORY;
 pub use package::{
     Color, Line, Look, LookColors, MOST_IN_WORDS, Package, PackageAbout, Sounds, Unfit, hash_of,
     is_hash, shown,
 };
-pub use plugin::{Failure, Files, Plugin, Reading, Refusal};
+pub use plugin::{Failure, Files, MAX_STEPS, Plugin, Reading, Refusal};
 pub use typeface::{Typeface, Unreadable};

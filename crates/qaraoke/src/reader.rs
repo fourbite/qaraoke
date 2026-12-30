@@ -7,9 +7,7 @@ use std::{
 
 use qaraoke_engine::guess_melody;
 use qaraoke_library::{ReadError, SongDetails, SongReader};
-use qaraoke_song::{
-    Channel, Encoding, MidiError, MusicFile, Part, Problem, Song, SongError, SongFiles, SongFinder,
-};
+use qaraoke_song::{Channel, Encoding, MusicFile, Problem, Song, SongError, SongFiles, SongFinder};
 
 /// How much of the lyrics the search keeps for one song, in bytes. A long song in Thai has less than this. The
 /// lyrics of all songs are in memory, so a file with much more must not fill it.
@@ -115,42 +113,10 @@ fn encoding_named(name: &str) -> Option<Encoding> {
 /// A file that cannot be read this time says nothing about the song, so the library must not take it
 /// for a broken one.
 fn read_error(error: &SongError) -> ReadError {
-    let reason = reason(error.problem).to_owned();
+    let reason = error.problem.code().to_owned();
     match error.problem {
         Problem::Unreadable(_) => ReadError::Unreadable(reason),
         _ => ReadError::Broken(reason),
-    }
-}
-
-/// A short code for the library to keep. [`crate::words::reason`] has its text.
-pub fn reason(problem: Problem) -> &'static str {
-    match problem {
-        Problem::NotASong => "not-a-song",
-        Problem::Unreadable(_) => "unreadable",
-        Problem::TooLarge => TOO_LARGE,
-        Problem::Midi(error) => midi_reason(error),
-        Problem::NoLyrics => "no-lyrics",
-        Problem::Missing(part) => of_part(part, "words-missing", "times-missing"),
-        Problem::CutOff(part) => of_part(part, "words-cut-off", "times-cut-off"),
-    }
-}
-
-fn of_part(part: Part, words: &'static str, times: &'static str) -> &'static str {
-    match part {
-        Part::Words => words,
-        Part::Times => times,
-    }
-}
-
-const TOO_LARGE: &str = "too-large";
-
-fn midi_reason(error: MidiError) -> &'static str {
-    match error {
-        MidiError::TooLarge | MidiError::TooLong => TOO_LARGE,
-        MidiError::CutOff => "music-cut-off",
-        MidiError::NotMidi(_) => "not-midi",
-        MidiError::FrameTiming | MidiError::ManySongs => "midi-kind",
-        MidiError::NoNotes => "no-notes",
     }
 }
 

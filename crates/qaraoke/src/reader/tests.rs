@@ -164,7 +164,7 @@ fn every_problem_has_words_of_its_own() {
     ];
     let problems = midi.into_iter().map(Problem::Midi).chain(others);
     let mut texts: Vec<_> = problems
-        .map(|problem| words::reason(reason(problem)))
+        .map(|problem| words::reason(problem.code()))
         .collect();
     // The library has two reasons of its own.
     texts.extend(["name", "panic"].map(words::reason));

@@ -5,7 +5,8 @@
 
 use wasmi::{ResourceLimiter, errors::LimiterError};
 
-const MAX_MEMORY: usize = 64 * 1024 * 1024;
+/// For everything that a plugin holds while it reads one file, in bytes.
+pub const MAX_MEMORY: usize = 64 * 1024 * 1024;
 /// The places in the table of calls.
 const MAX_TABLE: usize = 100_000;
 
