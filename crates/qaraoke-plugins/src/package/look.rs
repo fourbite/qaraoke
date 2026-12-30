@@ -82,9 +82,6 @@ fn colors(look: &Value) -> Result<Option<LookColors>, Unfit> {
         return Ok(None);
     }
     let one = |field, name| color(&colors[field]).ok_or(Unfit::BadLook(name));
-    let fireworks = colors["fireworks"].as_array();
-    let fireworks: Option<Vec<_>> = fireworks.and_then(|all| all.iter().map(color).collect());
-    let fireworks = fireworks.and_then(|all| all.try_into().ok());
     Ok(Some(LookColors {
         background: one("background", "colors.background")?,
         surface: one("surface", "colors.surface")?,
@@ -92,8 +89,13 @@ fn colors(look: &Value) -> Result<Option<LookColors>, Unfit> {
         muted: one("muted", "colors.muted")?,
         accent: one("accent", "colors.accent")?,
         danger: one("danger", "colors.danger")?,
-        fireworks: fireworks.ok_or(Unfit::BadLook("colors.fireworks"))?,
+        fireworks: fireworks(&colors["fireworks"]).ok_or(Unfit::BadLook("colors.fireworks"))?,
     }))
+}
+
+fn fireworks(colors: &Value) -> Option<[Color; 4]> {
+    let colors: Option<Vec<_>> = colors.as_array()?.iter().map(color).collect();
+    colors?.try_into().ok()
 }
 
 /// `#FFB224`, in large or small letters.

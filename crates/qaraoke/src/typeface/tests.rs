@@ -299,19 +299,43 @@ fn curves() -> Vec<u8> {
     let sides = [(400, 6), (700, 7), (-400, 6)].map(|(to, way)| [number(to), vec![way]].concat());
     let letter = [right_and_up, sides.concat(), vec![14]].concat();
     let outlines = list(&[&[14], &[14], &letter]);
-    let start = |outlines: i16| {
-        let end = outlines + 1;
-        let places = [number(outlines), vec![17], number(0), number(end), vec![18]].concat();
+    // Its names, its ends, and where everything is: the letters are the first two of the standard ones.
+    let start = |charset: i16| {
+        let (outlines, private) = (
+            charset + 5,
+            charset + 5 + list(&[&[14], &[14], &letter]).len() as i16,
+        );
+        let ends = [number(0), number(0), number(500), number(700), vec![5]].concat();
+        let names = [number(391), vec![2], number(391), vec![3]].concat();
+        let places = [
+            number(charset),
+            vec![15],
+            number(outlines),
+            vec![17],
+            number(6),
+            number(private),
+            vec![18],
+        ];
+        let top = [names, ends, places.concat()].concat();
         [
-            &[1, 0, 4, 1][..],
+            &[1, 0, 4, 2][..],
             &list(&[b"Curves"]),
-            &list(&[&places]),
-            &list(&[]),
+            &list(&[&top]),
+            &list(&[b"Curves"]),
             &list(&[]),
         ]
         .concat()
     };
-    let curves = [start(start(0).len() as i16), outlines].concat();
+    let charset = [0, 0, 1, 0, 2];
+    // The usual width, and what widths are counted from.
+    let private = [139, 20, 139, 21, 139, 11];
+    let curves = [
+        &start(start(0).len() as i16)[..],
+        &charset,
+        &outlines,
+        &private,
+    ]
+    .concat();
 
     let ours = ours().0;
     let head = ours

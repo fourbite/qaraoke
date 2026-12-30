@@ -14,7 +14,7 @@ use std::{
     sync::Arc,
 };
 
-use gpui::{App, Context, Entity, RenderImage, Subscription, Task, prelude::*};
+use gpui::{App, Context, Entity, RenderImage, Subscription, Task, prelude::*, px};
 use qaraoke_engine::Clip;
 use qaraoke_plugins::{Package, PackageAbout, Sounds, Unfit};
 use qaraoke_song::{Catcher, catch};
@@ -226,8 +226,12 @@ impl Plugins {
         }
         // Another one that the system took in its place has no name here.
         let font = theme::font_of(typeface);
-        let used = fonts.get_font_for_id(fonts.resolve_font(&font));
-        (used == Some(font)).then_some(()).ok_or(Refusal::Typeface)
+        let id = fonts.resolve_font(&font);
+        let is_used = fonts.get_font_for_id(id) == Some(font);
+        // A system can also take a font that it cannot read. All its letters are without a width then.
+        let width = fonts.advance(id, px(100.), 'm').map(|size| size.width);
+        let is_read = width.is_ok_and(|width| width > px(0.));
+        (is_used && is_read).then_some(()).ok_or(Refusal::Typeface)
     }
 
     fn play(&self, clip: fn(&Clips) -> &Option<Arc<Clip>>, cx: &mut Context<Self>) {
