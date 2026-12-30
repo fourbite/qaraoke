@@ -28,6 +28,10 @@ From then on only fixes go in. A fix is merged into `main` first, and then copie
    in the branch. The app says it once after the update. A version with only fixes keeps the line of the one before, and the
    app then only says its number.
 
+6. No newer [QuickJS-ng](https://github.com/quickjs-ng/quickjs/releases) fixes something that matters here, and none of its
+   [security reports](https://github.com/quickjs-ng/quickjs/security/advisories) is about the version in
+   `crates/qaraoke-plugins/src/script/engine/build.sh`. `cargo deny` does not see what is in that `.wasm`. A new one is built with that script.
+
 ## Tag
 
 ```sh

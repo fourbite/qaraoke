@@ -71,8 +71,12 @@ impl Global for OnTop {}
 
 /// The colours that everything has now.
 pub fn colors(cx: &App) -> Colors {
+    look_colors(cx).into()
+}
+
+fn look_colors(cx: &App) -> LookColors {
     let on_top = cx.try_global::<OnTop>().and_then(|it| it.colors);
-    on_top.unwrap_or_else(|| Theme::current(cx).tokens()).into()
+    on_top.unwrap_or_else(|| Theme::current(cx).tokens())
 }
 
 /// The typeface of the look that is on.
@@ -230,6 +234,11 @@ pub fn from_linear(light: f32) -> f32 {
 pub fn brightest_behind_text() -> f32 {
     let limits = Theme::ALL.map(|theme| theme.tokens().brightest_behind());
     limits.into_iter().fold(1., f32::min)
+}
+
+/// The same for the texts that everything has now.
+pub fn brightest_behind(cx: &App) -> f32 {
+    look_colors(cx).brightest_behind()
 }
 
 /// How much of a picture the darkness on it takes, from 0 to 1. A picture is dark enough for our own themes when it is

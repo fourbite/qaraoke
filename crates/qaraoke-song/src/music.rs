@@ -79,11 +79,23 @@ impl Note {
     pub const NEAR: Duration = Duration::from_millis(80);
 }
 
+/// One beat of a song, as its time signature counts them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Beat {
+    pub start: Duration,
+    pub end: Duration,
+    /// Its place in the bar, from 0.
+    pub beat: u32,
+    /// From 0.
+    pub bar: u32,
+}
+
 /// The events of a song in time order. There is always at least one, and the last one is a note.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Music {
     events: Vec<Event>,
     tempo: TempoMap,
+    meter: Meter,
 }
 
 impl Music {
@@ -139,6 +151,11 @@ impl Music {
     pub fn ticks_per_quarter(&self) -> u16 {
         self.tempo.ticks_per_quarter
     }
+
+    /// The beat that is on at a time.
+    pub fn beat_at(&self, time: Duration) -> Beat {
+        self.meter.beat_at(self.tick_at(time), &self.tempo)
+    }
 }
 
 /// A Standard MIDI file with the texts that can hold lyrics.
@@ -184,12 +201,14 @@ impl<'a> MidiFile<'a> {
         let Tracks {
             mut messages,
             mut tempos,
+            mut signatures,
             texts,
         } = Tracks::read(tracks)?;
 
-        // Both sorts keep the order of the file for events on the same tick.
+        // The sorts keep the order of the file for events on the same tick.
         messages.sort_by_key(|(tick, ..)| *tick);
         tempos.sort_by_key(|(tick, _)| *tick);
+        signatures.sort_by_key(|(tick, ..)| *tick);
 
         // Some files end long after the music, so the song ends with its last note.
         let last_note = messages.iter().rposition(|(.., message)| message.is_note());
@@ -204,7 +223,12 @@ impl<'a> MidiFile<'a> {
                 message,
             })
             .collect();
-        let music = Music { events, tempo };
+        let meter = Meter::new(ticks_per_quarter, &signatures);
+        let music = Music {
+            events,
+            tempo,
+            meter,
+        };
         if music.duration() > MAX_LENGTH {
             return Err(MidiError::TooLong);
         }
@@ -263,6 +287,8 @@ fn check_header(header: Header) -> Result<u16, MidiError> {
 struct Tracks<'a> {
     messages: Vec<(u64, Channel, Message)>,
     tempos: Vec<(u64, u32)>,
+    /// How many beats a bar has, and which part of a whole note each is, as a power of a half.
+    signatures: Vec<(u64, u8, u8)>,
     texts: Vec<TextTrack<'a>>,
 }
 
@@ -301,6 +327,9 @@ impl<'a> Tracks<'a> {
         let mut add_text = |kind, bytes| track.texts.push(Text { tick, kind, bytes });
         match message {
             MetaMessage::Tempo(tempo) => self.tempos.push((tick, tempo.as_int())),
+            MetaMessage::TimeSignature(beats, part, ..) => {
+                self.signatures.push((tick, beats, part))
+            }
             MetaMessage::Text(bytes) => add_text(TextKind::Text, bytes),
             MetaMessage::Lyric(bytes) => add_text(TextKind::Lyric, bytes),
             MetaMessage::TrackName(name) => track.name = name,
@@ -401,6 +430,61 @@ impl TempoMap {
         let before = after.saturating_sub(1).max(change.tick);
         let is_nearer = nanos - self.nanos_at(before) < self.nanos_at(after).saturating_sub(nanos);
         if is_nearer { before } else { after }
+    }
+}
+
+/// Counts beats and bars, following every time signature.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Meter {
+    /// In order, starting at tick 0.
+    changes: Vec<MeterChange>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MeterChange {
+    tick: u64,
+    /// The bar that begins there.
+    bar: u64,
+    beats: u64,
+    ticks_per_beat: u64,
+}
+
+impl Meter {
+    /// Takes the time signatures in tick order. Without one, a bar has four quarter notes.
+    fn new(ticks_per_quarter: u16, signatures: &[(u64, u8, u8)]) -> Self {
+        let whole = u64::from(ticks_per_quarter) * 4;
+        let mut last = MeterChange {
+            tick: 0,
+            bar: 0,
+            beats: 4,
+            ticks_per_beat: whole / 4,
+        };
+        let mut changes = vec![last];
+        for &(tick, beats, part) in signatures {
+            // A bar that is cut off counts as one.
+            let bars = (tick - last.tick).div_ceil(last.beats * last.ticks_per_beat);
+            last = MeterChange {
+                tick,
+                bar: last.bar + bars,
+                beats: u64::from(beats).max(1),
+                ticks_per_beat: (whole >> part.min(63)).max(1),
+            };
+            changes.push(last);
+        }
+        Self { changes }
+    }
+
+    fn beat_at(&self, tick: u64, tempo: &TempoMap) -> Beat {
+        let next = self.changes.partition_point(|change| change.tick <= tick);
+        let change = self.changes[next - 1];
+        let beats = (tick - change.tick) / change.ticks_per_beat;
+        let start = change.tick + beats * change.ticks_per_beat;
+        Beat {
+            start: tempo.time_at(start),
+            end: tempo.time_at(start + change.ticks_per_beat),
+            beat: (beats % change.beats) as u32,
+            bar: u32::try_from(change.bar + beats / change.beats).unwrap_or(u32::MAX),
+        }
     }
 }
 

@@ -1,0 +1,11 @@
+{
+    "api": 1,
+    "id": "try-paper",
+    "name": {"th": "ลองกระดาษสี", "en": "Paper to try"},
+    "about": {"th": "กระดาษสีที่ร่วงลงมา สำหรับทดสอบ", "en": "Pieces of paper that fall, for the tests"},
+    "version": "1",
+    "by": "Qaraoke",
+    "license": "Apache-2.0",
+    "script": "script.js",
+    "place": "top"
+}

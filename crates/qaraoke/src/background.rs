@@ -55,6 +55,16 @@ pub fn behind_song(strengths: impl FnOnce(&mut App) -> Strengths, cx: &mut App) 
     screen(levels, cx)
 }
 
+/// Whether [`behind_song`] has a picture.
+pub fn has_picture_behind(cx: &App) -> bool {
+    is_moving_seen(cx) || look_picture(cx).or_else(|| own_picture(cx)).is_some()
+}
+
+/// An empty screen without any picture.
+pub fn plain(cx: &App) -> Div {
+    div().size_full().relative().bg(theme::background(cx))
+}
+
 fn screen(levels: Levels, cx: &App) -> Div {
     let moving = is_moving_seen(cx).then(|| moving::picture(levels, theme::colors(cx)));
     let picture = look_picture(cx).or_else(|| own_picture(cx));
@@ -67,13 +77,7 @@ fn screen(levels: Levels, cx: &App) -> Div {
             .size_full()
             .object_fit(ObjectFit::Cover)
     });
-    div()
-        .size_full()
-        .relative()
-        .bg(theme::background(cx))
-        .children(picture)
-        .children(veil)
-        .children(moving)
+    plain(cx).children(picture).children(veil).children(moving)
 }
 
 fn look_picture(cx: &App) -> Option<Arc<RenderImage>> {
@@ -93,6 +97,15 @@ pub fn show_look(picture: Option<Arc<RenderImage>>, cx: &mut App) {
 /// Makes the picture of a look ready. It has the kinds, the limits and the dimming of one's own.
 pub fn read_look(picture: &[u8]) -> Result<Arc<RenderImage>, Refusal> {
     picture::read_bytes(picture).map(|it| Arc::new(picture::for_display(it)))
+}
+
+/// A picture that is shown as it is, and the pixels that it may have at most.
+pub fn read_plain(picture: &[u8], most_pixels: u64) -> Result<RgbaImage, Refusal> {
+    picture::read_plain(picture, most_pixels)
+}
+
+pub fn for_display(picture: RgbaImage) -> Arc<RenderImage> {
+    Arc::new(picture::for_display(picture))
 }
 
 fn own_picture(cx: &App) -> Option<Arc<RenderImage>> {

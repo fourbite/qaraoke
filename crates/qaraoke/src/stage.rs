@@ -6,26 +6,28 @@ mod timing;
 #[cfg(test)]
 mod tests;
 
-use std::{ops::Range, time::Duration};
+use std::{cell::RefCell, ops::Range, time::Duration};
 
 use gpui::{
-    App, Bounds, Context, DecorationRun, Div, Hsla, LineLayout, Pixels, Render, Rgba, ShapedLine,
-    Size, Task, TextAlign, Window, canvas, div, fill, point, prelude::*, relative, size,
-    transparent_black,
+    App, Bounds, Context, DecorationRun, Div, Entity, Hsla, LineLayout, Pixels, Render, Rgba,
+    ShapedLine, Size, Subscription, Task, TextAlign, Window, canvas, div, fill, point, prelude::*,
+    px, relative, size, transparent_black,
 };
 use qaraoke_engine::Strengths;
-use qaraoke_song::LyricLine;
+use qaraoke_plugins::script::Lyrics;
+use qaraoke_song::{Beat, LyricLine};
 
 use crate::{
     background, countdown,
     picker::rows::hint,
     player::Place,
+    scripts::{self, Frame, Scripts, Seen},
     theme, title_bar,
     words::{self, Text},
 };
-use layout::PlacedRow;
 pub use layout::{Layout, text_size};
-use timing::moment;
+use layout::{PlacedRow, SMALLEST};
+use timing::{Moment, moment};
 
 /// Diameter of a count-in dot, for one unit of text size. The space between two is the same.
 const DOT: f32 = 0.25;
@@ -38,6 +40,9 @@ const TITLE_TIME: Duration = Duration::from_secs(5);
 
 /// How long a new value shows, for example of the key.
 const VALUE_TIME: Duration = Duration::from_secs(2);
+
+/// How long a sentence shows that nobody waited for.
+const SENTENCE_TIME: Duration = Duration::from_secs(6);
 
 /// The size of a new value, for one unit of the text around the lyrics.
 const VALUE_SIZE: f32 = 1.5;
@@ -53,10 +58,24 @@ pub struct Stage {
     layout: Option<Layout>,
     /// The key for more, which shows together with the title.
     hint: Option<(&'static str, Text)>,
-    value: Option<Text<String>>,
+    /// With its size, for one unit of the text around the lyrics.
+    value: Option<(Text<String>, f32)>,
     hiding_value: Option<Task<()>>,
     /// What keeps the song from going on.
     trouble: Option<Text<String>>,
+    scripts: Option<WithScripts>,
+}
+
+type BeatOn = Box<dyn Fn(&mut App) -> Option<Beat>>;
+type TwoLines = (usize, Layout);
+
+/// The scripts that draw around the lyrics.
+struct WithScripts {
+    scripts: Entity<Scripts>,
+    beat: BeatOn,
+    /// The two lines that are there, in the size that a script wants: the number of the first one and their layout.
+    layout: RefCell<Option<TwoLines>>,
+    _news: Subscription,
 }
 
 impl Stage {
@@ -80,7 +99,24 @@ impl Stage {
             value: None,
             hiding_value: None,
             trouble: None,
+            scripts: None,
         }
+    }
+
+    /// `beat` says which beat is on at the place that the lyrics show.
+    pub fn with_scripts(
+        mut self,
+        scripts: Entity<Scripts>,
+        beat: impl Fn(&mut App) -> Option<Beat> + 'static,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        self.scripts = Some(WithScripts {
+            _news: cx.observe(&scripts, |_, _, cx| cx.notify()),
+            scripts,
+            beat: Box::new(beat),
+            layout: RefCell::default(),
+        });
+        self
     }
 
     /// Says whose song it is.
@@ -102,9 +138,18 @@ impl Stage {
 
     /// Shows a new value for a moment, in the place of the title.
     pub fn show_value(&mut self, value: Text<String>, cx: &mut Context<Self>) {
-        self.value = Some(value);
+        self.show_for(VALUE_TIME, value, VALUE_SIZE, cx);
+    }
+
+    /// The same for a whole sentence, which is smaller and stays longer.
+    pub fn show_sentence(&mut self, sentence: Text<String>, cx: &mut Context<Self>) {
+        self.show_for(SENTENCE_TIME, sentence, 1., cx);
+    }
+
+    fn show_for(&mut self, time: Duration, value: Text<String>, size: f32, cx: &mut Context<Self>) {
+        self.value = Some((value, size));
         self.hiding_value = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(VALUE_TIME).await;
+            cx.background_executor().timer(time).await;
             let _ = this.update(cx, |this, cx| {
                 this.value = None;
                 cx.notify();
@@ -124,10 +169,11 @@ impl Stage {
 
 impl Render for Stage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let place = (self.place)(cx);
         let Place {
             position,
             is_moving,
-        } = (self.place)(cx);
+        } = place;
         if is_moving {
             window.request_animation_frame();
         }
@@ -142,32 +188,17 @@ impl Render for Stage {
                 Layout::new(texts(), viewport, size, font, window.text_system())
             }
         };
-        let layout = self.layout.insert(layout);
+        self.layout = Some(layout);
 
-        let scene = moment(&self.lyrics, position).map(|moment| Scene {
-            dots: moment.dots,
-            ..Scene::new(
-                layout,
-                moment.line,
-                self.lyrics[moment.line].sung_bytes(position),
-            )
-        });
+        let moment = moment(&self.lyrics, position);
+        let frame = self.follow_scripts(place, moment.as_ref(), viewport, window, cx);
+        if frame.as_ref().is_some_and(|frame| frame.is_held) {
+            window.request_animation_frame();
+        }
+        let scene = moment.map(|moment| self.scene(&moment, position, frame.as_ref(), window));
 
-        let screen = background::behind_song(&self.strengths, cx);
-        let text_size = theme::text_size(viewport);
-        let top = match (&self.trouble, &self.value) {
-            (Some(trouble), _) => Some(
-                at_the_top(text_size, viewport, cx)
-                    .text_color(theme::danger(cx))
-                    .child(trouble.get(cx)),
-            ),
-            (None, Some(value)) => Some(
-                at_the_top(text_size * VALUE_SIZE, viewport, cx)
-                    .debug_selector(|| "value".to_owned())
-                    .child(div().truncate().child(value.get(cx))),
-            ),
-            (None, None) => (position < TITLE_TIME).then(|| self.render_title(viewport, cx)),
-        };
+        let screen = self.render_screen(frame.as_ref(), viewport, cx);
+        let top = self.render_top(position, viewport, cx);
         let lyrics = scene.map(|scene| scene.paint(cx));
         screen.children(top).children(lyrics)
     }
@@ -182,11 +213,21 @@ pub struct Scene {
     /// The part of the current line that is underlined.
     mark: Range<usize>,
     dots: u32,
+    /// Of the sung and the other part of the current line, when a script has chosen them.
+    colors: Option<[Rgba; 2]>,
 }
 
 impl Scene {
     pub fn new(layout: &Layout, line: usize, sung_bytes: usize) -> Self {
-        let (rows, next) = layout.place(line);
+        Self::placed(layout, line, sung_bytes, layout.place(line))
+    }
+
+    fn placed(
+        layout: &Layout,
+        line: usize,
+        sung_bytes: usize,
+        (rows, next): (Vec<PlacedRow>, Vec<PlacedRow>),
+    ) -> Self {
         let shaped = |line: usize| layout.lines[line].shaped.clone();
         Self {
             current: shaped(line),
@@ -195,6 +236,7 @@ impl Scene {
             next: (!next.is_empty()).then(|| (shaped(line + 1), next)),
             mark: 0..0,
             dots: 0,
+            colors: None,
         }
     }
 
@@ -205,7 +247,9 @@ impl Scene {
 
     /// Draws it from the corner of the element, which has the size that the lines were laid out for.
     pub fn paint(self, cx: &App) -> impl IntoElement + use<> {
-        let (text, muted) = (theme::text(cx), theme::muted(cx));
+        let muted = theme::muted(cx);
+        let usual = || [theme::accent(cx), theme::text(cx)];
+        let [sung, rest] = self.colors.unwrap_or_else(usual);
         let paint = move |bounds: Bounds<Pixels>, _: (), window: &mut Window, cx: &mut App| {
             let Self {
                 current,
@@ -214,6 +258,7 @@ impl Scene {
                 mut next,
                 mark,
                 dots,
+                colors: _,
             } = self;
             // Below a title bar, that is not the corner of the window.
             let next_rows = next.iter_mut().flat_map(|(_, rows)| rows);
@@ -221,11 +266,11 @@ impl Scene {
                 row.origin += bounds.origin;
             }
             let top = rows[0].origin.y;
-            paint_dots(dots, current.font_size, top, bounds, window, cx);
-            paint_line(&current, &rows, sung_bytes, text, window, cx);
+            paint_dots(dots, current.font_size, top, sung, bounds, window);
+            paint_line(&current, &rows, sung_bytes, [sung, rest], window, cx);
             paint_mark(&current, &rows, &mark, window, cx);
             if let Some((next, rows)) = next {
-                paint_line(&next, &rows, 0, muted, window, cx);
+                paint_line(&next, &rows, 0, [sung, muted], window, cx);
             }
         };
         canvas(|_, _, _| (), paint).size_full()
@@ -233,6 +278,154 @@ impl Scene {
 }
 
 impl Stage {
+    /// Tells the scripts what is on, and gives what they do to the stage. `None` when there is none.
+    fn follow_scripts(
+        &self,
+        Place {
+            position,
+            is_moving,
+        }: Place,
+        moment: Option<&Moment>,
+        room: Size<Pixels>,
+        window: &Window,
+        cx: &mut App,
+    ) -> Option<Frame> {
+        let with = self.scripts.as_ref()?;
+        let line = moment.map(|moment| {
+            let line = &self.lyrics[moment.line];
+            (moment.line, line.first_start(), line.text())
+        });
+        let seen = Seen {
+            position,
+            is_moving,
+            room,
+            line,
+            beat: (with.beat)(cx),
+        };
+        let top = self.lines_at_the_top(position).map(|(size, lines)| {
+            let size = theme::text_size(room) * size;
+            let left = countdown::corner(room);
+            let height = size * (2. + lines * theme::LINE_HEIGHT);
+            Bounds::new(
+                point(left, px(0.)),
+                gpui::size(room.width - left * 2., height),
+            )
+        });
+        let words = |lyrics: &Lyrics| {
+            let line = moment.map(|moment| moment.line);
+            let placed = line.map(|line| self.with_lines(line, lyrics, window, around));
+            [placed, top]
+        };
+        let scripts = with.scripts.clone();
+        scripts.update(cx, |scripts, cx| scripts.follow(&seen, words, cx))
+    }
+
+    /// The size of what is at the top now, for one unit of the text around the lyrics, and how many lines it can have.
+    fn lines_at_the_top(&self, position: Duration) -> Option<(f32, f32)> {
+        match (&self.trouble, &self.value) {
+            // Both can be long.
+            (Some(_), _) => Some((1., 2.)),
+            (None, Some((_, size))) => Some((*size, if *size > 1. { 1. } else { 2. })),
+            (None, None) => (position < TITLE_TIME).then(|| {
+                let more = [
+                    self.singer.is_some(),
+                    self.artist.is_some(),
+                    self.hint.is_some(),
+                ];
+                (1., 1. + more.into_iter().filter(|it| *it).count() as f32)
+            }),
+        }
+    }
+
+    /// Hands over the layout of this line and the next one as a script wants them, with their rows.
+    fn with_lines<R>(
+        &self,
+        line: usize,
+        lyrics: &Lyrics,
+        window: &Window,
+        read: impl FnOnce(&Layout, Rows) -> R,
+    ) -> R {
+        let whole = self.layout.as_ref().expect("it was made for this frame");
+        let kept = self.scripts.as_ref().map(|with| with.layout.borrow_mut());
+        let mut kept = kept.expect("only scripts want them in another way");
+        let size = (whole.text_size * lyrics.size).max(whole.window.height * SMALLEST);
+        let is_same = |(of, kept): &TwoLines| {
+            *of == line
+                && kept.text_size == size
+                && kept.window == whole.window
+                && kept.font == whole.font
+        };
+        if !kept.as_ref().is_some_and(is_same) {
+            let texts = self.lyrics[line..].iter().take(2).map(LyricLine::text);
+            let font = whole.font.clone();
+            let layout = Layout::new(texts, whole.window, size, font, window.text_system());
+            *kept = Some((line, layout));
+        }
+        let (_, layout) = kept.as_ref().expect("it was made just now");
+        let is_usual = lyrics.y == Lyrics::default().y;
+        let rows = if is_usual {
+            layout.place(0)
+        } else {
+            layout.place_at(0, lyrics.y / 100.)
+        };
+        read(layout, rows)
+    }
+
+    fn scene(
+        &self,
+        moment: &Moment,
+        position: Duration,
+        frame: Option<&Frame>,
+        window: &Window,
+    ) -> Scene {
+        let sung_bytes = self.lyrics[moment.line].sung_bytes(position);
+        let scene = match frame {
+            None => {
+                let layout = self.layout.as_ref().expect("it was made for this frame");
+                Scene::new(layout, moment.line, sung_bytes)
+            }
+            Some(frame) => Scene {
+                colors: Some([frame.sung, frame.rest]),
+                ..self.with_lines(moment.line, &frame.lyrics, window, |layout, rows| {
+                    Scene::placed(layout, 0, sung_bytes, rows)
+                })
+            },
+        };
+        Scene {
+            dots: moment.dots,
+            ..scene
+        }
+    }
+
+    /// What is behind the texts: the background, and what the scripts draw.
+    fn render_screen(&self, frame: Option<&Frame>, room: Size<Pixels>, cx: &mut App) -> Div {
+        let Some((frame, with)) = frame.zip(self.scripts.as_ref()) else {
+            return background::behind_song(&self.strengths, cx);
+        };
+        let screen = if frame.has_background {
+            background::plain(cx)
+        } else {
+            background::behind_song(&self.strengths, cx)
+        };
+        screen.child(scripts::layers(&with.scripts, room, cx))
+    }
+
+    fn render_top(&self, position: Duration, room: Size<Pixels>, cx: &App) -> Option<Div> {
+        let text_size = theme::text_size(room);
+        if let Some(trouble) = &self.trouble {
+            let top = at_the_top(text_size, room, cx).text_color(theme::danger(cx));
+            Some(top.child(trouble.get(cx)))
+        } else if let Some((value, size)) = &self.value {
+            let value = div().child(value.get(cx));
+            // A sentence takes a second line.
+            let value = value.when(*size > 1., |value| value.truncate());
+            let top = at_the_top(text_size * *size, room, cx);
+            Some(top.debug_selector(|| "value".to_owned()).child(value))
+        } else {
+            (position < TITLE_TIME).then(|| self.render_title(room, cx))
+        }
+    }
+
     fn render_title(&self, window: Size<Pixels>, cx: &App) -> Div {
         let artist = self.artist.clone();
         let hint = self.hint.map(|(key, does)| hint(key, does.get(cx), cx));
@@ -281,8 +474,26 @@ impl Stage {
 
     #[cfg(test)]
     pub fn value(&self, cx: &App) -> Option<String> {
-        self.value.as_ref().map(|value| value.get(cx))
+        self.value.as_ref().map(|(value, _)| value.get(cx))
     }
+}
+
+type Rows = (Vec<PlacedRow>, Vec<PlacedRow>);
+
+/// The place that both lines take, with the dots above them.
+fn around(layout: &Layout, (rows, next): Rows) -> Bounds<Pixels> {
+    let both = [rows, next].into_iter().zip(&layout.lines);
+    let bounds = both.flat_map(|(rows, line)| {
+        let around = line.shaped.font_size / 2.;
+        rows.into_iter().map(move |PlacedRow { origin, bytes }| {
+            let [left, right] = [bytes.start, bytes.end].map(|at| line.shaped.x_for_index(at));
+            let size = size(right - left, line.row_height());
+            Bounds::new(origin + point(left, px(0.)), size).dilate(around)
+        })
+    });
+    bounds
+        .reduce(|one, other| one.union(&other))
+        .unwrap_or_default()
 }
 
 /// Where no lyrics are, in the middle between two corners.
@@ -308,7 +519,7 @@ fn paint_line(
     line: &LineLayout,
     rows: &[PlacedRow],
     sung_bytes: usize,
-    not_sung: Rgba,
+    [sung, not_sung]: [Rgba; 2],
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -318,7 +529,7 @@ fn paint_line(
         let colors = [
             // Each row draws the whole line and hides what is on the other rows.
             run(bytes.start, transparent_black()),
-            run(sung_end - bytes.start, theme::accent(cx).into()),
+            run(sung_end - bytes.start, sung.into()),
             run(bytes.end - sung_end, not_sung.into()),
             run(line.len - bytes.end, transparent_black()),
         ];
@@ -370,15 +581,15 @@ fn paint_dots(
     dots: u32,
     text_size: Pixels,
     line_top: Pixels,
+    color: Rgba,
     area: Bounds<Pixels>,
     window: &mut Window,
-    cx: &App,
 ) {
     let dot = text_size * DOT;
     let left = area.center().x - dot * (dots as f32 - 0.5);
     for index in 0..dots {
         let origin = point(left + dot * (2 * index) as f32, line_top - dot * 2.);
         let bounds = Bounds::new(origin, size(dot, dot));
-        window.paint_quad(fill(bounds, theme::accent(cx)).corner_radii(dot / 2.));
+        window.paint_quad(fill(bounds, color).corner_radii(dot / 2.));
     }
 }

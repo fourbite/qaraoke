@@ -306,3 +306,31 @@ is ALSA.
   old connection that a speaker which came later is the default. Its thread also asks our callback for sound, so an answer to a look is read between two calls.
 - **A lock next to the callback.** After each call, `cpal` takes one for a moment, to wake the thread that measures the delay.
   That is outside of our code, and the thread holds it only to read a flag.
+
+## 23. Scripts run in the closed box too
+
+2026-12-31. [#181](https://github.com/fourbite/qaraoke/issues/181) tried two ways to run QuickJS: as WebAssembly in the box of 18, and
+straight in the app. The box is 7 to 16 times slower, and still quick enough. Measured there with a truck of about 150 shapes that are
+all new with every beat, on GitHub's Mac with Intel, a slow one:
+
+| | In the box | Straight in the app |
+|---|---|---|
+| An answer: the median, 99 of 100, the longest | 12.7, 16.5, 24.2 ms | 0.8, 1.2, 1.3 ms |
+| Shapes that can be new with every beat in 50 ms | 200 | over 500 |
+| Until the first picture | 99 ms | 4 ms |
+| Memory with one script and with three | 6.6 and 11 MB | 0.8 and 2.9 MB |
+| A loop that hides inside of the engine | is stopped | cannot be stopped |
+
+- **The last row decides it.** `Array.prototype.reverse.call({length: 2 ** 53 - 1})` is one line, and QuickJS never looks up from it. In the
+  app, one core would be busy until the app ends.
+- **The engine is written in C.** A mistake in it stays in the box and is no hole in the app. That is not a thought only: QuickJS-ng had
+  several of them reported in 2026.
+- **We build it ourselves,** from QuickJS-ng 0.19.0 and `glue.c`, with a script of a few lines next to it. The result imports nothing. It is
+  in Git, 1 MB, because building it needs a compiler that nobody else here needs, and a test compares it with its SHA-256.
+- **Time and not steps.** The same number of steps can take a thousand times as long, depending on what a script does. It is the time
+  that its thread has worked, because on a busy Mac a script that did nothing wrong got no time for half a second.
+- **Answers are values and not JSON.** That made the truck twice as fast in the box.
+- **The guard against flashes reckons the light** from the shapes. Reading the screen back would be exact, but takes longer than drawing.
+- **The lyrics are over everything,** also over scripts on top. Otherwise nobody could promise that they can be read.
+- **Texts and images do not turn,** because GPUI cannot turn them. Turning an image by hand would take a copy for each angle.
+- **No picture letters,** such as a cat's face. They have colours of their own, whatever the script says, and would go past the guard.

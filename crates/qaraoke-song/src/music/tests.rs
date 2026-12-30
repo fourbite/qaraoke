@@ -338,3 +338,51 @@ fn notes_have_a_start_and_an_end() {
     assert_eq!(notes(2), [(61, 20, 20)]);
     assert_eq!(notes(3), []);
 }
+
+/// The bar, the beat in it, and when it starts and ends in milliseconds.
+fn beat_at(music: &Music, at: u64) -> (u32, u32, u128, u128) {
+    let beat = music.beat_at(Duration::from_millis(at));
+    let [start, end] = [beat.start, beat.end].map(|time| time.as_millis());
+    (beat.bar, beat.beat, start, end)
+}
+
+#[test]
+fn without_a_time_signature_a_bar_has_four_quarters() {
+    let music = read(&[&[NOTE, NOTE_END, END]]);
+    assert_eq!(beat_at(&music, 0), (0, 0, 0, 500));
+    assert_eq!(beat_at(&music, 498), (0, 0, 0, 500));
+    assert_eq!(beat_at(&music, 500), (0, 1, 500, 1000));
+    assert_eq!(beat_at(&music, 1999), (0, 3, 1500, 2000));
+    // They go on after the last note.
+    assert_eq!(beat_at(&music, 60_000), (30, 0, 60_000, 60_500));
+}
+
+#[test]
+fn beats_follow_the_time_signature_and_the_tempo() {
+    let music = read(&[&[
+        (0, &[0xFF, 0x58, 4, 3, 2, 24, 8]),
+        NOTE,
+        // In the middle of the second bar: six eighths, and twice as fast.
+        (4 * 480, &[0xFF, 0x58, 4, 6, 3, 24, 8]),
+        (0, &[0xFF, 0x51, 3, 0x03, 0xD0, 0x90]),
+        NOTE_END,
+        END,
+    ]]);
+    assert_eq!(beat_at(&music, 1000), (0, 2, 1000, 1500));
+    assert_eq!(beat_at(&music, 1500), (1, 0, 1500, 2000));
+    assert_eq!(beat_at(&music, 2000), (2, 0, 2000, 2125));
+    assert_eq!(beat_at(&music, 2625), (2, 5, 2625, 2750));
+    assert_eq!(beat_at(&music, 2750), (3, 0, 2750, 2875));
+}
+
+#[test]
+fn a_time_signature_that_makes_no_sense_still_has_beats() {
+    for (beats, part) in [(0, 2), (0, 255), (255, 255), (4, 64)] {
+        let signature = [0xFF, 0x58, 4, beats, part, 24, 8];
+        let music = read(&[&[(0, &signature), (100, &signature), NOTE, NOTE_END, END]]);
+        for at in [0, 104, 777, 86_400_000] {
+            let beat = music.beat_at(Duration::from_millis(at));
+            assert!(beat.start < beat.end, "{beats}/{part} at {at}: {beat:?}");
+        }
+    }
+}

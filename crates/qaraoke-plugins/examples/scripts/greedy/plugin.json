@@ -1,0 +1,10 @@
+{
+    "api": 1,
+    "id": "try-greedy",
+    "name": {"th": "ลองให้มากที่สุด", "en": "As much as is allowed"},
+    "about": {"th": "วาดเท่าที่กฎให้ สำหรับทดสอบ", "en": "Draws as much as the limits let it, for the tests"},
+    "version": "1",
+    "by": "Qaraoke",
+    "license": "Apache-2.0",
+    "script": "script.js"
+}

@@ -1,0 +1,203 @@
+//! What is seen of all scripts together at a moment: their shapes, held back when they would flash, and the darkness behind the
+//! lyrics.
+
+use std::{sync::Arc, time::Duration};
+
+use super::{
+    guard::Guard,
+    image_light::ImageLight,
+    light::{Budget, Light, brightest, darken, put_on},
+    pace::Pace,
+    picture::{Lyrics, Moment, Picture},
+};
+use crate::{
+    colors::{CONTRAST, SUNG_CONTRAST},
+    contrast, linear, luminance,
+};
+
+/// Left, top, right and bottom of a part of the screen, which is 100 high.
+pub type Area = [f32; 4];
+
+/// Where the texts of the app are.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Words {
+    pub lyrics: Option<Area>,
+    /// The title, or something that the app says.
+    pub top: Option<Area>,
+}
+
+impl Words {
+    fn areas(&self) -> [Option<Area>; 2] {
+        [self.lyrics, self.top]
+    }
+}
+
+/// The picture of a script, and how bright the images of its package are.
+#[derive(Clone, Debug)]
+pub struct Layer {
+    /// The same one for the same script.
+    pub owner: usize,
+    pub picture: Arc<Picture>,
+    pub images: Arc<[ImageLight]>,
+    /// This one says where the lyrics are.
+    pub has_lyrics: bool,
+}
+
+/// What the scripts want to show now.
+#[derive(Clone, Debug, Default)]
+pub struct Wanted {
+    /// From the lowest to the highest.
+    pub layers: Vec<Layer>,
+    pub moment: Moment,
+    /// The song goes on, so frames come one after the other.
+    pub is_moving: bool,
+    pub width: f32,
+    /// The light of what is below all of them.
+    pub below: f32,
+}
+
+/// What is there.
+#[derive(Clone, Debug, Default)]
+pub struct Shown {
+    pub layers: Vec<Layer>,
+    /// How many shapes of each layer are drawn.
+    pub counts: Vec<usize>,
+    pub moment: Moment,
+    pub lyrics: Lyrics,
+    light: Box<Light>,
+    /// Where it is dark behind the texts of the app, the lyrics first, and how dark, from 0 to 1.
+    pub shaded: [(Option<Area>, f32); 2],
+    /// Something else is wanted, and has to wait for a moment.
+    pub is_held: bool,
+}
+
+/// Follows what is seen.
+#[derive(Default)]
+pub struct Look {
+    guard: Guard,
+    pace: Pace,
+    /// What the last frame took of the usual budget.
+    used: f32,
+    shown: Shown,
+}
+
+impl Look {
+    /// `words` says where the texts of the app are when a script puts the lyrics there. `bearable` is the light that they bear
+    /// behind them. `now` is real time.
+    pub fn follow(
+        &mut self,
+        wanted: Wanted,
+        mut words: impl FnMut(&Lyrics) -> Words,
+        bearable: f32,
+        now: Duration,
+    ) -> &Shown {
+        let width = wanted.width;
+        let mut light = Light::even(wanted.below);
+        let mut counts = Vec::with_capacity(wanted.layers.len());
+        let room = self.pace.follow(now, wanted.is_moving, self.used);
+        let mut budget = Budget::new(room);
+        for (number, layer) in wanted.layers.iter().enumerate() {
+            let shapes = layer.picture.at(wanted.moment);
+            let coming = wanted.layers.len() - number;
+            let images = &layer.images;
+            let count = put_on(&mut light, &shapes, images, width, &mut budget, coming);
+            counts.push(count);
+        }
+        self.used = budget.used(room);
+        let owner = wanted.layers.iter().find(|layer| layer.has_lyrics);
+        let lyrics = owner.map_or_else(Lyrics::default, |layer| layer.picture.lyrics);
+        let shaded = self
+            .shown
+            .shaded_for(words(&lyrics), &light, width, bearable);
+        let mut seen = light.clone();
+        for (area, shade) in shaded {
+            if let Some(area) = area {
+                darken(&mut seen, area, width, left_over(shade));
+            }
+        }
+        if self.guard.allows(&seen.seen(), now) {
+            self.shown = Shown {
+                layers: wanted.layers,
+                counts,
+                moment: wanted.moment,
+                lyrics,
+                light: Box::new(light),
+                shaded,
+                is_held: false,
+            };
+        } else {
+            self.shown.is_held = true;
+            // The next line can be longer than the one before.
+            let words = words(&self.shown.lyrics);
+            self.shown.shaded = self
+                .shown
+                .shaded_for(words, &self.shown.light, width, bearable);
+        }
+        &self.shown
+    }
+
+    pub fn shown(&self) -> &Shown {
+        &self.shown
+    }
+
+    /// Nothing is behind the lyrics yet.
+    pub fn begin_song(&mut self) {
+        self.shown.shaded = Default::default();
+    }
+}
+
+impl Shown {
+    /// How dark it has to be behind these texts. As long as one of them is there it only gets darker, because the way back
+    /// would be seen.
+    fn shaded_for(
+        &self,
+        words: Words,
+        light: &Light,
+        width: f32,
+        bearable: f32,
+    ) -> [(Option<Area>, f32); 2] {
+        let areas = words.areas();
+        std::array::from_fn(|text| match areas[text] {
+            Some(area) => {
+                let needed = shade(brightest(light, area, width), bearable);
+                (Some(area), needed.max(self.shaded[text].1))
+            }
+            None => (None, 0.),
+        })
+    }
+}
+
+/// How dark a black layer has to be, so that no more light than `limit` is left.
+pub(super) fn shade(bright: f32, limit: f32) -> f32 {
+    if bright <= limit {
+        return 0.;
+    }
+    1. - (limit / bright).max(0.).powf(1. / GAMMA)
+}
+
+/// The part of the light that is left below it.
+fn left_over(shade: f32) -> f32 {
+    (1. - shade).powf(GAMMA)
+}
+
+/// A channel with a part of its value gives less than that part of its light, by about 2.2. In the dark it is less.
+const GAMMA: f32 = 1.8;
+
+/// The colours of the sung and the other part of the current line. Those of a script are taken when they can be read on what
+/// the app lets be behind them, and told apart. `usual` has the ones of the app.
+pub fn colors(lyrics: &Lyrics, usual: [[f32; 3]; 2], bearable: f32) -> [[f32; 3]; 2] {
+    let is_readable = |color: &[f32; 3]| {
+        let light = luminance(color.map(linear));
+        (light + 0.05) / (bearable + 0.05) >= CONTRAST
+    };
+    let wanted = [
+        lyrics.sung.filter(is_readable).unwrap_or(usual[0]),
+        lyrics.rest.filter(is_readable).unwrap_or(usual[1]),
+    ];
+    let apart = contrast(wanted[0], wanted[1]);
+    if apart.max(1. / apart) >= SUNG_CONTRAST {
+        wanted
+    } else {
+        usual
+    }
+}

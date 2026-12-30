@@ -20,6 +20,7 @@ use qaraoke::{
 use qaraoke_library::{News, SongSettings};
 
 use crate::{
+    busy::Busy,
     report::Report,
     schedule::{Action, schedule},
     songs::write_songs,
@@ -28,6 +29,9 @@ use crate::{
 
 /// How often the run is looked at.
 const LOOK: Duration = Duration::from_millis(250);
+
+/// How often the scripts hear of a new beat.
+const BEAT_LOOK: Duration = Duration::from_millis(50);
 
 /// A song that does not move for this long, while it should, stands still. This also sees a device that
 /// stops asking for sound, which no callback can count.
@@ -53,6 +57,8 @@ pub struct Setup {
     pub new_songs: usize,
     /// In percent.
     pub volume: u8,
+    /// How many scripts work at the same time.
+    pub scripts: usize,
     pub seed: u64,
     pub length: Duration,
     pub speakers: Arc<Removable>,
@@ -87,6 +93,7 @@ pub struct Party {
     /// Where the song was at the last look, and since when it is there.
     place: (Duration, Instant),
     panics: usize,
+    busy: Busy,
     actions: Option<Task<()>>,
     _looks: Task<()>,
     _subscriptions: [Subscription; 2],
@@ -115,6 +122,15 @@ impl Party {
             }
         });
         let now = cx.background_executor().now();
+        let scripts = setup.scripts;
+        if scripts > 0 {
+            cx.spawn(async move |this, cx| {
+                while let Ok(false) = this.update(cx, Self::tell_beat) {
+                    cx.background_executor().timer(BEAT_LOOK).await;
+                }
+            })
+            .detach();
+        }
         Self {
             rng: Rng::with_seed(setup.seed),
             panics: (setup.panics)(),
@@ -133,10 +149,23 @@ impl Party {
             is_away: false,
             is_paused: false,
             place: (Duration::ZERO, now),
+            busy: Busy::new(scripts),
             actions: None,
             _looks: looks,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Gives whether the party is over.
+    fn tell_beat(&mut self, cx: &mut Context<Self>) -> bool {
+        if let Some(beat) = self.player.update(cx, |player, _| player.beat()) {
+            self.busy.follow(beat);
+        }
+        if self.is_over && self.busy.is_there() {
+            let stopped = self.busy.stopped();
+            self.note(&format!("scripts that were stopped: {stopped}"), cx);
+        }
+        self.is_over
     }
 
     pub fn is_over(&self) -> bool {

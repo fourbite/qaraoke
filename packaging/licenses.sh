@@ -28,7 +28,7 @@ mkdir -p "$folder"
 cp LICENSE "$folder/Qaraoke.txt"
 cp THIRD_PARTY.md "$folder/"
 cp crates/qaraoke/assets/fonts/NotoSansThai-OFL.txt packaging/licenses/GeneralUser-GS.txt \
-  packaging/licenses/Velopack.txt "$folder/"
+  packaging/licenses/Velopack.txt packaging/licenses/QuickJS.txt "$folder/"
 if [ "$(uname -s)" = Linux ]; then
   cp packaging/licenses/AppImage.txt "$folder/"
 fi

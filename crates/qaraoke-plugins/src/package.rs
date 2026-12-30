@@ -3,6 +3,7 @@
 //!
 //! Nothing of it is ever written to the disk. Its files are only in memory, so no name in it can lead anywhere.
 
+mod drawing;
 mod files;
 mod folder;
 mod hash;
@@ -20,6 +21,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::api::API;
+pub use drawing::{Drawing, DrawsOn};
 use files::Files;
 pub use hash::{hash_of, is_hash};
 pub use look::{Color, Look, LookColors, Sounds};
@@ -56,6 +58,8 @@ pub enum Unfit {
     Empty,
     /// This part of the look is missing or cannot be read. Without a name it is all of it.
     BadLook(&'static str),
+    /// The script is no text, or has more than 512 KB.
+    BadScript,
     /// It names this file and does not have it.
     Missing(String),
 }
@@ -77,6 +81,7 @@ pub struct PackageAbout {
 pub struct Package {
     about: PackageAbout,
     look: Option<Look>,
+    drawing: Option<Drawing>,
 }
 
 impl Package {
@@ -108,7 +113,13 @@ impl Package {
             return Err(Unfit::Empty);
         }
         let look = look.map(|look| Look::read(&look, files)).transpose()?;
-        Ok(Self { about, look })
+        let read = |script: std::sync::Arc<[u8]>| Drawing::read(&script, &manifest["place"], files);
+        let drawing = script.map(read).transpose()?;
+        Ok(Self {
+            about,
+            look,
+            drawing,
+        })
     }
 
     pub fn about(&self) -> &PackageAbout {
@@ -117,6 +128,11 @@ impl Package {
 
     pub fn look(&self) -> Option<&Look> {
         self.look.as_ref()
+    }
+
+    /// What its script is made of.
+    pub fn drawing(&self) -> Option<&Drawing> {
+        self.drawing.as_ref()
     }
 }
 

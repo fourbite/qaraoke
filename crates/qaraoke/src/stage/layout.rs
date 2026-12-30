@@ -10,7 +10,7 @@ use crate::theme;
 
 /// Text size as a part of the window height.
 const LARGEST: f32 = 0.12;
-const SMALLEST: f32 = 0.06;
+pub const SMALLEST: f32 = 0.06;
 
 /// The part of the window width that lyrics may take.
 const ROOM: f32 = 0.9;
@@ -18,10 +18,15 @@ const ROOM: f32 = 0.9;
 /// Space between the current line and the next, for one unit of text size.
 const LINE_GAP: f32 = 0.5;
 
+/// How close a script can bring them to the edge of the window, as a part of its height.
+const EDGE: f32 = 0.05;
+
 /// The lyrics of a song, each line shaped once for one window size.
 pub struct Layout {
     pub window: Size<Pixels>,
     pub font: Font,
+    /// Of every line that has room for it.
+    pub text_size: Pixels,
     pub lines: Vec<Line>,
 }
 
@@ -68,14 +73,33 @@ impl Layout {
         Self {
             window,
             font,
+            text_size,
             lines,
         }
     }
 
     /// The rows of the current line in the middle of the window, and those of the next below it.
     pub fn place(&self, line: usize) -> (Vec<PlacedRow>, Vec<PlacedRow>) {
+        self.place_from(line, (self.window.height - self.lines[line].height()) / 2.)
+    }
+
+    /// The same with the middle of the current line at another place, a part of the height. It goes only so far that both lines
+    /// are whole.
+    pub fn place_at(&self, line: usize, middle: f32) -> (Vec<PlacedRow>, Vec<PlacedRow>) {
         let current = &self.lines[line];
-        let top = (self.window.height - current.height()) / 2.;
+        let next = self.lines.get(line + 1);
+        let below = next.map_or(px(0.), |next| {
+            next.height() + current.shaped.font_size * LINE_GAP
+        });
+        let height = self.window.height;
+        let edge = height * EDGE;
+        let top = height * middle - current.height() / 2.;
+        let lowest = height - edge - current.height() - below;
+        self.place_from(line, top.min(lowest).max(edge))
+    }
+
+    fn place_from(&self, line: usize, top: Pixels) -> (Vec<PlacedRow>, Vec<PlacedRow>) {
+        let current = &self.lines[line];
         let next = self.lines.get(line + 1).map(|next| {
             let gap = current.shaped.font_size * LINE_GAP;
             next.place(top + current.height() + gap, self.window.width)

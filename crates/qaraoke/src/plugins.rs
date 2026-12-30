@@ -1,4 +1,4 @@
-//! What other people made and somebody turned on. For now that is one look at a time.
+//! What other people made and somebody turned on: one look at a time, and the scripts, which `scripts.rs` runs.
 //!
 //! A look lies on top of what somebody chose in the settings and never writes into it, so without it everything is as
 //! before. The app keeps the packed file under its SHA-256, and only that is kept about what is on.
@@ -15,9 +15,13 @@ use std::{
 };
 
 use gpui::{App, Context, Entity, RenderImage, Subscription, Task, prelude::*, px};
+use image::RgbaImage;
 use qaraoke_engine::Clip;
 use qaraoke_plugins::{
-    LookColors, Package, PackageAbout, Sounds, Token, Typeface, Unfit, hash_of, is_hash,
+    Drawing, Look, LookColors, Package, PackageAbout, Sounds, Token, Typeface, Unfit, hash_of,
+    is_hash,
+    script::{ImageLight, Source},
+    shown,
 };
 use qaraoke_song::{Catcher, catch};
 
@@ -26,6 +30,7 @@ use crate::{
     countdown::Countdown,
     host::Host,
     player::{Player, PlayerEvent},
+    scripts::{self, Scripts},
     theme::{self, OnTop},
     words::Changed,
 };
@@ -33,12 +38,21 @@ use crate::{
 /// The setting with the SHA-256 of the package whose look is on, or nothing.
 const LOOK: &str = "look";
 
+/// The same for the packages whose script is on, in the order in which they were turned on, with a space between two.
+const SCRIPTS: &str = "scripts";
+
+/// All pictures of a script together. They take four bytes for each.
+const MOST_PIXELS: u64 = 8_000_000;
+const MOST_PICTURES: usize = 32;
+
 /// Why a package is not on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
     Package(Unfit),
-    /// It has a script only, which nothing runs yet.
-    NoLook,
+    /// Four scripts lie on top already.
+    NoRoom,
+    /// The picture with this name, for the script.
+    Picture(String, background::Refusal),
     /// These two of its colours are too close to each other, or the text is the darker one.
     TooClose([Token; 2]),
     Typeface,
@@ -66,10 +80,15 @@ struct Clips {
     countdown: Option<Arc<Clip>>,
 }
 
-/// A look of which every part was read and fits.
+/// A package of which every part was read and fits.
 struct Ready {
     hash: String,
     about: PackageAbout,
+    look: Option<ReadyLook>,
+    script: Option<scripts::Ready>,
+}
+
+struct ReadyLook {
     colors: Option<LookColors>,
     typeface: Option<Arc<Typeface>>,
     background: Option<Arc<RenderImage>>,
@@ -88,6 +107,7 @@ pub struct Plugins {
     folder: PathBuf,
     host: Entity<Host>,
     player: Entity<Player>,
+    scripts: Entity<Scripts>,
     on: Option<On>,
     refusal: Option<Refusal>,
     /// Only the last thing that somebody asked for counts.
@@ -103,6 +123,7 @@ impl Plugins {
         data_folder: &Path,
         host: Entity<Host>,
         player: Entity<Player>,
+        scripts: Entity<Scripts>,
         countdown: &Entity<Countdown>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -121,6 +142,7 @@ impl Plugins {
             folder: data_folder.join("plugins"),
             host,
             player,
+            scripts,
             on: None,
             refusal: None,
             work: None,
@@ -139,48 +161,80 @@ impl Plugins {
             keep(&file, &copy(&folder, &ready.hash)).map_err(|_| Refusal::NotSaved)?;
             Ok(ready)
         };
-        self.begin(add, cx);
+        self.begin(move || vec![add()], cx);
     }
 
     /// Turns on a package that was added before.
     pub fn turn_on(&mut self, hash: String, cx: &mut Context<Self>) {
         let folder = self.folder.clone();
-        let open = move || {
-            let file = Package::read_file(&copy(&folder, &hash))?;
-            // Somebody may have changed it, or the disk did.
-            if hash_of(&file) == hash {
-                Ready::new(&file)
-            } else {
-                Err(Refusal::Damaged)
-            }
-        };
-        self.begin(open, cx);
+        self.begin(move || vec![open(&folder, &hash)], cx);
     }
 
     /// Turns on what was on last time, also when the app was ended by force since then.
     pub fn restore(&mut self, cx: &mut Context<Self>) {
-        let last = self.host.read(cx).setting(LOOK).map(str::to_owned);
-        if let Some(hash) = last.filter(|hash| is_hash(hash)) {
-            self.turn_on(hash, cx);
+        let host = self.host.read(cx);
+        let kept = |setting| host.setting(setting).unwrap_or_default().to_owned();
+        let (look, scripts) = (kept(LOOK), kept(SCRIPTS));
+        let is_known = |hash: &str| is_hash(hash).then(|| hash.to_owned());
+        let look = is_known(&look);
+        // One package can have both, and only one of them on.
+        let of_scripts = scripts.split(' ').filter_map(is_known);
+        let wanted: Vec<_> = of_scripts
+            .map(|hash| (hash, false))
+            .chain(look.map(|hash| (hash, true)))
+            .collect();
+        if wanted.is_empty() {
+            return;
         }
+        let folder = self.folder.clone();
+        let read = move || {
+            let read = |(hash, is_look): (String, bool)| {
+                let mut ready = open(&folder, &hash)?;
+                if is_look {
+                    ready.script = None;
+                } else {
+                    ready.look = None;
+                }
+                Ok(ready)
+            };
+            wanted.into_iter().map(read).collect()
+        };
+        self.begin(read, cx);
     }
 
     /// Shows everything again as somebody chose it.
     pub fn turn_off(&mut self, cx: &mut Context<Self>) {
         (self.work, self.on, self.refusal) = (None, None, None);
         self.host.update(cx, |host, _| host.set_setting(LOOK, ""));
+        let on: Vec<_> = self.scripts.read(cx).hashes().map(str::to_owned).collect();
+        on.iter().for_each(|hash| self.turn_script_off(hash, cx));
         show(OnTop::default(), None, Changed::default(), cx);
         self.player.update(cx, |player, _| player.play_sound(None));
         cx.notify();
     }
 
+    /// Turns off the script of the package with this SHA-256. Its look stays.
+    pub fn turn_script_off(&mut self, hash: &str, cx: &mut Context<Self>) {
+        self.scripts
+            .update(cx, |scripts, cx| scripts.turn_off(hash, cx));
+        self.keep_scripts(cx);
+    }
+
+    fn keep_scripts(&self, cx: &mut Context<Self>) {
+        let on = self.scripts.read(cx).hashes().collect::<Vec<_>>().join(" ");
+        if self.host.read(cx).setting(SCRIPTS).unwrap_or_default() != on {
+            self.host
+                .update(cx, |host, _| host.set_setting(SCRIPTS, &on));
+        }
+    }
+
     fn begin(
         &mut self,
-        work: impl FnOnce() -> Result<Ready, Refusal> + Send + 'static,
+        work: impl FnOnce() -> Vec<Result<Ready, Refusal>> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
         let work = move || {
-            let broken = Err(Refusal::Package(Unfit::BrokenZip));
+            let broken = vec![Err(Refusal::Package(Unfit::BrokenZip))];
             // untested: nothing that we know makes one of the readers panic
             catch(Catcher::Background, work).unwrap_or(broken)
         };
@@ -189,7 +243,11 @@ impl Plugins {
             let done = work.await;
             let _ = this.update(cx, |this, cx| {
                 this.work = None;
-                this.refusal = done.and_then(|ready| this.put_on(ready, cx)).err();
+                this.refusal = None;
+                for done in done {
+                    let refusal = done.and_then(|ready| this.put_on(ready, cx)).err();
+                    this.refusal = this.refusal.take().or(refusal);
+                }
                 cx.notify();
             });
         }));
@@ -197,6 +255,35 @@ impl Plugins {
     }
 
     fn put_on(&mut self, ready: Ready, cx: &mut Context<Self>) -> Result<(), Refusal> {
+        let Ready {
+            hash,
+            about,
+            look,
+            script,
+        } = ready;
+        let has_room = |script| self.scripts.read(cx).has_room(script);
+        // Before the look, so that not only a half of the package is on.
+        if !script.as_ref().is_none_or(has_room) {
+            return Err(Refusal::NoRoom);
+        }
+        if let Some(look) = look {
+            self.put_look_on(look, hash, about, cx)?;
+        }
+        if let Some(script) = script {
+            self.scripts
+                .update(cx, |scripts, cx| scripts.turn_on(script, cx));
+            self.keep_scripts(cx);
+        }
+        Ok(())
+    }
+
+    fn put_look_on(
+        &mut self,
+        ready: ReadyLook,
+        hash: String,
+        about: PackageAbout,
+        cx: &mut Context<Self>,
+    ) -> Result<(), Refusal> {
         if let Some(typeface) = &ready.typeface {
             self.add_font(typeface, cx)?;
         }
@@ -206,12 +293,12 @@ impl Plugins {
         };
         show(on_top, ready.background, ready.words, cx);
         self.host
-            .update(cx, |host, _| host.set_setting(LOOK, &ready.hash));
+            .update(cx, |host, _| host.set_setting(LOOK, &hash));
         // A sound of the look before would go on.
         self.player.update(cx, |player, _| player.play_sound(None));
         self.on = Some(On {
-            hash: ready.hash,
-            about: ready.about,
+            hash,
+            about,
             clips: ready.clips,
         });
         Ok(())
@@ -281,7 +368,21 @@ impl Ready {
     }
 
     fn of(package: &Package, hash: String) -> Result<Self, Refusal> {
-        let look = package.look().ok_or(Refusal::NoLook)?;
+        let about = package.about();
+        let look = package.look().map(|look| ReadyLook::of(look, &hash));
+        let script = package.drawing();
+        let script = script.map(|script| read_script(script, about, &hash));
+        Ok(Self {
+            about: about.clone(),
+            look: look.transpose()?,
+            script: script.transpose()?,
+            hash,
+        })
+    }
+}
+
+impl ReadyLook {
+    fn of(look: &Look, hash: &str) -> Result<Self, Refusal> {
         if let Some(colors) = &look.colors {
             colors.check().map_err(Refusal::TooClose)?;
         }
@@ -292,14 +393,66 @@ impl Ready {
         let picture = |file: &Arc<[u8]>| background::read_look(file);
         let background = look.background.as_ref().map(picture).transpose();
         Ok(Self {
-            about: package.about().clone(),
             colors: look.colors,
             typeface: typeface.map_err(|_| Refusal::Typeface)?,
             background: background.map_err(Refusal::Background)?,
             clips: Clips::read(&look.sounds)?,
             words: Changed::new(&look.words).map_err(Refusal::Words)?,
-            hash,
         })
+    }
+}
+
+fn read_script(
+    drawing: &Drawing,
+    about: &PackageAbout,
+    hash: &str,
+) -> Result<scripts::Ready, Refusal> {
+    let mut left = MOST_PIXELS;
+    let (mut names, mut images, mut light) = (Vec::new(), Vec::new(), Vec::new());
+    for (name, file) in &drawing.images {
+        if images.len() == MOST_PICTURES {
+            return Err(Refusal::Picture(shown(name), background::Refusal::TooLarge));
+        }
+        let image = background::read_plain(file, left)
+            .map_err(|refusal| Refusal::Picture(shown(name), refusal))?;
+        left -= u64::from(image.width()) * u64::from(image.height());
+        light.push(light_of(&image));
+        images.push(background::for_display(image));
+        names.push(name.clone());
+    }
+    Ok(scripts::Ready {
+        hash: hash.to_owned(),
+        id: about.id.clone(),
+        name: about.name.clone(),
+        on: drawing.on,
+        source: Source {
+            text: drawing.script.clone(),
+            images: names,
+        },
+        images,
+        light: light.into(),
+    })
+}
+
+fn light_of(image: &RgbaImage) -> ImageLight {
+    let pixels: Vec<_> = image.pixels().map(|pixel| pixel.0).collect();
+    ImageLight::new(image.width(), &pixels)
+}
+
+/// The script of the package in this folder, for a measurement.
+pub fn script_in(folder: &Path) -> Result<scripts::Ready, Refusal> {
+    let ready = Ready::of(&Package::from_folder(folder)?, "0".repeat(64))?;
+    ready.script.ok_or(Refusal::Package(Unfit::Empty))
+}
+
+/// Reads our copy of a package.
+fn open(folder: &Path, hash: &str) -> Result<Ready, Refusal> {
+    let file = Package::read_file(&copy(folder, hash))?;
+    // Somebody may have changed it, or the disk did.
+    if hash_of(&file) == hash {
+        Ready::new(&file)
+    } else {
+        Err(Refusal::Damaged)
     }
 }
 

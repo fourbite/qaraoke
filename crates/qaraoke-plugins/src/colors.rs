@@ -14,10 +14,10 @@ pub enum Token {
 }
 
 /// How much brighter text is at least than what is behind it.
-const CONTRAST: f32 = 4.5;
+pub(crate) const CONTRAST: f32 = 4.5;
 
 /// The same for the lyrics that are not sung yet, next to those that are.
-const SUNG_CONTRAST: f32 = 1.5;
+pub(crate) const SUNG_CONTRAST: f32 = 1.5;
 
 /// How much of the accent is behind text that is selected in the search.
 pub const SELECTED: f32 = 0.35;

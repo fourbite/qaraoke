@@ -157,6 +157,12 @@ top, in the place of the title, and so does a song that becomes a favourite: `�
 
 ![A new key over the lyrics](images/key.png)
 
+From 0.5 on, [scripts](plugins.md#a-script) of plugins can draw around the lyrics. The lyrics stay above all of it. Where that is too bright
+behind them or behind the texts at the top, something dark is put there. When a script is stopped, one sentence says so for 6 seconds
+in the place of the title: `หยุด รถแห่ จนกว่าจะถึงเพลงหน้า เพราะวาดช้าเกินไป` or `Parade truck is off until the next song: it draws too slowly`.
+
+![Two scripts around the lyrics](images/scripts.png)
+
 While the app listens to a microphone, a dot in `accent` stands in the top right corner, with `ฟังอยู่` or `Listening` beside
 it in `text`. The word is there because a colour alone says nothing to somebody who cannot tell it apart. It is on every screen
 that can be open during a song and in both windows, so nobody has to go anywhere to know. It stands still, because one that

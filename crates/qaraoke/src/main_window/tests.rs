@@ -25,6 +25,7 @@ mod phones;
 mod plugins;
 mod report;
 mod score;
+mod scripts;
 mod singers;
 mod speaker;
 mod summary;

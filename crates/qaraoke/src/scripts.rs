@@ -1,0 +1,456 @@
+//! The scripts that are on: what they hear, and what is seen of them. docs/architecture.md, Scripts, says how that goes.
+//!
+//! The stage asks once for each frame. Nothing here waits for a script.
+
+use std::{sync::Arc, time::Duration, time::Instant};
+
+use async_channel::Sender;
+use gpui::{
+    App, Bounds, Context, EventEmitter, IntoElement, Pixels, RenderImage, Rgba, Size, Task, canvas,
+    div, prelude::*, px,
+};
+use qaraoke_plugins::{
+    DrawsOn, Line, linear, luminance,
+    script::{
+        self, Area, Clock, Event, ImageLight, Layer, Look, Lyrics, Moment, Script, Source, Wanted,
+        What, Words,
+    },
+};
+use qaraoke_song::Beat;
+
+use crate::{
+    background,
+    shapes::{self, Letters, Shapes, Step},
+    theme,
+    words::{self, Text},
+};
+
+/// How many can lie on top.
+const MOST_ON_TOP: usize = 4;
+
+/// A script of a package, with all that it needs.
+#[derive(Clone)]
+pub struct Ready {
+    /// The SHA-256 of its package.
+    pub hash: String,
+    /// The same for every version of it.
+    pub id: String,
+    pub name: Line,
+    pub on: DrawsOn,
+    pub source: Source,
+    pub images: Vec<Arc<RenderImage>>,
+    /// How bright each of them is.
+    pub light: Arc<[ImageLight]>,
+}
+
+pub enum ScriptsEvent {
+    /// One was stopped until the next song. The sentence says which one and why.
+    Stopped(Text<String>),
+}
+
+/// What is on the stage at a moment.
+pub struct Seen<'a> {
+    pub position: Duration,
+    pub is_moving: bool,
+    pub room: Size<Pixels>,
+    /// The number, the first moment and the words of the line that is on.
+    pub line: Option<(usize, Duration, &'a str)>,
+    pub beat: Option<Beat>,
+}
+
+/// What the stage has to know of the scripts for a frame.
+pub struct Frame {
+    /// Where the script that has the stage puts them.
+    pub lyrics: Lyrics,
+    pub sung: Rgba,
+    pub rest: Rgba,
+    /// One of them has the background, in the place of the picture that somebody chose.
+    pub has_background: bool,
+    /// Something is held back, so there has to be another frame soon.
+    pub is_held: bool,
+}
+
+struct Song {
+    title: String,
+    singer: String,
+    /// How many there were before.
+    number: u32,
+}
+
+struct On {
+    /// Never the same for two of them.
+    owner: usize,
+    ready: Ready,
+    /// None before its first song.
+    script: Option<Script>,
+    /// The number of the song that it knows, with what it knows of that.
+    song: Option<u32>,
+    width: f32,
+    line: Option<(usize, String)>,
+    beat: Option<Duration>,
+    /// Somebody was told that it was stopped.
+    is_end_told: bool,
+    shapes: Shapes,
+}
+
+pub struct Scripts {
+    clock: Clock,
+    /// In the order in which they were turned on.
+    on: Vec<On>,
+    last_owner: usize,
+    song: Option<Song>,
+    /// How many songs there were.
+    songs: u32,
+    /// The last place in it that was seen.
+    position: Duration,
+    look: Look,
+    letters: Letters,
+    /// The start of the real time that the guard against flashes has.
+    began: Instant,
+    news: Sender<()>,
+    _listening: Task<()>,
+}
+
+impl EventEmitter<ScriptsEvent> for Scripts {}
+
+impl Scripts {
+    pub fn new(clock: Clock, cx: &mut Context<Self>) -> Self {
+        let (news, heard) = async_channel::bounded(1);
+        let listening = cx.spawn(async move |this, cx| {
+            while heard.recv().await.is_ok() {
+                let _ = this.update(cx, Self::hear_news);
+            }
+        });
+        Self {
+            clock,
+            on: Vec::new(),
+            last_owner: 0,
+            song: None,
+            songs: 0,
+            position: Duration::ZERO,
+            look: Look::default(),
+            letters: Letters::default(),
+            began: cx.background_executor().now(),
+            news,
+            _listening: listening,
+        }
+    }
+
+    /// A new picture is seen also while the song stands still.
+    fn hear_news(&mut self, cx: &mut Context<Self>) {
+        for on in &mut self.on {
+            let end = on.script.as_ref().and_then(Script::end);
+            if let Some(end) = end.filter(|_| !on.is_end_told) {
+                on.is_end_told = true;
+                let stopped = words::script_stopped(&on.ready.name, &end);
+                cx.emit(ScriptsEvent::Stopped(stopped));
+            }
+        }
+        cx.notify();
+    }
+
+    /// Whether there is room for this one, with what it takes the place of.
+    pub fn has_room(&self, ready: &Ready) -> bool {
+        let others = self
+            .on
+            .iter()
+            .filter(|on| on.ready.on == DrawsOn::Top && !ready.takes_the_place_of(&on.ready));
+        ready.on != DrawsOn::Top || others.count() < MOST_ON_TOP
+    }
+
+    /// The one before on the same place goes, and so does another version of the same package. Ask [`Scripts::has_room`] first.
+    pub fn turn_on(&mut self, ready: Ready, cx: &mut Context<Self>) {
+        self.on.retain(|on| !ready.takes_the_place_of(&on.ready));
+        self.last_owner += 1;
+        self.on.push(On {
+            owner: self.last_owner,
+            ready,
+            script: None,
+            song: None,
+            width: 0.,
+            line: None,
+            beat: None,
+            is_end_told: false,
+            shapes: Shapes::default(),
+        });
+        cx.notify();
+    }
+
+    pub fn turn_off(&mut self, hash: &str, cx: &mut Context<Self>) {
+        self.on.retain(|on| on.ready.hash != hash);
+        cx.notify();
+    }
+
+    /// The SHA-256 of each package, in the order in which they were turned on.
+    pub fn hashes(&self) -> impl Iterator<Item = &str> {
+        self.on.iter().map(|on| on.ready.hash.as_str())
+    }
+
+    /// From the lowest to the highest. The ones on top keep the order in which they were turned on.
+    fn in_order(&self) -> impl Iterator<Item = &On> {
+        let mut order: Vec<_> = self.on.iter().collect();
+        order.sort_by_key(|on| match on.ready.on {
+            DrawsOn::Background => 0,
+            DrawsOn::Stage => 1,
+            DrawsOn::Top => 2,
+        });
+        order.into_iter()
+    }
+
+    #[cfg(test)]
+    pub fn names(&self) -> Vec<String> {
+        let names = self.in_order().map(|on| on.ready.name.english.clone());
+        names.collect()
+    }
+
+    #[cfg(test)]
+    pub fn picture_of(&self, name: &str) -> Option<Arc<script::Picture>> {
+        let on = self.on.iter().find(|on| on.ready.name.english == name)?;
+        on.script.as_ref()?.picture()
+    }
+
+    /// Every script has answered all that it was told. For tests and measurements.
+    pub fn are_idle(&self) -> bool {
+        let mut scripts = self.on.iter().map(|on| on.script.as_ref());
+        scripts.all(|script| script.is_some_and(Script::is_idle))
+    }
+
+    /// How many are stopped until the next song.
+    pub fn stopped(&self) -> usize {
+        let scripts = self.on.iter().filter_map(|on| on.script.as_ref());
+        scripts.filter(|script| script.end().is_some()).count()
+    }
+
+    /// One that was stopped begins again with this song.
+    pub fn begin_song(&mut self, title: String, singer: Option<String>, cx: &mut Context<Self>) {
+        self.song = Some(Song {
+            title,
+            singer: singer.unwrap_or_default(),
+            number: self.songs,
+        });
+        self.songs += 1;
+        self.look.begin_song();
+        cx.notify();
+    }
+
+    /// The song has ended with this score.
+    pub fn tell_points(&self, points: u8) {
+        let what = What::Points { points };
+        for script in self.on.iter().filter_map(|on| on.script.as_ref()) {
+            script.tell(Event {
+                at: self.position,
+                what: what.clone(),
+            });
+        }
+    }
+
+    /// Tells the scripts what is new, and takes their pictures. `words` says where the lyrics and what is at the top are when a script puts
+    /// the lyrics there. `None` without a script, and then everything is as it always was.
+    pub fn follow(
+        &mut self,
+        seen: &Seen,
+        mut words: impl FnMut(&Lyrics) -> [Option<Bounds<Pixels>>; 2],
+        cx: &mut App,
+    ) -> Option<Frame> {
+        let song = self.song.as_ref()?;
+        if self.on.is_empty() {
+            return None;
+        }
+        self.position = seen.position;
+        let unit = seen.room.height / 100.;
+        let width = seen.room.width / unit;
+        for on in &mut self.on {
+            on.tell(seen, song, width, &self.clock, &self.news);
+        }
+        let layers: Vec<_> = self.in_order().filter_map(On::layer).collect();
+        let has_background = |layers: &[Layer]| {
+            let background = self.on.iter().find(|on| on.ready.on == DrawsOn::Background);
+            background.is_some_and(|on| layers.iter().any(|layer| layer.owner == on.owner))
+        };
+        let bearable = theme::brightest_behind(cx);
+        let below = if !has_background(&layers) && background::has_picture_behind(cx) {
+            bearable
+        } else {
+            let Rgba { r, g, b, .. } = theme::background(cx);
+            luminance([r, g, b].map(linear))
+        };
+        let wanted = Wanted {
+            layers,
+            moment: Moment {
+                at: seen.position,
+                is_still: cx.reduce_motion(),
+            },
+            is_moving: seen.is_moving,
+            width,
+            below,
+        };
+        let now = cx.background_executor().now() - self.began;
+        let words = |lyrics: &Lyrics| {
+            let [lyrics, top] = words(lyrics).map(|bounds| bounds.map(|it| area(it, unit)));
+            Words { lyrics, top }
+        };
+        let shown = self.look.follow(wanted, words, bearable, now);
+        let usual = [theme::accent(cx), theme::text(cx)].map(|it| [it.r, it.g, it.b]);
+        let [sung, rest] =
+            script::colors(&shown.lyrics, usual, bearable).map(|[r, g, b]| Rgba { r, g, b, a: 1. });
+        Some(Frame {
+            lyrics: shown.lyrics,
+            sung,
+            rest,
+            has_background: has_background(&shown.layers),
+            is_held: shown.is_held,
+        })
+    }
+
+    fn prepare(
+        &mut self,
+        area: Bounds<Pixels>,
+        window: &mut gpui::Window,
+        cx: &mut App,
+    ) -> Vec<Step> {
+        let shown = self.look.shown();
+        let mut steps = Vec::new();
+        for (layer, count) in shown.layers.iter().zip(&shown.counts) {
+            // Somebody may have turned it off since.
+            let Some(on) = self.on.iter_mut().find(|on| on.owner == layer.owner) else {
+                // untested: another frame comes before anybody sees that
+                continue;
+            };
+            let drawn = layer.picture.at(shown.moment);
+            let sheet = shapes::Sheet {
+                picture: &layer.picture,
+                drawn: &drawn[..*count],
+                images: &on.ready.images,
+                area,
+            };
+            let made = on.shapes.prepare(&sheet, &mut self.letters, window, cx);
+            steps.extend(made);
+        }
+        steps
+    }
+
+    /// The dark places behind the texts of the app.
+    fn shades(&self, room: Size<Pixels>) -> impl Iterator<Item = gpui::Div> {
+        let unit = room.height / 100.;
+        let shaded = self.look.shown().shaded.into_iter();
+        let shaded = shaded.filter_map(|(area, shade)| Some((area?, shade)));
+        let shaded = shaded.filter(|(_, shade)| *shade > 0.);
+        shaded.map(move |([left, top, right, bottom], shade)| {
+            div()
+                .absolute()
+                .left(unit * left)
+                .top(unit * top)
+                .w(unit * (right - left))
+                .h(unit * (bottom - top))
+                .bg(gpui::black().opacity(shade))
+        })
+    }
+}
+
+/// All that the scripts draw, with the darkness behind the texts of the app. After [`Scripts::follow`].
+pub fn layers(
+    scripts: &gpui::Entity<Scripts>,
+    room: Size<Pixels>,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let (of_prepaint, shades) = (scripts.clone(), scripts.read(cx).shades(room));
+    let shades: Vec<_> = shades.collect();
+    let shapes = canvas(
+        move |area, window, cx| {
+            of_prepaint.update(cx, |scripts, cx| scripts.prepare(area, window, cx))
+        },
+        |area, steps, window, cx| shapes::paint(steps, area, window, cx),
+    );
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .w(room.width.max(px(0.)))
+        .h(room.height.max(px(0.)))
+        .child(shapes.size_full())
+        .children(shades)
+}
+
+fn area(bounds: Bounds<Pixels>, unit: Pixels) -> Area {
+    [
+        bounds.left() / unit,
+        bounds.top() / unit,
+        bounds.right() / unit,
+        bounds.bottom() / unit,
+    ]
+}
+
+impl Ready {
+    fn takes_the_place_of(&self, other: &Self) -> bool {
+        let is_alone = self.on != DrawsOn::Top && self.on == other.on;
+        is_alone || self.id == other.id
+    }
+}
+
+impl On {
+    fn tell(&mut self, seen: &Seen, song: &Song, width: f32, clock: &Clock, news: &Sender<()>) {
+        let at = seen.position;
+        let is_new_song = self.song != Some(song.number);
+        let has_ended = |script: &Script| script.end().is_some();
+        if is_new_song && self.script.as_ref().is_none_or(has_ended) {
+            let news = news.clone();
+            // When one is on its way already, that one is enough.
+            let tell = move || _ = news.try_send(());
+            let source = self.ready.source.clone();
+            self.script = Some(Script::start(source, clock.clone(), tell));
+            self.is_end_told = false;
+        }
+        let Some(script) = &self.script else {
+            // untested: there is one since its first song
+            return;
+        };
+        let tell = |at, what| script.tell(Event { at, what });
+        if is_new_song || self.width != width {
+            let title = song.title.clone();
+            tell(
+                at,
+                What::Start {
+                    width,
+                    title,
+                    is_new_song,
+                },
+            );
+            self.width = width;
+        }
+        if is_new_song {
+            let (number, singer) = (song.number, song.singer.clone());
+            tell(at, What::Next { number, singer });
+            (self.song, self.line, self.beat) = (Some(number), None, None);
+        }
+        let known = self
+            .line
+            .as_ref()
+            .map(|(line, text)| (*line, text.as_str()));
+        if let Some((line, start, text)) = seen.line
+            && known != Some((line, text))
+        {
+            let text = text.to_owned();
+            self.line = Some((line, text.clone()));
+            tell(start, What::Line { line, text });
+        }
+        if let Some(beat) = seen.beat
+            && self.beat != Some(beat.start)
+        {
+            self.beat = Some(beat.start);
+            let every = (beat.end - beat.start).max(Duration::from_millis(1));
+            let Beat {
+                beat, bar, start, ..
+            } = beat;
+            tell(start, What::Beat { beat, bar, every });
+        }
+    }
+
+    fn layer(&self) -> Option<Layer> {
+        Some(Layer {
+            owner: self.owner,
+            picture: self.script.as_ref()?.picture()?,
+            images: self.ready.light.clone(),
+            has_lyrics: self.ready.on == DrawsOn::Stage,
+        })
+    }
+}

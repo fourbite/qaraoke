@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, time::Duration};
 use gpui::{App, Global};
 use jiff::civil::Date;
 use qaraoke_library::{BackupContents, News, OpenError, ScanProgress};
-use qaraoke_plugins::{Line, shown};
+use qaraoke_plugins::{Line, script::Miss, shown};
 use qaraoke_song::Channel;
 
 use crate::{
@@ -1048,6 +1048,27 @@ pub fn next_singer(name: &str) -> Text<String> {
     }
 }
 
+/// On the stage, when a script of a plugin was stopped until the next song.
+pub fn script_stopped(name: &Line, why: &Miss) -> Text<String> {
+    let why: Text<String> = match why {
+        Miss::Late => text("วาดช้าเกินไป", "it draws too slowly").into(),
+        Miss::Stuck => text("ทำงานไม่จบ", "it does not come to an end").into(),
+        Miss::TooMuchMemory => text("ใช้หน่วยความจำมากเกินไป", "it wants too much memory").into(),
+        Miss::Broken => text("ทำงานต่อไม่ได้", "it cannot go on").into(),
+        Miss::Threw(error) | Miss::Wrong(error) => Text {
+            thai: format!("มีข้อผิดพลาด {error}"),
+            english: format!("it has a mistake: {error}"),
+        },
+    };
+    Text {
+        thai: format!("หยุด {} จนกว่าจะถึงเพลงหน้า เพราะ{}", name.thai, why.thai),
+        english: format!(
+            "{} is off until the next song: {}",
+            name.english, why.english
+        ),
+    }
+}
+
 /// Before a name is taken out of the names, the queue and the history.
 pub fn delete_name(name: &str) -> Text<String> {
     Text {
@@ -1620,5 +1641,31 @@ mod tests {
     fn a_year_is_in_the_calendar_of_the_language() {
         let year = year(2027);
         assert_eq!([year.thai, year.english], ["2570", "2027"]);
+    }
+
+    #[test]
+    fn a_script_that_was_stopped_is_named_with_the_reason() {
+        let name = Line {
+            thai: "รถแห่".to_owned(),
+            english: "Parade truck".to_owned(),
+        };
+        let said = |why| script_stopped(&name, &why).english;
+        let start = "Parade truck is off until the next song: ";
+        for (why, reason) in [
+            (Miss::Late, "it draws too slowly"),
+            (Miss::Stuck, "it does not come to an end"),
+            (Miss::TooMuchMemory, "it wants too much memory"),
+            (Miss::Broken, "it cannot go on"),
+            (
+                Miss::Wrong("no name".to_owned()),
+                "it has a mistake: no name",
+            ),
+            (Miss::Threw("a".to_owned()), "it has a mistake: a"),
+        ] {
+            assert_eq!(said(why), format!("{start}{reason}"));
+        }
+        let page = include_str!("../../../docs/design.md");
+        let Text { thai, english } = script_stopped(&name, &Miss::Late);
+        assert!(page.contains(&thai) && page.contains(&english));
     }
 }

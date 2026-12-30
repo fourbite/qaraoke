@@ -10,7 +10,7 @@ user of it appears.
 | `qaraoke-song` | The song model, readers for `.kar` and NCN, a writer for `.kar`, text decoding, lyric lines | nothing of ours |
 | `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output, the microphone, the note of a voice, the score | `qaraoke-song` |
 | `qaraoke-library` | Folder scan, search, favourites, history, queue, singers, per-song settings, storage | `qaraoke-song` |
-| `qaraoke-plugins` | Reads packages with a look and their typeface, and runs plugins that read other kinds of song files in a closed box | nothing of ours |
+| `qaraoke-plugins` | Reads packages with a look and their typeface, runs scripts that draw, and runs plugins that read other kinds of song files in a closed box | nothing of ours |
 | `qaraoke-remote` | The server for phones on the home network: who may ask, for what, and how much | nothing of ours |
 | `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above |
 
@@ -36,6 +36,8 @@ flowchart LR
   thread each, see Library.
 - **Phones:** while the server for them is on, it has a thread that waits for connections and one for each of them. None
   touches the library or the sound, see [Remote](#remote).
+
+- **Scripts:** each has a thread of its own, see [Scripts](#scripts). The interface thread only takes its last picture.
 
 ## Player
 
@@ -460,6 +462,48 @@ what somebody chose. So without it everything is as before, whatever happened in
   rate of the speaker and before the volume. The one before goes back to be freed. Its loudest twentieth of a second has a strength of
   0.02 at most. With the instruments of the app, the demo song has 0.038 in the middle and 0.077 at its loudest.
 - **Words:** `CHANGEABLE` in `words.rs` has the sentences. `words::said` gives each as it is now.
+
+## Scripts
+
+What a [script](plugins.md#a-script) hears and draws is on the page for plugins, and why it runs in the closed box in
+[decision 23](decisions.md#23-scripts-run-in-the-closed-box-too).
+
+```mermaid
+flowchart LR
+  STAGE[Stage] -- place, line, beat --> SCRIPTS[Scripts]
+  SCRIPTS -- events --> T[A thread for each script]
+  T -- the last whole picture --> SCRIPTS
+  SCRIPTS -- what may be shown --> SHAPES[Shapes]
+```
+
+- **`Script`** in `qaraoke-plugins` is one that runs: its thread, what waits to be heard, and its last whole picture. The lock between them is
+  only held to move something in or out. Dropping it waits for nothing: the thread sees that at its next look at the clock and ends.
+- **`ScriptBox`** has the engine. It gives out steps in portions, and between two of them looks at the time that the thread has worked. After
+  that time it writes a 1 into the memory of the engine, which then ends by itself. `CompilationMode::Eager` has to stay, because a
+  call that runs out of steps while a function is translated cannot go on.
+- **The clock** is `CLOCK_THREAD_CPUTIME_ID`, and `GetThreadTimes` on Windows. That one counts in steps of 16 ms, so a script gets one step
+  more there.
+- **Wants all memory:** filling 32 MB takes far longer than an answer may, so such a script is late before its memory is full. It is named
+  as one that wants all of it when each late answer took at least 1 MB more than ever before.
+- **An answer is read once,** with all limits, in `reading.rs`, and trusted after that. A part that stays is the same object in the next picture.
+  By that, `Shapes` knows that its texts and paths are still good.
+- **`Look`** follows what is seen. For each frame it reckons the light of all shapes in 32 x 18 places: the mean of each, which flashes, and the
+  brightest thing in it, which makes words hard to read. When the guard says no, the pictures, the moment and the place of the lyrics
+  from before stay together. The time is real time, and there is one guard for the whole app, as for the picture that moves.
+- **What the guard sees has to be what is drawn.** Otherwise a script could flash where the guard looks at something else. So both take the
+  same `Outline` of a shape, an image has its light in several sizes, a path is looked at between all of its corners, and
+  one whose sides cross is refused. Nobody knows how much of its box a text fills. So a text is cut off at its box and counts for itself, but never as
+  something that hides what is below.
+- **One budget for a frame.** The limits of a script are for its answers. What takes time in a frame is what all of them cover together,
+  so they share that. When three frames in a row come more than 45 ms apart, `Pace` lets them draw half of what they drew. When that does
+  not help, something else is slow, and they get all of it back. After a while it tries more again.
+- **`Scripts`** in the app knows which ones are on and what each has heard, and tells it what is new when the stage asks for a frame. Without a
+  stage nothing is told. `Plugins` turns them on, and keeps their SHA-256 in the setting `scripts`.
+- **`Shapes`** draws, and knows nothing of plugins. GPUI keeps a picture of every letter in every size and never lets go of it, so texts come
+  in four sizes between one and twice as large, and no new letter is drawn once they take 64 MB. A path is cut at the edge of the screen
+  first, because GPUI divides all of it into tiles.
+
+`cargo run --release -p qaraoke --example scripts` measures the frames of the stage with none, one, three and six scripts.
 
 ## Library
 

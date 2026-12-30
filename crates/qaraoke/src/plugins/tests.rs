@@ -67,6 +67,33 @@ pub fn packed(look: &Value, files: &[(&str, &[u8])]) -> Vec<u8> {
     zip(&[&own[..], files].concat())
 }
 
+/// The content of a `.qaraoke` file with this script, for `place`, and these other files.
+pub fn scripted(id: &str, place: &str, script: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
+    let manifest = json!({
+        "api": 1, "id": format!("test-{id}"), "name": {"th": format!("ไทย {id}"), "en": id},
+        "about": "Made for a test", "version": "1", "by": "Nobody", "license": "CC0-1.0",
+        "script": "script.js", "place": place,
+    });
+    let manifest = manifest.to_string();
+    let own = [
+        ("plugin.json", manifest.as_bytes()),
+        ("script.js", script.as_bytes()),
+    ];
+    zip(&[&own[..], files].concat())
+}
+
+/// The same, ready to run.
+pub fn ready_script(
+    id: &str,
+    place: &str,
+    script: &str,
+    files: &[(&str, &[u8])],
+) -> scripts::Ready {
+    let ready = Ready::new(&scripted(id, place, script, files));
+    let ready = ready.unwrap_or_else(|refusal| panic!("{refusal:?}"));
+    ready.script.unwrap()
+}
+
 /// Files that are not made smaller.
 pub fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
     let (mut zip, mut list) = (Vec::new(), Vec::new());
@@ -140,9 +167,9 @@ fn each_part_that_does_not_fit_has_its_own_reason() {
     let missing = Refusal::Package(Unfit::Missing("b".into()));
     assert_eq!(refusal(json!({"typeface": "b"}), &[]), missing);
 
-    let script = br#"{"api": 1, "id": "abc", "name": "a", "about": "a", "version": "1", "by": "a", "license": "a", "script": "a"}"#;
-    let script = zip(&[("plugin.json", script), ("a", b"")]);
-    assert_eq!(Ready::new(&script).err(), Some(Refusal::NoLook));
+    let picture = Refusal::Picture("a.png".into(), background::Refusal::Broken);
+    let script = scripted("a", "top", "", &[("a.png", b"no picture")]);
+    assert_eq!(Ready::new(&script).err(), Some(picture));
 }
 
 #[test]
@@ -164,14 +191,15 @@ fn our_own_look_fits() {
     let package = Package::from_folder(&folder).unwrap();
     let ready = Ready::of(&package, "0".repeat(64)).unwrap_or_else(|refusal| panic!("{refusal:?}"));
     assert_eq!(ready.about.name.english, "Temple fair");
-    assert!(ready.colors.is_some() && ready.background.is_some());
+    let look = ready.look.unwrap();
+    assert!(look.colors.is_some() && look.background.is_some());
     let Clips {
         start,
         end,
         countdown,
-    } = &ready.clips;
+    } = &look.clips;
     assert!(start.is_some() && end.is_some() && countdown.is_some());
-    assert_ne!(ready.words, Changed::default());
+    assert_ne!(look.words, Changed::default());
 }
 
 /// The package in `plugins`, as somebody would send it.
@@ -189,4 +217,45 @@ pub fn our_own() -> Vec<u8> {
         .map(|(name, file)| (name.as_str(), &file[..]))
         .collect();
     zip(&files)
+}
+
+#[test]
+fn the_pictures_of_a_script_have_room_for_eight_million_pixels_together() {
+    let picture = |width, height| {
+        let picture = image::GrayImage::new(width, height);
+        let mut file = std::io::Cursor::new(Vec::new());
+        picture
+            .write_to(&mut file, image::ImageFormat::Png)
+            .unwrap();
+        file.into_inner()
+    };
+    let (half, more) = (picture(2000, 2000), picture(2000, 2001));
+    let read = |files: &[(&str, &[u8])]| Ready::new(&scripted("a", "top", "", files));
+    let fits = read(&[("a.png", &half), ("b.png", &half)]).unwrap_or_else(|it| panic!("{it:?}"));
+    assert_eq!(fits.script.unwrap().source.images, ["a.png", "b.png"]);
+    let refused = read(&[("a.png", &half), ("b.png", &more)]).err();
+    let too_large = Refusal::Picture("b.png".into(), background::Refusal::TooLarge);
+    assert_eq!(refused, Some(too_large));
+    let small = picture(1, 1);
+    let names: Vec<_> = (10..43).map(|number| format!("{number}.png")).collect();
+    let files: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_str(), &small[..]))
+        .collect();
+    assert!(read(&files[..32]).is_ok());
+    let too_many = Refusal::Picture("42.png".into(), background::Refusal::TooLarge);
+    assert_eq!(read(&files).err(), Some(too_many));
+}
+
+/// The ones for the tests go through what every package goes through.
+#[test]
+fn the_scripts_to_try_fit() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../qaraoke-plugins/examples/scripts");
+    for name in ["truck", "teams", "paper", "greedy"] {
+        let ready = script_in(&folder.join(name)).unwrap_or_else(|refusal| panic!("{refusal:?}"));
+        assert_eq!(ready.id, format!("try-{name}"));
+    }
+    let look = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/temple-fair");
+    let empty = Refusal::Package(Unfit::Empty);
+    assert_eq!(script_in(&look).err(), Some(empty));
 }
