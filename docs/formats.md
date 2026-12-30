@@ -149,6 +149,7 @@ between two lines. Reading it splits nothing again.
 | `.kar`, `.mid` | 4 MB and 250,000 notes and settings |
 | Lyrics, in `.lyr` or in a `.kar` | 256 KB |
 | `.cur` | 512 KB |
+| The files that a [plugin](plugins.md#a-reader) gets for one song | 4 MB each, 5 MB together |
 | One line | 120 characters. A longer one is split at a space, or between two characters without one |
 
 ## Not supported

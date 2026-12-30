@@ -7,7 +7,8 @@ A plugin adds something to Qaraoke: a stage, a game, a look, or another kind of 
 app can do, a plugin can do too, as long as singing goes on, and only after a yes for the network, the phones of guests and
 the microphone.
 
-**This is the plan for 0.5.** The closed box is there, in the crate `qaraoke-plugins`, but nothing in the app uses it yet.
+**This is the plan for 0.5.** The app can read songs through [a reader](#a-reader) already. It waits for the settings, where somebody
+can add one.
 Where the app turns out different, the same pull request changes this page.
 
 ## What it can be
@@ -102,11 +103,12 @@ new way to break the player. It can be made in every language that becomes WebAs
 | Files | It sees the bytes it is given and the endings of their names. Not the names, not the folder, no other file |
 | Network, clock, screen, sound | None of them |
 | Memory | 64 MB |
+| Input | 4 MB for one file, and 5 MB for all files of a song |
 | Work | 200 million steps for one file. Ordinary work takes about a second at most, but a plugin that is made to be slow can take [far longer](#how-many-steps). Steps are counted, not time, so a slow computer gives the same answer |
 | Its answer | The [limits](formats.md#limits) of the files it gives back, or up to 200 characters that say why it cannot read this one |
 
 It runs in the background, where songs are read, and never where the sound is made. A file on which it stops or takes too
-much is skipped with a reason, like every broken file. Singing goes on. The app can stop it at any time, such as when the
+much is skipped with a reason, like every broken file. When the plugin gives a reason, the list shows that as plain text on one line. Singing goes on. The app can stop it at any time, such as when the
 plugin is turned off or the app ends.
 
 ### One file
@@ -122,7 +124,7 @@ name. It has
   | `name`, `version`, `by` | What it is called, and who makes it |
   | `page` | Where to read more. The app shows it as text |
   | `opens` | The endings it reads, such as `["lrc"]` |
-  | `with` | The endings of files with the same name that it needs too, such as `["mid"]`, or `[]` |
+  | `with` | The endings of files with the same name that it needs too, such as `["mid"]`, or `[]`. It gets those that lie next to the file, so it has to say itself when one is missing |
 
   Every field has to be there. An ending has up to 16 small letters and digits, without a dot.
 
