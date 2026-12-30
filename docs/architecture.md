@@ -232,6 +232,13 @@ Windows can refuse its default speaker from the moment one was away, although it
 device that the default one stands for. Windows does not tell that stream when the sound moves to another device, so
 the song stays on this one until it is gone or somebody chooses another.
 
+**No speaker is open any more when the app has ended.** macOS can keep the session of a program that ends before that,
+and its sound service stays busy with it. Every speaker holds one end of a channel, from before it is opened until its
+device is gone, so the channel closes when the last one goes. `Player` lets go when the app ends or the last window
+closes, and the end waits for the channel, up to ten seconds, because a speaker can hang. One that is still being
+opened goes again as soon as it is there. When the sound service of macOS is very busy, ten seconds can be too short,
+and a session stays all the same. The library is saved before this, and the updater starts after it.
+
 A SoundFont is read while the one before plays on, and takes its place only when it works. The volume is
 part of the player and moves in small steps, because a jump would click.
 
@@ -692,6 +699,8 @@ With `--microphone NAME` it listens to that one too, and the report says for how
   each speaker that opens, with the frames in its buffers.
 - **`--launches no`** opens no window at the start, so a run can go on beside other work. The report says that
   launches were not measured, and that is no failure.
+- **Ctrl + C** ends the run early and lets go of the speaker first. The report has no result then. The app that is started for
+  the measuring gets half a minute to do the same, and is killed only after that.
 - **A dropout is counted in the audio callback**, where the sound is made: a buffer that is late, one that took
   longer to make than it lasts, one that is silent because the player has failed, and one that the system
   reports. One hole can count in more than one way. The player counts for every speaker, also for one that

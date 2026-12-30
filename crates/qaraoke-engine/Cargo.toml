@@ -16,3 +16,6 @@ cpal.workspace = true
 qaraoke-song.workspace = true
 rtrb.workspace = true
 rustysynth.workspace = true
+
+[dev-dependencies]
+ctrlc.workspace = true

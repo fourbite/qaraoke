@@ -94,7 +94,7 @@ pub struct Party {
 
 impl Party {
     pub fn new(setup: Setup, report: Rc<RefCell<Report>>, cx: &mut Context<Self>) -> Self {
-        let player = cx.new(|_| Player::new(setup.speakers.clone()));
+        let player = cx.new(|cx| Player::new(setup.speakers.clone(), cx));
         let host = cx.new(|cx| {
             let clock = || jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC);
             let clock = Rc::new(clock);

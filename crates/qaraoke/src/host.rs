@@ -115,6 +115,8 @@ impl Host {
             // With the last window, this goes before the app hears that it should quit.
             cx.on_release(|this, cx| this.keep_heard_so_far(cx)),
         ];
+        // After the library, which must not have to wait for a speaker that hangs.
+        player.update(cx, Player::let_go_at_end);
         Self {
             library: None,
             player,
