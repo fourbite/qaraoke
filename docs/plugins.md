@@ -353,7 +353,7 @@ For a song that it cannot read, it prints the reason that the app shows. `lrc_re
 - **Your code needs no `unsafe`.** With `#![deny(unsafe_code)]` the compiler makes sure. `forbid` does not work, because the kit has
   to mark the names of the two calls.
 - **Build it with `--release`,** or it takes far more steps.
-- **The writer has room for the largest songs:** 16 million steps for 30,000 notes, which is a large song, and 123 million for
+- **The writer has room for the largest songs:** about 20 million steps for 30,000 notes, which is a large song, and 150 million for
   250,000, the most that Qaraoke plays. A file with that many notes and most of a million other events besides does not fit.
 - **[The example](../crates/qaraoke-plugin/lrc/src/lib.rs)** reads more of `.lrc`: a time for each word, a line that is sung several times,
   the title and the artist.
