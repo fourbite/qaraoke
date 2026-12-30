@@ -472,7 +472,7 @@ impl SettingsPage {
             return false;
         };
         if !page.update(cx, PluginsPage::go_back) {
-            self.plugins.update(cx, Plugins::go_on);
+            self.plugins.update(cx, Plugins::close);
             self.plugins_page = None;
             cx.notify();
         }

@@ -125,6 +125,8 @@ pub struct Plugins {
     reading: Option<Task<()>>,
     /// Copies that have to go. One that is on a slow disk may still be there when somebody does something else.
     leaving: Vec<PathBuf>,
+    /// Somebody said yes to the offer while copies were going. One of them may be the same file.
+    accepts_later: bool,
     tidying: Option<Task<()>>,
     /// GPUI cannot forget a font, so each is added once.
     fonts: HashSet<String>,
@@ -163,6 +165,7 @@ impl Plugins {
             work: None,
             reading: None,
             leaving: Vec::new(),
+            accepts_later: false,
             tidying: None,
             fonts: HashSet::new(),
             was_counting: false,
@@ -173,6 +176,7 @@ impl Plugins {
     /// Reads and checks this file, and then has an [`Offer`] or a refusal. Nothing else changes.
     pub fn look_at(&mut self, file: PathBuf, cx: &mut Context<Self>) {
         (self.offer, self.refusal, self.replaced) = (None, None, None);
+        self.accepts_later = false;
         if !self.host.read(cx).keeps_choices() {
             self.refusal = Some(Refusal::NoLibrary);
             return cx.notify();
@@ -208,6 +212,10 @@ impl Plugins {
 
     /// Takes what was offered, after a yes to all of it, and turns it on.
     pub fn accept(&mut self, cx: &mut Context<Self>) {
+        self.accepts_later = !self.leaving.is_empty();
+        if self.accepts_later {
+            return;
+        }
         let Some(Offer { file, added }) = self.offer.take() else {
             return;
         };
@@ -297,6 +305,9 @@ impl Plugins {
                 this.leaving.retain(|copy| !gone.contains(copy));
                 if has_failed {
                     this.refusal = Some(Refusal::NotRemoved);
+                }
+                if this.accepts_later {
+                    this.accept(cx);
                 }
                 cx.notify();
             });
@@ -584,8 +595,15 @@ impl Plugins {
         self.on.is_some()
     }
 
+    /// The page with the question closes, so a file that is still read has nobody to ask.
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.reading = None;
+        self.go_on(cx);
+    }
+
     /// Nobody waits for an answer any more, and what was said has been read.
     pub fn go_on(&mut self, cx: &mut Context<Self>) {
+        self.accepts_later = false;
         let offer = self.offer.take();
         let refusal = self.refusal.take();
         let replaced = self.replaced.take();

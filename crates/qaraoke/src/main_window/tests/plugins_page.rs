@@ -272,6 +272,43 @@ fn a_question_that_nobody_answers_is_a_no() {
 }
 
 #[test]
+fn a_file_that_is_still_read_asks_nobody_after_the_page_is_closed() {
+    let mut party = Party::start(two_songs(), None, english());
+    let file = party.write_plugin("offered", &package(&json!({})));
+    let window = party.window.clone();
+    party.cx.update(|_, cx| {
+        window.update(cx, |window, cx| {
+            window.dropped(&ExternalPaths(vec![file].into()), cx);
+            window.close_settings(cx);
+        });
+    });
+    party.settle();
+    party.open_plugins();
+    assert_eq!(party.texts(), ["Add a plugin"]);
+}
+
+#[test]
+fn a_file_that_was_taken_away_can_come_back_at_once() {
+    let mut party = Party::start(two_songs(), None, english());
+    let file = package(&json!({}));
+    party.add_plugin(&file);
+    party.offer(&file);
+    let window = party.window.clone();
+    party.cx.update(|_, cx| {
+        let plugins = window.read(cx).plugins.clone();
+        plugins.update(cx, |plugins, cx| {
+            let hash = plugins.added()[0].hash.clone();
+            plugins.remove(&hash, cx);
+        });
+    });
+    party.press("enter");
+    party.settle();
+    assert_eq!(party.texts(), ["Fair", "Add a plugin"]);
+    assert_eq!(party.copies().len(), 1);
+    assert!(party.looks_other());
+}
+
+#[test]
 fn a_reader_is_there_with_its_songs_and_goes_without_its_files() {
     let mut party = with_reader(two_songs(), english());
     assert!(!party.songs_there("Moon"));
