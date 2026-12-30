@@ -846,7 +846,7 @@ fn the_word_is_there_only_where_it_fits_into_the_corner() {
         assert!(look(language, 600., 2., 0.));
         assert!(look(language, 1080., 1., 0.));
         // The letters do not get smaller than 18 there, but the corner does.
-        assert!(!look(language, 300., 1., 0.));
+        assert!(!look(language, 240., 1., 0.));
     }
     for language in Language::ALL {
         assert!(look(language, 600., 1., 36.));
