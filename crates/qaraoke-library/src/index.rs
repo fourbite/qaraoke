@@ -464,6 +464,56 @@ mod tests {
     }
 
     #[test]
+    fn thai_titles_are_in_the_order_of_the_dictionary() {
+        for expected in [
+            &[
+                "12 ราตรี",
+                "Moon River",
+                "Zebra",
+                "ก๋วยเตี๋ยวชามโต",
+                "ไก่ย่าง",
+                "ฝากแมวไว้",
+                "แมวส้ม",
+                "ร้องดัง ๆ",
+                "เสียงแมว",
+                "ฮัมเพลง",
+            ][..],
+            // The vowels behind one consonant.
+            &["มา", "มือ", "เมฆ", "แมว", "โมง", "ใหม่", "ไหม"],
+            // The marks decide only when nothing else does.
+            &["กา", "ก่า", "ก้า", "กาง", "ก่าง", "การ", "การ์", "การ์ด", "การะ"],
+            &["เกง", "เก็ง", "เก่ง", "เก้ง", "เก๋ง", "เกม"],
+            // Nothing to stand behind.
+            &["ก", "เ", "เ เ", "ไ1"],
+        ] {
+            let songs: Vec<_> = expected
+                .iter()
+                .rev()
+                .map(|title| (*title, "", ""))
+                .collect();
+            assert_eq!(titles(&index(&songs), ""), expected);
+        }
+    }
+
+    #[test]
+    fn each_group_of_the_results_is_in_the_order_of_the_dictionary() {
+        let index = index(&[
+            ("ฮัมแมว", "", ""),
+            ("แมวส้ม", "", ""),
+            ("เสียงแมว", "", ""),
+            ("แมวเก่า", "", ""),
+            ("ฝากแมวไว้", "", ""),
+            ("ไก่", "", "แมว"),
+            ("แมงมุม", "", ""),
+        ]);
+        let expected = ["ไก่", "แมวเก่า", "แมวส้ม", "ฝากแมวไว้", "เสียงแมว", "ฮัมแมว"];
+        assert_eq!(titles(&index, "แมว"), expected);
+        // What is typed is still compared as it is written.
+        assert_eq!(titles(&index, "แม").len(), 7);
+        assert!(titles(&index, "มแว").is_empty());
+    }
+
+    #[test]
     fn a_list_has_its_own_order_and_is_searched_like_all_songs() {
         let index = index(&[
             ("Sun One", "", ""),
