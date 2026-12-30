@@ -84,6 +84,28 @@ fn a_single_song_goes_before_the_rest_of_a_folder() {
 }
 
 #[test]
+fn an_encoding_that_is_chosen_during_a_scan_stays() {
+    let folder = TestFolder::new();
+    folder.write_song("1", "One");
+    let two = folder.write_song("2", "Two");
+    let (reader, turn) = TestReader::with_turns();
+    let mut library = TestLibrary::open(&folder, &reader);
+    library.library.add_folder(&folder.songs());
+    reader.wait_for_read();
+    let settings = SongSettings {
+        encoding: Some("thai".to_owned()),
+        ..SongSettings::default()
+    };
+    // The song is read by itself, and once more when the scan gets there.
+    library.library.set_song_settings(&two, settings);
+    library.library.flush();
+    drop(turn);
+    library.wait_for_scan();
+    assert_eq!(library.titles("two"), ["Two (thai)"]);
+    assert_eq!(reader.take_reads()[..2], ["1", "2"]);
+}
+
+#[test]
 fn the_reader_hears_when_a_scan_starts() {
     let folder = TestFolder::new();
     folder.write_song("a/1", "One");
