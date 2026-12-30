@@ -10,7 +10,7 @@ use std::{
 
 use qaraoke::{
     log::{self, Event, Unfinished},
-    reader::read_song,
+    reader::{Plugins, read_song},
 };
 use qaraoke_song::{Catcher, catch};
 
@@ -101,7 +101,7 @@ fn panics_with_a_song_in_its_hands() {
     let file = songs.join(TITLE).with_extension("kar");
     fs::write(&file, song).unwrap();
 
-    let (song, _) = read_song(&file, None).unwrap();
+    let (song, _) = read_song(&file, None, &Plugins::default(), &Default::default()).unwrap();
     assert_eq!(song.title, TITLE);
     let words = song.lyrics[0].text();
     assert_eq!(words, WORDS);

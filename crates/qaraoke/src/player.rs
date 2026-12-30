@@ -14,12 +14,12 @@ use qaraoke_engine::{
     Volume,
 };
 use qaraoke_library::SongSettings;
-use qaraoke_song::{Channel, LyricLine, Music, Problem, Song, follow_melody};
+use qaraoke_song::{Channel, LyricLine, Music, Song, follow_melody};
 
 use crate::{
     beat::{self, BeatPlace},
     ending,
-    reader::{self, Melody},
+    reader::{self, Melody, Plugins, Unread, Wanted},
     speakers::{Device, Speaker, Speakers},
 };
 
@@ -44,7 +44,7 @@ pub enum Trouble {
     /// The app looks for another speaker, and the song that is on waits for it.
     OutputLost,
     /// The song cannot be read.
-    Song(Problem),
+    Song(Unread),
 }
 
 pub enum PlayerEvent {
@@ -680,23 +680,31 @@ impl Player {
 impl Player {
     /// Reads a song and starts it. The one before goes on until then, and also when this one cannot
     /// be read.
-    pub fn sing(&mut self, path: &Path, settings: SongSettings, cx: &mut Context<Self>) {
+    pub fn sing(
+        &mut self,
+        path: &Path,
+        settings: SongSettings,
+        plugins: Plugins,
+        cx: &mut Context<Self>,
+    ) {
         self.cancel();
         let path = path.to_owned();
         let encoding = settings.encoding.clone();
         self.next_settings = settings;
-        let song =
-            cx.background_spawn(async move { reader::read_song(&path, encoding.as_deref()) });
+        let wanted = Wanted::default();
+        let cancelled = wanted.cancelled();
+        let song = cx.background_spawn(async move {
+            reader::read_song(&path, encoding.as_deref(), &plugins, &cancelled)
+        });
         self.reading = Some(cx.spawn(async move |this, cx| {
+            let _wanted = wanted;
             let song = song.await;
             let _ = this.update(cx, |this, cx| match song {
                 Ok(song) => {
                     this.next = Some(song);
                     this.start_next(cx);
                 }
-                Err(error) => {
-                    cx.emit(PlayerEvent::Failed(Trouble::Song(error.problem)));
-                }
+                Err(why) => cx.emit(PlayerEvent::Failed(Trouble::Song(why))),
             });
         }));
     }

@@ -19,7 +19,7 @@ mod test_files;
 mod text;
 
 pub use caught::{Catcher, catch, take_catcher};
-pub use files::{SongFiles, SongFinder};
+pub use files::{SongBytes, SongFiles, SongFinder, read_part};
 pub use held::follow_melody;
 pub use lyrics::{Character, LyricLine};
 pub use music::{Channel, Event, Message, MidiError, Music, Note};

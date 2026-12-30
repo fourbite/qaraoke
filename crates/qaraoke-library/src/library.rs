@@ -254,6 +254,12 @@ impl Library {
         self.send(Job::Scan);
     }
 
+    /// The reader has another helper for some files from now on, or none: what [`SongReader::helper`] gives is not as it
+    /// was. Only the songs of these files are read again, and it is done without a word, as in [`Library::look`].
+    pub fn reader_changed(&self) {
+        self.send(Job::ReaderChanged);
+    }
+
     /// Reads one song in a folder of the library now. A new one is there as soon as that is done.
     pub fn read_song(&self, path: &Path) {
         self.send(Job::Read(path.to_owned()));

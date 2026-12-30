@@ -21,6 +21,7 @@ mod offers;
 mod own_songs;
 mod pauses;
 mod phones;
+mod plugins;
 mod report;
 mod score;
 mod singers;

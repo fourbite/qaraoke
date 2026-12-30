@@ -133,9 +133,10 @@ fn takes_the_encoding_that_the_user_chose() {
         fs::write(folder.join(part), bytes).unwrap();
     }
     let titles = [None, Some("utf-8"), Some("windows-874"), Some("unknown")].map(|encoding| {
-        let title = read_song(&path, encoding).unwrap().0.title;
+        let song = read_song(&path, encoding, &Plugins::default(), &Arc::default());
+        let title = song.unwrap().0.title;
         assert_eq!(
-            Reader::default().read(&path, encoding).unwrap().title,
+            Reader::default().read(&path, None, encoding).unwrap().title,
             title
         );
         title
@@ -164,7 +165,7 @@ fn every_problem_has_words_of_its_own() {
     ];
     let problems = midi.into_iter().map(Problem::Midi).chain(others);
     let mut texts: Vec<_> = problems
-        .map(|problem| words::reason(reason(problem)))
+        .map(|problem| words::reason(reason(problem.into())))
         .collect();
     // The library has two reasons of its own.
     texts.extend(["name", "panic"].map(words::reason));
@@ -192,7 +193,7 @@ fn the_search_gets_the_lines_of_a_song_up_to_a_limit() {
         fs::write(folder.join("1.lyr"), lyr).unwrap();
         fs::write(folder.join("1.cur"), cur).unwrap();
         fs::write(&path, MID).unwrap();
-        Reader::default().read(&path, None).unwrap().lyrics
+        Reader::default().read(&path, None, None).unwrap().lyrics
     };
     assert_eq!(read(&["รักเธอ", "la la"]), "รักเธอ\nla la");
     let line = "ที่บ้าน".repeat(10);

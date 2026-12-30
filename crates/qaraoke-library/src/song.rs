@@ -16,8 +16,22 @@ pub trait SongReader: Send + 'static {
     /// Every scan asks this for every file, so it does not open them.
     fn files(&self, path: &Path) -> Option<Result<Vec<PathBuf>, ReadError>>;
 
-    /// `encoding` is the choice of the user, from [`SongSettings`].
-    fn read(&self, path: &Path, encoding: Option<&str>) -> Result<SongDetails, ReadError>;
+    /// What this file needs besides the reader itself, when that can come, go or become another one, such as a plugin.
+    /// Every scan asks this too. With another one, the song is read again. While there is none and
+    /// [`SongReader::files`] finds no song, one that was read before is out of reach and not gone.
+    fn helper(&self, _: &Path) -> Option<String> {
+        None
+    }
+
+    /// `helper` is what [`SongReader::helper`] gave just before, and the song is remembered as one that it read. When
+    /// it is not there any more, the answer is [`ReadError::Cancelled`]. `encoding` is the choice of the user, from
+    /// [`SongSettings`].
+    fn read(
+        &self,
+        path: &Path,
+        helper: Option<&str>,
+        encoding: Option<&str>,
+    ) -> Result<SongDetails, ReadError>;
 }
 
 /// Why a song cannot be sung. The library keeps the reason as it is, for the app to put in words.
@@ -27,6 +41,8 @@ pub enum ReadError {
     Broken(String),
     /// A file could not be opened or read this time.
     Unreadable(String),
+    /// Nobody wanted the answer any more. This says nothing about the song, so everything stays as it is.
+    Cancelled,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

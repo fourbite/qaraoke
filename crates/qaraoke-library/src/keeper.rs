@@ -29,6 +29,8 @@ pub(crate) enum Job {
     /// Looks for changes in every folder.
     Scan,
     Watch(WatchJob),
+    /// The reader has another helper for some files now.
+    ReaderChanged,
     /// Reads one song again.
     Read(PathBuf),
     Save(Change),
@@ -158,6 +160,10 @@ impl Keeper {
                 folders.for_each(|folder| self.request(Target::Folder(folder)));
             }
             Job::Watch(job) => self.watch(job),
+            Job::ReaderChanged => {
+                let folders = self.folders.clone().into_iter();
+                folders.for_each(|folder| self.request(Target::Changes(folder)));
+            }
             Job::Read(path) => self.request(Target::Song(path)),
             Job::Save(change) => self.save([change]),
             Job::Answer(Question::Kept(answer)) => self.back_up(&answer),
@@ -329,7 +335,7 @@ impl Keeper {
                 }
                 self.count(is_song, false);
             }
-            Finding::Unsettled => {}
+            Finding::Left => {}
             Finding::Unavailable(path) => self.set_available(path, false),
             Finding::Gone(paths) => {
                 self.save_found(&[Change::Gone(paths.clone())]);

@@ -2,6 +2,7 @@
 
 mod backup;
 mod common;
+mod helpers;
 mod night;
 mod scan;
 mod singers;

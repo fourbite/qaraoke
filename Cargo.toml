@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 qaraoke-engine = { path = "crates/qaraoke-engine" }
 qaraoke-library = { path = "crates/qaraoke-library" }
+qaraoke-plugins = { path = "crates/qaraoke-plugins" }
 qaraoke-remote = { path = "crates/qaraoke-remote" }
 qaraoke-song = { path = "crates/qaraoke-song" }
 

@@ -27,6 +27,7 @@ use qaraoke_song::{Catcher, take_catcher};
 
 use crate::{
     player::Trouble,
+    reader::Fault,
     report::Report,
     system::{self, VERSION},
     updates::UpdateTrouble,
@@ -46,6 +47,10 @@ const PATIENCE: Duration = Duration::from_secs(1);
 pub enum Event {
     /// A song or the sound did not work.
     Trouble(Trouble),
+    /// A plugin gave no song for a file. This comes once for each kind while the plugin is on.
+    Plugin(Fault),
+    /// A plugin that was on last time is not, because our copy of it is gone or is not what it was.
+    PluginLost,
     /// With the frames in its buffers, when they are known. After one that was lost, this says how long it was
     /// silent.
     SpeakerOpened(Option<u32>),
@@ -85,6 +90,8 @@ impl fmt::Display for Event {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Trouble(trouble) => write!(f, "trouble: {trouble:?}"),
+            Self::Plugin(fault) => write!(f, "a plugin did not read a file: {fault:?}"),
+            Self::PluginLost => f.write_str("a plugin that was on is missing or damaged"),
             Self::SpeakerOpened(frames) => f.write_str(&speaker_opened(*frames)),
             Self::LibraryInUse => f.write_str("the library is in use by another Qaraoke"),
             Self::LibraryIsNewer => f.write_str("the library is from a newer version"),
@@ -347,8 +354,10 @@ mod tests {
         }
         let finished = News::ScanFinished(ScanProgress::default());
         assert_eq!(Event::of_news(&finished), None);
-        let trouble = Event::Trouble(Trouble::Song(Problem::NoLyrics));
-        assert_eq!(trouble.to_string(), "trouble: Song(NoLyrics)");
+        let trouble = Event::Trouble(Trouble::Song(Problem::NoLyrics.into()));
+        assert_eq!(trouble.to_string(), "trouble: Song(File(NoLyrics))");
+        let lost = Event::PluginLost.to_string();
+        assert_eq!(lost, "a plugin that was on is missing or damaged");
         let opened = [None, Some(2048)].map(|frames| Event::SpeakerOpened(frames).to_string());
         assert_eq!(opened[0], "a speaker is open");
         assert_eq!(opened[1], "a speaker is open, 2048 frames in a buffer");

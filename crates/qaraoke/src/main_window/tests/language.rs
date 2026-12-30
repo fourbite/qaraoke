@@ -190,6 +190,12 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
         "not-a-song",
         "name",
         "panic",
+        "plugin-off",
+        "plugin-steps",
+        "plugin-memory",
+        "plugin-stopped",
+        "plugin-answer",
+        "plugin-refused",
         "unreadable",
     ];
     let mut tight = Vec::new();
@@ -268,8 +274,8 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
         for text in left_out.into_iter().chain(failures).chain(made) {
             texts.push((text.of(language).clone(), 1., row));
         }
-        let codes = codes.map(|code| *words::reason(code).of(language));
-        texts.extend(codes.map(|text| (text.to_owned(), 1., skipped * 0.5)));
+        let codes = codes.map(|code| words::reason(code).of(language).clone());
+        texts.extend(codes.map(|text| (text, 1., skipped * 0.5)));
         let values = [words::no_guide(), words::guide(false), words::speed(150)];
         let values = values.map(|text| text.of(language).clone());
         texts.extend(values.map(|text| (text, 1.5, 960. - 2. * corner)));

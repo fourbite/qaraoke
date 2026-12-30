@@ -160,7 +160,7 @@ impl TapPage {
         let music = match music {
             Ok(music) => music,
             Err(error) => {
-                self.said_last = Some((words::trouble(Trouble::Song(error.problem)), true));
+                self.said_last = Some((words::trouble(Trouble::Song(error.problem.into())), true));
                 return;
             }
         };

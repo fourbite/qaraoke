@@ -25,6 +25,17 @@ pub enum SongFiles {
     },
 }
 
+/// What is in the files of one song, wherever it comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SongBytes {
+    Kar(Vec<u8>),
+    Ncn {
+        mid: Vec<u8>,
+        lyr: Vec<u8>,
+        cur: Vec<u8>,
+    },
+}
+
 /// Finds the files of many songs, and lists each folder only once for all of them.
 ///
 /// It does not see a file that comes later, so make a new one to look again.
@@ -56,6 +67,16 @@ impl SongFinder {
             lyr: part(Part::Words, "Lyrics", "lyr")?,
             cur: part(Part::Times, "Cursor", "cur")?,
         })
+    }
+
+    /// Looks for the file with the same name and this ending in the same folder. Case means nothing in both.
+    pub fn beside(&mut self, path: &Path, ending: &str) -> Result<Option<PathBuf>, SongError> {
+        let file = path.with_extension(ending);
+        let (Some(folder), Some(name)) = (path.parent(), file.file_name()) else {
+            return Ok(None);
+        };
+        self.find_in_any_case(folder, &[name.to_owned()])
+            .map_err(|failed| error(path, Problem::Unreadable(failed.kind())))
     }
 
     /// Looks beside the `.mid` file, then in the folder that is parallel to the nearest `Song` folder.
@@ -163,19 +184,53 @@ impl SongFiles {
 
     /// Reads the song. Without an encoding, it is detected.
     pub fn read(&self, encoding: Option<Encoding>) -> Result<Song, SongError> {
+        let first = match self {
+            Self::Kar(path) | Self::Ncn { mid: path, .. } => path,
+        };
+        let song = self.bytes()?.read(encoding, &stem(first));
+        song.map_err(|problem| error(self.part_with(problem), problem))
+    }
+
+    fn bytes(&self) -> Result<SongBytes, SongError> {
+        Ok(match self {
+            Self::Kar(path) => SongBytes::Kar(read_file(path, music::MAX_BYTES)?),
+            Self::Ncn { mid, lyr, cur } => SongBytes::Ncn {
+                mid: read_file(mid, music::MAX_BYTES)?,
+                lyr: read_file(lyr, MAX_LYRIC_BYTES)?,
+                cur: read_file(cur, MAX_TIME_BYTES)?,
+            },
+        })
+    }
+
+    /// The file that has this problem.
+    fn part_with(&self, problem: Problem) -> &Path {
+        match (self, problem) {
+            (Self::Kar(path), _) | (Self::Ncn { mid: path, .. }, Problem::Midi(_)) => path,
+            (Self::Ncn { cur, .. }, Problem::CutOff(Part::Times)) => cur,
+            (Self::Ncn { lyr, .. }, _) => lyr,
+        }
+    }
+}
+
+impl SongBytes {
+    /// Reads the song, with every check that there is. `name` is the title when the song does not say one, and the code
+    /// of an NCN song. Without an encoding, it is detected.
+    pub fn read(&self, encoding: Option<Encoding>, name: &str) -> Result<Song, Problem> {
+        let fits = |bytes: &[u8], limit| {
+            let fits = bytes.len() <= limit;
+            fits.then_some(()).ok_or(Problem::TooLarge)
+        };
         match self {
-            Self::Kar(path) => {
-                let bytes = read_file(path, music::MAX_BYTES)?;
-                kar::read(&bytes, encoding, &stem(path)).map_err(|problem| error(path, problem))
+            Self::Kar(bytes) => {
+                fits(bytes, music::MAX_BYTES)?;
+                kar::read(bytes, encoding, name)
             }
             Self::Ncn { mid, lyr, cur } => {
-                let music = Music::open(mid)?;
-                let words = read_file(lyr, MAX_LYRIC_BYTES)?;
-                let times = read_file(cur, MAX_TIME_BYTES)?;
-                ncn::read(music, &words, &times, encoding, &stem(mid)).map_err(|problem| {
-                    let is_in_times = problem == Problem::CutOff(Part::Times);
-                    error(if is_in_times { cur } else { lyr }, problem)
-                })
+                fits(mid, music::MAX_BYTES)?;
+                fits(lyr, MAX_LYRIC_BYTES)?;
+                fits(cur, MAX_TIME_BYTES)?;
+                let music = Music::from_midi(mid).map_err(Problem::Midi)?;
+                ncn::read(music, lyr, cur, encoding, name)
             }
         }
     }
@@ -199,6 +254,11 @@ pub(crate) fn error(path: &Path, problem: Problem) -> SongError {
 pub(crate) fn stem(path: &Path) -> String {
     let stem = path.file_stem().unwrap_or_default();
     stem.to_string_lossy().into_owned()
+}
+
+/// Reads a file of a song that is in another kind of file, of at most this many bytes and as large as a `.kar`.
+pub fn read_part(path: &Path, limit: usize) -> Result<Vec<u8>, SongError> {
+    read_file(path, limit.min(music::MAX_BYTES))
 }
 
 pub(crate) fn read_file(path: &Path, limit: usize) -> Result<Vec<u8>, SongError> {

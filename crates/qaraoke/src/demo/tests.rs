@@ -7,7 +7,10 @@ use std::{
 use qaraoke_song::{Channel, Encoding, Message, Song};
 
 use super::*;
-use crate::{reader::read_song, words};
+use crate::{
+    reader::{Plugins, read_song},
+    words,
+};
 
 /// A folder for one test, gone at the end.
 struct Folder(PathBuf);
@@ -28,7 +31,13 @@ impl Drop for Folder {
 fn read(name: &str) -> (Song, crate::reader::Melody) {
     let folder = Folder::new(name);
     write(&folder.0).unwrap();
-    read_song(&folder.0.join(FILE_NAME), None).unwrap()
+    read_song(
+        &folder.0.join(FILE_NAME),
+        None,
+        &Plugins::default(),
+        &Default::default(),
+    )
+    .unwrap()
 }
 
 #[test]
