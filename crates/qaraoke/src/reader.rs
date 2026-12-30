@@ -277,15 +277,19 @@ fn read_error(NotRead { why, said }: NotRead) -> ReadError {
 pub fn reason(why: Unread) -> &'static str {
     match why {
         Unread::File(problem) => reason_of_file(problem),
-        Unread::Plugin(fault) => match fault {
-            Fault::Off => "plugin-off",
-            Fault::TooManySteps => "plugin-steps",
-            Fault::TooMuchMemory => "plugin-memory",
-            Fault::Stopped => "plugin-stopped",
-            Fault::BadAnswer => "plugin-answer",
-            Fault::BadSong => "plugin-song",
-            Fault::Refused => "plugin-refused",
-        },
+        Unread::Plugin(fault) => reason_of_plugin(fault),
+    }
+}
+
+fn reason_of_plugin(fault: Fault) -> &'static str {
+    match fault {
+        Fault::Off => "plugin-off",
+        Fault::TooManySteps => "plugin-steps",
+        Fault::TooMuchMemory => "plugin-memory",
+        Fault::Stopped => "plugin-stopped",
+        Fault::BadAnswer => "plugin-answer",
+        Fault::BadSong => "plugin-song",
+        Fault::Refused => "plugin-refused",
     }
 }
 
