@@ -9,7 +9,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU32},
 };
 
-use gpui::{Entity, TestAppContext, TestBackgroundExecutorExt};
+use gpui::{AsyncApp, Entity, TestAppContext, TestBackgroundExecutorExt};
 use qaraoke::{
     microphones::{Listener, Microphones, Permission},
     speakers::{Device, Speaker, Speakers},
@@ -38,6 +38,8 @@ struct Room {
     is_lost: bool,
     /// No speaker opens.
     is_unplugged: bool,
+    /// How many speakers are open.
+    open: usize,
 }
 
 #[derive(Clone, Default)]
@@ -53,6 +55,7 @@ impl Speakers for MemorySpeakers {
             return Err(OutputError::NoDevice);
         }
         (room.renderer, room.is_lost) = (Some(renderer), false);
+        room.open += 1;
         let about = SoundDevice {
             id: "memory".to_owned(),
             name: "Memory".to_owned(),
@@ -65,6 +68,12 @@ impl Speakers for MemorySpeakers {
 
     fn list(&self) -> Vec<SoundDevice> {
         Vec::new()
+    }
+}
+
+impl Drop for MemoryDevice {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().open -= 1;
     }
 }
 
@@ -306,6 +315,7 @@ fn the_whole_command_measures_plays_and_writes_the_report() {
             assert_eq!((setup.volume, setup.seed, setup.length), (20, 1, LENGTH));
             assert!((setup.panics)() < 1000);
             report.borrow_mut().line("the songs were played");
+            true
         },
     };
     let error = start(args.clone(), &computer).unwrap_err().to_string();
@@ -369,6 +379,40 @@ fn two_minutes_of_a_party_go_well() {
     assert!(text.contains("memory 100.0 MB"), "{text}");
     assert!(text.contains("yes  Microphone: "), "{text}");
     assert!(text.ends_with("Result: YES, for 0:02:00\n"), "{text}");
+}
+
+#[test]
+fn a_run_that_is_stopped_lets_go_of_the_speaker() {
+    let mut run = Run::new(LENGTH);
+    let (stop, party) = (Stop::default(), run.party.clone());
+    let asked = stop.clone();
+    let is_over = move |cx: &AsyncApp| party.read_with(cx, |party, _| party.is_over());
+    run.cx.update(|cx| stop.quit_when(is_over, cx));
+    // Otherwise the end gives up waiting after a random number of steps.
+    run.cx.executor().set_block_on_ticks(1000..=1000);
+    run.play(Duration::from_secs(2));
+    assert_eq!(run.room.0.lock().unwrap().open, 1);
+    asked.ask();
+    run.pass(Duration::from_millis(100));
+    assert_eq!(run.room.0.lock().unwrap().open, 0);
+}
+
+#[test]
+fn a_run_that_is_stopped_has_no_result() {
+    let folder = Folder::new();
+    let (sound_font, file) = (folder.0.join("sounds.sf2"), folder.0.join("one.txt"));
+    fs::write(&sound_font, sound_font_bytes()).unwrap();
+    let paths = [&file, &sound_font].map(|path| path.to_str().unwrap());
+    let args = ["--report", paths[0], "--sound-font", paths[1]];
+    let small = ["--songs", "2", "--new-songs", "1", "--launches", "no"];
+    let args = [&args[..], &small].concat();
+    let computer = Computer {
+        measure_app: |_, _, _| panic!("the app was launched"),
+        play: |_, _| false,
+    };
+    let error = start(args.into_iter().map(str::to_owned).collect(), &computer).unwrap_err();
+    assert!(error.to_string().contains("was stopped"), "{error}");
+    assert!(!fs::read_to_string(file).unwrap().contains("Result:"));
 }
 
 #[test]
@@ -609,7 +653,7 @@ fn a_wrong_speaker_and_no_launches() {
     };
     let computer = Computer {
         measure_app: |_, _, _| panic!("the app was launched"),
-        play: |_, _| {},
+        play: |_, _| true,
     };
     let error = start(args(["--speaker", "no such one"]), &computer).unwrap_err();
     assert_eq!(error.to_string(), "there is no speaker called no such one");

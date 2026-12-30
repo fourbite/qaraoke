@@ -699,13 +699,19 @@ fn a_speaker_that_hangs_does_not_keep_the_app_open() {
         let mut party = Party::new(two_songs());
         party.sing("Moon");
         party.play(ms(500));
+        party.press("escape");
+        party.add_to_queue(&["Sun"]);
         let room = party.room.clone();
         let letting_go = room.lock().unwrap().letting_go.clone();
         let hangs = letting_go.lock().unwrap();
         party.cx.executor().allow_blocking_threads();
-        let (_folder, waited) = time_the_end(party, closes_window);
+        let (folder, waited) = time_the_end(party, closes_window);
         assert_eq!(open_speakers(&room), 1);
         assert!(waited >= ms(9000), "nobody waited for it: {waited:?}");
+        assert!(waited < ms(15_000), "it waited for too long: {waited:?}");
         drop(hangs);
+        // The library was saved before that.
+        let queue = Party::new(folder).queue();
+        assert_eq!(queue.last().map(String::as_str), Some("Sun"));
     }
 }

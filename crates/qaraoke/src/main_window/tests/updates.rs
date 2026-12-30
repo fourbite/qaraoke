@@ -128,22 +128,23 @@ fn a_newer_version_is_looked_for_at_the_start_and_once_a_day() {
 
 #[test]
 fn it_is_installed_when_the_app_ends_and_never_during_a_song() {
-    let updates = Arc::new(TestUpdates::default());
-    let folder = two_songs();
-    let font = folder.sound_font();
-    let mut party = Party::start(folder, Some(font), room(&updates));
-    party.add_folder();
-    party.sing("Moon");
-    party.wait_until(|_| updates.looks() == 1);
-    party.play(ms(500));
-    assert_eq!(updates.installed(), 0);
-    assert_eq!(party.song_on().as_deref(), Some("Moon"));
-    assert_eq!(open_speakers(&party.room), 1);
-    party.cx.quit();
-    party.cx.run_until_parked();
-    assert_eq!(updates.installed(), 1);
-    // The updater waits for the app to end, and nothing may be left to do by then.
-    assert_eq!(updates.open_speakers.load(Ordering::Relaxed), 0);
+    for closes_window in [false, true] {
+        let updates = Arc::new(TestUpdates::default());
+        let folder = two_songs();
+        let font = folder.sound_font();
+        let mut party = Party::start(folder, Some(font), room(&updates));
+        party.add_folder();
+        party.sing("Moon");
+        party.wait_until(|_| updates.looks() == 1);
+        party.play(ms(500));
+        assert_eq!(updates.installed(), 0);
+        assert_eq!(party.song_on().as_deref(), Some("Moon"));
+        assert_eq!(open_speakers(&party.room), 1);
+        end_app(party, closes_window);
+        assert_eq!(updates.installed(), 1);
+        // The updater comes last, so it never waits for a speaker.
+        assert_eq!(updates.open_speakers.load(Ordering::Relaxed), 0);
+    }
 }
 
 #[test]

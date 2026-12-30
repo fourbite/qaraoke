@@ -5,6 +5,7 @@
 //! schedule. `-- --volume 0` for silence, `--minutes 10` for a shorter run, `--seed 2` for another
 //! schedule. `--microphone NAME` listens to that one as well, and the system may ask first. The end of the report says yes or no, and so does the exit code.
 //! In a run of only a few minutes it can be that no song comes to its end, and then it is a no.
+//! Ctrl + C ends it early, without a result.
 //! `--speaker NAME` stays on that one, whatever the system uses. `--launches no` opens no window at the start.
 //!
 //! The songs play without a window, so the screen may be locked once they do. Before that, the app is
@@ -19,6 +20,7 @@ mod party;
 mod report;
 mod schedule;
 mod speakers;
+mod stop;
 #[cfg(test)]
 mod tests;
 
@@ -50,6 +52,7 @@ use qaraoke_library::{Library, News};
 use party::{Party, Setup};
 use report::{Numbers, Report};
 use speakers::Removable;
+use stop::Stop;
 
 /// The clocks of the system may differ by this much without having stopped.
 const CLOCKS: Duration = Duration::from_secs(5);
@@ -144,7 +147,8 @@ fn yes_or_no(value: &str) -> Result<bool, String> {
 /// What needs a screen or a speaker. The tests have others.
 struct Computer {
     measure_app: fn(&Path, &Path, &mut Report) -> io::Result<Numbers>,
-    play: fn(Setup, Rc<RefCell<Report>>),
+    /// Gives whether it went on until the party was over.
+    play: fn(Setup, Rc<RefCell<Report>>) -> bool,
 }
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
@@ -235,7 +239,9 @@ fn run(options: Options, folder: &Path, computer: &Computer) -> Result<bool, Box
     };
     let report = Rc::new(RefCell::new(report));
     let clocks = (SystemTime::now(), Instant::now());
-    (computer.play)(setup, report.clone());
+    if !(computer.play)(setup, report.clone()) {
+        return Err("the run was stopped, so it has no result".into());
+    }
     let mut report = report.borrow_mut();
     look_for_sleep(clocks.0.elapsed()?, clocks.1.elapsed(), &mut report);
     Ok(report.finish(length, numbers))
@@ -332,19 +338,19 @@ fn longest_search(library: &Library) -> Duration {
     longest
 }
 
-fn play(setup: Setup, report: Rc<RefCell<Report>>) {
+fn play(setup: Setup, report: Rc<RefCell<Report>>) -> bool {
+    let stop = Stop::default();
+    // Not earlier: without a speaker, the program can end at once.
+    stop.on_signals();
+    let asked = stop.clone();
     gpui_platform::headless().run(move |cx| {
         let party = cx.new(|cx| Party::new(setup, report, cx));
-        cx.spawn(async move |cx| {
-            while !party.read_with(cx, |party, _| party.is_over()) {
-                cx.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-            }
-            cx.update(|cx| cx.quit());
-        })
-        .detach();
+        stop.quit_when(
+            move |cx| party.read_with(cx, |party, _| party.is_over()),
+            cx,
+        );
     });
+    !asked.is_asked()
 }
 
 static PANICS: AtomicUsize = AtomicUsize::new(0);
