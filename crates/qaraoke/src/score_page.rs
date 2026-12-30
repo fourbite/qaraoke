@@ -11,7 +11,7 @@ use crate::{
     countdown::corner,
     host::Host,
     picker::rows::{hint, hints},
-    theme,
+    theme, title_bar,
     words::{self, Text},
 };
 
@@ -91,7 +91,7 @@ impl ScorePage {
 
 impl Render for ScorePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let viewport = window.viewport_size();
+        let viewport = title_bar::room(window);
         let text_size = theme::text_size(viewport);
         let (score, sentence, experimental, depends) = self.texts();
         let muted = |text: Text| {

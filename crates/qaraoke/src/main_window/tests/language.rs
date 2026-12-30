@@ -288,6 +288,12 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
     assert_eq!(tight, Vec::<String>::new());
 }
 
+/// Each language in a window whose title bar the system draws, and in one where the app does and has less room.
+pub(super) fn with_and_without_bar() -> impl Iterator<Item = (Language, bool)> {
+    let both = |language| [(language, false), (language, true)];
+    Language::ALL.into_iter().flat_map(both)
+}
+
 /// Every key of the row at the bottom, whichever of them are there now.
 fn hints_in_sight(party: &mut Party, screen: &mut OffScreenApp) -> usize {
     // Drawing it says where everything is.
@@ -328,10 +334,13 @@ fn hints_in_sight(party: &mut Party, screen: &mut OffScreenApp) -> usize {
 
 #[test]
 fn no_key_at_the_bottom_is_cut_off_in_the_smallest_window() {
-    for language in Language::ALL {
+    for (language, has_bar) in with_and_without_bar() {
         let folder = four_songs();
         fs::write(folder.songs().join("1001.mid"), "").unwrap();
         let (mut party, mut screen) = drawn_party_in(folder, room(language));
+        if has_bar {
+            party.draw_title_bar();
+        }
         party.use_sound_font();
         party.add_folder();
         // Enter, favourites, the lists, a folder, words on a file, the settings and the skipped files.
@@ -351,10 +360,13 @@ fn no_key_at_the_bottom_is_cut_off_in_the_smallest_window() {
 
 #[test]
 fn no_key_of_the_stage_is_cut_off_on_the_picker_in_the_smallest_window() {
-    for language in Language::ALL {
+    for (language, has_bar) in with_and_without_bar() {
         let folder = four_songs();
         fs::write(folder.songs().join("1001.mid"), "").unwrap();
         let (mut party, mut screen) = drawn_party_in(folder, room(language));
+        if has_bar {
+            party.draw_title_bar();
+        }
         party.use_sound_font();
         party.add_folder();
         party.move_to_tv();
