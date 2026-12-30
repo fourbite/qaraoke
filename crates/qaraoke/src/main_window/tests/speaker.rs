@@ -148,7 +148,7 @@ fn a_song_goes_on_where_it_was_when_there_is_a_speaker_again() {
     assert_eq!(party.stage_trouble(), None);
     // One line for the loss, however often the app looked for another one.
     let lost = Event::Trouble(Trouble::OutputLost);
-    let opened = Event::SpeakerOpened;
+    let opened = Event::SpeakerOpened(Some(2048));
     assert_eq!(party.logged(), [opened, lost, opened]);
     assert_eq!(party.value(), Some(words::plays_on("Laptop").thai));
     assert_eq!(party.display_holds(), 1);

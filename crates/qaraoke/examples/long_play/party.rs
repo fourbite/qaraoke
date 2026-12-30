@@ -161,9 +161,11 @@ impl Party {
                 if !self.has_begun {
                     self.begin(cx);
                 }
-                let speaker = self.player.read(cx).speaker();
-                let name = speaker.map_or("nobody knows which", |speaker| &speaker.name);
-                let buffer = match self.setup.speakers.buffer_size() {
+                let player = self.player.read(cx);
+                let name = player
+                    .speaker()
+                    .map_or("nobody knows which", |speaker| &speaker.name);
+                let buffer = match player.buffer_size() {
                     Some(frames) => format!("{frames} frames in a buffer"),
                     None => "nobody knows the size of its buffers".to_owned(),
                 };

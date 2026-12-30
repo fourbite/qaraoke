@@ -2,7 +2,11 @@
 
 use std::{
     fmt,
-    sync::mpsc::Sender,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+        mpsc::Sender,
+    },
     time::{Duration, Instant},
 };
 
@@ -184,13 +188,23 @@ fn large_buffer(supported: &SupportedBufferSize, sample_rate: u32) -> Option<Buf
 
 /// When the first frame of a buffer is heard. The time that macOS gives has the wait for the buffer in it, and cpal
 /// adds the length of the buffer once more.
-fn heard_at(playback: Duration, length: Duration) -> Duration {
+fn heard_at(playback: Duration, added: Duration) -> Duration {
     // untested: here, the CI on macOS runs the other side
     if cfg!(target_os = "macos") {
-        playback.saturating_sub(length)
+        playback.saturating_sub(added)
     } else {
         playback
     }
+}
+
+/// What cpal adds: the buffer that the device says it has, also when it asks for less at a time, as Bluetooth
+/// headphones can. Only when the device does not say it, which is 0 here, cpal takes what was asked for.
+fn added_by_cpal(says: u32, samples: usize, config: StreamConfig) -> Duration {
+    let samples = match says {
+        0 => samples,
+        frames => frames as usize * usize::from(config.channels.max(1)),
+    };
+    length_of(samples, config)
 }
 
 fn a_speaker(device: SoundDevice) -> Result<SoundDevice, OutputError> {
@@ -218,14 +232,17 @@ fn build_stream(
     let (signs, listener) = (signs.clone(), signs.clone());
     let reported = dropouts.clone();
     let opened = Instant::now();
-    device.build_output_stream(
+    let says = Arc::new(AtomicU32::new(0));
+    let said = says.clone();
+    let stream = device.build_output_stream(
         config,
         move |samples: &mut [f32], info| {
             // The time of the call that comes with the sound cannot say this. On macOS it is the one at which the
             // sound is heard, less a fixed delay, so it moves with the clock of the device.
             let asked_at = opened.elapsed();
             let length = length_of(samples.len(), config);
-            let heard_at = heard_at(since_start(info.timestamp().playback), length);
+            let added = added_by_cpal(says.load(Ordering::Relaxed), samples.len(), config);
+            let heard_at = heard_at(since_start(info.timestamp().playback), added);
             signs.had_sound(heard_at);
             fill(samples, &signs, &dropouts, |samples| {
                 renderer.render_asked(samples, config.channels, asked_at, heard_at);
@@ -234,7 +251,10 @@ fn build_stream(
         },
         move |error| hear_error(error.kind(), &listener, &reported),
         None,
-    )
+    )?;
+    // cpal has read it once too, just now. The first call for sound comes only after `play`.
+    said.store(stream.buffer_size().unwrap_or(0), Ordering::Relaxed);
+    Ok(stream)
 }
 
 fn hear_error(kind: ErrorKind, signs: &Signs, dropouts: &Dropouts) {
@@ -414,6 +434,32 @@ mod tests {
         let waits = if cfg!(target_os = "macos") { 47 } else { 90 };
         assert_eq!(heard_at(ms(90), ms(43)), ms(waits));
         assert_eq!(heard_at(ms(90), Duration::ZERO), ms(90));
+    }
+
+    /// Bluetooth headphones asked for 320 frames at a time when they were opened with 512 or 1,024.
+    #[test]
+    fn a_device_that_asks_for_less_than_its_buffer_keeps_the_time() {
+        let config = StreamConfig {
+            channels: 2,
+            sample_rate: 44_100,
+            buffer_size: BufferSize::Fixed(2048),
+        };
+        let frames = |frames: u64| Duration::from_nanos(frames * 1_000_000_000 / 44_100);
+        assert_eq!(added_by_cpal(2048, 2 * 320, config), frames(2048));
+        assert_eq!(added_by_cpal(0, 2 * 320, config), frames(320));
+        // What cpal added is gone again, and the time of the system is left.
+        let system = Duration::from_millis(200);
+        let playback = system + frames(2048);
+        let heard_at = heard_at(playback, added_by_cpal(2048, 2 * 320, config));
+        let is_mac = cfg!(target_os = "macos");
+        assert_eq!(heard_at, if is_mac { system } else { playback });
+        // The audio callback asks, and must not panic whatever the device says.
+        let config = StreamConfig {
+            channels: 0,
+            ..config
+        };
+        assert_eq!(added_by_cpal(2048, 320, config), frames(2048));
+        assert!(added_by_cpal(u32::MAX, 320, config) > frames(2048));
     }
 
     #[test]

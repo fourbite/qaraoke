@@ -94,8 +94,10 @@ interface counts back from there, so it never runs ahead of the audio, and it ne
 without a jump.
 
 On macOS, that time already has the wait for the buffer in it, and `cpal` 0.18.2 adds the length of the buffer once
-more: measured, 44 ms became 90 ms with 2,048 frames. So the callback takes one buffer off again. Look at this again
-with every new version of `cpal`.
+more: measured, 44 ms became 90 ms with 2,048 frames. So the callback takes the same length off again: the
+buffer that the device says it has, read once when the speaker opens, as `cpal` does. A device can ask for less at a
+time than that, as Bluetooth headphones do. Only when it does not say its size, it is the length of what it asked for.
+Look at this again with every new version of `cpal`.
 
 **The buffers on macOS have 2,048 frames**, 43 ms at 48 kHz. The system would choose 512, which is 11 ms, and on a very
 busy Mac its sound service can wake up later than that has room for. In 90 minutes on such a Mac there were 5 gaps with
@@ -107,7 +109,9 @@ busy Mac its sound service can wake up later than that has room for. In 90 minut
   from starting the speaker.
 - **At less than 44.1 kHz it has fewer frames**, so that it lasts no longer. Headphones have 16 kHz while their
   microphone is on.
-- **When the speaker says no**, or does not say what it allows, it opens with the size that the system chooses.
+- **When the speaker says no**, or does not say what it allows, it opens with the size that the system chooses. That is
+  for an error. There is no way back from a size that never starts: after one, no other size starts in the same process
+  either, so a time limit with a second try would not help.
 - **Windows** keeps the size of the system. There, `cpal` uses a fixed size only for the length of the queue: the
   system still asks every 10 ms, and the range that it reports is just those 10 ms.
 - **Linux** keeps its own: 25 ms for a sound server, and what the device has for ALSA.
@@ -616,7 +620,7 @@ They are plain text in the place the system has for logs: `~/Library/Logs/Qaraok
 
 | File | Holds |
 |---|---|
-| `qaraoke.log` | The start with the version and the system, when a speaker opens or is lost, when an update is ready, what else did not work, panics, and the end. Times are in UTC |
+| `qaraoke.log` | The start with the version and the system, when a speaker opens, with the frames in its buffers, or is lost, when an update is ready, what else did not work, panics, and the end. Times are in UTC |
 | `qaraoke.old.log` | The part before that. Each of the two has at most 2.4 MB, and a full one replaces the old one |
 | `problem-<time>-<code>.txt` | One panic. The newest 20 stay |
 | `qaraoke.running` | When this run began. It is there, and locked, while the app runs |

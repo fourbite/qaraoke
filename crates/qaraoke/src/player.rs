@@ -375,6 +375,14 @@ impl Player {
         }
     }
 
+    /// The frames in a buffer of the device that plays, when that is known.
+    pub fn buffer_size(&self) -> Option<u32> {
+        match &self.sound {
+            Sound::Ready(speaker) => speaker.device.buffer_size(),
+            _ => None,
+        }
+    }
+
     pub fn volume(&self) -> Volume {
         self.volume
     }

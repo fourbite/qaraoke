@@ -24,8 +24,6 @@ struct Opened {
     dropouts: Dropouts,
     /// How many of the late ones somebody has seen.
     seen: u64,
-    /// The frames in a buffer.
-    buffer_size: Option<u32>,
 }
 
 impl Removable {
@@ -57,16 +55,11 @@ impl Removable {
         self.is_away.store(is_away, Ordering::Relaxed);
     }
 
-    /// The frames in a buffer of the speaker that opened last, when that is known.
-    pub fn buffer_size(&self) -> Option<u32> {
-        self.opened().last()?.buffer_size
-    }
-
     /// Of all speakers so far, also the ones that are gone, with the lengths of the gaps that are new.
     pub fn dropouts(&self) -> (DropoutCount, Vec<Duration>) {
         let mut sum = DropoutCount::default();
         let mut gaps = Vec::new();
-        for Opened { dropouts, seen, .. } in self.opened().iter_mut() {
+        for Opened { dropouts, seen } in self.opened().iter_mut() {
             let count = dropouts.count();
             gaps.extend(dropouts.gaps(*seen..count.late));
             *seen = count.late;
@@ -93,7 +86,6 @@ impl Speakers for Removable {
         self.opened().push(Opened {
             dropouts: controls.dropouts().clone(),
             seen: 0,
-            buffer_size: device.buffer_size(),
         });
         let is_away = self.is_away.clone();
         Ok(Speaker {
