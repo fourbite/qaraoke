@@ -3,6 +3,7 @@
 use gpui::{ClipboardItem, ClipboardKind, KeyUpEvent};
 
 use super::{
+    language::with_and_without_bar,
     new_year::{eve, room_at},
     *,
 };
@@ -13,13 +14,17 @@ pub(super) const WORDS: &str = "ขนมใน\nla la";
 /// Music of this many milliseconds without words, beside a folder with two songs.
 pub(super) fn with_music(length: u32) -> Folder {
     let folder = two_songs();
+    add_music(&folder, length);
+    folder
+}
+
+pub(super) fn add_music(folder: &Folder, length: u32) {
     let events: [(u32, &[u8]); 3] = [
         (0, &[0x90, 60, 100]),
         (length, &[0x80, 60, 0]),
         (length, &[0xFF, 0x2F, 0]),
     ];
-    fs::write(music(&folder), midi(&events)).unwrap();
-    folder
+    fs::write(music(folder), midi(&events)).unwrap();
 }
 
 pub(super) fn music(folder: &Folder) -> PathBuf {
@@ -975,8 +980,11 @@ fn every_key_of_the_page_is_said_and_none_is_cut_off() {
         ADD_FOLDER_KEY, ARROW_KEYS, BACKSPACE_KEY, CHANGE_LINE_KEY, ENTER_KEY, ESCAPE_KEY,
         PASTE_KEY, REMOVE_KEY, SPACE_KEY, TAB_KEY, UNDO_KEY, UP_DOWN_KEYS,
     };
-    for language in Language::ALL {
+    for (language, has_bar) in with_and_without_bar() {
         let (mut party, mut screen) = drawn_taps(language);
+        if has_bar {
+            party.draw_title_bar();
+        }
         let mut check = |party: &mut Party, step: usize, expected: &[&str]| {
             assert_eq!(party.page_keys(), expected);
             let shown = picture(party, &mut screen);
