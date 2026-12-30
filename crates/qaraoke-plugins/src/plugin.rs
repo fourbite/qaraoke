@@ -74,6 +74,8 @@ pub enum Failure {
     Cancelled,
     TooManySteps,
     TooMuchMemory,
+    /// The computer itself has no memory left. This says nothing about the plugin or the file either.
+    NoFreeMemory,
     /// It ended itself, or calls went too deep.
     Stopped,
     /// The place for the file or the answer is not in its memory.
@@ -128,7 +130,7 @@ impl Plugin {
             return Err(Refusal::TooLarge);
         }
         // This comes first, because a plugin for a later API can hold what is not understood here.
-        let about = About::read(find_section(file)?)?;
+        let about = Self::about_in(file)?;
         check_size_of_code(file)?;
         let module = Module::new(&engine(), file).map_err(|_| Refusal::Unsupported)?;
         if module.imports().len() > 0 {
@@ -138,6 +140,17 @@ impl Plugin {
         let plugin = Self { module, about };
         plugin.start().map_err(|_| Refusal::CannotStart)?;
         Ok(plugin)
+    }
+
+    /// What the content of a `.wasm` file says about itself. Nothing is translated for that, so it says nothing about whether
+    /// the rest fits.
+    pub fn about_in(file: &[u8]) -> Result<About, Refusal> {
+        About::read(find_section(file)?)
+    }
+
+    /// Whether a file is meant to be a plugin of this kind.
+    pub fn is_one(file: &[u8]) -> bool {
+        file.starts_with(&HEAD[..4])
     }
 
     pub fn about(&self) -> &About {
@@ -171,8 +184,8 @@ impl Plugin {
                 }
             }
             // untested: it started when it was added, so only a computer without free memory gets here
-            Err(error) => Reading {
-                result: Err(failure(&error)),
+            Err(_) => Reading {
+                result: Err(Failure::NoFreeMemory),
                 steps: 0,
             },
         }
@@ -343,9 +356,8 @@ fn check_exports(module: &Module) -> Result<(), Refusal> {
 
 fn failure(error: &Error) -> Failure {
     match error.as_trap_code() {
-        Some(TrapCode::GrowthOperationLimited | TrapCode::OutOfSystemMemory) => {
-            Failure::TooMuchMemory
-        }
+        Some(TrapCode::GrowthOperationLimited) => Failure::TooMuchMemory,
+        Some(TrapCode::OutOfSystemMemory) => Failure::NoFreeMemory,
         _ => Failure::Stopped,
     }
 }
@@ -377,5 +389,21 @@ fn read_answer(answer: &[u8]) -> Result<Files, Failure> {
             Err(_) => Failure::WrongParts,
         }),
         _ => Err(Failure::WrongParts),
+    }
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+
+    #[test]
+    fn a_computer_without_free_memory_is_not_the_fault_of_a_plugin() {
+        for (trap, expected) in [
+            (TrapCode::OutOfSystemMemory, Failure::NoFreeMemory),
+            (TrapCode::GrowthOperationLimited, Failure::TooMuchMemory),
+            (TrapCode::UnreachableCodeReached, Failure::Stopped),
+        ] {
+            assert_eq!(failure(&Error::from(trap)), expected);
+        }
     }
 }

@@ -24,8 +24,8 @@ pub use about::About;
 pub use api::Part;
 pub use colors::{SELECTED, Token, contrast, linear, luminance, veil};
 pub use package::{
-    Color, Line, Look, LookColors, MOST_IN_WORDS, Package, PackageAbout, Sounds, Unfit, hash_of,
-    is_hash, is_hidden, shown,
+    Color, Kind, Line, Look, LookColors, MOST_IN_ANSWER, MOST_IN_WORDS, Package, PackageAbout,
+    Question, Sounds, Unfit, Use, answer_of, hash_of, is_hash, is_hidden, shown,
 };
 pub use plugin::{Failure, Files, Plugin, Reading, Refusal};
 pub use typeface::{Typeface, Unreadable};

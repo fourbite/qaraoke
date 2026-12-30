@@ -194,6 +194,8 @@ fn a_package_is_the_same_from_a_file_and_from_its_folder() {
         by: "Somebody".into(),
         license: "CC0-1.0".into(),
         page: None,
+        uses: Vec::new(),
+        questions: Vec::new(),
     };
     assert_eq!(package.about(), &about);
     let sound: Option<std::sync::Arc<[u8]>> = Some(b"sound"[..].into());
@@ -706,5 +708,31 @@ fn the_end_can_have_a_comment_and_has_to_be_right() {
     assert_eq!(Package::from_zip(&both), Err(Unfit::BrokenZip));
     for empty in [&b""[..], b"PK\x05\x06", b"no zip at all, but long enough"] {
         assert_eq!(Package::from_zip(empty), Err(Unfit::BrokenZip));
+    }
+}
+
+#[test]
+fn a_package_says_what_it_asks_and_what_it_may_use() {
+    let with = |more: &str| {
+        let mut files = whole();
+        let manifest = MANIFEST_TEXT.replace(r#""look": "look.json""#, more);
+        files[0].content = manifest.into();
+        files.push(packed("script.js", b"draw"));
+        Package::from_zip(&zip(&files))
+    };
+    let package = with(
+        r#""look": "look.json", "script": "script.js", "uses": {"home": true},
+        "settings": [{"id": "lamp", "name": "Lamp", "kind": "switch", "start": true}]"#,
+    )
+    .unwrap();
+    assert!(package.has_script());
+    assert_eq!(package.about().uses, [Use::Home]);
+    assert_eq!(package.about().questions[0].name.thai, "Lamp");
+    let plain = with(r#""look": "look.json""#).unwrap();
+    assert!(!plain.has_script() && plain.look().is_some());
+    assert!(plain.about().uses.is_empty() && plain.about().questions.is_empty());
+    for (field, value) in [("uses", r#"{"files": true}"#), ("settings", "[1]")] {
+        let refused = with(&format!(r#""look": "look.json", "{field}": {value}"#));
+        assert_eq!(refused, Err(Unfit::BadManifest(field)));
     }
 }
