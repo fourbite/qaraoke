@@ -656,8 +656,9 @@ impl Render for TapPage {
             }
             // It is drawn on the whole window, below the rest.
             Step::Taps | Step::Check => {
+                // The colour follows the music.
+                // untested: more frames than that show the same
                 if self.step == Step::Check && self.is_playing(cx) {
-                    // The colour follows the music.
                     window.request_animation_frame();
                 }
                 let scene = self.scene(viewport, window, cx);

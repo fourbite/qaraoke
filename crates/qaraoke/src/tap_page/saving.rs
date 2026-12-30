@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, Context, Div, Entity, MouseButton, MouseDownEvent, Pixels, div, prelude::*,
+    AnyElement, App, Context, Div, Entity, MouseButton, MouseDownEvent, Pixels, div, prelude::*,
     relative,
 };
 use qaraoke_song::{Problem, SongError};
@@ -159,17 +159,21 @@ impl TapPage {
         }
     }
 
+    fn folder_name(&self, form: &Form, cx: &App) -> String {
+        let folder = &form.folders[form.folder];
+        if self.host.read(cx).is_own_folder(folder) {
+            words::OWN_FOLDER.get(cx).to_owned()
+        } else {
+            folder.display().to_string()
+        }
+    }
+
     pub(super) fn render_form(&self, text_size: Pixels, cx: &Context<Self>) -> Option<AnyElement> {
         let form = self.form.as_ref()?;
         if matches!(form.state, State::Saved(_)) {
             return None;
         }
-        let folder = &form.folders[form.folder];
-        let folder = if self.host.read(cx).is_own_folder(folder) {
-            words::OWN_FOLDER.get(cx).to_owned()
-        } else {
-            folder.display().to_string()
-        };
+        let folder = self.folder_name(form, cx);
         let row = |row: usize| -> Div {
             let click = cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                 let on = this.form.as_ref().map_or(0, |form| form.row);
@@ -178,6 +182,7 @@ impl TapPage {
             });
             let is_selected = row == form.row;
             let value = div().flex_1().min_w_0().overflow_hidden();
+            let value = value.debug_selector(|| format!("value {row}"));
             let value = match form.names.get(row) {
                 Some(name) => value.child(name.clone()),
                 None => value.truncate().child(folder.clone()),
@@ -223,8 +228,13 @@ fn not_saved(problem: Problem) -> Text<String> {
 /// What the tests of the window look at.
 #[cfg(test)]
 impl TapPage {
+    /// What the last row says.
+    pub fn folder(&self, cx: &App) -> Option<String> {
+        Some(self.folder_name(self.form.as_ref()?, cx))
+    }
+
     /// The title, the artist and the folder.
-    pub fn form(&self, cx: &gpui::App) -> Option<(String, String, PathBuf)> {
+    pub fn form(&self, cx: &App) -> Option<(String, String, PathBuf)> {
         let form = self.form.as_ref()?;
         let [title, artist] = form
             .names

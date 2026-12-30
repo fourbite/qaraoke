@@ -391,6 +391,8 @@ fn the_name_of_a_file_works_on_every_system() {
     ] {
         assert_eq!(file_name(title, artist), expected, "{title}");
     }
+    let most = "a".repeat(200);
+    assert_eq!(file_name(&format!("{most}b"), None), format!("{most}.kar"));
     // It is cut at a whole character: this one has 9 bytes.
     assert_eq!(
         file_name(&"ที่".repeat(60), None),

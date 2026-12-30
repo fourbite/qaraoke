@@ -502,6 +502,14 @@ fn a_word_that_is_changed_leaves_the_others_as_they_are() {
             "1000 2000 _ 3000",
         ),
         ("one two three", 3, "four", "four", "1000"),
+        ("one two three", 3, "four five", "four |five", "1000 _"),
+        (
+            "one two three",
+            3,
+            "four five three",
+            "four |five |three",
+            "1000 2000 3000",
+        ),
         // Thai has no spaces, and a letter can be the start of a longer syllable.
         ("ขนมใน", 3, "ขนมไทย", "ข|นม|ไทย", "1000 2000 3000"),
         ("ขนมใน", 3, "ขนม", "ข|นม", "1000 2000"),

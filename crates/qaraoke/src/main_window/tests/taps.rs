@@ -46,7 +46,7 @@ impl Party {
         self.press(&command("k"));
     }
 
-    fn give_file(&mut self, file: PathBuf) {
+    pub(super) fn give_file(&mut self, file: PathBuf) {
         self.cx.platform().simulate_path_prompt_response(|options| {
             assert!(options.files && !options.directories && !options.multiple);
             Some(vec![file])

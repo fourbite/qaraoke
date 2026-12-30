@@ -366,7 +366,7 @@ impl State {
         let next = next.map_or(Duration::MAX, |(_, tap)| tap.start);
         let latest = next.saturating_sub(APART).max(tap.start);
         let way = STEP * steps.unsigned_abs();
-        let start = if steps < 0 {
+        let start = if steps.is_negative() {
             tap.start.saturating_sub(way)
         } else {
             tap.start.saturating_add(way)

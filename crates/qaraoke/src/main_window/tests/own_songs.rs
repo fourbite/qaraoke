@@ -84,6 +84,8 @@ impl Party {
 fn a_piece_is_moved_and_heard_again() {
     let mut party = Party::to_correct(with_music(60_000));
     assert_eq!(party.starts(), TIMES);
+    let keys = party.page_keys();
+    assert_eq!((keys[0], keys.len()), (words::ENTER_KEY, 9));
     party.press("right shift-right");
     assert_eq!(party.starts(), [1000, 2050, 3000, 4000, 5000]);
     // From a second before it, also when the music plays already.
@@ -248,6 +250,7 @@ fn a_line_that_is_left_or_empty_stays_as_it_was() {
         (party.step(), &party.pieces()[1][..]),
         (Some(Step::Words), "oh |no")
     );
+    assert_eq!(party.said(), None, "the timing is still to come");
     party.press("space");
     assert_eq!(
         party.pieces()[1],
@@ -283,6 +286,8 @@ fn a_song_is_saved_and_can_be_sung_at_once() {
     assert_eq!(party.said().as_deref(), Some(words::NO_TITLE.thai));
 
     party.write("ลม หนาว");
+    party.press("down up");
+    assert_eq!(party.field().as_deref(), Some("ลม หนาว"));
     party.press("down");
     party.cx.simulate_input("Somebody");
     party.press("enter");
@@ -371,6 +376,8 @@ fn it_goes_into_the_folder_that_was_chosen() {
     party.press(&command("enter"));
     let own = party.folder.0.join("data/Songs");
     assert_eq!(party.form().2, own);
+    let shown = |party: &mut Party| party.taps(|page, cx| page.folder(cx)).unwrap().unwrap();
+    assert_eq!(shown(&mut party), words::OWN_FOLDER.thai);
     party.press("enter");
     party.wait_until(|party| party.taps(|page, _| page.saved_song()).unwrap().is_some());
     assert!(own.join("Wind.kar").is_file());
@@ -383,6 +390,7 @@ fn it_goes_into_the_folder_that_was_chosen() {
     // In a row with a text, these keys are for the cursor.
     party.press("right");
     assert_eq!(party.form().2, songs);
+    assert_eq!(shown(&mut party), songs.display().to_string());
     party.press("down down down");
     assert!(party.page_keys().contains(&words::ARROW_KEYS));
     for (key, folder) in [
@@ -394,6 +402,12 @@ fn it_goes_into_the_folder_that_was_chosen() {
         party.press(key);
         assert_eq!(&party.form().2, folder, "{key}");
     }
+    // The first song that is saved there brings the folder into the library.
+    party.press("right enter");
+    party.wait_until(|party| party.taps(|page, _| page.saved_song()).unwrap().is_some());
+    party.press("escape");
+    party.cx.simulate_input("Wind");
+    party.wait_until(|party| party.titles() == ["Wind"]);
 }
 
 #[test]
@@ -454,13 +468,53 @@ fn a_song_that_was_saved_can_be_corrected() {
     assert_eq!(party.starts()[0], 1050);
 }
 
+/// The words are the ones that the stage shows.
+#[test]
+fn a_song_is_opened_in_the_encoding_that_was_chosen() {
+    let folder = with_music(60_000);
+    folder.add_song_with("Rain", "Somebody", 9000, &["สวัสดี"]);
+    let mut party = Party::new(folder);
+    let rain = party.folder.songs().join("Rain.kar");
+    for (encoding, is_thai) in [(None, true), (Some("windows-874"), false)] {
+        party.sing("Rain");
+        let window = party.window.clone();
+        party.cx.update(|_, cx| {
+            let host = window.read(cx).host.clone();
+            host.update(cx, |host, cx| host.choose_encoding(encoding, cx));
+        });
+        party.wait_until(|party| {
+            let host = party.window.clone();
+            party.cx.read(|cx| {
+                let settings = host.read(cx).host.read(cx).song_settings();
+                settings.is_some_and(|settings| settings.encoding.as_deref() == encoding)
+            })
+        });
+        party.press(&command("right"));
+        party.press("escape");
+        party.open_taps();
+        if party.step() == Some(Step::Song) {
+            party.press("enter");
+        } else {
+            party.press("escape escape escape");
+            party.press(&command("o"));
+        }
+        party.give_file(rain.clone());
+        party.wait_until(|party| party.step() == Some(Step::Check));
+        let text = party.pieces()[0].replace('|', "");
+        assert_eq!(text == "สวัสดี", is_thai, "{text}");
+        party.press(&command("k"));
+    }
+}
+
 /// Somebody can go on while a slow disk has the file.
 #[test]
 fn work_that_goes_on_while_a_song_is_saved_is_kept() {
     let mut party = Party::to_save(with_music(60_000));
     let window = party.cx.windows()[0];
     // Nothing in the background runs between these keys.
-    for name in ["enter", "enter", "escape", "shift-right"] {
+    party.cx.dispatch_keystroke(window, key("enter"));
+    assert_eq!(party.page_keys(), [words::ESCAPE_KEY]);
+    for name in ["enter", "escape", "shift-right"] {
         party.cx.dispatch_keystroke(window, key(name));
     }
     // Another file is open by then, too.
@@ -517,6 +571,19 @@ fn every_step_fits_into_the_smallest_window() {
             "save",
             &["step 4", "row 0", "row 1", "row 2", "rights", "foot"],
         );
+        let shown = picture(&mut party, &mut screen);
+        let row = |party: &mut Party, name| party.cx.debug_bounds(name).unwrap();
+        let (title, artist) = (row(&mut party, "row 0"), row(&mut party, "row 1"));
+        assert!(shown.count(title, SURFACE) > shown.count(title, BACKGROUND));
+        assert_eq!(shown.count(artist, SURFACE), 0);
+        // The names of the rows have a column of their own.
+        for name in ["value 0", "value 1", "value 2"] {
+            let from_left = row(&mut party, name).left() - title.left();
+            assert!(
+                from_left > px(100.) && from_left < px(200.),
+                "{from_left:?}"
+            );
+        }
         // A click goes to the row, too.
         let folder = party.cx.debug_bounds("row 2").unwrap().center();
         party.cx.simulate_click(folder, Modifiers::none());
