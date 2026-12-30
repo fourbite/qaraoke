@@ -162,8 +162,8 @@ struct Room {
     /// How many were still open when the app had ended. After that a test lets go of all that is left, and a real app
     /// does not.
     left_open: Option<usize>,
-    /// Letting go of a speaker takes until this is free.
-    letting_go: Arc<Mutex<()>>,
+    /// Letting go of a speaker takes until this is false again.
+    hangs: Arc<AtomicBool>,
     logged: Vec<Event>,
     updates: Result<Arc<dyn Updates>, NoUpdates>,
     network: phones::TestNetwork,
@@ -192,7 +192,7 @@ impl Default for Room {
             opened: 0,
             closed: 0,
             left_open: None,
-            letting_go: Arc::default(),
+            hangs: Arc::default(),
             logged: Vec::new(),
             updates: Err(NoUpdates::Built),
             network: phones::TestNetwork::default(),
@@ -243,8 +243,12 @@ fn system(room: &Arc<Mutex<Room>>) -> System {
 
 impl Drop for TestSpeaker {
     fn drop(&mut self) {
-        let letting_go = self.room.lock().unwrap().letting_go.clone();
-        let _done = letting_go.lock().unwrap();
+        let hangs = self.room.lock().unwrap().hangs.clone();
+        // With an end, so that a test fails when this keeps its own thread busy.
+        let start = Instant::now();
+        while hangs.load(Ordering::Relaxed) && start.elapsed() < ms(20_000) {
+            std::thread::sleep(ms(10));
+        }
         self.room.lock().unwrap().closed += 1;
     }
 }
@@ -830,10 +834,16 @@ fn time_the_end(party: Party, closes_window: bool) -> (Folder, Duration) {
         cx.update(|window, _| window.remove_window());
     }
     let start = cx.executor().now();
-    TestAppContext::update(&cx, |cx| {
-        drop(window);
-        cx.shutdown();
-    });
+    if closes_window {
+        // All that belongs to the window is gone before the app hears that it should quit.
+        TestAppContext::update(&cx, |_| drop(window));
+        TestAppContext::update(&cx, |cx| cx.shutdown());
+    } else {
+        TestAppContext::update(&cx, |cx| {
+            drop(window);
+            cx.shutdown();
+        });
+    }
     let left_open = speaker::open_speakers(&room);
     room.lock().unwrap().left_open = Some(left_open);
     (folder, cx.executor().now() - start)

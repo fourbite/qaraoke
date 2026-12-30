@@ -694,25 +694,33 @@ fn no_speaker_is_left_open_when_the_app_ends() {
     }
 }
 
+/// Ends the app while its speaker hangs.
+fn end_with_a_speaker_that_hangs(closes_window: bool) {
+    let mut party = Party::new(two_songs());
+    party.sing("Moon");
+    party.play(ms(500));
+    party.press("escape");
+    party.add_to_queue(&["Sun"]);
+    let room = party.room.clone();
+    let hangs = room.lock().unwrap().hangs.clone();
+    hangs.store(true, Ordering::Relaxed);
+    party.cx.executor().allow_blocking_threads();
+    let (folder, waited) = time_the_end(party, closes_window);
+    hangs.store(false, Ordering::Relaxed);
+    assert_eq!(room.lock().unwrap().left_open, Some(1));
+    assert!(waited >= ms(9000), "nobody waited for it: {waited:?}");
+    assert!(waited < ms(15_000), "it waited for too long: {waited:?}");
+    // The library was saved before that.
+    let queue = Party::new(folder).queue();
+    assert_eq!(queue.last().map(String::as_str), Some("Sun"));
+}
+
 #[test]
 fn a_speaker_that_hangs_does_not_keep_the_app_open() {
-    for closes_window in [false, true] {
-        let mut party = Party::new(two_songs());
-        party.sing("Moon");
-        party.play(ms(500));
-        party.press("escape");
-        party.add_to_queue(&["Sun"]);
-        let room = party.room.clone();
-        let letting_go = room.lock().unwrap().letting_go.clone();
-        let hangs = letting_go.lock().unwrap();
-        party.cx.executor().allow_blocking_threads();
-        let (folder, waited) = time_the_end(party, closes_window);
-        assert_eq!(room.lock().unwrap().left_open, Some(1));
-        assert!(waited >= ms(9000), "nobody waited for it: {waited:?}");
-        assert!(waited < ms(15_000), "it waited for too long: {waited:?}");
-        drop(hangs);
-        // The library was saved before that.
-        let queue = Party::new(folder).queue();
-        assert_eq!(queue.last().map(String::as_str), Some("Sun"));
-    }
+    end_with_a_speaker_that_hangs(false);
+}
+
+#[test]
+fn a_speaker_that_hangs_does_not_keep_the_app_open_without_its_window() {
+    end_with_a_speaker_that_hangs(true);
 }
