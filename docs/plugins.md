@@ -111,6 +111,8 @@ It runs in the background, where songs are read, and never where the sound is ma
 much is skipped with a reason, like every broken file. When the plugin gives a reason, the list shows that as plain text on one line. Singing goes on. The app can stop it at any time, such as when the
 plugin is turned off or the app ends.
 
+![The skipped files in Thai and in English, with a reason for each](images/skipped-by-plugin.png)
+
 ### One file
 
 A plugin is one `.wasm` file, up to 16 MB. Up to 1 MB of that can be code, which is all but the data and the sections with a
