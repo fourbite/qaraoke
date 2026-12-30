@@ -30,6 +30,7 @@ use qaraoke::{
 use crate::{
     memory,
     report::{Numbers, Report, megabytes},
+    stop::Stop,
 };
 
 /// The argument for the other process.
@@ -38,13 +39,14 @@ const LAUNCH: &str = "--launch";
 /// The first one is often the slowest, because nothing is in the memory of the system yet.
 const TIMES: usize = 3;
 
-/// The system draws no frame when the screen is locked, and then nothing is measured.
+/// The system draws no frame when the screen is locked, and then nothing is measured. An app that ends may take up to
+/// 10 seconds for its speaker, and as long for other work.
 const PATIENCE: Duration = Duration::from_secs(30);
 
 /// How long the app has to settle before its memory is measured.
 const SETTLE: Duration = Duration::from_secs(3);
 
-/// The time between two looks for the speaker.
+/// The time between two looks for the speaker, or for the end of the app.
 const LOOK_PAUSE: Duration = Duration::from_millis(50);
 
 /// What the app says when the picker was drawn with its songs, and when the speaker is open. The second can
@@ -61,15 +63,13 @@ pub fn app(data_folder: &Path, sound_font: &Path) -> io::Result<Command> {
 
 /// The longest time and the most memory of a few launches.
 pub fn measure(mut app: Command, report: &mut Report) -> io::Result<Numbers> {
-    app.stdout(Stdio::piped());
+    app.stdin(Stdio::piped()).stdout(Stdio::piped());
     let mut all = Vec::new();
     for _ in 0..TIMES {
         let start = Instant::now();
         let mut app = app.spawn()?;
         let one = follow(&mut app, start);
-        // It has closed by itself, unless something went wrong.
-        let _ = app.kill();
-        app.wait()?;
+        end(&mut app, PATIENCE)?;
         match one {
             Some(Launch {
                 picker,
@@ -95,6 +95,21 @@ pub fn measure(mut app: Command, report: &mut Report) -> io::Result<Numbers> {
         search: None,
         without_launches: false,
     })
+}
+
+/// Lets the app quit, which takes a moment because it lets go of its speaker. Only one that hangs is killed.
+fn end(app: &mut Child, patience: Duration) -> io::Result<()> {
+    drop(app.stdin.take());
+    let start = Instant::now();
+    while app.try_wait()?.is_none() {
+        if start.elapsed() >= patience {
+            app.kill()?;
+            app.wait()?;
+            return Ok(());
+        }
+        thread::sleep(LOOK_PAUSE);
+    }
+    Ok(())
 }
 
 /// One start of the app.
@@ -139,6 +154,9 @@ pub fn is_asked(args: &[String]) -> Option<(PathBuf, PathBuf)> {
 
 /// The other process: the app itself, until it was measured.
 pub fn run(data_folder: PathBuf, sound_font: PathBuf) {
+    let stop = Stop::default();
+    stop.on_signals();
+    stop.on_end_of_input();
     let has_speaker = Rc::new(Cell::new(false));
     let hears = has_speaker.clone();
     let start = Start {
@@ -169,6 +187,7 @@ pub fn run(data_folder: PathBuf, sound_font: PathBuf) {
             });
             cx.spawn(async move |_| window.await.expect("the window opens"))
                 .detach();
+            stop.quit_when(|_| false, cx);
             cx.activate(true);
         });
 }
@@ -200,9 +219,10 @@ fn measure_memory(has_speaker: Rc<Cell<bool>>, cx: &App) {
     .detach();
 }
 
+/// Nobody may be there to hear it, and that is no reason to end without letting go of the speaker.
 fn say(text: &str) {
-    println!("{text}");
-    let _ = std::io::stdout().flush();
+    let mut output = io::stdout();
+    let _ = writeln!(output, "{text}").and_then(|()| output.flush());
 }
 
 #[cfg(test)]
@@ -270,6 +290,32 @@ mod tests {
         let (numbers, _) = measured("echo speaker; sleep 0.1; echo picker; echo 5");
         let picker = numbers.picker.unwrap();
         assert!(picker >= Duration::from_millis(100), "{picker:?}");
+    }
+
+    /// What a script has written into a file after its input was closed, when it had this long.
+    #[cfg(unix)]
+    fn written_at_the_end(name: &str, script: &str, patience: Duration) -> bool {
+        let file = std::env::temp_dir().join(format!("qaraoke-{name}-{}", std::process::id()));
+        let mut app = Command::new("sh")
+            .args(["-c", script, "sh"])
+            .arg(&file)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        end(&mut app, patience).unwrap();
+        assert!(app.try_wait().unwrap().is_some(), "it still runs");
+        std::fs::remove_file(file).is_ok()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_app_has_time_to_let_go_and_one_that_hangs_is_killed() {
+        let lets_go = "read line; sleep 0.3; touch \"$1\"";
+        assert!(written_at_the_end("lets-go", lets_go, PATIENCE));
+        let hangs = "read line; exec sleep 60";
+        let start = Instant::now();
+        assert!(!written_at_the_end("hangs", hangs, LOOK_PAUSE * 4));
+        assert!(start.elapsed() < Duration::from_secs(30));
     }
 
     #[cfg(unix)]

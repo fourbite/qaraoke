@@ -41,6 +41,7 @@ windows.workspace = true
 embed-resource.workspace = true
 
 [dev-dependencies]
+ctrlc.workspace = true
 fastrand.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["headless-renderer", "text-system"] }

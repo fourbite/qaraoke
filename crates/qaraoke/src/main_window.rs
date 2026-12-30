@@ -379,7 +379,7 @@ impl MainWindow {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let search = cx.new(|_| SearchBox::new(focus.clone(), words::SEARCH));
-        let player = cx.new(|_| Player::new(start.speakers));
+        let player = cx.new(|cx| Player::new(start.speakers, cx));
         let system = start.system;
         let clock = system.clock.clone();
         // Without a time zone there is still a time.
