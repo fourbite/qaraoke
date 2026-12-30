@@ -18,7 +18,7 @@ use qaraoke_song::{Catcher, catch};
 use rustysynth::SynthesizerError;
 
 use crate::{
-    device::{Signs, SoundDevice, host, since_start, stream_config},
+    device::{Signs, SoundDevice, host, is_there, since_start, stream_config},
     dropouts::Dropouts,
     renderer::{Controls, Renderer, connect},
     sound_font::SoundFont,
@@ -213,12 +213,6 @@ fn a_speaker(device: SoundDevice) -> Result<SoundDevice, OutputError> {
     } else {
         Ok(device)
     }
-}
-
-// untested: the computers of the tests may have none
-fn is_there(id: &str) -> bool {
-    let id = id.parse().ok();
-    id.is_some_and(|id| host().device_by_id(&id).is_some())
 }
 
 // untested: only a real speaker calls these

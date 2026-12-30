@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tries the AppImage in a container of CI the way a person does: opens it, presses keys, takes pictures, and takes its
-# speaker away. Usage: try.sh x11|wayland APPIMAGE PICTURES
+# speaker and its microphone away. Usage: try.sh x11|wayland APPIMAGE PICTURES
 #
 # It installs packages and is root, so never run it on a computer that somebody uses. The display is Xvfb. For Wayland,
 # Weston draws into it, and has its keyboard, so that the same key presses go through Wayland.
@@ -24,7 +24,7 @@ fail() {
   echo "FAILED: $1" >&2
   import -window root "$pictures/failed.png" 2>/dev/null || true
   tail -n 40 "$log" /tmp/app.log /tmp/weston.log >&2 2>/dev/null || true
-  { pactl list short sinks; pactl list short clients; pactl list sink-inputs; pw-link -l; } >&2 2>/dev/null || true
+  { pactl list short sinks; pactl list short clients; pactl list sink-inputs; pactl list short sources; pactl list short source-outputs; pw-link -l; } >&2 2>/dev/null || true
   exit 1
 }
 
@@ -275,6 +275,7 @@ try_speaker() {
   done
   picture speaker-back
   try_new_server
+  try_microphone
   press space
   wait_for "display that may go dark in a pause" 10 display_is over
   press Escape
@@ -306,6 +307,56 @@ try_new_server() {
   wait_for "sound of the new server" 10 has_sound
   tell_connections
   [ "$(connections)" -gt 0 ] || fail "the app does not use the new sound server"
+}
+
+# Usage: add_microphone NAME. Gives what takes it away again.
+add_microphone() {
+  pactl load-module module-null-sink media.class=Audio/Source/Virtual sink_name="$1" \
+    sink_properties=device.description="$1" channel_map=mono
+}
+has_microphone() {
+  pactl list short sources | awk -v name="$1" '$2 == name { found = 1 } END { exit !found }'
+}
+# Nothing else records here while this is asked.
+listens_to() {
+  local number
+  number=$(pactl list short sources | awk -v name="$1" '$2 == name { print $1 }')
+  [ -n "$number" ] &&
+    pactl list short source-outputs | awk -v number="$number" '$2 == number { found = 1 } END { exit !found }'
+}
+listens_to_nothing() {
+  [ -z "$(pactl list short source-outputs)" ]
+}
+
+# The server moves the recording to another microphone and says nothing. This needs a song that plays.
+try_microphone() {
+  local chosen
+  listens_to_nothing || fail "the app listens before anybody chose a microphone"
+  chosen=$(add_microphone Chosen)
+  wait_for "microphone" 10 has_microphone Chosen
+  press ctrl+59
+  # The page lists the devices every two seconds.
+  sleep 3
+  # The folder with its two rows, the speakers, and the row for no microphone are above the only one.
+  press Down Down Down Down Down Down Return
+  picture microphone
+  wait_for "microphone that listens" 10 listens_to Chosen
+  add_microphone Another >/dev/null
+  wait_for "other microphone" 10 has_microphone Another
+  sleep 1
+  listens_to Chosen || fail "the app does not listen to the chosen microphone any more"
+  pactl unload-module "$chosen"
+  # Less than the five seconds after which a silent one counts as lost.
+  wait_for "end of listening" 4 listens_to_nothing
+  # The app tries the chosen one every two seconds, and never the other one.
+  for _ in {1..25}; do
+    listens_to_nothing || fail "the app listens to a microphone that nobody chose"
+    sleep 0.2
+  done
+  picture microphone-away
+  add_microphone Chosen >/dev/null
+  wait_for "chosen microphone again" 10 listens_to Chosen
+  press ctrl+59
 }
 
 try_thai() {
