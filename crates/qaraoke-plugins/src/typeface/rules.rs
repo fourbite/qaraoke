@@ -16,11 +16,11 @@ const DEEPEST: usize = 10;
 
 /// Whether a text is shown soon with this font. A table with a place outside of it is not taken either.
 pub fn are_few(font: &FontRef) -> bool {
-    let kinds: [(_, fn(usize) -> Kind); 2] = [(b"GSUB", change), (b"GPOS", place)];
-    kinds.into_iter().all(|(tag, kind_of)| {
+    let has_few = |tag, kind_of| {
         let table = font.table_data(Tag::new(tag));
         table.is_none_or(|table| count(table.as_bytes(), kind_of, MOST_RULES).is_some())
-    })
+    };
+    has_few(b"GSUB", change) && has_few(b"GPOS", place)
 }
 
 /// What is tried one after the other in a part of a table.

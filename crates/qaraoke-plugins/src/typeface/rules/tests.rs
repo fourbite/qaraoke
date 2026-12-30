@@ -73,11 +73,12 @@ fn what_a_rule_names_counts_again() {
     ];
     for (kind, parts) in [(5, after), (6, around)] {
         for (sets, part) in parts {
+            let parts = std::slice::from_ref(&part);
             let expected = Some(2 + sets + 2 * alone + alone);
-            let lookups = [lookup(kind, &[part.clone()]), simple.clone()];
+            let lookups = [lookup(kind, parts), simple.clone()];
             assert_eq!(changes(&lookups), expected, "{kind} {part:?}");
             // The other table has the same with other numbers.
-            let lookups = [lookup(kind + 2, &[part.clone()]), simple.clone()];
+            let lookups = [lookup(kind + 2, parts), simple.clone()];
             assert_eq!(count(&table(&lookups), place, 1000), expected);
             // Behind a place with 32 bits.
             let far = |kind| [words(&[1, kind, 0, 8]), part.clone()].concat();
