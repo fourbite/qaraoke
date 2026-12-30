@@ -5,6 +5,7 @@ use std::{
     io::{BufRead, BufReader},
     path::Path,
     process::{Command, Stdio},
+    time::Instant,
 };
 
 use crate::common::{TestFolder, TestLibrary, TestReader};
@@ -113,44 +114,42 @@ fn closing_saves_everything() {
     check_things(&TestLibrary::open(&folder, &TestReader::default()).library);
 }
 
-/// A change that was refused is not lost when something else can be saved after it.
+/// A change that was refused is not lost, and goes to the disk with the next one that can.
 #[test]
-fn settings_that_were_not_saved_are_saved_later() {
+fn changes_that_were_not_saved_are_saved_later() {
     let folder = TestFolder::new();
     drop(TestLibrary::open(&folder, &TestReader::default()));
     let database = rusqlite::Connection::open(folder.data().join(DATABASE)).unwrap();
-    // There is no room for a setting until this one is there.
+    // Nothing with a new setting is saved until this one is there too, which is looked at when all of it is written.
     database
         .execute_batch(
-            "CREATE TRIGGER full BEFORE INSERT ON settings
-             WHEN NEW.name <> 'room' AND NOT EXISTS (SELECT 1 FROM settings WHERE name = 'room')
-             BEGIN SELECT RAISE(ABORT, 'full'); END",
+            "CREATE TABLE needs (room TEXT REFERENCES settings (name) DEFERRABLE INITIALLY DEFERRED);
+             CREATE TRIGGER full AFTER INSERT ON settings BEGIN INSERT INTO needs VALUES ('room'); END",
         )
         .unwrap();
     drop(database);
 
     let mut library = TestLibrary::open(&folder, &TestReader::default());
+    let look = |library: &TestLibrary| {
+        library.library.look(Instant::now(), false);
+        library.library.flush();
+    };
     assert!(library.library.is_saved());
     // There is nothing to do yet, so nobody hears of it.
-    library.library.save_again();
-    library.library.flush();
+    look(&library);
     assert!(!library.take_signals());
     library.library.set_setting("volume", "80");
     assert!(matches!(library.wait_for_news(), News::NotSaved(_)));
     assert!(!library.library.is_saved());
-    library.library.save_again();
-    library.library.set_setting("room", "yes");
-    library.library.flush();
+    look(&library);
     library.library.update();
-    assert!(
-        !library.library.is_saved(),
-        "the other one is not there yet"
-    );
-    library.library.save_again();
+    assert!(!library.library.is_saved(), "there is still no room");
+    library.library.set_setting("room", "yes");
     library.wait_until(Library::is_saved);
     drop(library);
     let library = TestLibrary::open(&folder, &TestReader::default());
     assert_eq!(library.library.setting("volume"), Some("80"));
+    assert_eq!(library.library.settings().len(), 2);
 }
 
 /// Damages the database of a library with a song, and checks that it is moved and replaced.
@@ -263,7 +262,7 @@ fn a_database_with_an_error_that_is_no_damage_stays() {
     let error = TestLibrary::try_open(&folder.data(), &TestReader::default()).err();
     assert!(matches!(error, Some(OpenError::Database(_))), "{error:?}");
     assert!(!folder.data().join("library-damaged-1.db").exists());
-    set_version(7);
+    set_version(8);
     check_things(&TestLibrary::open(&folder, &TestReader::default()).library);
 }
 
@@ -326,6 +325,9 @@ fn forget_lyrics(folder: &TestFolder) {
     let sql = "
         ALTER TABLE scanned DROP COLUMN lyrics;
         ALTER TABLE history DROP COLUMN seconds;
+        DROP TABLE digests;
+        DROP TABLE made_here;
+        DROP INDEX history_by_path;
         ALTER TABLE history DROP COLUMN score;
         PRAGMA user_version = 3;";
     connection.execute_batch(sql).unwrap();
@@ -401,6 +403,9 @@ fn files_that_an_older_reader_refused_are_read_again_once() {
         UPDATE scanned SET title = NULL, lyrics = NULL, skip_reason = 'times-cut-off'
             WHERE title = 'Two';
         ALTER TABLE history DROP COLUMN score;
+        DROP TABLE digests;
+        DROP TABLE made_here;
+        DROP INDEX history_by_path;
         PRAGMA user_version = 5;";
     connection.execute_batch(sql).unwrap();
     drop(connection);
@@ -411,7 +416,8 @@ fn files_that_an_older_reader_refused_are_read_again_once() {
     let progress = library.scan();
     assert_eq!((progress.songs, progress.added), (2, 1));
     assert_eq!(library.titles(""), ["One", "Two"]);
-    assert_eq!(reader.take_reads(), ["2"]);
+    // A later step wants to know what is in each file.
+    assert_eq!(reader.take_reads(), ["1", "2"]);
     check_things(&library.library);
     drop(library);
 
@@ -432,12 +438,15 @@ fn a_library_of_0_2_gets_the_scores_and_keeps_everything() {
         .add_sung(Path::new("/a.kar"), Some("Aek"), 1000);
     library.library.set_heard(sung, 200);
     drop(library);
-    // Version 6 has no scores. It read the skipped files again already.
+    // Version 6 has no scores, and does not know what is in the files.
     let connection = rusqlite::Connection::open(folder.data().join(DATABASE)).unwrap();
     let sql = "
         UPDATE scanned SET title = NULL, lyrics = NULL, skip_reason = 'times-cut-off'
             WHERE title = 'Two';
         ALTER TABLE history DROP COLUMN score;
+        DROP TABLE digests;
+        DROP TABLE made_here;
+        DROP INDEX history_by_path;
         PRAGMA user_version = 6;";
     connection.execute_batch(sql).unwrap();
     drop(connection);
@@ -445,11 +454,11 @@ fn a_library_of_0_2_gets_the_scores_and_keeps_everything() {
     let reader = TestReader::default();
     let mut library = TestLibrary::open(&folder, &reader);
     library.scan();
-    assert_eq!(reader.take_reads(), Vec::<String>::new());
+    assert_eq!(reader.take_reads(), ["1", "2"]);
     check_things(&library.library);
     assert!(library.library.is_favourite(Path::new("/a.kar")));
-    assert_eq!(library.titles(""), ["One"]);
-    assert_eq!(library.library.skipped().count(), 1);
+    assert_eq!(library.titles(""), ["One", "Two"]);
+    assert_eq!(library.library.skipped().count(), 0);
     let night = library.library.night();
     assert_eq!((night.songs(), night.seconds()), (1, 200));
     assert_eq!(night.top_singer(), Some(("Aek", 1)));

@@ -27,7 +27,7 @@ fn music(folder: &Folder) -> PathBuf {
 }
 
 impl Party {
-    fn taps<T>(
+    pub(super) fn taps<T>(
         &mut self,
         read: impl FnOnce(&mut TapPage, &mut Context<TapPage>) -> T,
     ) -> Option<T> {
@@ -42,7 +42,7 @@ impl Party {
         self.taps(|page, _| page.step())
     }
 
-    fn open_taps(&mut self) {
+    pub(super) fn open_taps(&mut self) {
         self.press(&command("k"));
     }
 
@@ -82,7 +82,7 @@ impl Party {
     }
 
     /// The pieces of each line, with `|` between them.
-    fn pieces(&mut self) -> Vec<String> {
+    pub(super) fn pieces(&mut self) -> Vec<String> {
         let read = |page: &mut TapPage, _: &mut Context<TapPage>| {
             let lines = page.work().words().lines().iter();
             lines
@@ -290,12 +290,13 @@ fn a_jump_ends_the_piece_that_is_held() {
     }
 }
 
-/// The library of the folder takes no setting until there is one with the name `room`.
+/// The library of the folder takes no setting until there is one with the name `room`, which can come together with the
+/// ones that were refused before.
 fn fill_disk(folder: &Folder) {
     let database = rusqlite::Connection::open(folder.0.join("data/library.db")).unwrap();
-    let refuse = "CREATE TRIGGER full BEFORE INSERT ON settings
-         WHEN NEW.name <> 'room' AND NOT EXISTS (SELECT 1 FROM settings WHERE name = 'room')
-         BEGIN SELECT RAISE(ABORT, 'full'); END";
+    let refuse =
+        "CREATE TABLE needs (room TEXT REFERENCES settings (name) DEFERRABLE INITIALLY DEFERRED);
+         CREATE TRIGGER full AFTER INSERT ON settings BEGIN INSERT INTO needs VALUES ('room'); END";
     database.execute_batch(refuse).unwrap();
 }
 

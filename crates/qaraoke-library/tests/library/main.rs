@@ -1,5 +1,6 @@
 //! The library as the app uses it, with files on disk.
 
+mod backup;
 mod common;
 mod night;
 mod scan;

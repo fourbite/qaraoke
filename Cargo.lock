@@ -4691,8 +4691,12 @@ dependencies = [
 name = "qaraoke-library"
 version = "0.4.0"
 dependencies = [
+ "base64",
  "qaraoke-song",
  "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

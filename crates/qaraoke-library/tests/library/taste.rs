@@ -149,6 +149,8 @@ fn a_library_from_before_the_favourites_keeps_everything() {
         ALTER TABLE queue DROP COLUMN is_placed;
         DROP TABLE favourites;
         DROP TABLE history;
+        DROP TABLE digests;
+        DROP TABLE made_here;
         PRAGMA user_version = 1;";
     database.execute_batch(sql).unwrap();
     drop(database);

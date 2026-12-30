@@ -53,6 +53,17 @@ impl Night {
         }
     }
 
+    /// A song that was not here is at this path now. An entry that was there already stays alone.
+    pub(crate) fn found(&mut self, waiting: &Path, path: &Path) {
+        let here = self.0.iter().filter(|song| song.path == path);
+        let times: Vec<_> = here.map(|song| song.at).collect();
+        self.0
+            .retain(|song| song.path != waiting || !times.contains(&song.at));
+        for song in self.0.iter_mut().filter(|song| song.path == waiting) {
+            song.path = path.to_owned();
+        }
+    }
+
     /// Does nothing for an entry that is gone or that has no name.
     pub(crate) fn set_score(&mut self, id: i64, score: u8) {
         let song = self.0.iter_mut().find(|song| song.id == id);
