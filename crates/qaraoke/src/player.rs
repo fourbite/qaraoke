@@ -283,6 +283,10 @@ impl Open {
     }
 }
 
+/// Where a speaker arrives that is being opened. When the app ends, nobody can take what a task gives, but this can
+/// still be closed and emptied.
+type Arrival = Receiver<Result<Open, OutputError>>;
+
 enum Sound {
     Missing(Trouble),
     Opening,
@@ -302,8 +306,7 @@ pub struct Player {
     sound: Sound,
     played: Played,
     opening: Option<Task<()>>,
-    /// Where the speaker arrives that is being opened.
-    arrived: Option<Receiver<Result<Open, OutputError>>>,
+    arrival: Option<Arrival>,
     /// Every speaker has a copy, from before it is opened until it is gone. Without this one the app ends, and
     /// no other speaker opens.
     is_open: Option<Sender<()>>,
@@ -347,7 +350,7 @@ impl Player {
             sound: Sound::Missing(Trouble::NoSoundFont),
             played: Played::default(),
             opening: None,
-            arrived: None,
+            arrival: None,
             is_open: Some(is_open),
             all_gone,
             executor: cx.background_executor().clone(),
@@ -378,17 +381,16 @@ impl Player {
     }
 
     fn let_go(&mut self) {
-        self.is_open = None;
-        self.stop_opening();
+        (self.is_open, self.opening) = (None, None);
+        self.refuse_arrival();
         self.set_sound(Sound::Opening);
     }
 
-    /// The speaker that is being opened is not wanted any more. It goes again when it arrives.
-    fn stop_opening(&mut self) {
-        self.opening = None;
-        if let Some(arrived) = self.arrived.take() {
-            arrived.close();
-            if let Ok(Ok(speaker)) = arrived.try_recv() {
+    /// The speaker that is being opened is not wanted any more, also when it has just arrived.
+    fn refuse_arrival(&mut self) {
+        if let Some(arrival) = self.arrival.take() {
+            arrival.close();
+            if let Ok(Ok(speaker)) = arrival.try_recv() {
                 self.send_away(speaker);
             }
         }
@@ -501,30 +503,19 @@ impl Player {
     }
 
     fn look_for_speaker(&mut self, cx: &mut Context<Self>) {
-        let ready = self.sound_font.clone().zip(self.is_open.clone());
-        let Some(((_, sound_font), is_open)) = ready else {
+        if self.sound_font.is_none() {
             return self.fail(self.trouble().unwrap_or(Trouble::NoSoundFont), cx);
-        };
-        self.stop_opening();
-        let (arrives, arrived) = async_channel::bounded(1);
-        self.arrived = Some(arrived.clone());
-        let (speakers, chosen) = (self.speakers.clone(), self.chosen.clone());
+        }
         let mut has_to_wait = matches!(self.sound, Sound::Lost);
         self.opening = Some(cx.spawn(async move |this, cx| {
             loop {
                 if has_to_wait {
                     cx.background_executor().timer(LOOK_PAUSE).await;
                 }
-                let (speakers, chosen) = (speakers.clone(), chosen.clone());
-                let (sound_font, is_open) = (sound_font.clone(), is_open.clone());
-                let arrives = arrives.clone();
-                // When the app ends, nobody can take what a task gives. So the speaker is sent, and goes again
-                // here when it comes too late.
-                cx.background_spawn(async move {
-                    let opened = speakers.open(chosen.as_deref(), &sound_font);
-                    let _ = arrives.try_send(opened.map(|speaker| Open::new(speaker, is_open)));
-                })
-                .detach();
+                // Nothing here may belong to a speaker, because this task still exists when the app ends.
+                let Ok(Some(arrived)) = this.update(cx, Self::begin_opening) else {
+                    return;
+                };
                 let Ok(opened) = arrived.recv().await else {
                     return;
                 };
@@ -536,6 +527,22 @@ impl Player {
             }
         }));
         cx.notify();
+    }
+
+    /// Opens a speaker in the background and gives the place where it arrives. `None` when the app ends.
+    fn begin_opening(&mut self, cx: &mut Context<Self>) -> Option<Arrival> {
+        self.refuse_arrival();
+        let ((_, sound_font), is_open) = self.sound_font.clone().zip(self.is_open.clone())?;
+        let (speakers, chosen) = (self.speakers.clone(), self.chosen.clone());
+        let (arrives, arrived) = async_channel::bounded(1);
+        self.arrival = Some(arrived.clone());
+        cx.background_spawn(async move {
+            let opened = speakers.open(chosen.as_deref(), &sound_font);
+            // One that nobody wants any more goes again here.
+            let _ = arrives.try_send(opened.map(|speaker| Open::new(speaker, is_open)));
+        })
+        .detach();
+        Some(arrived)
     }
 
     /// Gives whether the app has to look again.
