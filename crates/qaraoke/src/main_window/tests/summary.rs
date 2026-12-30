@@ -405,7 +405,7 @@ fn a_picture_that_is_not_saved_leaves_what_is_there() {
     assert_eq!(party.was_saved(), Some(false));
     assert!(!nowhere.exists());
     // Nothing of it is in the log.
-    assert_eq!(party.logged(), [Event::SpeakerOpened]);
+    assert_eq!(party.logged(), [Event::SpeakerOpened(Some(2048))]);
 
     // A folder cannot be replaced by a file.
     let folder = party.folder.0.join("folder");

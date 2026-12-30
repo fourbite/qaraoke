@@ -80,6 +80,10 @@ impl Device for MemoryDevice {
     fn about(&self) -> &SoundDevice {
         &self.1
     }
+
+    fn buffer_size(&self) -> Option<u32> {
+        Some((BUFFER.as_millis() as u32 * RATE) / 1000)
+    }
 }
 
 /// It is always there, and hears nothing.
@@ -359,7 +363,7 @@ fn two_minutes_of_a_party_go_well() {
     );
     assert!(text.contains("0:00:00  song 1 starts"), "{text}");
     assert!(
-        text.contains("0:00:00  the speaker is open: Memory\n"),
+        text.contains("0:00:00  the speaker is open: Memory, 960 frames in a buffer\n"),
         "{text}"
     );
     assert!(text.contains("memory 100.0 MB"), "{text}");

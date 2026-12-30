@@ -46,8 +46,9 @@ const PATIENCE: Duration = Duration::from_secs(1);
 pub enum Event {
     /// A song or the sound did not work.
     Trouble(Trouble),
-    /// After one that was lost, this says how long it was silent.
-    SpeakerOpened,
+    /// With the frames in its buffers, when they are known. After one that was lost, this says how long it was
+    /// silent.
+    SpeakerOpened(Option<u32>),
     LibraryInUse,
     LibraryIsNewer,
     LibraryFolder(io::ErrorKind),
@@ -84,7 +85,7 @@ impl fmt::Display for Event {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Trouble(trouble) => write!(f, "trouble: {trouble:?}"),
-            Self::SpeakerOpened => f.write_str("a speaker is open"),
+            Self::SpeakerOpened(frames) => f.write_str(&speaker_opened(*frames)),
             Self::LibraryInUse => f.write_str("the library is in use by another Qaraoke"),
             Self::LibraryIsNewer => f.write_str("the library is from a newer version"),
             Self::LibraryFolder(kind) => {
@@ -97,6 +98,11 @@ impl fmt::Display for Event {
             Self::NoUpdate(trouble) => write!(f, "no update: {trouble}"),
         }
     }
+}
+
+fn speaker_opened(frames: Option<u32>) -> String {
+    let buffer = frames.map(|frames| format!(", {frames} frames in a buffer"));
+    format!("a speaker is open{}", buffer.unwrap_or_default())
 }
 
 struct Log {
@@ -343,5 +349,8 @@ mod tests {
         assert_eq!(Event::of_news(&finished), None);
         let trouble = Event::Trouble(Trouble::Song(Problem::NoLyrics));
         assert_eq!(trouble.to_string(), "trouble: Song(NoLyrics)");
+        let opened = [None, Some(2048)].map(|frames| Event::SpeakerOpened(frames).to_string());
+        assert_eq!(opened[0], "a speaker is open");
+        assert_eq!(opened[1], "a speaker is open, 2048 frames in a buffer");
     }
 }

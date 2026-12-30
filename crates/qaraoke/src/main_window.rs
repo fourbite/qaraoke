@@ -463,7 +463,8 @@ impl MainWindow {
                     this.keep_sound_font(path, cx);
                 }
                 PlayerEvent::SpeakerOpened => {
-                    (this.system.log)(Event::SpeakerOpened);
+                    let frames = this.player.read(cx).buffer_size();
+                    (this.system.log)(Event::SpeakerOpened(frames));
                     this.name_speaker(cx);
                 }
                 // The host tells the other troubles. This one ends no song.

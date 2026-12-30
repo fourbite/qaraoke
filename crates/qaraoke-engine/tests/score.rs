@@ -65,6 +65,8 @@ struct Stage {
     channels: u16,
     /// What the sound of the microphone is multiplied by.
     gain: f32,
+    /// The frames in a buffer of the speaker and of the microphone.
+    buffer: usize,
 }
 
 const STAGE: Stage = Stage {
@@ -75,6 +77,7 @@ const STAGE: Stage = Stage {
     late: 0,
     channels: 1,
     gain: 1.0,
+    buffer: BUFFER,
 };
 
 /// What the microphone gets of the music: from a small speaker without a bass, which likes some notes more than
@@ -143,12 +146,12 @@ fn score(stage: Stage, sings: impl Fn(f32) -> Option<f32>) -> Option<u8> {
     }
     let speed = f32::from(stage.speed) / 100.0;
     let seconds = LENGTH as f32 / 2.0 / speed;
-    let time = |i: usize| Duration::from_secs_f64((i * BUFFER) as f64 / f64::from(RATE));
+    let time = |i: usize| Duration::from_secs_f64((i * stage.buffer) as f64 / f64::from(RATE));
 
     // The music is there before anybody hears it, and the loudness of the room is known only at the end.
     let mut music = vec![0.0; (seconds * RATE as f32) as usize];
     let mut pieces = Vec::new();
-    for (i, buffer) in music.chunks_mut(BUFFER).enumerate() {
+    for (i, buffer) in music.chunks_mut(stage.buffer).enumerate() {
         renderer.render(buffer, 1, time(i));
         played.take(|samples, at| pieces.push((samples.to_vec(), at)));
     }
@@ -163,7 +166,7 @@ fn score(stage: Stage, sings: impl Fn(f32) -> Option<f32>) -> Option<u8> {
     let mut judge = Judge::new(&song, guide());
     let mut pieces = pieces.into_iter().peekable();
     let key = Key::new(stage.key);
-    for (i, buffer) in sound.chunks(BUFFER).enumerate() {
+    for (i, buffer) in sound.chunks(stage.buffer).enumerate() {
         while let Some((samples, at)) = pieces.next_if(|(_, at)| *at <= time(i + 1)) {
             singer.hear_music(&samples, played.sample_rate(), at);
         }
@@ -293,4 +296,16 @@ fn a_big_interface_leaves_the_score() {
         ..STAGE
     };
     assert!(score(quiet, perfect) >= Some(90));
+}
+
+/// As the speaker of a Mac has them, and a microphone in the same interface too.
+#[test]
+fn large_buffers_leave_the_score() {
+    let stage = Stage {
+        buffer: 2048,
+        under: Some(10.0),
+        ..STAGE
+    };
+    assert!(score(stage, perfect) >= Some(90));
+    assert_eq!(score(stage, |_| None), None, "nobody sings");
 }
