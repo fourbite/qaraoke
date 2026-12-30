@@ -1,0 +1,22 @@
+{
+  "colors": {
+    "background": "#140B22",
+    "surface": "#251638",
+    "text": "#FFF6E6",
+    "muted": "#C3AEBF",
+    "accent": "#FFB52E",
+    "danger": "#FF7D6E",
+    "fireworks": ["#FFB52E", "#FF7D6E", "#5FD3C4", "#C58BFF"]
+  },
+  "background": "fair.png",
+  "sounds": {
+    "start": "start.wav",
+    "end": "end.wav",
+    "countdown": "countdown.wav"
+  },
+  "words": {
+    "next_song": { "th": "คิวต่อไป เชิญหน้าเวที", "en": "Next, please come to the stage" },
+    "idle": { "th": "งานยังไม่เลิก พิมพ์ชื่อเพลงมาได้เลย", "en": "The fair is still on. Type the name of a song" },
+    "summary": { "th": "คืนงานวัดของเรา", "en": "Our night at the fair" }
+  }
+}

@@ -1,0 +1,192 @@
+//! Packages for the tests. What a look does to the app is in the tests of the window.
+
+pub mod fonts;
+
+use std::path::PathBuf;
+
+use qaraoke_plugins::Package;
+use serde_json::{Value, json};
+
+use super::*;
+
+/// Colours that no theme of ours has. The fireworks are the last four.
+pub const COLORS: [&str; 10] = [
+    "#100A04", "#201409", "#FDF7EF", "#B0A595", "#4FC3F7", "#FF8E80", "#4FC3F7", "#FF8E80",
+    "#FFD54F", "#AED581",
+];
+
+pub fn colors_json(colors: [&str; 10]) -> Value {
+    let [
+        background,
+        surface,
+        text,
+        muted,
+        accent,
+        danger,
+        fireworks @ ..,
+    ] = colors;
+    json!({
+        "background": background, "surface": surface, "text": text, "muted": muted,
+        "accent": accent, "danger": danger, "fireworks": fireworks,
+    })
+}
+
+/// A `.wav` of one channel with this strength, from -1 to 1, all the time.
+pub fn wav(milliseconds: u32, strength: f32) -> Vec<u8> {
+    const RATE: u32 = 8000;
+    let sample = ((strength * 32_000.) as i16).to_le_bytes();
+    let data = sample.repeat((milliseconds * RATE / 1000) as usize);
+    let mut file = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    file.extend([RATE, 2 * RATE].map(u32::to_le_bytes).concat());
+    file.extend(b"\x02\0\x10\0data");
+    file.extend((data.len() as u32).to_le_bytes());
+    file.extend(data);
+    file
+}
+
+pub fn png(color: [u8; 3]) -> Vec<u8> {
+    let picture = image::RgbImage::from_pixel(32, 20, image::Rgb(color));
+    let mut file = std::io::Cursor::new(Vec::new());
+    picture
+        .write_to(&mut file, image::ImageFormat::Png)
+        .unwrap();
+    file.into_inner()
+}
+
+/// The content of a `.qaraoke` file with this look and these other files.
+pub fn packed(look: &Value, files: &[(&str, &[u8])]) -> Vec<u8> {
+    let manifest = json!({
+        "api": 1, "id": "test-look", "name": "Test", "about": "Made for a test", "version": "1",
+        "by": "Nobody", "license": "CC0-1.0", "look": "look.json",
+    });
+    let (manifest, look) = (manifest.to_string(), look.to_string());
+    let own = [
+        ("plugin.json", manifest.as_bytes()),
+        ("look.json", look.as_bytes()),
+    ];
+    zip(&[&own[..], files].concat())
+}
+
+/// Files that are not made smaller.
+pub fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let (mut zip, mut list) = (Vec::new(), Vec::new());
+    for (name, content) in files {
+        let size = content.len() as u32;
+        let mut about = [0; 8].to_vec();
+        about.extend(
+            [checksum(content), size, size]
+                .map(u32::to_le_bytes)
+                .concat(),
+        );
+        about.extend((name.len() as u16).to_le_bytes());
+        let start = zip.len() as u32;
+        zip.extend(
+            [
+                b"PK\x03\x04\x14\0",
+                &about[..],
+                &[0; 2],
+                name.as_bytes(),
+                content,
+            ]
+            .concat(),
+        );
+        list.extend([b"PK\x01\x02\x14\0\x14\0", &about[..], &[0; 12]].concat());
+        list.extend([&start.to_le_bytes(), name.as_bytes()].concat());
+    }
+    let (count, start, size) = (files.len() as u16, zip.len() as u32, list.len() as u32);
+    zip.extend([&list[..], b"PK\x05\x06\0\0\0\0"].concat());
+    zip.extend([count, count].map(u16::to_le_bytes).concat());
+    zip.extend([size, start].map(u32::to_le_bytes).concat());
+    zip.extend([0; 2]);
+    zip
+}
+
+fn checksum(bytes: &[u8]) -> u32 {
+    let step = |rest: u32, _| (rest >> 1) ^ (0xEDB8_8320 * (rest & 1));
+    let byte = |rest: u32, byte: &u8| (0..8).fold(rest ^ u32::from(*byte), step);
+    !bytes.iter().fold(u32::MAX, byte)
+}
+
+fn refusal(look: Value, files: &[(&str, &[u8])]) -> Refusal {
+    match Ready::new(&packed(&look, files)) {
+        Ok(_) => panic!("{look} is taken"),
+        Err(refusal) => refusal,
+    }
+}
+
+#[test]
+fn each_part_that_does_not_fit_has_its_own_reason() {
+    let mut close = COLORS;
+    close[3] = "#606060";
+    let too_close = Refusal::TooClose([Token::Muted, Token::Background]);
+    assert_eq!(
+        refusal(json!({"colors": colors_json(close)}), &[]),
+        too_close
+    );
+
+    let text: &[(&str, &[u8])] = &[("a.txt", b"only text")];
+    assert_eq!(
+        refusal(json!({"typeface": "a.txt"}), text),
+        Refusal::Typeface
+    );
+    let broken = Refusal::Background(background::Refusal::Broken);
+    assert_eq!(refusal(json!({"background": "a.txt"}), text), broken);
+    for name in ["start", "end", "countdown"] {
+        let look = json!({"sounds": {name: "a.txt"}});
+        assert_eq!(refusal(look, text), Refusal::Sound(name));
+    }
+    let words = json!({"words": {"idle": "a", "press_enter": "b"}});
+    assert_eq!(refusal(words, &[]), Refusal::Words("press_enter".into()));
+    let missing = Refusal::Package(Unfit::Missing("b".into()));
+    assert_eq!(refusal(json!({"typeface": "b"}), &[]), missing);
+
+    let script = br#"{"api": 1, "id": "abc", "name": "a", "about": "a", "version": "1", "by": "a", "license": "a", "script": "a"}"#;
+    let script = zip(&[("plugin.json", script), ("a", b"")]);
+    assert_eq!(Ready::new(&script).err(), Some(Refusal::NoLook));
+}
+
+#[test]
+fn a_picture_that_is_too_large_is_told_apart() {
+    let mut picture = png([0; 3]);
+    // Its width, which the checksum behind it does not fit any more. The size is looked at first.
+    picture[16..20].copy_from_slice(&30_000_u32.to_be_bytes());
+    picture[20..24].copy_from_slice(&30_000_u32.to_be_bytes());
+    let head = checksum(&picture[12..29]).to_be_bytes();
+    picture[29..33].copy_from_slice(&head);
+    let refused = refusal(json!({"background": "a.png"}), &[("a.png", &picture)]);
+    assert_eq!(refused, Refusal::Background(background::Refusal::TooLarge));
+}
+
+/// The folder in `plugins` goes through what every package goes through.
+#[test]
+fn our_own_look_fits() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/temple-fair");
+    let package = Package::from_folder(&folder).unwrap();
+    let ready = Ready::of(&package, "0".repeat(64)).unwrap_or_else(|refusal| panic!("{refusal:?}"));
+    assert_eq!(ready.about.name.english, "Temple fair");
+    assert!(ready.colors.is_some() && ready.background.is_some());
+    let Clips {
+        start,
+        end,
+        countdown,
+    } = &ready.clips;
+    assert!(start.is_some() && end.is_some() && countdown.is_some());
+    assert_ne!(ready.words, Changed::default());
+}
+
+/// The package in `plugins`, as somebody would send it.
+pub fn our_own() -> Vec<u8> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/temple-fair");
+    let files = fs::read_dir(folder).unwrap().map(|file| {
+        let path: PathBuf = file.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+        (name, fs::read(path).unwrap())
+    });
+    let mut files: Vec<_> = files.collect();
+    files.sort();
+    let files: Vec<_> = files
+        .iter()
+        .map(|(name, file)| (name.as_str(), &file[..]))
+        .collect();
+    zip(&files)
+}

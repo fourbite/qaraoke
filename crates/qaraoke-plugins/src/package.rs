@@ -1,0 +1,175 @@
+//! A package: a look, a script or both, as a `.qaraoke` file or as the folder that it is made from. docs/plugins.md
+//! says what is in one.
+//!
+//! Nothing of it is ever written to the disk. Its files are only in memory, so no name in it can lead anywhere.
+
+mod files;
+mod folder;
+mod hash;
+mod look;
+mod text;
+mod zip;
+
+#[cfg(test)]
+mod random_tests;
+#[cfg(test)]
+mod tests;
+
+use std::path::Path;
+
+use serde_json::Value;
+
+use crate::api::API;
+use files::Files;
+pub use hash::{hash_of, is_hash};
+pub use look::{Color, Look, LookColors, Sounds};
+use text::line;
+pub use text::{Line, MOST_IN_WORDS, shown};
+
+const MANIFEST: &str = "plugin.json";
+/// A `.json` of many empty lists takes far more memory than it has bytes.
+const MAX_JSON: usize = 64 * 1024;
+
+/// Why a package is not taken.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unfit {
+    /// It has more than 16 MB, or more than 32 MB unpacked.
+    TooLarge,
+    /// It has more than 200 files.
+    TooManyFiles,
+    /// It is no zip, its end is missing, or it says something about itself that is not so.
+    BrokenZip,
+    /// The disk does not give it.
+    Unreadable,
+    /// This name leads out of the package, or into none.
+    BadName(String),
+    /// This is a link, or something else that is neither a file nor a folder.
+    NoFile(String),
+    SameName(String),
+    /// It has no `plugin.json`.
+    NoManifest,
+    /// This part of `plugin.json` is missing or cannot be read. Without a name it is all of it.
+    BadManifest(&'static str),
+    OtherApi(u64),
+    BadId,
+    /// It has neither a look nor a script.
+    Empty,
+    /// This part of the look is missing or cannot be read. Without a name it is all of it.
+    BadLook(&'static str),
+    /// It names this file and does not have it.
+    Missing(String),
+}
+
+/// What a package says about itself. The texts are plain and on one line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackageAbout {
+    /// Another package with the same one is another version of it.
+    pub id: String,
+    pub name: Line,
+    pub about: Line,
+    pub version: String,
+    pub by: String,
+    pub license: String,
+    pub page: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Package {
+    about: PackageAbout,
+    look: Option<Look>,
+}
+
+impl Package {
+    /// The content of a `.qaraoke` file. One that is too large is not read to its end.
+    pub fn read_file(file: &Path) -> Result<Vec<u8>, Unfit> {
+        let content = folder::content(file, zip::MAX_FILE)?;
+        if content.len() > zip::MAX_FILE {
+            return Err(Unfit::TooLarge);
+        }
+        Ok(content)
+    }
+
+    /// Takes the content of a `.qaraoke` file.
+    pub fn from_zip(file: &[u8]) -> Result<Self, Unfit> {
+        Self::new(&zip::unpack(file)?)
+    }
+
+    /// Takes a folder with the same files, while somebody makes a package.
+    pub fn from_folder(folder: &Path) -> Result<Self, Unfit> {
+        Self::new(&folder::read(folder)?)
+    }
+
+    fn new(files: &Files) -> Result<Self, Unfit> {
+        let manifest = manifest(files)?;
+        let about = PackageAbout::read(&manifest)?;
+        let file = |field| files.named(&manifest[field], Unfit::BadManifest(field));
+        let (look, script) = (file("look")?, file("script")?);
+        if look.is_none() && script.is_none() {
+            return Err(Unfit::Empty);
+        }
+        let look = look.map(|look| Look::read(&look, files)).transpose()?;
+        Ok(Self { about, look })
+    }
+
+    pub fn about(&self) -> &PackageAbout {
+        &self.about
+    }
+
+    pub fn look(&self) -> Option<&Look> {
+        self.look.as_ref()
+    }
+}
+
+fn manifest(files: &Files) -> Result<Value, Unfit> {
+    let manifest = files.get(MANIFEST).ok_or(Unfit::NoManifest)?;
+    let manifest = json(manifest).ok_or(Unfit::BadManifest(""))?;
+    // This comes first, because the rest can be different in another one.
+    match manifest["api"].as_u64() {
+        Some(API) => Ok(manifest),
+        Some(other) => Err(Unfit::OtherApi(other)),
+        None => Err(Unfit::BadManifest("api")),
+    }
+}
+
+impl PackageAbout {
+    fn read(manifest: &Value) -> Result<Self, Unfit> {
+        let bad = Unfit::BadManifest;
+        let text = |field, most| {
+            let text = manifest[field].as_str().and_then(|text| line(text, most));
+            text.ok_or(bad(field))
+        };
+        let both = |field, most| Line::read(&manifest[field], most).ok_or(bad(field));
+        let page = (!manifest["page"].is_null()).then(|| text("page", 200));
+        Ok(Self {
+            id: id(&manifest["id"])?,
+            name: both("name", 40)?,
+            about: both("about", 200)?,
+            version: text("version", 20)?,
+            by: text("by", 40)?,
+            license: text("license", 40)?,
+            page: page.transpose()?,
+        })
+    }
+}
+
+fn id(value: &Value) -> Result<String, Unfit> {
+    let id = value.as_str().ok_or(Unfit::BadManifest("id"))?;
+    if is_id(id) {
+        Ok(id.to_owned())
+    } else {
+        Err(Unfit::BadId)
+    }
+}
+
+fn is_id(id: &str) -> bool {
+    let fits = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
+    (3..=40).contains(&id.len()) && id.bytes().all(fits)
+}
+
+fn json(file: &[u8]) -> Option<Value> {
+    if file.len() > MAX_JSON {
+        return None;
+    }
+    let value: Value = serde_json::from_slice(file).ok()?;
+    value.is_object().then_some(value)
+}

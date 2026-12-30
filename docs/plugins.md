@@ -7,7 +7,8 @@ A plugin adds something to Qaraoke: a stage, a game, a look, or another kind of 
 app can do, a plugin can do too, as long as singing goes on, and only after a yes for the network, the phones of guests and
 the microphone.
 
-**This is the plan for 0.5.** The closed box is there, in the crate `qaraoke-plugins`, but nothing in the app uses it yet.
+**This is the plan for 0.5.** The closed box is there, in the crate `qaraoke-plugins`, but nothing in the app uses it yet. [A look](#a-look)
+works, and waits for the settings, where somebody can add one.
 Where the app turns out different, the same pull request changes this page.
 
 ## What it can be
@@ -31,24 +32,64 @@ A look, a script or both are a package: a file that ends in `.qaraoke`. It is a 
 | `api` | `1` |
 | `id` | Its name for computers, such as `parade-truck`: 3 to 40 small letters, digits and hyphens. Another package with the same one is another version of it |
 | `name`, `about` | What it is called and what it does, up to 40 and 200 characters. One text, or one for each language: `{"th": "เวทีรถแห่", "en": "Parade truck"}` |
-| `version`, `by`, `license` | Which one it is, who makes it, and what others may do with it |
-| `page` | Where to read more. The app shows it as text |
-| `look`, `script` | The files with them. One of the two is enough |
+| `version`, `by`, `license` | Which one it is, who makes it, and what others may do with it, up to 20, 40 and 40 characters |
+| `page` | Where to read more, up to 200 characters. The app shows it as text. It can be left out |
+| `look`, `script` | The names of the files with them, such as `look.json`. One of the two is enough |
 | `settings` | Up to 8 questions for the person who uses it, such as the names of two teams. The app asks them in its own way |
 | `uses` | What it [may use](#what-it-may-use) |
 
+Every text is plain and on one line. Marks that nobody sees, or that turn the direction of a text, are refused. `plugin.json` and
+the file of the look have up to 64 KB each.
+
+**The zip** has its files stored or deflated, without a password and without ZIP64. Links are refused, and so are the same name
+twice, a name with `..`, `\`, `:` or a `/` at its start, files that share their bytes, and sizes that are not so. A zip that was
+written into a pipe, as with `zip -r - .`, does not say its sizes in front of each file and is refused too: let `zip` write into a
+file. `plugin.json` is at its top, not in a folder. The app unpacks it into memory and never onto the disk.
+
 ### A look
+
+The file that `look` names is JSON, with any of these. What is not there is as somebody chose it in the settings. All of that is
+kept, and shows again when the look is turned off.
 
 | Field | |
 |---|---|
-| `colors` | A value for each colour of a [theme](design.md#look) |
-| `typeface` | A `.ttf` or `.otf`. The letters that it does not have are ours |
+| `colors` | A value for each colour of a [theme](design.md#look), such as `"accent": "#FFB52E"`, and a list of four for `fireworks` |
+| `typeface` | A `.ttf` or `.otf`, of which the regular weight is used. The letters that it does not have are ours |
 | `background` | A JPEG, PNG or WebP, dimmed like a picture of one's own |
-| `sounds` | For the start and the end of a song, and for the countdown: each a `.wav` of up to 10 seconds |
-| `words` | Some of the sentences of the app, such as the one before the next song, up to 60 characters each |
+| `sounds` | `start` and `end` of a song, and `countdown` for the last ten seconds of the year: each a `.wav` of up to 10 seconds |
+| `words` | Some of the [sentences](#the-sentences) of the app, up to 60 characters each. One text, or one for each language |
 
 It keeps the rules of our own themes: each is dark, and every text has its contrast. One that breaks them is not taken, and the
 app says which two colours are too close.
+
+- **Dark** means that every text is brighter than what is behind it, by 4.5 to 1. `text` is also brighter than `accent`, by 1.5 to 1,
+  so that everybody sees how far a line is sung.
+- **When `muted` is darker than in our themes,** pictures get darker too, also the own one of the person.
+- **Thai needs all of its letters,** and a place for each mark in the table `GPOS`. Otherwise all of it is written in ours. So is a
+  letter that is over twice as wide as the text is large, that reaches far into the lines next to it, or that nobody can see.
+- **A glyph that is too large** for that is empty, also when letters only turn into it. The app does not check where `GPOS` moves
+  letters that fit, so a typeface can still put them on each other or on the lines next to them.
+- **A typeface has 16 to 16,384 units** for the size of a text. The outlines of an `.otf` are in the same units.
+- **A typeface has at least** the Latin letters without marks, the digits and a space. A file with a broken outline is refused.
+- **The tables `GSUB` and `GPOS` have up to 500,000 names each:** what is on for each language, and the lookups with their parts and
+  rules, also when many names are for the same place. When a rule names a lookup, all of that counts again, and ten may name each
+  other in a row. Large fonts for programming have about 120,000.
+- **A sound** has one or two channels, with 8 to 32 bits or numbers with a point, and 8,000 to 192,000 frames in a second. The app
+  makes it quiet enough to stay under a song. A song that is skipped has no sound at its end.
+
+#### The sentences
+
+| Name | Where it stands | As it is |
+|---|---|---|
+| `next_song` | Above the title in the break | `เพลงต่อไป`, `Next song` |
+| `idle` | Under the clock | `พิมพ์ชื่อเพลงเพื่อเริ่มร้อง`, `Type the name of a song to start singing` |
+| `summary` | On top of the summary of the night, also in its picture | `ค่ำคืนแห่งเสียงเพลง`, `A night of songs` |
+| `new_year` | The greeting at midnight, above the year | `สวัสดีปีใหม่`, `Happy New Year` |
+
+A long one gets smaller or takes a second line. [`plugins/temple-fair`](../plugins/temple-fair) is a look of our own, made with nothing
+but this:
+
+![A look on each screen: the picker, the stage, the score, the break, the clock, the summary, the countdown and the greeting](images/look.png)
 
 ### A script
 

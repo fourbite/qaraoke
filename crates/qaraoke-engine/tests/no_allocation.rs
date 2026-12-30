@@ -10,7 +10,7 @@ use std::{
 };
 
 use common::{RATE, midi, sound_font_bytes};
-use qaraoke_engine::{Command, Key, SoundFont, Speed, State, Volume, connect, listen};
+use qaraoke_engine::{Clip, Command, Key, SoundFont, Speed, State, Volume, connect, listen};
 use qaraoke_song::{Channel, Music};
 
 /// The memory of the system, with a count of what each thread asks of it.
@@ -91,6 +91,16 @@ fn a_dropout_is_counted_without_memory() {
     assert_eq!(dropouts.gaps(98..99), [Duration::from_millis(20)]);
 }
 
+/// A quarter of a second, in fewer frames than the speaker has.
+fn sound() -> Arc<Clip> {
+    let mut file = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    file.extend([22_050, 44_100].map(u32::to_le_bytes).concat());
+    file.extend(b"\x02\0\x10\0data");
+    file.extend(11_024_u32.to_le_bytes());
+    file.extend([7; 11_024]);
+    Arc::new(Clip::read(&file).unwrap())
+}
+
 #[test]
 fn the_callback_neither_allocates_nor_frees() {
     assert_eq!(calls(|| drop(std::hint::black_box(Box::new(1)))), 2);
@@ -116,7 +126,11 @@ fn play_all_in_buffers_of(frames: usize) {
         Command::Stop,
         // A second song, so that the first one has to go.
         Command::Load(busy_song()),
+        Command::Sound(Some(sound())),
         Command::Play,
+        Command::Sound(Some(sound())),
+        Command::Sound(None),
+        Command::Sound(Some(sound())),
     ];
     let mut samples = vec![0.0f32; 2 * frames];
     let mut now = Duration::ZERO;

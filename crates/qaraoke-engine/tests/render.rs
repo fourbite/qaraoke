@@ -6,7 +6,7 @@ use std::{path::Path, sync::Arc, time::Duration};
 
 use common::{RATE, midi, sound_font_bytes};
 use qaraoke_engine::{
-    Command, Controls, Key, Renderer, SoundFont, SoundFontError, Speed, Volume, connect,
+    Clip, Command, Controls, Key, Renderer, SoundFont, SoundFontError, Speed, Volume, connect,
 };
 use qaraoke_song::{Channel, Music};
 
@@ -372,4 +372,72 @@ fn a_volume_from_before_the_first_song_counts_from_its_first_sample() {
     band.send(Command::Load(Arc::new(music)));
     band.send(Command::Play);
     assert_eq!(loudness(&band.listen(500)), 0.0);
+}
+
+/// A second of a square wave as loud as a file can have it.
+fn loudest_sound() -> Arc<Clip> {
+    let samples = (0..RATE).map(|at| if at / 24 % 2 == 0 { i16::MAX } else { i16::MIN });
+    let samples: Vec<u8> = samples.flat_map(i16::to_le_bytes).collect();
+    let mut file = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    file.extend([RATE, 2 * RATE].map(u32::to_le_bytes).concat());
+    file.extend(b"\x02\0\x10\0data");
+    file.extend((samples.len() as u32).to_le_bytes());
+    file.extend(samples);
+    Arc::new(Clip::read(&file).unwrap())
+}
+
+fn strength(samples: &[f32]) -> f32 {
+    let squares: f32 = samples.iter().map(|sample| sample * sample).sum();
+    (squares / samples.len() as f32).sqrt()
+}
+
+#[test]
+fn the_loudest_sound_is_quieter_than_one_note_of_a_song() {
+    let mut band = Band::play(&[(0, &[0x90, 60, 100]), (3000, &[0x80, 60, 0])]);
+    let song = band.listen(500);
+    band.send(Command::Pause);
+    band.listen(500);
+    band.send(Command::Sound(Some(loudest_sound())));
+    let sound = band.listen(500);
+    assert!(strength(&sound) > 0.015, "{}", strength(&sound));
+    assert!(
+        strength(&sound) < strength(&song),
+        "{} and {}",
+        strength(&sound),
+        strength(&song)
+    );
+}
+
+#[test]
+fn a_sound_follows_the_volume_and_leaves_the_song_where_it_is() {
+    let mut band = Band::play(&[(0, &[0x90, 60, 100]), (9000, &[0x80, 60, 0])]);
+    band.listen(100);
+    band.send(Command::Pause);
+    band.listen(1000);
+    let place = band.controls.position(Duration::ZERO);
+    band.send(Command::Sound(Some(loudest_sound())));
+    let loud = strength(&band.listen(300));
+    band.controls.set_volume(Volume::new(50));
+    band.listen(20);
+    let half = strength(&band.listen(300));
+    assert!((half / loud - 0.25).abs() < 0.01, "{half} and {loud}");
+    band.send(Command::Sound(None));
+    band.listen(20);
+    assert_eq!(loudness(&band.listen(100)), 0.0);
+    assert_eq!(band.controls.position(Duration::ZERO), place);
+}
+
+/// The volume was set before anything sounded, so the first sound has it from its start.
+#[test]
+fn a_sound_before_the_first_song_starts_with_the_volume() {
+    let (renderer, controls) =
+        connect(&SoundFont::read(&sound_font_bytes()[..]).unwrap(), RATE).unwrap();
+    let mut band = Band { renderer, controls };
+    band.controls.set_volume(Volume::new(0));
+    band.send(Command::Sound(Some(loudest_sound())));
+    assert_eq!(loudness(&band.listen(10)), 0.0);
+    // From then on it changes without a jump.
+    band.controls.set_volume(Volume::new(100));
+    let first = band.listen(1)[..10].to_vec();
+    assert!(loudness(&first) < 0.002, "{}", loudness(&first));
 }

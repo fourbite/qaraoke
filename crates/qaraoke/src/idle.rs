@@ -43,6 +43,9 @@ const GUESS_FOR: Duration = Duration::from_secs(60);
 /// The least width for a song to guess, as a part of the window. The place that is left is for moving.
 const WIDTH: f32 = 0.6;
 
+/// The most for the line that asks for a name. There is room for the code for phones beside it.
+const INVITATION_WIDTH: f32 = 0.7;
+
 /// After fewer songs there is nothing to look back at.
 const SONGS_TO_LOOK_BACK_AT: usize = 3;
 
@@ -271,6 +274,10 @@ impl Render for Idle {
                 .text_center()
                 .child(text)
         };
+        let invitation = words::said(words::INVITATION, cx);
+        let room = title_bar::room(window).width * INVITATION_WIDTH;
+        let invitation_size =
+            theme::fitting(&invitation, height * 0.05, height * 0.03, room, window, cx);
         let has_line = self.lets_guess || wish.is_some();
         let line = wish.or_else(|| self.line().map(str::to_owned));
         let line = line.map(|line| inside("line", line));
@@ -294,9 +301,13 @@ impl Render for Idle {
             }))
             .child(
                 div()
-                    .text_size(height * 0.05)
+                    .debug_selector(|| "invitation".to_owned())
+                    .max_w(room)
+                    .whitespace_normal()
+                    .text_center()
+                    .text_size(invitation_size)
                     .text_color(theme::muted(cx))
-                    .child(words::INVITATION.get(cx)),
+                    .child(invitation),
             )
             .children(has_line.then(|| one_line(0.045).mt(height * 0.02).children(line)))
             .child(
@@ -334,7 +345,7 @@ impl Render for Idle {
             .p(height * 0.03)
             // The small time of the new year has its corner above.
             .pt(height * 0.12)
-            .font_family(theme::FONT)
+            .font(theme::text_font(cx))
             .line_height(relative(theme::LINE_HEIGHT))
             .text_color(theme::text(cx))
             .child(space(y))

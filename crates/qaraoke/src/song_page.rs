@@ -129,7 +129,7 @@ impl Render for SongPage {
             .flex_col()
             .bg(theme::background(cx))
             .text_color(theme::text(cx))
-            .font_family(theme::FONT)
+            .font(theme::text_font(cx))
             .text_size(text_size)
             .line_height(relative(theme::LINE_HEIGHT))
             .children(self.render_words(title_bar::room(window), cx))

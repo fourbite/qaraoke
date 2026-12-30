@@ -107,6 +107,11 @@ impl Countdown {
         self.shown.is_some_and(Moment::fills_screen)
     }
 
+    /// Whether these are the last ten seconds.
+    pub fn is_counting(&self) -> bool {
+        matches!(self.shown, Some(Moment::Number(_)))
+    }
+
     /// Whether there is something to see.
     pub fn is_shown(&self) -> bool {
         self.shown.is_some()
@@ -153,10 +158,10 @@ fn until_full_second(now: ZonedDateTime) -> Duration {
 
 impl Render for Countdown {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let window = title_bar::room(window);
+        let room = title_bar::room(window);
         match self.shown {
             None => div(),
-            Some(Moment::Small { seconds }) => small(seconds, window, cx),
+            Some(Moment::Small { seconds }) => small(seconds, room, cx),
             Some(Moment::Number(left)) => full_screen(cx).child(number(left)),
             Some(Moment::Greeting { year }) => full_screen(cx)
                 .child(self.fireworks.clone())
@@ -185,7 +190,7 @@ fn small(seconds: u32, window: Size<Pixels>, cx: &App) -> Div {
         .px(text_size / 2.)
         .rounded_full()
         .bg(theme::background(cx))
-        .font_family(theme::FONT)
+        .font(theme::text_font(cx))
         .text_size(text_size)
         .line_height(relative(theme::LINE_HEIGHT))
         .text_color(theme::accent(cx))
@@ -202,11 +207,26 @@ fn full_screen(cx: &App) -> Div {
         .items_center()
         .justify_center()
         .bg(theme::background(cx))
-        .font_family(theme::FONT)
+        .font(theme::text_font(cx))
 }
 
-fn greeting(year: i16, window: Size<Pixels>, cx: &App) -> Div {
-    let text_size = (window.height * 0.16).min(window.width * 0.115);
+/// One of a look can be longer. It gets smaller, and has more than one line when it would be too small to read.
+fn greeting_line(text_size: Pixels, window: &Window, cx: &App) -> Div {
+    let text = words::said(words::HAPPY_NEW_YEAR, cx);
+    let room = title_bar::room(window);
+    let (wide, smallest) = (room.width * 0.9, room.height * 0.06);
+    div()
+        .debug_selector(|| "greeting".to_owned())
+        .max_w(wide)
+        .whitespace_normal()
+        .text_center()
+        .text_size(theme::fitting(&text, text_size, smallest, wide, window, cx))
+        .child(text)
+}
+
+fn greeting(year: i16, window: &Window, cx: &App) -> Div {
+    let room = title_bar::room(window);
+    let text_size = (room.height * 0.16).min(room.width * 0.115);
     div()
         .flex()
         .flex_col()
@@ -215,6 +235,6 @@ fn greeting(year: i16, window: Size<Pixels>, cx: &App) -> Div {
         .text_size(text_size)
         .line_height(relative(theme::LINE_HEIGHT))
         .text_color(theme::text(cx))
-        .child(words::HAPPY_NEW_YEAR.get(cx))
+        .child(greeting_line(text_size, window, cx))
         .child(words::year(year).get(cx))
 }

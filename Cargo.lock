@@ -4686,6 +4686,7 @@ dependencies = [
  "pollster 1.0.3",
  "qaraoke-engine",
  "qaraoke-library",
+ "qaraoke-plugins",
  "qaraoke-remote",
  "qaraoke-song",
  "qrcodegen",
@@ -4730,7 +4731,10 @@ name = "qaraoke-plugins"
 version = "0.4.0"
 dependencies = [
  "fastrand",
+ "flate2",
  "serde_json",
+ "sha2",
+ "skrifa 0.50.0",
  "wasmi",
  "wat",
 ]

@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use gpui::{
-    Pixels, Point, ShapedLine, Size, TextRun, WindowTextSystem, font, point, px, transparent_black,
+    Font, Pixels, Point, ShapedLine, Size, TextRun, WindowTextSystem, point, px, transparent_black,
 };
 
 use crate::theme;
@@ -21,6 +21,7 @@ const LINE_GAP: f32 = 0.5;
 /// The lyrics of a song, each line shaped once for one window size.
 pub struct Layout {
     pub window: Size<Pixels>,
+    pub font: Font,
     pub lines: Vec<Line>,
 }
 
@@ -43,12 +44,13 @@ impl Layout {
         texts: impl Iterator<Item = &'a str>,
         window: Size<Pixels>,
         text_size: Pixels,
+        font: Font,
         text_system: &WindowTextSystem,
     ) -> Self {
         let room = window.width * ROOM;
         let lines = texts
             .map(|text| {
-                let line = shape(text, text_size, text_system);
+                let line = shape(text, text_size, &font, text_system);
                 // Only this line gets smaller when one stretch of it has no space to break at.
                 let widest = words(text)
                     .map(|word| width(&line, &word))
@@ -57,13 +59,17 @@ impl Layout {
                 let shaped = if size == text_size {
                     line
                 } else {
-                    shape(text, size, text_system)
+                    shape(text, size, &font, text_system)
                 };
                 let rows = rows(&shaped, room);
                 Line { shaped, rows }
             })
             .collect();
-        Self { window, lines }
+        Self {
+            window,
+            font,
+            lines,
+        }
     }
 
     /// The rows of the current line in the middle of the window, and those of the next below it.
@@ -107,20 +113,21 @@ impl Line {
 pub fn text_size<'a>(
     texts: impl Iterator<Item = &'a str>,
     window: Size<Pixels>,
+    font: &Font,
     text_system: &WindowTextSystem,
 ) -> Pixels {
     let largest = window.height * LARGEST;
     let widest = texts
-        .map(|text| shape(text, largest, text_system).width())
+        .map(|text| shape(text, largest, font, text_system).width())
         .fold(px(0.), Pixels::max);
     size_that_fits(widest, largest, window.width * ROOM).max(window.height * SMALLEST)
 }
 
-fn shape(text: &str, size: Pixels, text_system: &WindowTextSystem) -> ShapedLine {
+fn shape(text: &str, size: Pixels, font: &Font, text_system: &WindowTextSystem) -> ShapedLine {
     // The colours come when the line is drawn, so that both use this one shape.
     let run = TextRun {
         len: text.len(),
-        font: font(theme::FONT),
+        font: font.clone(),
         color: transparent_black(),
         background_color: None,
         underline: None,

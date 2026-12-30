@@ -316,7 +316,8 @@ fn the_small_time_stays_in_its_corner() {
 #[test]
 fn a_number_fills_the_screen() {
     for window in WINDOWS {
-        for (number, scale) in [(10, 1.), (10, 2.), (1, 1.), (1, 2.)] {
+        // The 1 of a 10 is as large as one alone, so the largest pictures are drawn only once.
+        for (number, scale) in [(10, 1.), (10, 2.), (1, 1.)] {
             let now = new_year_eve(&format!("23:59:{}", 60 - number));
             let picture = Screen::scaled(window, scale, now).picture();
             assert!(!has(&picture, gpui::rgb(BELOW)));

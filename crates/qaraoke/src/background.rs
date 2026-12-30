@@ -17,10 +17,7 @@ use gpui::{App, Context, Div, Global, ObjectFit, RenderImage, Task, div, img, pr
 use image::RgbaImage;
 use qaraoke_engine::Strengths;
 
-use crate::{
-    ending,
-    theme::{self, Theme},
-};
+use crate::{ending, theme};
 use moving::{Levels, Motion};
 pub use picture::Refusal;
 
@@ -32,6 +29,8 @@ struct Shown {
     picture: Option<Arc<RenderImage>>,
     /// The picture that moves with the instruments is on, in the place of the other one.
     moves: bool,
+    /// The one of a look, on top of both. They stay as somebody chose them.
+    look: Option<Arc<RenderImage>>,
     /// Here and not in the stage, which is made again with each song and could flash once more then.
     motion: Motion,
 }
@@ -46,7 +45,7 @@ pub fn behind(cx: &App) -> Div {
 /// The same while a song is on. `strengths` says how strong the instruments are, and is only asked when that is
 /// seen.
 pub fn behind_song(strengths: impl FnOnce(&mut App) -> Strengths, cx: &mut App) -> Div {
-    if !Background::moves(cx) || cx.reduce_motion() {
+    if !is_moving_seen(cx) || cx.reduce_motion() {
         return behind(cx);
     }
     let strengths = strengths(cx);
@@ -57,9 +56,11 @@ pub fn behind_song(strengths: impl FnOnce(&mut App) -> Strengths, cx: &mut App) 
 }
 
 fn screen(levels: Levels, cx: &App) -> Div {
-    let moving =
-        Background::moves(cx).then(|| moving::picture(levels, Theme::current(cx).colors()));
-    let picture = shown_picture(cx).map(|picture| {
+    let moving = is_moving_seen(cx).then(|| moving::picture(levels, theme::colors(cx)));
+    let picture = look_picture(cx).or_else(|| own_picture(cx));
+    let darkness = gpui::black().opacity(theme::veil(cx));
+    let veil = (picture.is_some()).then(|| div().absolute().inset_0().bg(darkness));
+    let picture = picture.map(|picture| {
         img(picture)
             .absolute()
             .inset_0()
@@ -71,10 +72,30 @@ fn screen(levels: Levels, cx: &App) -> Div {
         .relative()
         .bg(theme::background(cx))
         .children(picture)
+        .children(veil)
         .children(moving)
 }
 
-fn shown_picture(cx: &App) -> Option<Arc<RenderImage>> {
+fn look_picture(cx: &App) -> Option<Arc<RenderImage>> {
+    cx.try_global::<Shown>()?.look.clone()
+}
+
+fn is_moving_seen(cx: &App) -> bool {
+    Background::moves(cx) && look_picture(cx).is_none()
+}
+
+/// Shows the picture of a look on top of the one that somebody chose, or takes it away.
+pub fn show_look(picture: Option<Arc<RenderImage>>, cx: &mut App) {
+    cx.default_global::<Shown>().look = picture;
+    cx.refresh_windows();
+}
+
+/// Makes the picture of a look ready. It has the kinds, the limits and the dimming of one's own.
+pub fn read_look(picture: &[u8]) -> Result<Arc<RenderImage>, Refusal> {
+    picture::read_bytes(picture).map(|it| Arc::new(picture::for_display(it)))
+}
+
+fn own_picture(cx: &App) -> Option<Arc<RenderImage>> {
     let shown = cx.try_global::<Shown>()?;
     shown.picture.clone().filter(|_| !shown.moves)
 }
@@ -188,9 +209,9 @@ impl Background {
         cx.notify();
     }
 
-    /// Whether a chosen picture is seen.
+    /// Whether a picture is chosen, which a look can be on top of.
     pub fn has_picture(cx: &App) -> bool {
-        shown_picture(cx).is_some()
+        own_picture(cx).is_some()
     }
 
     /// Whether the picture is the one that moves with the instruments.
