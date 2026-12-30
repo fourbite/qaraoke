@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         mpsc::{self, Receiver},
     },
     time::{Duration, Instant},
@@ -17,6 +17,27 @@ use qaraoke_library::{
 
 /// Long enough for a busy computer. Only a broken test waits for all of it.
 const PATIENCE: Duration = Duration::from_secs(60);
+
+/// How long the other tests wait once one waited in vain. The run has failed by then, and what is broken often
+/// breaks many tests: a minute for each of them takes longer than a mutant may.
+const PATIENCE_AFTER_THAT: Duration = Duration::from_secs(10);
+
+/// Whether a test of this run waited in vain.
+static WAITED_IN_VAIN: AtomicBool = AtomicBool::new(false);
+
+/// Waits until the library says that something is new.
+fn wait_for_signal(changed: &Receiver<()>) {
+    let is_short = WAITED_IN_VAIN.load(Ordering::Relaxed);
+    let patience = if is_short {
+        PATIENCE_AFTER_THAT
+    } else {
+        PATIENCE
+    };
+    if changed.recv_timeout(patience).is_err() {
+        WAITED_IN_VAIN.store(true, Ordering::Relaxed);
+        panic!("nothing new in {patience:?}");
+    }
+}
 
 /// A folder of its own for one test, removed at the end.
 pub struct TestFolder(PathBuf);
@@ -200,7 +221,7 @@ impl TestLibrary {
             if check(&self.library) {
                 return;
             }
-            self.changed.recv_timeout(PATIENCE).expect("nothing new");
+            wait_for_signal(&self.changed);
         }
     }
 
@@ -211,7 +232,7 @@ impl TestLibrary {
 
     pub fn wait_for_news(&mut self) -> News {
         while self.news.is_empty() {
-            self.changed.recv_timeout(PATIENCE).expect("nothing new");
+            wait_for_signal(&self.changed);
             self.news.extend(self.library.update());
         }
         self.news.remove(0)
