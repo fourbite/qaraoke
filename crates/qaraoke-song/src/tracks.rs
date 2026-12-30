@@ -40,6 +40,15 @@ impl<'a> RawEvent<'a> {
     pub fn is_meta(&self, kind: u8) -> bool {
         self.status == META && self.kind == kind
     }
+
+    /// Whether it has data that it cannot have.
+    fn is_damaged(&self) -> bool {
+        if self.status < 0xF0 {
+            self.data.iter().any(|byte| *byte >= 0x80)
+        } else {
+            self.is_meta(KEY) && self.data.len() < 2
+        }
+    }
 }
 
 /// The ticks in a quarter note, and the tracks behind the header.
@@ -110,6 +119,16 @@ impl<'a> RawEvents<'a> {
         Some(status)
     }
 
+    /// How much data comes next. The last event of a track can be cut off.
+    fn read_length(&mut self, status: u8) -> Option<usize> {
+        Some(match status {
+            0xC0..=0xDF => 1,
+            ..=0xEF => 2,
+            0xF0 | 0xF7 | META => (self.read_number() as usize).min(self.rest.len()),
+            _ => return None,
+        })
+    }
+
     /// Up to 4 bytes with 7 bits each. All but the last one have the highest bit.
     fn read_number(&mut self) -> u32 {
         let mut number = 0;
@@ -139,12 +158,7 @@ impl<'a> Iterator for RawEvents<'a> {
             META => *self.rest.split_off_first()?,
             _ => 0,
         };
-        let length = match status {
-            0xC0..=0xDF => 1,
-            ..=0xEF => 2,
-            0xF0 | 0xF7 | META => (self.read_number() as usize).min(self.rest.len()),
-            _ => return None,
-        };
+        let length = self.read_length(status)?;
         let data = self.rest.split_off(..length)?;
         let event = RawEvent {
             tick: self.tick,
@@ -152,12 +166,7 @@ impl<'a> Iterator for RawEvents<'a> {
             kind,
             data,
         };
-        let is_damaged = if status < 0xF0 {
-            data.iter().any(|byte| *byte >= 0x80)
-        } else {
-            event.is_meta(KEY) && length < 2
-        };
-        (!is_damaged).then_some(event)
+        (!event.is_damaged()).then_some(event)
     }
 }
 

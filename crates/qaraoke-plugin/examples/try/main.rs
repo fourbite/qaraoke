@@ -54,7 +54,7 @@ fn report(plugin: &Path, song: &Path) -> Result<(String, bool), Box<dyn Error>> 
     let reading = plugin.read(&parts, &AtomicBool::new(false));
     let time = start.elapsed();
     let answer = match reading.result {
-        Ok(files) => read(&files, song)?.map_err(|problem| reason_of_song(problem)),
+        Ok(files) => read(&files, song)?.map_err(reason_of_song),
         Err(failure) => Err(reason_of_plugin(&failure)),
     };
 

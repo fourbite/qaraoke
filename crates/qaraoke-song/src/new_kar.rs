@@ -115,7 +115,7 @@ impl NewKar<'_> {
         let mut tempos = Vec::new();
         let mut new = Vec::new();
         for track in old {
-            new.extend(without_words(track, &mut tempos)?);
+            new.extend(without_words(track, &look(track, &mut tempos))?);
         }
         tempos.sort_by_key(|(tick, _)| *tick);
 
@@ -166,33 +166,44 @@ impl NewKar<'_> {
     }
 }
 
-/// Leaves out what a player could take for the words. Gives `None` when the track was only there for them. Adds the changes
-/// of the tempo, each with its tick.
-fn without_words(track: &[u8], tempos: &mut Vec<(u64, u32)>) -> Result<Option<NewTrack>, Problem> {
-    let (mut is_for_words, mut has_words, mut has_end) = (false, false, false);
+/// What a track has that matters for its words.
+#[derive(Default)]
+struct Found {
+    is_for_words: bool,
+    has_words: bool,
+    has_end: bool,
+}
+
+/// Goes through a track once, and adds the changes of the tempo, each with its tick.
+fn look(track: &[u8], tempos: &mut Vec<(u64, u32)>) -> Found {
+    let mut found = Found::default();
     for event in RawEvents::new(track).filter(|event| event.status == META) {
         match (event.kind, event.data) {
-            (NAME, name) => is_for_words |= kar::is_words(name),
-            (END, _) => has_end = true,
+            (NAME, name) => found.is_for_words |= kar::is_words(name),
+            (END, _) => found.has_end = true,
             (TEMPO, [a, b, c, ..]) => {
-                tempos.push((event.tick, u32::from_be_bytes([0, *a, *b, *c])))
+                tempos.push((event.tick, u32::from_be_bytes([0, *a, *b, *c])));
             }
             _ => {}
         }
-        has_words |= is_old_word(&event, false);
+        found.has_words |= is_old_word(&event, false);
     }
+    found
+}
+
+/// Leaves out what a player could take for the words. Gives `None` when the track was only there for them.
+fn without_words(track: &[u8], found: &Found) -> Result<Option<NewTrack>, Problem> {
     // Nearly all notes are in tracks like this.
-    if has_end && !has_words {
+    if found.has_end && !found.has_words {
         return Ok(Some(NewTrack::copy(track)));
     }
-
     let mut new = NewTrack::default();
     let mut has_more = false;
-    for event in RawEvents::new(track).filter(|event| !is_old_word(event, is_for_words)) {
+    for event in RawEvents::new(track).filter(|event| !is_old_word(event, found.is_for_words)) {
         has_more |= !event.is_meta(END);
         new.push(event)?;
     }
-    Ok((has_more || !is_for_words).then_some(new))
+    Ok((has_more || !found.is_for_words).then_some(new))
 }
 
 fn is_old_word(event: &RawEvent, is_in_words: bool) -> bool {
