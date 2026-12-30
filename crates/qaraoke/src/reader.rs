@@ -13,6 +13,7 @@ use std::{
 
 use qaraoke_engine::guess_melody;
 use qaraoke_library::{ReadError, SongDetails, SongReader};
+use qaraoke_plugins::Failure;
 use qaraoke_song::{
     Channel, Encoding, MidiError, MusicFile, Part, Problem, Song, SongError, SongFiles, SongFinder,
 };
@@ -151,9 +152,13 @@ impl From<SongError> for NotRead {
     }
 }
 
-impl From<Fault> for NotRead {
-    fn from(fault: Fault) -> Self {
-        let (why, said) = (Unread::Plugin(fault), String::new());
+impl From<Failure> for NotRead {
+    fn from(failure: Failure) -> Self {
+        let why = Unread::Plugin(Fault::from(&failure));
+        let said = match failure {
+            Failure::Refused(text) => plugins::plain(&text),
+            _ => String::new(),
+        };
         Self { why, said }
     }
 }
@@ -202,15 +207,10 @@ fn read_ours(
 ) -> Result<Song, NotRead> {
     let files = finder.find(path).map_err(|error| match error.problem {
         // It was a song once, or nobody would ask for it.
-        Problem::NotASong => Fault::Off.into(),
+        Problem::NotASong => Failure::Cancelled.into(),
         problem => NotRead::from(problem),
     })?;
     Ok(files.read(encoding)?)
-}
-
-fn stem(path: &Path) -> String {
-    let stem = path.file_stem().unwrap_or_default();
-    stem.to_string_lossy().into_owned()
 }
 
 /// Reads a file to put words on its music, or to correct them.

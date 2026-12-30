@@ -155,15 +155,9 @@ impl Keeper {
     fn handle(&mut self, job: Job) {
         match job {
             Job::Folder(folder, is_in) => self.put_folder(folder, is_in),
-            Job::Scan => {
-                let folders = self.folders.clone().into_iter();
-                folders.for_each(|folder| self.request(Target::Folder(folder)));
-            }
+            Job::Scan => self.request_all(Target::Folder),
             Job::Watch(job) => self.watch(job),
-            Job::ReaderChanged => {
-                let folders = self.folders.clone().into_iter();
-                folders.for_each(|folder| self.request(Target::Changes(folder)));
-            }
+            Job::ReaderChanged => self.request_all(Target::Changes),
             Job::Read(path) => self.request(Target::Song(path)),
             Job::Save(change) => self.save([change]),
             Job::Answer(Question::Kept(answer)) => self.back_up(&answer),
@@ -248,6 +242,11 @@ impl Keeper {
 
     fn owner(&self, path: &Path) -> Option<&PathBuf> {
         folder::owner(&self.folders, path)
+    }
+
+    fn request_all(&mut self, target: fn(PathBuf) -> Target) {
+        let folders = self.folders.clone().into_iter();
+        folders.for_each(|folder| self.request(target(folder)));
     }
 
     fn request(&mut self, target: Target) {

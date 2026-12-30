@@ -187,7 +187,7 @@ impl SongFiles {
         let first = match self {
             Self::Kar(path) | Self::Ncn { mid: path, .. } => path,
         };
-        let song = self.bytes()?.read(encoding, &stem(first));
+        let song = self.bytes()?.read(encoding, first);
         song.map_err(|problem| error(self.part_with(problem), problem))
     }
 
@@ -213,9 +213,10 @@ impl SongFiles {
 }
 
 impl SongBytes {
-    /// Reads the song, with every check that there is. `name` is the title when the song does not say one, and the code
-    /// of an NCN song. Without an encoding, it is detected.
-    pub fn read(&self, encoding: Option<Encoding>, name: &str) -> Result<Song, Problem> {
+    /// Reads the song, with every check that there is. The name of `file` is the title when the song does not
+    /// say one, and the code of an NCN song. Nothing is read from there. Without an encoding, it is detected.
+    pub fn read(&self, encoding: Option<Encoding>, file: &Path) -> Result<Song, Problem> {
+        let name = &stem(file);
         let fits = |bytes: &[u8], limit| {
             let fits = bytes.len() <= limit;
             fits.then_some(()).ok_or(Problem::TooLarge)

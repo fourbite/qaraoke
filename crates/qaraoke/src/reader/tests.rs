@@ -202,3 +202,15 @@ fn the_search_gets_the_lines_of_a_song_up_to_a_limit() {
     assert!((MAX_LYRICS - 2 * line.len()..=MAX_LYRICS).contains(&long.len()));
     assert!(long.split('\n').all(|one| one == line));
 }
+
+#[test]
+fn a_song_without_its_words_says_so_when_somebody_sings_it() {
+    let folder = std::env::temp_dir().join(format!("qaraoke-no-words-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("1.mid");
+    fs::write(&path, MID).unwrap();
+    let why = read_song(&path, None, &Plugins::default(), &Arc::default()).unwrap_err();
+    fs::remove_dir_all(folder).unwrap();
+    assert_eq!(why, Unread::File(Problem::Missing(Part::Words)));
+    assert!(!why.is_away());
+}

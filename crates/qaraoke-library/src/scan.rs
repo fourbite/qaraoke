@@ -197,17 +197,7 @@ fn ask<T>(question: impl FnOnce() -> Result<T, ReadError>) -> Result<T, ReadErro
 /// Gives `None` when no song starts at this path.
 fn check(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<Finding> {
     let Some(files) = ask(|| reader.files(path).transpose()).transpose() else {
-        let known = task.known.get(path)?;
-        // Its other files may be missing only because the drive went away.
-        let is_lost = !is_reachable(path);
-        return (is_lost || known.had_helper()).then(|| {
-            // Writing each of thousands of songs again and again would take long.
-            if known.is_available || is_lost {
-                Finding::Unavailable(path.to_owned())
-            } else {
-                Finding::Left
-            }
-        });
+        return no_song(path, task.known.get(path)?);
     };
     if task.is_unsettled(path, files.as_deref().unwrap_or_default()) {
         return Some(Finding::Left);
@@ -235,6 +225,19 @@ fn check(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<Finding> {
         Err(ReadError::Unreadable(reason) | ReadError::Broken(reason)) => {
             changed(path, Read::skipped(reason), task)
         }
+    })
+}
+
+/// For a file that was something before.
+fn no_song(path: &Path, known: &Known) -> Option<Finding> {
+    // Its other files may be missing only because the drive went away.
+    if !is_reachable(path) {
+        return Some(Finding::Unavailable(path.to_owned()));
+    }
+    // Writing each of thousands of songs again and again would take long.
+    known.had_helper().then(|| match known.is_available {
+        true => Finding::Unavailable(path.to_owned()),
+        false => Finding::Left,
     })
 }
 

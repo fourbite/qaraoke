@@ -86,23 +86,33 @@ impl From<&OpenError> for Event {
     }
 }
 
+impl Event {
+    /// The ones that always have the same text.
+    fn text(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::PluginLost => "a plugin that was on is missing or damaged",
+            Self::LibraryInUse => "the library is in use by another Qaraoke",
+            Self::LibraryIsNewer => "the library is from a newer version",
+            Self::LibraryNotOpened => "the library cannot be opened",
+            Self::LibraryReplaced => "the library was damaged, a new one is in use",
+            Self::LibraryNotSaved => "changes in the library are not saved",
+            Self::UpdateReady => "a newer version is ready",
+            _ => return None,
+        })
+    }
+}
+
 impl fmt::Display for Event {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Trouble(trouble) => write!(f, "trouble: {trouble:?}"),
             Self::Plugin(fault) => write!(f, "a plugin did not read a file: {fault:?}"),
-            Self::PluginLost => f.write_str("a plugin that was on is missing or damaged"),
             Self::SpeakerOpened(frames) => f.write_str(&speaker_opened(*frames)),
-            Self::LibraryInUse => f.write_str("the library is in use by another Qaraoke"),
-            Self::LibraryIsNewer => f.write_str("the library is from a newer version"),
             Self::LibraryFolder(kind) => {
                 write!(f, "the folder of the library cannot be used: {kind:?}")
             }
-            Self::LibraryNotOpened => f.write_str("the library cannot be opened"),
-            Self::LibraryReplaced => f.write_str("the library was damaged, a new one is in use"),
-            Self::LibraryNotSaved => f.write_str("changes in the library are not saved"),
-            Self::UpdateReady => f.write_str("a newer version is ready"),
             Self::NoUpdate(trouble) => write!(f, "no update: {trouble}"),
+            _ => f.write_str(self.text().unwrap_or_default()),
         }
     }
 }

@@ -14,7 +14,7 @@ use std::{
 use qaraoke_plugins::{Failure, Files, Part, Plugin};
 use qaraoke_song::{Catcher, Encoding, Song, SongBytes, SongFinder, catch, read_part};
 
-use super::{NotRead, Unread, stem};
+use super::NotRead;
 use crate::log::{self, Event};
 
 /// All files of one song together. A `.kar` has up to 4 MB, and a little more has room beside it.
@@ -106,9 +106,7 @@ impl Plugins {
 
     /// Whether a file belongs to another one beside it, which a plugin reads together with it.
     pub(super) fn is_part(&self, path: &Path, finder: &mut SongFinder) -> bool {
-        let Some(ending) = path.extension() else {
-            return false;
-        };
+        let ending = path.extension().unwrap_or_default();
         let on = lock(&self.on).clone();
         on.iter().any(|one| {
             let about = one.plugin.about();
@@ -189,21 +187,20 @@ impl On {
             .iter()
             .map(|(name, bytes)| (&**name, &**bytes))
             .collect();
-        let files = self.ask(&parts, cancelled).inspect_err(|error| {
-            self.tell(error.why);
+        let files = self.ask(&parts, cancelled).inspect_err(|failure| {
+            self.tell(Fault::from(failure));
         })?;
         let song = match files {
             Files::Kar(bytes) => SongBytes::Kar(bytes),
             Files::Ncn { mid, lyr, cur } => SongBytes::Ncn { mid, lyr, cur },
         };
-        song.read(encoding, &stem(path)).map_err(NotRead::from)
+        Ok(song.read(encoding, path)?)
     }
 
-    fn ask(&self, parts: &[Part], cancelled: &Arc<AtomicBool>) -> Result<Files, NotRead> {
-        let off = || NotRead::from(Fault::Off);
+    fn ask(&self, parts: &[Part], cancelled: &Arc<AtomicBool>) -> Result<Files, Failure> {
         lock(&self.reads)
             .as_mut()
-            .ok_or_else(off)?
+            .ok_or(Failure::Cancelled)?
             .push(cancelled.clone());
         // untested: no plugin is known on which the box panics
         let result = catch(Catcher::Background, || {
@@ -213,20 +210,11 @@ impl On {
         if let Some(reads) = lock(&self.reads).as_mut() {
             reads.retain(|one| !Arc::ptr_eq(one, cancelled));
         }
-        result.map_err(|failure| NotRead {
-            why: Unread::Plugin(Fault::from(&failure)),
-            said: match failure {
-                Failure::Refused(text) => plain(&text),
-                _ => String::new(),
-            },
-        })
+        result
     }
 
     /// Writes a failure into the log, once for each kind.
-    fn tell(&self, why: Unread) {
-        let Unread::Plugin(fault) = why else {
-            return;
-        };
+    fn tell(&self, fault: Fault) {
         let mut told = lock(&self.told);
         if fault != Fault::Off && !told.contains(&fault) {
             told.push(fault);
@@ -237,7 +225,7 @@ impl On {
 
 /// A text of a plugin on one line, without what nobody sees or what turns the direction of the text. With these, it could
 /// look like a text of the app.
-fn plain(text: &str) -> String {
+pub(super) fn plain(text: &str) -> String {
     let words = text.split(|letter: char| letter.is_whitespace() || letter.is_control());
     let words = words.map(|word| word.replace(is_hidden, ""));
     let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();

@@ -16,7 +16,7 @@ use super::*;
 use crate::{
     language::Language,
     made_plugin as made,
-    reader::{Reader, Wanted, read_song},
+    reader::{Reader, Unread, Wanted, read_error, read_song},
     words,
 };
 
@@ -280,6 +280,8 @@ fn a_song_is_never_read_by_another_plugin_than_the_library_thinks() {
     assert_eq!(sing(&song, &plugins), Err(off));
     assert!(off.is_away());
     assert!(!Unread::Plugin(Fault::Refused).is_away());
+    // The same when it is turned off while it reads.
+    assert_eq!(read_error(Failure::Cancelled.into()), ReadError::Cancelled);
 }
 
 /// Reads on another thread until something ends that, and gives how it ended.

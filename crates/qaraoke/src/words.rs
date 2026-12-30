@@ -1297,14 +1297,6 @@ const REASONS: &[(&str, Text)] = &[
     ),
 ];
 
-/// What a plugin says about a file that it cannot read. The start is short, to leave room in the row.
-fn said_by_plugin(text: &str) -> Text<String> {
-    Text {
-        thai: format!("ปลั๊กอิน: {text}"),
-        english: format!("Plugin: {text}"),
-    }
-}
-
 /// Also for what the system says about a file, which the library keeps as it is.
 const UNREADABLE: Text = text(
     "อ่านไฟล์ไม่ได้ ตรวจว่าไดรฟ์ยังต่ออยู่",
@@ -1313,7 +1305,11 @@ const UNREADABLE: Text = text(
 
 pub fn reason(code: &str) -> Text<String> {
     if let Some(text) = code.strip_prefix(reader::SAYS) {
-        return said_by_plugin(text);
+        // The start is short, to leave room in the row.
+        return Text {
+            thai: format!("ปลั๊กอิน: {text}"),
+            english: format!("Plugin: {text}"),
+        };
     }
     let known = REASONS.iter().find(|(known, _)| *known == code);
     known.map_or(UNREADABLE, |(_, text)| *text).into()

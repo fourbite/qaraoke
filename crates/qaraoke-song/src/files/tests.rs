@@ -291,7 +291,7 @@ fn finds_a_file_with_another_ending_beside_one() {
 
 #[test]
 fn bytes_from_elsewhere_go_through_the_same_checks() {
-    let kar = |bytes: Vec<u8>| SongBytes::Kar(bytes).read(None, "name");
+    let kar = |bytes: Vec<u8>| SongBytes::Kar(bytes).read(None, Path::new("a/name.lrc"));
     let words = song(QUARTER, &[&[(1, TEXT, b"la")]]);
     assert_eq!(kar(words).unwrap().title, "name");
     assert_eq!(kar(song(QUARTER, &[])), Err(Problem::NoLyrics));
@@ -303,7 +303,7 @@ fn bytes_from_elsewhere_go_through_the_same_checks() {
 
     let ncn = |mid: &[u8], lyr: &[u8], cur: &[u8]| {
         let [mid, lyr, cur] = [mid, lyr, cur].map(<[u8]>::to_vec);
-        SongBytes::Ncn { mid, lyr, cur }.read(None, "1001")
+        SongBytes::Ncn { mid, lyr, cur }.read(None, Path::new("1001.lrc"))
     };
     let (mid, times) = (song(QUARTER, &[]), cur(&[0, 24, 48]));
     let read = ncn(&mid, LYR, &times).unwrap();
