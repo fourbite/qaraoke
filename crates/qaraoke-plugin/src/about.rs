@@ -24,7 +24,8 @@ impl About {
     }
 
     const fn write<const N: usize>(&self) -> Json<N> {
-        let json = Json::new().raw("{\"api\":").digit(API);
+        // The number of the API has one digit.
+        let json = Json::new().raw("{\"api\":").byte(b'0' + API as u8);
         let json = json.raw(",\"name\":").text(self.name);
         let json = json.raw(",\"version\":").text(self.version);
         let json = json.raw(",\"by\":").text(self.by);
@@ -52,11 +53,6 @@ impl<const N: usize> Json<N> {
         }
         self.length += 1;
         self
-    }
-
-    const fn digit(self, number: u64) -> Self {
-        assert!(number < 10);
-        self.byte(b'0' + number as u8)
     }
 
     const fn raw(mut self, text: &str) -> Self {
@@ -117,7 +113,10 @@ mod tests {
 
     #[test]
     fn the_section_is_json_that_says_the_same() {
-        const SECTION: [u8; ABOUT.length()] = ABOUT.section();
+        const LENGTH: usize = ABOUT.length();
+        const SECTION: [u8; LENGTH] = ABOUT.section();
+        // The kit does this while a plugin is compiled, where nobody can see which lines are used.
+        assert_eq!((ABOUT.length(), ABOUT.section()), (LENGTH, SECTION));
         let expected = json!({
             "api": 1,
             "name": "คำร้อง \"LRC\"",

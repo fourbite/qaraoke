@@ -136,7 +136,7 @@ impl<'a> RawEvents<'a> {
             let Some(byte) = self.rest.split_off_first() else {
                 break;
             };
-            number = number << 7 | u32::from(byte & 0x7F);
+            number = (number << 7) + u32::from(byte & 0x7F);
             if *byte < 0x80 {
                 break;
             }
@@ -209,7 +209,7 @@ impl NewTrack {
         if event.status == META {
             self.bytes.push(event.kind);
         }
-        self.has_end |= event.is_meta(END);
+        self.has_end = self.has_end || event.is_meta(END);
         self.write_number(event.data.len() as u32);
         self.bytes.extend_from_slice(event.data);
         Ok(())

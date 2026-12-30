@@ -38,7 +38,7 @@ impl Exchange {
 
 /// In WebAssembly, a place and a length have 32 bits.
 fn join_answer(place: usize, length: usize) -> u64 {
-    ((place as u64) << 32) | length as u64
+    ((place as u64) << 32) + length as u64
 }
 
 #[cfg(test)]

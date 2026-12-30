@@ -179,14 +179,14 @@ fn look(track: &[u8], tempos: &mut Vec<(u64, u32)>) -> Found {
     let mut found = Found::default();
     for event in RawEvents::new(track).filter(|event| event.status == META) {
         match (event.kind, event.data) {
-            (NAME, name) => found.is_for_words |= kar::is_words(name),
+            (NAME, name) if kar::is_words(name) => found.is_for_words = true,
             (END, _) => found.has_end = true,
             (TEMPO, [a, b, c, ..]) => {
                 tempos.push((event.tick, u32::from_be_bytes([0, *a, *b, *c])));
             }
             _ => {}
         }
-        found.has_words |= is_old_word(&event, false);
+        found.has_words = found.has_words || is_old_word(&event, false);
     }
     found
 }
@@ -200,7 +200,7 @@ fn without_words(track: &[u8], found: &Found) -> Result<Option<NewTrack>, Proble
     let mut new = NewTrack::default();
     let mut has_more = false;
     for event in RawEvents::new(track).filter(|event| !is_old_word(event, found.is_for_words)) {
-        has_more |= !event.is_meta(END);
+        has_more = has_more || !event.is_meta(END);
         new.push(event)?;
     }
     Ok((has_more || !found.is_for_words).then_some(new))

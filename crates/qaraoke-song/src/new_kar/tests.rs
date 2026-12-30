@@ -419,3 +419,19 @@ fn a_file_without_a_title_has_no_artist_either() {
     let no_music = new.bytes(b"no music").unwrap_err();
     assert!(matches!(no_music, Problem::Midi(_)));
 }
+
+#[test]
+fn music_has_up_to_4_mb() {
+    let new = NewKar {
+        title: "",
+        artist: None,
+        language: None,
+        lyrics: &[line(&[(1, "la")])],
+    };
+    let mut midi = file(1, QUARTER, &[NOTE]);
+    // What follows the last track does not matter.
+    midi.resize(4 * 1024 * 1024, 0);
+    assert!(new.bytes(&midi).is_ok());
+    midi.push(0);
+    assert_eq!(new.bytes(&midi), Err(Problem::TooLarge));
+}
