@@ -9,6 +9,7 @@ use std::{
 use super::{
     Unfit,
     files::{Files, check_name},
+    text::shown,
 };
 
 /// Somebody can choose the wrong folder, such as all of their documents.
@@ -44,7 +45,7 @@ fn add(
         return Ok(Some((entry.path(), format!("{name}/"))));
     }
     if !kind.is_file() {
-        return Err(Unfit::NoFile(name));
+        return Err(Unfit::NoFile(shown(&name)));
     }
     files.add(&name, content(&entry.path(), files.room())?)?;
     Ok(None)

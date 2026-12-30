@@ -1,7 +1,9 @@
+use skrifa::raw::{FontData, FontRead};
+
 use super::made::{OURS, boxes, curves, ours};
 use super::*;
 
-fn read(file: &[u8], name: &str) -> Result<Typeface, Unreadable> {
+pub(super) fn read(file: &[u8], name: &str) -> Result<Typeface, Unreadable> {
     Typeface::read(file, name, OURS)
 }
 
@@ -15,7 +17,7 @@ fn written_letters(typeface: &Typeface) -> Letters {
 }
 
 /// The list of tables in a font: the name of each, and where its entry is.
-fn entry(file: &[u8], tag: &[u8; 4]) -> usize {
+pub(super) fn entry(file: &[u8], tag: &[u8; 4]) -> usize {
     let count = u16::from_be_bytes([file[4], file[5]]);
     let entries = (0..usize::from(count)).map(|place| 12 + 16 * place);
     entries
@@ -32,13 +34,13 @@ fn without(tag: &[u8; 4]) -> Vec<u8> {
     file
 }
 
-fn place_of(file: &[u8], tag: &[u8; 4]) -> usize {
+pub(super) fn place_of(file: &[u8], tag: &[u8; 4]) -> usize {
     let entry = entry(file, tag);
     u32::from_be_bytes(file[entry + 8..entry + 12].try_into().unwrap()) as usize
 }
 
 /// The font with other bytes at this place of a table.
-fn with(mut file: Vec<u8>, tag: &[u8; 4], at: usize, bytes: &[u8]) -> Vec<u8> {
+pub(super) fn with(mut file: Vec<u8>, tag: &[u8; 4], at: usize, bytes: &[u8]) -> Vec<u8> {
     let start = place_of(&file, tag);
     file[start + at..start + at + bytes.len()].copy_from_slice(bytes);
     file
@@ -166,23 +168,6 @@ fn letters_of_another_size_are_left_to_ours() {
     // As many units as the font has for one size of text: with a tenth of them, everything is ten times as large.
     let small = with(OURS.to_vec(), b"head", 18, &100_u16.to_be_bytes());
     assert_eq!(read(&small, "large"), Err(Unreadable));
-    let em = 100.;
-    let fits = |ends| {
-        Ends {
-            ends,
-            has_any: true,
-        }
-        .fit(em)
-    };
-    assert!(fits([-100., -75., 300., 150.]));
-    for ends in [
-        [-101., 0., 0., 0.],
-        [0., -76., 0., 0.],
-        [0., 0., 301., 0.],
-        [0., 0., 0., 151.],
-    ] {
-        assert!(!fits(ends), "{ends:?}");
-    }
 }
 
 #[test]
@@ -221,23 +206,6 @@ fn the_older_list_has_one_end() {
 #[test]
 fn a_typeface_that_takes_too_long_is_refused() {
     assert!(Typeface::read_within(OURS, "slow", OURS, Duration::ZERO).is_none());
-}
-
-#[test]
-fn every_point_of_an_outline_counts() {
-    let ends = |draw: fn(&mut Ends)| {
-        let mut ends = Ends::NONE;
-        draw(&mut ends);
-        assert!(ends.has_any);
-        ends.ends
-    };
-    assert_eq!(ends(|it| it.move_to(-1., 2.)), [-1., 0., 0., 2.]);
-    assert_eq!(ends(|it| it.line_to(3., -4.)), [0., -4., 3., 0.]);
-    assert_eq!(ends(|it| it.quad_to(-1., 2., 3., -4.)), [-1., -4., 3., 2.]);
-    assert_eq!(
-        ends(|it| it.curve_to(-1., 0., 0., 5., 3., -4.)),
-        [-1., -4., 3., 5.]
-    );
 }
 
 /// A font can have more runs of letters than the older list can name. Then only the newer one is there.
@@ -403,4 +371,72 @@ fn each_new_table_says_what_the_specification_wants() {
         );
         assert_eq!(start % 4, 0);
     }
+}
+
+/// Each program would take another number in the place of one that is not allowed.
+#[test]
+fn the_units_of_a_font_are_from_16_to_16384() {
+    let (_, letters) = ours();
+    for (em, is_taken) in [(15, false), (16, true), (16_384, true), (16_385, false)] {
+        let file = with(OURS.to_vec(), b"head", 18, &u16::to_be_bytes(em));
+        let font = FontRef::new(&file).unwrap();
+        let written = written::write(&font, "Units", &letters, OURS);
+        assert_eq!(written.is_some(), is_taken, "{em}");
+    }
+}
+
+/// So a small file cannot become a huge font.
+#[test]
+fn tables_that_share_their_bytes_are_refused() {
+    let kept = [
+        b"maxp", b"hmtx", b"glyf", b"loca", b"GDEF", b"GPOS", b"GSUB", b"head",
+    ];
+    let length_at = |tag| entry(OURS, tag) + 12;
+    let length = |tag| u32::from_be_bytes(OURS[length_at(tag)..][..4].try_into().unwrap());
+    let room = OURS.len() as u32 - kept.map(length).iter().sum::<u32>();
+    // The one that has the most behind it.
+    let first = kept.into_iter().min_by_key(|tag| place_of(OURS, tag));
+    let first = first.unwrap();
+    for (more, is_taken) in [(room, true), (room + 1, false)] {
+        let mut file = OURS.to_vec();
+        let longer = length(first) + more;
+        file[length_at(first)..][..4].copy_from_slice(&longer.to_be_bytes());
+        assert_eq!(read(&file, "shared").is_ok(), is_taken, "{more}");
+    }
+}
+
+/// 10,000 features with thousands of names each would take half a minute.
+#[test]
+fn features_name_so_many_parts_at_most() {
+    let words =
+        |words: &[u16]| -> Vec<u8> { words.iter().flat_map(|word| word.to_be_bytes()).collect() };
+    let named = 6000;
+    let feature = |first: u16| {
+        let names: Vec<_> = (first..first + named).collect();
+        words(&[&[0, named][..], &names].concat())
+    };
+    // Its version, where its three lists are, and the list of features with where each of them is.
+    let head = words(&[1, 0, 0, 10, 0]);
+    let second = 14 + 4 + 2 * named;
+    let list = [
+        words(&[2]),
+        b"mark".to_vec(),
+        words(&[14]),
+        b"mkmk".to_vec(),
+        words(&[second]),
+    ];
+    let table = [head, list.concat(), feature(0), feature(named)].concat();
+    let gpos = Gpos::read(FontData::new(&table)).unwrap();
+    let lookups = lookups_for_marks(&gpos).unwrap();
+    assert!(lookups.into_iter().eq(0..MOST_NAMED as u16));
+}
+
+/// Nobody would see that a letter is there.
+#[test]
+fn a_letter_without_lines_is_left_to_ours() {
+    let (font, mut letters) = ours();
+    letters.insert('*', letters[&' ']);
+    let file = written::write(&font, "Unseen", &letters, OURS).unwrap();
+    let typeface = read(&file, "unseen").unwrap();
+    assert!(!typeface.has('*') && typeface.has(' ') && typeface.has('+'));
 }

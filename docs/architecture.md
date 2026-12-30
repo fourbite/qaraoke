@@ -431,7 +431,8 @@ what somebody chose. So without it everything is as before, whatever happened in
 
 - **`Package`** in `qaraoke-plugins` reads the file. It unpacks into memory, counts what comes out, and believes no size. The zip
   is read by our own code, because no reader for it was in `Cargo.lock`, and because the two places in which a zip names its files
-  have to say the same here. `flate2`, which was there, unpacks.
+  have to say the same here. `flate2`, which was there, unpacks. Files that share their bytes, or that are packed far larger than
+  they are, are refused before that, and all of them together have ten seconds.
 - **`Plugins`** in the app owns what is on. It reads and checks every part in the background, and only then changes anything.
   Its copies are `plugins/<SHA-256>.qaraoke` in the application data folder, and the setting `look` has the SHA-256 of the one that
   is on. That is all that is kept. A copy with other content is not turned on.
@@ -440,7 +441,9 @@ what somebody chose. So without it everything is as before, whatever happened in
 - **The background** goes through `picture.rs`. It has its own place in `background.rs`, above the own picture and the one that
   moves. When the darkest text of the look is darker than ours, a black layer lies on every picture.
 - **A typeface** goes to the font code of the system, which is not ours. So `Typeface` in `qaraoke-plugins` writes a new file with only the tables that are needed, no programs and no pictures, and draws each outline of that
-  once, for at most ten seconds. It has a name of its own, so
+  once, for at most ten seconds. Tables that share their bytes are refused. A glyph that does not fit gets empty in the new file,
+  because `GSUB` can put one that no letter has in the place of another, and GPUI makes a picture as large as the glyph before it
+  asks whether that is too large. The box in front of an outline counts too: Core Text believes that one. The typeface has a name of its own, so
   that it never takes the place of another font, the line height of ours, and only the letters that fit. GPUI takes ours for the
   rest. In the drawing of the summary, each piece of text names its font, because a drawing would take any font of the system.
 - **Sounds** are read into a `Clip` when the look is turned on. `Command::Sound` hands it to the callback, which only mixes it, at the

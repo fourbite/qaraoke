@@ -296,6 +296,10 @@ fn a_text_is_one_line_that_hides_nothing_and_not_too_long() {
         "\u{2028}",
         "\u{feff}",
         "\u{e0041}",
+        "\u{fe0f}",
+        "\u{17b4}",
+        "\u{17b5}",
+        "\u{2800}",
     ];
     let hidden = hidden.map(|letter| format!("a{letter}b"));
     for text in hidden.iter().map(String::as_str).chain(["", "  "]) {
@@ -421,7 +425,7 @@ fn a_name_never_leads_out_of_the_package() {
     ];
     for name in names {
         let result = and(packed(name, b""));
-        assert_eq!(result, Err(Unfit::BadName(name.into())), "{name:?}");
+        assert!(matches!(result, Err(Unfit::BadName(_))), "{name:?}");
     }
     let mut file = packed("", b"");
     file.name = vec![b'a', 0xFF];
@@ -476,6 +480,17 @@ fn a_folder_that_is_not_there_or_of_another_kind_is_refused() {
 fn the_same_name_twice_is_refused() {
     let again = and(packed("look.json", b"{}"));
     assert_eq!(again, Err(Unfit::SameName("look.json".into())));
+}
+
+/// The app shows it, so it is as plain and short as every other text.
+#[test]
+fn a_name_that_does_not_fit_is_said_without_what_hides() {
+    let long = "a".repeat(1000);
+    for (name, said) in [("../a\n\u{202e}b", "../ab"), (&long, &long[..60])] {
+        assert_eq!(and(packed(name, b"")), Err(Unfit::BadName(said.into())));
+        let missing = with_field("look", json!(name));
+        assert_eq!(missing, Err(Unfit::Missing(said.into())));
+    }
 }
 
 /// Where the numbers of a file are, in front of it and in the list: its packed size, and its size.
@@ -540,8 +555,9 @@ fn files_that_share_their_bytes_are_refused() {
     let place: [u8; 4] = zip[one + 42..one + 46].try_into().unwrap();
     zip[two + 42..two + 46].copy_from_slice(&place);
     assert_eq!(Package::from_zip(&zip), Err(Unfit::BrokenZip));
+    // With the same name too, it is found before anything is unpacked.
     zip[two + 46..two + 49].copy_from_slice(b"one");
-    assert_eq!(Package::from_zip(&zip), Err(Unfit::SameName("one".into())));
+    assert_eq!(Package::from_zip(&zip), Err(Unfit::BrokenZip));
 }
 
 /// The same bytes under one name in front of them and another one inside are found by where they are.
@@ -590,19 +606,46 @@ fn what_is_changed_or_cannot_be_read_here_is_refused() {
     assert_eq!(Package::from_zip(&other), Err(Unfit::BrokenZip));
 
     // Something behind the end of what is packed.
-    let mut file = packed("a", b"");
-    file.is_deflated = false;
-    file.content = [deflated(b"text"), b"more".to_vec()].concat();
-    let mut hidden = zip(&[file]);
-    let list = list_start(&hidden);
-    let mut checksum = flate2::Crc::new();
-    checksum.update(b"text");
-    for (method, numbers) in [(8, 14), (list + 10, list + 16)] {
-        hidden[method] = 8;
-        hidden[numbers..numbers + 4].copy_from_slice(&checksum.sum().to_le_bytes());
-        hidden[numbers + 8..numbers + 12].copy_from_slice(&4_u32.to_le_bytes());
-    }
+    let hidden = zip_of(&[deflated(b"text"), b"more".to_vec()].concat(), b"text");
     assert_eq!(Package::from_zip(&hidden), Err(Unfit::BrokenZip));
+}
+
+/// A zip with one file that is packed like this.
+fn zip_of(body: &[u8], content: &[u8]) -> Vec<u8> {
+    let mut file = packed("a", body);
+    file.is_deflated = false;
+    let mut zip = zip(&[file]);
+    let list = list_start(&zip);
+    let mut checksum = flate2::Crc::new();
+    checksum.update(content);
+    for (method, numbers) in [(8, 14), (list + 10, list + 16)] {
+        zip[method] = 8;
+        zip[numbers..numbers + 4].copy_from_slice(&checksum.sum().to_le_bytes());
+        zip[numbers + 8..numbers + 12].copy_from_slice(&(content.len() as u32).to_le_bytes());
+    }
+    zip
+}
+
+/// 16 MB of parts with nothing in them would take half a minute.
+#[test]
+fn a_file_that_is_packed_far_larger_than_it_is_is_refused() {
+    // Eight bytes as they are, with five in front of them that say so. Before it, parts of five bytes without any.
+    let packed = |empty: usize| {
+        let nothing = [0, 0, 0, 0xFF, 0xFF].repeat(empty);
+        let content = [&[1, 8, 0, 0xF7, 0xFF][..], b"contents"].concat();
+        zip_of(&[nothing, content].concat(), b"contents")
+    };
+    // 73 bytes are an eighth and 64 more than 8.
+    assert_eq!(Package::from_zip(&packed(12)), Err(Unfit::NoManifest));
+    assert_eq!(Package::from_zip(&packed(13)), Err(Unfit::BrokenZip));
+}
+
+#[test]
+fn a_zip_that_takes_too_long_is_refused() {
+    let zip = zip(&whole());
+    let unpack = |patience| super::zip::unpack_within(&zip, patience).map(|_| ());
+    assert_eq!(unpack(std::time::Duration::ZERO), Err(Unfit::BrokenZip));
+    assert_eq!(unpack(std::time::Duration::from_secs(60)), Ok(()));
 }
 
 #[test]

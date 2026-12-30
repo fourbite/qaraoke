@@ -10,6 +10,7 @@ mod api;
 mod colors;
 mod limits;
 mod package;
+mod patience;
 mod plugin;
 #[cfg(test)]
 mod random_tests;
@@ -24,7 +25,7 @@ pub use api::Part;
 pub use colors::{SELECTED, Token, contrast, linear, luminance, veil};
 pub use package::{
     Color, Line, Look, LookColors, MOST_IN_WORDS, Package, PackageAbout, Sounds, Unfit, hash_of,
-    is_hash,
+    is_hash, shown,
 };
 pub use plugin::{Failure, Files, Plugin, Reading, Refusal};
 pub use typeface::{Typeface, Unreadable};

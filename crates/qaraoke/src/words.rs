@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, time::Duration};
 use gpui::{App, Global};
 use jiff::civil::Date;
 use qaraoke_library::{BackupContents, News, OpenError, ScanProgress};
-use qaraoke_plugins::Line;
+use qaraoke_plugins::{Line, shown};
 use qaraoke_song::Channel;
 
 use crate::{
@@ -97,7 +97,7 @@ impl Changed {
     pub fn new(words: &BTreeMap<String, Line>) -> Result<Self, String> {
         let change = |(name, line): (&String, &Line)| {
             let ours = CHANGEABLE.iter().find(|(known, _)| known == name);
-            let (_, ours) = ours.ok_or_else(|| name.clone())?;
+            let (_, ours) = ours.ok_or_else(|| shown(name))?;
             let new = Text {
                 thai: line.thai.clone(),
                 english: line.english.clone(),

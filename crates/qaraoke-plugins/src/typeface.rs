@@ -4,6 +4,7 @@
 //! its own, so that it takes the place of no other font, with the line height of ours, and without the letters that are
 //! better left to ours.
 
+mod shapes;
 mod written;
 
 #[cfg(test)]
@@ -14,21 +15,22 @@ mod tests;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use skrifa::{
-    DrawMemory, Font, GlyphId, PathSink, ScalerFont, Tag,
+    Font, GlyphId, Tag,
     raw::{
         FontRef, ReadError, TableProvider,
         tables::{
-            glyf::Glyph,
             gpos::{Gpos, MarkBasePos, MarkMarkPos, PositionSubtables},
             layout::CoverageTable,
-            loca::LocaGlyph,
         },
     },
 };
+
+use crate::patience::{End, PATIENCE};
+use shapes::Shape;
 
 /// The typeface cannot be used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,18 +39,12 @@ pub struct Unreadable;
 /// Each letter with its place in the font.
 type Letters = BTreeMap<char, GlyphId>;
 
-/// The font of the app takes a tenth of a second in a debug build. One that is made to be slow has to end too.
-const PATIENCE: Duration = Duration::from_secs(10);
-
-/// How far a letter may reach, for one unit of text size: to the left, below, to the right and above. A larger one would
-/// lie on the lines next to it.
-const REACH: [f32; 4] = [-1., -0.75, 3., 1.5];
-const WIDEST: f32 = 2.;
-
 /// More than any font has. A damaged one can name the same ones again and again.
 const MOST_LETTERS: usize = 200_000;
 /// The parts that name places for marks, and the tables in each. Ours has fewer than ten of both.
 const MOST_PLACES: usize = 50;
+/// How often the features for marks may name such a part, all of them together. Ours do it fewer than ten times.
+const MOST_NAMED: usize = 10_000;
 
 const THAI: std::ops::RangeInclusive<char> = '\u{e00}'..='\u{e7f}';
 const CONSONANTS: std::ops::RangeInclusive<char> = 'ก'..='ฮ';
@@ -80,13 +76,24 @@ impl Typeface {
     }
 
     fn read_within(file: &[u8], name: &str, beside: &[u8], patience: Duration) -> Option<Self> {
-        let start = Instant::now();
+        let end = End::after(patience);
         let family = format!("Qaraoke-{name}");
         // What is checked is what the system gets. Another program may read other tables of the file that came.
-        let reduced = reduced(file, &family, beside)?;
+        let mut reduced = reduced(file, &family, beside)?;
+        let found = shapes::read(&reduced, end)?;
+        if !found.iter().all(Shape::fits) {
+            shapes::empty(&mut reduced, &found)?;
+            // Glyphs can be made of others, and a damaged font can have two in one place.
+            if !shapes::read(&reduced, end)?.iter().all(Shape::fits) {
+                return None;
+            }
+        }
         let tables = FontRef::new(&reduced).ok()?;
-        let mut letters =
-            sound_letters(&tables, &Font::new(reduced.clone(), 0)?, start + patience)?;
+        let mut letters = letters_of(&Font::new(reduced.clone(), 0)?);
+        letters.retain(|letter, glyph| {
+            let shape = found.get(glyph.to_u32() as usize);
+            shape.is_some_and(|shape| shape.fits() && (shape.has_lines || letter.is_whitespace()))
+        });
         if !has_thai(&tables, &letters) {
             letters.retain(|letter, _| !THAI.contains(letter));
         }
@@ -166,98 +173,6 @@ fn letters_of(font: &Font) -> Letters {
     letters
         .filter_map(|(letter, glyph)| Some((char::from_u32(letter)?, glyph)))
         .collect()
-}
-
-/// The letters that have a size which fits between others. `None` when an outline is broken, also one that no letter has,
-/// because letters can turn into others when they stand together.
-fn sound_letters(tables: &FontRef, font: &Font, end: Instant) -> Option<Letters> {
-    let mut fitting = Vec::new();
-    for glyph in 0..font.num_glyphs() {
-        // untested: no test is there at exactly this moment
-        if Instant::now() > end {
-            return None;
-        }
-        fitting.push(fits(tables, font, GlyphId::new(glyph))?);
-    }
-    let fits = |glyph: GlyphId| fitting.get(glyph.to_u32() as usize) == Some(&true);
-    let mut letters = letters_of(font);
-    letters.retain(|_, glyph| fits(*glyph));
-    Some(letters)
-}
-
-/// Whether this outline has a size that fits. `None` when it is broken.
-fn fits(tables: &FontRef, font: &Font, glyph: GlyphId) -> Option<bool> {
-    let outlines = ScalerFont::unhinted(font.clone(), None);
-    let mut ends = Ends::NONE;
-    // A space has one too, with nothing in it.
-    let outline = outlines.outline(glyph)?;
-    outline.draw(DrawMemory::Scratch, &mut ends).ok()?;
-    if !ends.has_any && says_more(tables, glyph) {
-        return None;
-    }
-    let em = f32::from(font.units_per_em());
-    let width = outlines.linear_glyph_metrics().h_advance(glyph);
-    Some(ends.fit(em) && (0. ..=WIDEST * em).contains(&width))
-}
-
-/// Whether a letter has lines, whatever could be read of them. A damaged one comes out empty.
-fn says_more(tables: &FontRef, glyph: GlyphId) -> bool {
-    let (Ok(places), Ok(outlines)) = (tables.loca(None), tables.glyf()) else {
-        return false;
-    };
-    match places.get(glyph, &outlines) {
-        Some(LocaGlyph::Glyph(Glyph::Simple(outline))) => outline.number_of_contours() > 0,
-        _ => false,
-    }
-}
-
-/// How far an outline reaches.
-struct Ends {
-    /// Left, down, right and up.
-    ends: [f32; 4],
-    has_any: bool,
-}
-
-impl Ends {
-    const NONE: Self = Self {
-        ends: [0.; 4],
-        has_any: false,
-    };
-
-    fn reach(&mut self, points: &[(f32, f32)]) {
-        self.has_any = true;
-        for (x, y) in points {
-            let [left, down, right, up] = self.ends;
-            self.ends = [left.min(*x), down.min(*y), right.max(*x), up.max(*y)];
-        }
-    }
-
-    fn fit(&self, em: f32) -> bool {
-        let [left, down, right, up] = self.ends.map(|end| end / em);
-        let [most_left, most_down, most_right, most_up] = REACH;
-        left >= most_left && down >= most_down && right <= most_right && up <= most_up
-    }
-}
-
-/// The points beside a curve are further out than the curve, or as far.
-impl PathSink for Ends {
-    fn move_to(&mut self, x: f32, y: f32) {
-        self.reach(&[(x, y)]);
-    }
-
-    fn line_to(&mut self, x: f32, y: f32) {
-        self.reach(&[(x, y)]);
-    }
-
-    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-        self.reach(&[(x1, y1), (x, y)]);
-    }
-
-    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-        self.reach(&[(x1, y1), (x2, y2), (x, y)]);
-    }
-
-    fn close(&mut self) {}
 }
 
 /// Whether Thai can be written with it: all letters are there, and every mark has a place on what it stands on. Without
@@ -354,14 +269,12 @@ fn lookups_for_marks(gpos: &Gpos) -> Result<BTreeSet<u16>, ReadError> {
     // Only these two are always on.
     let wanted = [Tag::new(b"mark"), Tag::new(b"mkmk")];
     let mut lookups = BTreeSet::new();
+    let mut left = MOST_NAMED;
     for record in records.filter(|record| wanted.contains(&record.feature_tag())) {
         let feature = record.feature(features.offset_data())?;
-        lookups.extend(
-            feature
-                .lookup_list_indices()
-                .iter()
-                .map(|lookup| lookup.get()),
-        );
+        let named = feature.lookup_list_indices().iter().take(left);
+        left -= named.len();
+        lookups.extend(named.map(|lookup| lookup.get()));
     }
     Ok(lookups)
 }

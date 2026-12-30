@@ -36,6 +36,11 @@ pub fn write(font: &FontRef, name: &str, letters: &Letters, beside: &[u8]) -> Op
 fn kept(font: &FontRef) -> Option<(&'static [u8; 4], Tables)> {
     let table = |tag: &[u8; 4]| Some((*tag, font.table_data(Tag::new(tag))?.as_bytes().to_vec()));
     let tables: Tables = KEPT.into_iter().filter_map(table).collect();
+    // Tables that share their bytes are how a small font becomes a huge one.
+    let size: usize = tables.iter().map(|(_, table)| table.len()).sum();
+    if size > font.data().len() {
+        return None;
+    }
     let has = |all: &[&[u8; 4]]| {
         let has = |tag: &[u8; 4]| tables.iter().any(|(known, _)| known == tag);
         all.iter().all(|tag| has(tag))
@@ -49,13 +54,14 @@ fn kept(font: &FontRef) -> Option<(&'static [u8; 4], Tables)> {
     has(&[b"maxp", b"hmtx"]).then_some((kind, tables))
 }
 
-/// Says in the head that the font is neither bold nor slanted, and gives its units for one size of text.
+/// Says in the head that the font is neither bold nor slanted, and gives its units for one size of text. Other numbers than
+/// these are not allowed, and each program would take another one in their place.
 fn make_regular(head: &mut [u8]) -> Option<u16> {
     let em = u16::from_be_bytes(head.get(18..20)?.try_into().ok()?);
     // Nobody checks the checksum of the whole file.
     head.get_mut(8..12)?.fill(0);
     head.get_mut(44..46)?.fill(0);
-    Some(em)
+    (16..=16_384).contains(&em).then_some(em)
 }
 
 /// How far a line reaches above and below the foot of its letters, as with the font beside it. So a text of both stays in place, and a

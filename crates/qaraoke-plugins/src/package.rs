@@ -24,7 +24,7 @@ use files::Files;
 pub use hash::{hash_of, is_hash};
 pub use look::{Color, Look, LookColors, Sounds};
 use text::line;
-pub use text::{Line, MOST_IN_WORDS};
+pub use text::{Line, MOST_IN_WORDS, shown};
 
 const MANIFEST: &str = "plugin.json";
 /// A `.json` of many empty lists takes far more memory than it has bytes.

@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use serde_json::Value;
 
-use super::Unfit;
+use super::{Unfit, text::shown};
 
 const MAX_FILES: usize = 200;
 /// All files together.
@@ -29,7 +29,7 @@ impl Files {
             return Err(Unfit::TooLarge);
         }
         if self.files.contains_key(name) {
-            return Err(Unfit::SameName(name.to_owned()));
+            return Err(Unfit::SameName(shown(name)));
         }
         if self.files.len() == MAX_FILES {
             return Err(Unfit::TooManyFiles);
@@ -49,7 +49,7 @@ impl Files {
             Value::Null => Ok(None),
             Value::String(name) => match self.files.get(name) {
                 Some(file) => Ok(Some(file.clone())),
-                None => Err(Unfit::Missing(name.clone())),
+                None => Err(Unfit::Missing(shown(name))),
             },
             _ => Err(bad),
         }
@@ -64,6 +64,6 @@ pub fn check_name(name: &str) -> Result<(), Unfit> {
     if name.len() <= MAX_NAME && !name.contains(is_bad) && name.split('/').all(is_step) {
         Ok(())
     } else {
-        Err(Unfit::BadName(name.to_owned()))
+        Err(Unfit::BadName(shown(name)))
     }
 }

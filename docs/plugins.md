@@ -42,7 +42,7 @@ Every text is plain and on one line. Marks that nobody sees, or that turn the di
 the file of the look have up to 64 KB each.
 
 **The zip** has its files stored or deflated, without a password and without ZIP64. Links are refused, and so are the same name
-twice, a name with `..`, `\`, `:` or a `/` at its start, and sizes that are not so. `plugin.json` is at its top, not in a folder. The
+twice, a name with `..`, `\`, `:` or a `/` at its start, files that share their bytes, and sizes that are not so. `plugin.json` is at its top, not in a folder. The
 app unpacks it into memory and never onto the disk.
 
 ### A look
@@ -65,7 +65,10 @@ app says which two colours are too close.
   so that everybody sees how far a line is sung.
 - **When `muted` is darker than in our themes,** pictures get darker too, also the own one of the person.
 - **Thai needs all of its letters,** and a place for each mark in the table `GPOS`. Otherwise all of it is written in ours. So is a
-  letter that is over twice as wide as the text is large, or that reaches far into the lines next to it.
+  letter that is over twice as wide as the text is large, that reaches far into the lines next to it, or that nobody can see.
+- **A glyph that is too large** for that is empty, also when letters only turn into it. The app does not check where `GPOS` moves
+  letters that fit, so a typeface can still put them on each other or on the lines next to them.
+- **A typeface has 16 to 16,384 units** for the size of a text. The outlines of an `.otf` are in the same units.
 - **A typeface has at least** the Latin letters without marks, the digits and a space. A file with a broken outline is refused.
 - **A sound** has one or two channels, with 8 to 32 bits or numbers with a point, and 8,000 to 192,000 frames in a second. The app
   makes it quiet enough to stay under a song. A song that is skipped has no sound at its end.
