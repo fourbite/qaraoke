@@ -5,10 +5,12 @@
 //! |---|---|
 //! | `[01:02.50]la la` | A line and when it starts. With several times in front, it is sung several times |
 //! | `[01:02.50]<01:02.50>la <01:03.00>la` | The same with a time for each word |
+//! | `[01:02.50]la [01:03.00]la` | Another way to write that |
 //! | `[ti:...]`, `[ar:...]` | The title and the artist |
 //! | `[offset:500]` | Everything is sung 500 milliseconds sooner, or later when the number is negative |
 //!
-//! The format has no official description. This is what most programs that write it agree on.
+//! The format has no official description. This is what most programs that write it agree on. It does not read times with
+//! hours, UTF-16, or files whose lines end with CR alone.
 
 #![deny(unsafe_code)]
 
@@ -27,7 +29,11 @@ qaraoke_plugin::reader! {
 }
 
 fn read(files: &Files) -> Result<Song, Reason> {
-    let text = read_text(files.need("lrc")?);
+    let lrc = files.need("lrc")?;
+    if lrc.starts_with(b"\xFF\xFE") || lrc.starts_with(b"\xFE\xFF") {
+        return Err("the .lrc file is in UTF-16. Save it as UTF-8".into());
+    }
+    let text = read_text(lrc);
     let music = files.need("mid")?;
     let words = Words::read(&text);
     if words.lines.is_empty() {
@@ -84,7 +90,7 @@ fn sung(line: &str, offset: i64) -> Vec<Vec<(Duration, &str)>> {
     let mut text = line.trim();
     while let Some((time, rest)) = leading_time(text, ['[', ']']) {
         times.push(moved(time, offset));
-        text = rest;
+        text = rest.trim_start();
     }
     // The times of words are those of one place in the song.
     if let [start] = times[..] {
@@ -97,7 +103,7 @@ fn sung(line: &str, offset: i64) -> Vec<Vec<(Duration, &str)>> {
         .collect()
 }
 
-/// Splits a text at its `<...>`. What stands in front of the first one starts with the line.
+/// Splits a text at its times. What stands in front of the first one starts with the line.
 fn words(mut text: &str, start: Duration, offset: i64) -> Vec<(Duration, &str)> {
     let mut pieces = Vec::new();
     let mut latest = start;
@@ -115,11 +121,13 @@ fn without_times(text: &str) -> Vec<&str> {
     words.into_iter().map(|(_, piece)| piece).collect()
 }
 
-/// The text before the next `<...>` with a time, the time, and the text after it.
+/// The text before the next `<...>` or `[...]` with a time, the time, and the text after it.
 fn next_time(text: &str) -> Option<(&str, Duration, &str)> {
-    text.match_indices('<').find_map(|(at, _)| {
-        let (time, rest) = leading_time(&text[at..], ['<', '>'])?;
-        Some((&text[..at], time, rest))
+    text.match_indices(['<', '[']).find_map(|(at, _)| {
+        let (piece, rest) = (&text[..at], &text[at..]);
+        let time = leading_time(rest, ['<', '>']).or_else(|| leading_time(rest, ['[', ']']));
+        let (time, rest) = time?;
+        Some((piece, time, rest))
     })
 }
 

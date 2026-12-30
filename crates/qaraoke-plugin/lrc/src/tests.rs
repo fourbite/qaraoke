@@ -48,10 +48,12 @@ fn each_word_can_have_its_own() {
         piece(1_500, "two "),
         piece(2_125, "three"),
     ];
+    assert_eq!(lines, [expected.clone()]);
+    let lines = pieces("[00:01.00]One [00:01.50]two <00:02.125>three[00:03.00]");
     assert_eq!(lines, [expected]);
     // What is no time is text.
-    let lines = pieces("[00:01.00]I <3 you <00:02.00>so");
-    assert_eq!(lines, [[piece(1_000, "I <3 you "), piece(2_000, "so")]]);
+    let lines = pieces("[00:01.00]I <3 [you] <00:02.00>so");
+    assert_eq!(lines, [[piece(1_000, "I <3 [you] "), piece(2_000, "so")]]);
 }
 
 #[test]
@@ -62,6 +64,8 @@ fn a_line_with_several_times_is_sung_at_each() {
         [piece(5_000, "lo")],
         [piece(9_000, "la la")],
     ];
+    assert_eq!(lines, expected);
+    let lines = pieces("[00:09.00] [00:01.00] la [00:09.50]la\n[00:05.00]lo");
     assert_eq!(lines, expected);
 }
 
@@ -114,6 +118,10 @@ fn what_is_missing_is_the_reason() {
     assert_eq!(reason(&[("lrc", LRC)]), "the .mid file is missing");
     let no_words = "there are no words with times in the .lrc file";
     assert_eq!(reason(&[("lrc", b"la"), ("mid", MID)]), no_words);
+    let utf_16 = "the .lrc file is in UTF-16. Save it as UTF-8";
+    for words in [b"\xFF\xFE[\0", b"\xFE\xFF\0["] {
+        assert_eq!(reason(&[("lrc", words), ("mid", MID)]), utf_16);
+    }
     let no_music = reason(&[("lrc", LRC), ("mid", b"la")]);
     assert!(
         no_music.starts_with("not a readable MIDI file"),
