@@ -273,6 +273,9 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
         let values = [words::no_guide(), words::guide(false), words::speed(150)];
         let values = values.map(|text| text.of(language).clone());
         texts.extend(values.map(|text| (text, 1.5, 960. - 2. * corner)));
+        // Its own line at the bottom, over the keys.
+        let new = words::updated(words::NEW.0).of(language).clone();
+        texts.push((new, 1., row));
         let search = (*words::SEARCH.of(language)).to_owned();
         texts.push((search, 1.5, 960. - text_size - corner));
         for (text, size_of_text, room) in texts {

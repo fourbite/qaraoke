@@ -65,11 +65,11 @@ const fn text(thai: &'static str, english: &'static str) -> Text {
 pub const APP_NAME: &str = "Qaraoke";
 
 /// What is new in a version, in one line, and that version. Each release has another one, see `docs/release.md`.
-const NEW: (&str, Text) = (
-    "0.2.0",
+pub const NEW: (&str, Text) = (
+    "0.3.0",
     text(
-        "ให้เนื้อเพลงขึ้นทีวีได้ เก็บเพลงโปรดได้ และมีภาษาอังกฤษ",
-        "lyrics on the television, favourites, and Thai or English",
+        "จองเพลงจากมือถือได้ และมีคะแนนให้คนที่ร้องกับไมค์",
+        "songs from your guests' phones, and a score for who sings with a microphone",
     ),
 );
 
@@ -1323,8 +1323,8 @@ mod tests {
             songs_in(320, false),
             NO_NEW_SONGS.into(),
             news(&News::ScanFinished(progress)),
-            updated("0.2.0"),
-            updated("0.2.1"),
+            updated("0.3.0"),
+            updated("0.3.1"),
             opening("Moon"),
             trouble(Trouble::OutputLost),
             plays_on("TV"),
