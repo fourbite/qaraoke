@@ -26,11 +26,9 @@ use crate::{
 pub(crate) enum Job {
     /// Whether the folder is in the library from now on.
     Folder(PathBuf, bool),
-    /// Looks for changes in every folder.
-    Scan,
+    /// Looks for changes in every folder, with or without a word.
+    Scan(fn(PathBuf) -> Target),
     Watch(WatchJob),
-    /// The reader has another helper for some files now.
-    ReaderChanged,
     /// Reads one song again.
     Read(PathBuf),
     Save(Change),
@@ -155,9 +153,8 @@ impl Keeper {
     fn handle(&mut self, job: Job) {
         match job {
             Job::Folder(folder, is_in) => self.put_folder(folder, is_in),
-            Job::Scan => self.request_all(Target::Folder),
+            Job::Scan(target) => self.request_all(target),
             Job::Watch(job) => self.watch(job),
-            Job::ReaderChanged => self.request_all(Target::Changes),
             Job::Read(path) => self.request(Target::Song(path)),
             Job::Save(change) => self.save([change]),
             Job::Answer(Question::Kept(answer)) => self.back_up(&answer),
@@ -557,17 +554,17 @@ mod tests {
         let (sender, jobs) = mpsc::channel();
         let find = |name: &str| Job::Found(Finding::Unavailable(name.into()));
         let mut waiting = VecDeque::new();
-        for job in [find("a"), find("b"), Job::Scan, find("c")] {
+        for job in [find("a"), find("b"), Job::Scan(Target::Folder), find("c")] {
             sender.send(job).unwrap();
         }
         let mut next = || match next_job(&jobs, &mut waiting) {
             Some(Job::Found(Finding::Unavailable(path))) => path.to_str().unwrap().to_owned(),
-            Some(Job::Scan) => "scan".to_owned(),
+            Some(Job::Scan(_)) => "scan".to_owned(),
             Some(_) => "another".to_owned(),
             None => "end".to_owned(),
         };
         assert_eq!([next(), next()], ["scan", "a"]);
-        sender.send(Job::Scan).unwrap();
+        sender.send(Job::Scan(Target::Folder)).unwrap();
         assert_eq!([next(), next(), next()], ["scan", "b", "c"]);
         // With nothing waiting, it waits for the next one.
         sender.send(find("d")).unwrap();

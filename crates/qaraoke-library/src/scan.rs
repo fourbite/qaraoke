@@ -218,14 +218,18 @@ fn check(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<Finding> {
             was_available: known.is_some_and(|known| known.is_available),
         },
         Err(ReadError::Cancelled) => Finding::Left,
-        // Without its first file nothing can be said about a song. The drive may be gone.
-        Err(_) if !is_reachable(&path) => Finding::Unavailable(path),
-        Err(ReadError::Unreadable(_)) if is_song => Finding::Unavailable(path),
+        Err(error) if is_away(&path, is_song, &error) => Finding::Unavailable(path),
         Ok(Some(read)) => changed(path, read, task),
         Err(ReadError::Unreadable(reason) | ReadError::Broken(reason)) => {
             changed(path, Read::skipped(reason), task)
         }
     })
+}
+
+/// Whether a file that was not read may be fine, with its drive gone. Without its first file nothing can be said about a
+/// song.
+fn is_away(path: &Path, is_song: bool, error: &ReadError) -> bool {
+    !is_reachable(path) || (is_song && matches!(error, ReadError::Unreadable(_)))
 }
 
 /// For a file that was something before.

@@ -97,7 +97,7 @@ impl Event {
             Self::LibraryReplaced => "the library was damaged, a new one is in use",
             Self::LibraryNotSaved => "changes in the library are not saved",
             Self::UpdateReady => "a newer version is ready",
-            _ => return None,
+            _ => return None, // untested: `fmt` asks only for the ones above
         })
     }
 }
@@ -366,6 +366,8 @@ mod tests {
         assert_eq!(Event::of_news(&finished), None);
         let trouble = Event::Trouble(Trouble::Song(Problem::NoLyrics.into()));
         assert_eq!(trouble.to_string(), "trouble: Song(File(NoLyrics))");
+        let ready = Event::UpdateReady.to_string();
+        assert_eq!(ready, "a newer version is ready");
         let lost = Event::PluginLost.to_string();
         assert_eq!(lost, "a plugin that was on is missing or damaged");
         let opened = [None, Some(2048)].map(|frames| Event::SpeakerOpened(frames).to_string());
