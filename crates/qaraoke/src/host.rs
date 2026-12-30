@@ -85,6 +85,8 @@ struct Meanwhile {
     /// The settings that were changed since then, such as the words that somebody taps. The library gets them when it
     /// is open again.
     changed: HashMap<String, String>,
+    /// The songs that were saved since then, each with its folder. The library takes them when it is open again.
+    made: Vec<(PathBuf, PathBuf)>,
 }
 
 /// A song on its way to the stage. The queue changes when it is there.
@@ -254,6 +256,9 @@ impl Host {
             for (name, value) in meanwhile.changed {
                 library.set_setting(&name, &value);
             }
+            for (folder, song) in meanwhile.made {
+                own_songs::take(library, &folder, &song);
+            }
             library.scan();
         } else {
             // untested: another Qaraoke has to take it in this moment
@@ -282,6 +287,7 @@ impl Host {
             queue: library.queue().clone(),
             settings: library.settings().clone(),
             changed: HashMap::new(),
+            made: Vec::new(),
         });
         let library = self.library.take();
         self.sung = None;

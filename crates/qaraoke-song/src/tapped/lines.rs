@@ -68,7 +68,10 @@ fn pieces(
     for syllable in line.characters().chunk_by(|a, b| a.start == b.start) {
         let start = whole(syllable[0].start.saturating_add(LEAST / 2));
         let bytes = syllable[0].bytes.start..syllable[syllable.len() - 1].bytes.end;
-        let syllable = clean(&line.text()[bytes]);
+        let mut syllable = clean(&line.text()[bytes]);
+        if text.is_empty() {
+            syllable = syllable.trim_start().to_owned();
+        }
         let at = piece_in(&syllable, text.is_empty());
         if syllable.trim().is_empty() {
             space = space.or(Some(start));
@@ -86,7 +89,8 @@ fn pieces(
     }
     let line = SplitLine::new(text, starts.iter().map(|(at, _)| *at).collect())?;
     let at = std::iter::once(0).chain(line.splits().iter().copied());
-    let tap = |at| starts.iter().find(|(start, _)| *start == at);
-    let times = at.map(|at| tap(at).map(|(_, tap)| *tap)).collect();
+    // A line of a file can have hundreds of thousands, so this does not look at each of them.
+    let tap = |at| starts.binary_search_by_key(&at, |(start, _)| *start);
+    let times = at.map(|at| Some(starts[tap(at).ok()?].1)).collect();
     Some((line, Rc::new(times)))
 }

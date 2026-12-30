@@ -187,10 +187,12 @@ impl TapPage {
         self.line = Selection::default();
         self.place = 0;
         self.piece = (0, 0);
-        self.step = match self.work.has_times() {
-            true if is_from_file => Step::Check,
-            true => Step::Taps,
-            false => Step::Words,
+        self.step = if !self.work.has_times() {
+            Step::Words
+        } else if self.work.is_done() {
+            Step::Check
+        } else {
+            Step::Taps
         };
         self.song = Some(Song {
             path,

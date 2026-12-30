@@ -6,7 +6,7 @@ use super::{
     taps::{WORDS, music, with_music},
     *,
 };
-use crate::tap_page::Step;
+use crate::{host::OwnSong, tap_page::Step};
 
 /// The times of [`Party::tap_all`].
 const TIMES: [u128; 5] = [1000, 2000, 3000, 4000, 5000];
@@ -340,6 +340,14 @@ fn why_a_song_was_not_saved_is_said() {
     fs::remove_file(&songs).unwrap();
     fs::rename(&away, &songs).unwrap();
 
+    // A drive that is gone gets no folder in its place.
+    fs::rename(&songs, &away).unwrap();
+    party.press("up enter");
+    party.wait_until(|party| party.said().is_some());
+    assert_eq!(party.said().as_deref(), Some(words::SONG_NOT_SAVED.thai));
+    assert!(!songs.exists());
+    fs::rename(&away, &songs).unwrap();
+
     let file = music(&party.folder);
     let kept = fs::read(&file).unwrap();
     fs::remove_file(&file).unwrap();
@@ -462,9 +470,8 @@ fn a_song_that_was_saved_can_be_corrected() {
     // That is kept until it is saved, as always, and comes before what is in the file.
     party.press(&command("k"));
     party.open_taps();
-    party.wait_until(|party| party.step() == Some(Step::Taps));
+    party.wait_until(|party| party.step() == Some(Step::Check));
     assert_eq!(party.starts()[0], 1050);
-    party.press(&command("enter"));
     party.press(&command("enter"));
     assert_eq!(party.form().0, "Wind");
     party.save_as("Wind 2");
@@ -473,6 +480,11 @@ fn a_song_that_was_saved_can_be_corrected() {
     party.open_taps();
     party.wait_until(|party| party.step() == Some(Step::Check));
     assert_eq!(party.starts()[0], 1050);
+    // Saved again without a change, it is the new file that comes next.
+    party.press(&command("enter"));
+    party.save_as("Wind 3");
+    let third = party.folder.songs().join("Wind 3.kar");
+    assert_eq!(party.has_kept("tapped").as_deref(), third.to_str());
 }
 
 /// The words are the ones that the stage shows.
@@ -537,6 +549,82 @@ fn work_that_goes_on_while_a_song_is_saved_is_kept() {
     assert_eq!(party.step(), Some(Step::Check));
     let work = format!("tapped:{}", music(&party.folder).display());
     assert!(party.has_kept(&work).unwrap().contains("1050,2000"));
+}
+
+/// The change is kept under the old file, so that one has to open again.
+#[test]
+fn a_change_made_while_a_song_is_saved_is_there_the_next_time() {
+    let mut party = Party::to_save(with_music(60_000));
+    let window = party.cx.windows()[0];
+    for name in ["enter", "escape", "shift-right"] {
+        party.cx.dispatch_keystroke(window, key(name));
+    }
+    let file = party.folder.songs().join("Wind.kar");
+    party.wait_until(|_| file.is_file());
+    party.cx.run_until_parked();
+    party.press(&command("k"));
+    assert_eq!(party.step(), None);
+    party.open_taps();
+    party.wait_until(|party| party.step() == Some(Step::Check));
+    assert_eq!(party.starts()[0], 1050);
+}
+
+impl Party {
+    /// How many songs that were made here a backup has with their files.
+    fn made_in_backup(&mut self) -> usize {
+        let window = self.window.clone();
+        let backup = self
+            .cx
+            .read(|cx| window.read(cx).host.read(cx).back_up().unwrap());
+        backup.wait(|_| true).unwrap().contents().made
+    }
+}
+
+#[test]
+fn a_song_that_is_saved_goes_into_a_backup() {
+    let mut party = Party::to_save(with_music(60_000));
+    assert_eq!(party.made_in_backup(), 0);
+    party.save_as("Wind");
+    assert_eq!(party.made_in_backup(), 1);
+}
+
+/// The library is closed for a moment then, and a slow disk can be done with the song just in that one.
+#[test]
+fn a_song_that_is_saved_while_a_backup_goes_in_is_in_the_library_after_it() {
+    let mut party = Party::to_save(with_music(60_000));
+    let window = party.window.clone();
+    let host = party.cx.read(|cx| window.read(cx).host.clone());
+    let own = party.folder.0.join("data/Songs");
+    party.press("down down right");
+    assert_eq!(party.form().2, own);
+    let backup = party
+        .cx
+        .read(|cx| host.read(cx).back_up().unwrap())
+        .wait(|_| true)
+        .unwrap();
+    party.cx.update(|_, cx| {
+        host.update(cx, |host, cx| {
+            assert!(host.bring_back(backup, cx));
+            let song = OwnSong {
+                music: PathBuf::from("Wind.mid"),
+                title: "Wind".into(),
+                artist: String::new(),
+                lyrics: Vec::new(),
+                setting: "tapped:Wind.mid".into(),
+                work: String::new(),
+            };
+            let path = own.join("Wind.kar");
+            fs::create_dir_all(&own).unwrap();
+            fs::copy(party.folder.songs().join("Moon.kar"), &path).unwrap();
+            host.take_own_song(&song, &own, &path);
+            assert!(!host.has_library());
+        });
+    });
+    party.wait_until(Party::has_library);
+    assert_eq!(party.made_in_backup(), 1);
+    // Its folder came into the library with it.
+    let song = own.join("Wind.kar");
+    party.wait_until(|party| party.cx.read(|cx| host.read(cx).song(&song).is_some()));
 }
 
 /// The page with every step, drawn at the smallest size of the window.

@@ -6,6 +6,7 @@ use std::{
 };
 
 use gpui::{AppContext, Context};
+use qaraoke_library::Library;
 use qaraoke_song::{Language, LyricLine, NewKar, SongError, file_name};
 
 use super::{Host, HostEvent};
@@ -28,8 +29,6 @@ impl OwnSong {
     fn save(&self, folder: &Path) -> Result<PathBuf, SongError> {
         let artist = Some(self.artist.trim()).filter(|artist| !artist.is_empty());
         let path = folder.join(file_name(&self.title, artist));
-        // Only the folder of the app itself may not be there yet. Without one, saving fails and says why.
-        let _ = fs::create_dir_all(folder);
         let mut texts = self.lyrics.iter().map(LyricLine::text);
         let new = NewKar {
             music: &self.music,
@@ -71,7 +70,12 @@ impl Host {
     /// Saves a song in the background, also when its page is closed meanwhile, and tells with
     /// [`HostEvent::SongSaved`]. It never writes over a file.
     pub fn save_song(&self, song: OwnSong, folder: PathBuf, cx: &mut Context<Self>) {
+        let is_own = self.is_own_folder(&folder);
         let saved = cx.background_spawn(async move {
+            // Only this one may not be there yet. Any other one is on a drive that is gone, and saving says so.
+            if is_own {
+                let _ = fs::create_dir_all(&folder);
+            }
             let saved = song.save(&folder);
             (song, folder, saved)
         });
@@ -87,19 +91,18 @@ impl Host {
         .detach();
     }
 
-    fn take_own_song(&mut self, song: &OwnSong, folder: &Path, path: &Path) {
-        // untested: the page is only there with a library, which stays until the app ends
-        let Some(library) = self.library() else {
+    pub(crate) fn take_own_song(&mut self, song: &OwnSong, folder: &Path, path: &Path) {
+        if let Some(meanwhile) = &mut self.meanwhile {
+            meanwhile.made.push((folder.to_owned(), path.to_owned()));
+        } else if let Some(library) = self.library() {
+            take(library, folder, path);
+        }
+        // What somebody changed since then is in no file yet, so the page has to find it under the old one.
+        let kept = self.setting(&song.setting).unwrap_or_default();
+        if !kept.is_empty() && kept != song.work {
             return;
-        };
-        if !library.folders().iter().any(|one| one == folder) {
-            library.add_folder(folder);
         }
-        library.read_song(path);
-        // What somebody changed since then is in no file yet.
-        if self.setting(&song.setting) == Some(&song.work) {
-            self.set_setting(&song.setting, "");
-        }
+        self.set_setting(&song.setting, "");
         // The page goes on with the new file, unless it has another one by now.
         if self.setting(LAST) == song.music.to_str()
             && let Some(path) = path.to_str()
@@ -107,4 +110,13 @@ impl Host {
             self.set_setting(LAST, path);
         }
     }
+}
+
+/// Brings a song that was saved into the library, and into every backup from now on.
+pub(super) fn take(library: &Library, folder: &Path, song: &Path) {
+    if !library.folders().iter().any(|one| one == folder) {
+        library.add_folder(folder);
+    }
+    library.read_song(song);
+    library.mark_made_here(song);
 }

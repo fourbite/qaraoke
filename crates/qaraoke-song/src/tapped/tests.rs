@@ -654,6 +654,25 @@ fn the_lines_of_any_song_can_be_corrected() {
     let (texts, times) = read_back(&[&[(1000, "\u{200B}")], &[(2000, "\u{200B}"), (3000, "la")]]);
     assert_eq!((texts, &times[..]), (vec!["la".to_owned()], "3000"));
     assert!(!TappedLyrics::from_lines(&[]).has_times());
+    // A space that comes after something unseen is still the start of the line.
+    let (texts, times) = read_back(&[&[(1000, "\u{200B} la "), (2000, "lo")]]);
+    assert_eq!(
+        (texts, &times[..]),
+        (vec!["la |lo".to_owned()], "1000 2000")
+    );
+}
+
+/// Somebody can make a file with as many syllables in one line as we read. The page opens it while the window waits.
+#[test]
+fn a_very_long_line_is_opened_soon() {
+    const MANY: usize = 256 * 1024;
+    let line = LyricLine::new((0..MANY as u64).map(|at| (ms(at), "a")));
+    let begin = std::time::Instant::now();
+    let song = TappedLyrics::from_lines(&[line.unwrap()]);
+    // Looking through the whole line for each of them takes minutes in a test, also on a fast computer.
+    assert!(begin.elapsed() < Duration::from_secs(10));
+    assert_eq!(song.times(0).len(), MANY);
+    assert_eq!(song.times(0)[MANY - 1].unwrap().start, ms(MANY as u64 - 1));
 }
 
 /// The times of a file are not whole milliseconds, and saving must not move the words a little each time.

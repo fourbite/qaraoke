@@ -219,8 +219,8 @@ its time.
    the app's own. The sentence about rights stands below them. Enter saves a new `.kar` file, never over another one, and
    Enter again sings it.
 
-The page goes on with the new file the next time, at the step where it is corrected. So does every `.kar` file that is
-chosen for the first step.
+The page goes on with the new file the next time. A file whose words all have their times opens at the step where they are
+corrected, also when it was changed and not saved yet. So does every `.kar` file that is chosen for the first step.
 
 Cmd + Z takes back every step, also the words. Backspace and Cmd + Z act once, however long they are held down. All of it is kept after each key, for each file. A letter does nothing here,
 and neither does the key for the next song, so that a wrong key does not end the work. Settings, a report or the

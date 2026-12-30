@@ -105,7 +105,7 @@ fn the_words_come_soon() {
 }
 
 #[test]
-fn a_whole_file_is_left_alone_and_a_broken_one_is_made_again() {
+fn a_whole_file_is_left_alone_and_one_that_was_cut_off_is_made_again() {
     let folder = Folder::new("again");
     let path = folder.0.join(FILE_NAME);
     write(&folder.0).unwrap();
@@ -124,6 +124,19 @@ fn a_whole_file_is_left_alone_and_a_broken_one_is_made_again() {
     fs::write(&path, &whole[..whole.len() / 2]).unwrap();
     write(&folder.0).unwrap();
     assert_eq!(fs::read(&path).unwrap(), whole);
+}
+
+/// People save their own songs in the same folder.
+#[test]
+fn a_song_of_somebody_with_the_same_name_is_left_alone() {
+    let folder = Folder::new("own");
+    fs::create_dir_all(&folder.0).unwrap();
+    let path = folder.0.join(FILE_NAME);
+    for own in ["short", &"MThd and more ".repeat(10_000)] {
+        fs::write(&path, own).unwrap();
+        write(&folder.0).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), own);
+    }
 }
 
 /// A sixteenth, at the speed of the song before its last line.
