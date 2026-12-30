@@ -506,24 +506,17 @@ impl Player {
         if self.sound_font.is_none() {
             return self.fail(self.trouble().unwrap_or(Trouble::NoSoundFont), cx);
         }
-        let mut has_to_wait = matches!(self.sound, Sound::Lost);
+        let has_to_wait = matches!(self.sound, Sound::Lost);
         self.opening = Some(cx.spawn(async move |this, cx| {
-            loop {
-                if has_to_wait {
-                    cx.background_executor().timer(LOOK_PAUSE).await;
-                }
-                // Nothing here may belong to a speaker, because this task still exists when the app ends.
-                let Ok(Some(arrived)) = this.update(cx, Self::begin_opening) else {
-                    return;
-                };
-                let Ok(opened) = arrived.recv().await else {
-                    return;
-                };
-                let looks_again = this.update(cx, |this, cx| this.speaker_opened(opened, cx));
-                has_to_wait = true;
-                if !matches!(looks_again, Ok(true)) {
-                    return;
-                }
+            if has_to_wait {
+                cx.background_executor().timer(LOOK_PAUSE).await;
+            }
+            // Nothing here may belong to a speaker, because this task still exists when the app ends.
+            while let Ok(Some(arrived)) = this.update(cx, Self::begin_opening)
+                && let Ok(opened) = arrived.recv().await
+                && let Ok(true) = this.update(cx, |this, cx| this.speaker_opened(opened, cx))
+            {
+                cx.background_executor().timer(LOOK_PAUSE).await;
             }
         }));
         cx.notify();
