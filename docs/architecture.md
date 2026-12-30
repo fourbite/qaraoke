@@ -10,7 +10,7 @@ user of it appears.
 | `qaraoke-song` | The song model, readers for `.kar` and NCN, a writer for `.kar`, text decoding, lyric lines | nothing of ours |
 | `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output, the microphone, the note of a voice, the score | `qaraoke-song` |
 | `qaraoke-library` | Folder scan, search, favourites, history, queue, singers, per-song settings, storage | `qaraoke-song` |
-| `qaraoke-plugins` | Reads packages with a look, and runs plugins that read other kinds of song files in a closed box | nothing of ours |
+| `qaraoke-plugins` | Reads packages with a look and their typeface, and runs plugins that read other kinds of song files in a closed box | nothing of ours |
 | `qaraoke-remote` | The server for phones on the home network: who may ask, for what, and how much | nothing of ours |
 | `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above. Plugins that read songs come with #171 |
 
@@ -406,8 +406,8 @@ what somebody chose. So without it everything is as before, whatever happened in
   rules, for our themes in the tests and for a look when it is added.
 - **The background** goes through `picture.rs`. It has its own place in `background.rs`, above the own picture and the one that
   moves. When the darkest text of the look is darker than ours, a black layer lies on every picture.
-- **A typeface** goes to the font code of the system, which is not ours. So `typeface.rs` draws each outline once, for at most ten
-  seconds, and writes a new file with only the tables that are needed: no programs, no pictures. It has a name of its own, so
+- **A typeface** goes to the font code of the system, which is not ours. So `Typeface` in `qaraoke-plugins` writes a new file with only the tables that are needed, no programs and no pictures, and draws each outline of that
+  once, for at most ten seconds. It has a name of its own, so
   that it never takes the place of another font, the line height of ours, and only the letters that fit. GPUI takes ours for the
   rest. In the drawing of the summary, each piece of text names its font, because a drawing would take any font of the system.
 - **Sounds** are read into a `Clip` when the look is turned on. `Command::Sound` hands it to the callback, which only mixes it, at the
