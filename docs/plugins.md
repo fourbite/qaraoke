@@ -126,7 +126,8 @@ person can do with the keys.
 The one that was turned on last has the stage, and so for the background. Up to four lie on top, in the order in which they were
 turned on. A fifth is refused.
 
-**The words of the song are always the highest,** also over a script on top, so that nothing can hide them. The app draws them,
+**The words of the song are always the highest,** also over a script on top, so that nothing can hide them. So is the sign
+that the app listens. The app draws them,
 from the sound that was played. No script can make them late.
 
 #### What it hears

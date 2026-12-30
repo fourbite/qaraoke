@@ -215,6 +215,11 @@ impl Scripts {
         scripts.all(|script| script.is_some_and(Script::is_idle))
     }
 
+    /// Something of them is on the stage.
+    pub fn are_seen(&self) -> bool {
+        !self.look.shown().layers.is_empty()
+    }
+
     /// How many are stopped until the next song.
     pub fn stopped(&self) -> usize {
         let scripts = self.on.iter().filter_map(|on| on.script.as_ref());

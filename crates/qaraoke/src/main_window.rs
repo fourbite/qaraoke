@@ -1997,7 +1997,11 @@ impl MainWindow {
         let free = countdown::corner(room) - place.x;
         let sign = listening(text_size, free, window, cx).absolute();
         let half = text_size * theme::LINE_HEIGHT / 2.;
-        sign.right(place.x).top(place.y - half)
+        let sign = sign.right(place.x).top(place.y - half);
+        // A script can draw something bright in this corner, and nothing hides that the app listens.
+        sign.when(self.scripts.read(cx).are_seen(), |sign| {
+            sign.bg(theme::background(cx))
+        })
     }
 
     /// With the lyrics away, the picker is there while the keys are for the stage. A click in it is for the

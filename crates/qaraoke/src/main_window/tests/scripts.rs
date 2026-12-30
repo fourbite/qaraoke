@@ -321,3 +321,24 @@ fn a_paused_stage_with_a_script_asks_for_no_frames() {
         party.cx.advance_clock(ms(1000));
     }
 }
+
+#[test]
+fn no_script_hides_that_the_app_listens() {
+    let (mut party, mut screen) = drawn_party_in(tunes(), room(Permission::Given));
+    party.use_sound_font();
+    party.add_folder();
+    party.choose_microphone("Mic");
+    party.press("escape");
+    let green = "function hear() {
+        return {parts: [{name: 'a', shapes: [{rect: [0, 0, 400, 100], color: '#00ff00'}]}]};
+    }";
+    party.add_script(&scripted("green", "top", green, &[]));
+    party.sing("Tune");
+    party.settle();
+    let sign = party.cx.debug_bounds("listening").expect("it listens");
+    let shown = picture(&mut party, &mut screen);
+    assert!(shown.count(sign, TEXT) > 0, "its word is there");
+    assert_eq!(shown.count(sign, [0, 0xFF, 0]), 0);
+    let beside = Bounds::new(sign.origin - gpui::point(px(20.), px(0.)), sign.size);
+    assert!(shown.count(beside, [0, 0xFF, 0]) > 0, "the script is there");
+}
