@@ -51,6 +51,8 @@ pub enum Event {
     Plugin(Fault),
     /// A plugin that was on last time is not, because our copy of it is gone or is not what it was.
     PluginLost,
+    /// A plugin reached a limit on file after file, and the scan asks it no more.
+    PluginGivenUp,
     /// With the frames in its buffers, when they are known. After one that was lost, this says how long it was
     /// silent.
     SpeakerOpened(Option<u32>),
@@ -91,6 +93,9 @@ impl Event {
     fn text(&self) -> Option<&'static str> {
         Some(match self {
             Self::PluginLost => "a plugin that was on is missing or damaged",
+            Self::PluginGivenUp => {
+                "a plugin reached a limit on many files, the scan stops asking it"
+            }
             Self::LibraryInUse => "the library is in use by another Qaraoke",
             Self::LibraryIsNewer => "the library is from a newer version",
             Self::LibraryNotOpened => "the library cannot be opened",

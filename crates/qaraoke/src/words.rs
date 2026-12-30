@@ -1325,6 +1325,13 @@ const REASONS: &[(&str, Text)] = &[
         text("ปลั๊กอินใช้หน่วยความจำมากเกินไป", "The plugin ran out of memory"),
     ),
     (
+        "no-free-memory",
+        text(
+            "เครื่องไม่มีหน่วยความจำเหลือ เดี๋ยวลองใหม่",
+            "The computer has no free memory. Tried again later",
+        ),
+    ),
+    (
         "plugin-stopped",
         text("ปลั๊กอินหยุดทำงานที่ไฟล์นี้", "The plugin stopped at this file"),
     ),

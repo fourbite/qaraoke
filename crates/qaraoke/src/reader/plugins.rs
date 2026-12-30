@@ -4,10 +4,11 @@
 //! something up, never while a plugin works.
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
 };
 
@@ -20,6 +21,10 @@ use crate::log::{self, Event};
 /// All files of one song together. A `.kar` has up to 4 MB, and a little more has room beside it.
 const MAX_INPUT: usize = 5 * 1024 * 1024;
 
+/// After so many files in a row on which a plugin reaches a limit, the scan stops asking it. Each takes seconds, and no new
+/// song is found meanwhile.
+const MOST_LIMITS: u32 = 5;
+
 /// How the reason of a plugin starts when the library keeps it for a file. The text of the plugin comes after it.
 pub const SAYS: &str = "plugin-says:";
 
@@ -30,6 +35,8 @@ pub enum Fault {
     Off,
     TooManySteps,
     TooMuchMemory,
+    /// The computer has none left. This says nothing about the file either.
+    NoFreeMemory,
     /// It ended itself.
     Stopped,
     /// Its answer is none.
@@ -46,6 +53,7 @@ impl From<&Failure> for Fault {
             Failure::Cancelled => Self::Off,
             Failure::TooManySteps => Self::TooManySteps,
             Failure::TooMuchMemory => Self::TooMuchMemory,
+            Failure::NoFreeMemory => Self::NoFreeMemory,
             Failure::Stopped => Self::Stopped,
             Failure::OutsideMemory | Failure::TooLong | Failure::WrongParts => Self::BadAnswer,
             Failure::Refused(_) => Self::Refused,
@@ -87,6 +95,39 @@ impl Plugins {
         let mut on = lock(&self.on);
         on.extract_if(.., |one| one.hash == hash)
             .for_each(|one| one.stop());
+    }
+
+    /// From now on exactly these are on, in this order. `new` has the ones that are not on yet, and one that is in neither is
+    /// left out. What goes on being on goes on reading.
+    pub fn set(&self, wanted: &[String], mut new: HashMap<String, Plugin>) {
+        let mut on = lock(&self.on);
+        let mut before = std::mem::take(&mut *on);
+        for hash in wanted {
+            let same = before.iter().position(|one| one.hash == *hash);
+            let one = match same {
+                Some(place) => Some(before.remove(place)),
+                None => new
+                    .remove(hash)
+                    .map(|plugin| Arc::new(On::new(hash.clone(), plugin, self.log))),
+            };
+            on.extend(one);
+        }
+        before.iter().for_each(|one| one.stop());
+    }
+
+    pub fn is_on(&self, hash: &str) -> bool {
+        lock(&self.on).iter().any(|one| one.hash == hash)
+    }
+
+    /// Whether the scan does not ask this one any more.
+    pub fn has_given_up(&self, hash: &str) -> bool {
+        let on = lock(&self.on);
+        on.iter().any(|one| one.hash == hash && one.has_given_up())
+    }
+
+    /// The SHA-256 of the one that reads this file.
+    pub fn hash_of_reader(&self, path: &Path) -> Option<String> {
+        self.reader_of(path).map(|one| one.hash.clone())
     }
 
     /// Ends whatever is read right now, and lets none begin. For the end of the app.
@@ -137,6 +178,8 @@ pub(super) struct On {
     reads: Mutex<Option<Vec<Arc<AtomicBool>>>>,
     /// What is in the log already. Thousands of files can fail in the same way.
     told: Mutex<Vec<Fault>>,
+    /// The files since the last one that did not reach a limit.
+    limits: AtomicU32,
 }
 
 impl On {
@@ -147,6 +190,40 @@ impl On {
             log,
             reads: Mutex::new(Some(Vec::new())),
             told: Mutex::default(),
+            limits: AtomicU32::new(0),
+        }
+    }
+
+    fn has_given_up(&self) -> bool {
+        self.limits.load(Ordering::Relaxed) >= MOST_LIMITS
+    }
+
+    /// The same as [`On::read`] for the scan, which has thousands of files and no person who waits for one of them.
+    pub fn scan(
+        &self,
+        path: &Path,
+        encoding: Option<Encoding>,
+        finder: &mut SongFinder,
+    ) -> Result<Song, NotRead> {
+        if self.has_given_up() {
+            return Err(Unread::Plugin(Fault::Off).into());
+        }
+        let result = self.read(path, encoding, finder, &Arc::default());
+        self.count(result.as_ref().err().map(|error| error.why));
+        result
+    }
+
+    fn count(&self, why: Option<Unread>) {
+        match why {
+            Some(Unread::Plugin(Fault::TooManySteps | Fault::TooMuchMemory)) => {
+                self.limits.fetch_add(1, Ordering::Relaxed);
+                if self.has_given_up() {
+                    (self.log)(Event::PluginGivenUp);
+                }
+            }
+            // The computer or the person ended it, which says nothing about the next file.
+            Some(Unread::Plugin(Fault::Off | Fault::NoFreeMemory)) => {}
+            _ => self.limits.store(0, Ordering::Relaxed),
         }
     }
 
