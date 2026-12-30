@@ -4686,6 +4686,7 @@ dependencies = [
  "pollster 1.0.3",
  "qaraoke-engine",
  "qaraoke-library",
+ "qaraoke-plugins",
  "qaraoke-remote",
  "qaraoke-song",
  "qrcodegen",
@@ -4698,6 +4699,7 @@ dependencies = [
  "skrifa 0.50.0",
  "unicode-segmentation",
  "ureq",
+ "wat",
  "windows",
  "zbus 6.10.0",
 ]
