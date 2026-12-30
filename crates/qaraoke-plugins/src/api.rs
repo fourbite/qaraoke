@@ -1,7 +1,7 @@
 //! What Qaraoke and a plugin agree on: the names, and the list of parts that goes in both directions.
 //! docs/plugins.md describes it.
 //!
-//! This file needs nothing but the standard library, so that the kit for plugins can use the same one.
+//! This file needs nothing but the standard library, because the kit for plugins, `qaraoke-plugin`, uses the same one.
 
 /// The number of this API.
 pub const API: u64 = 1;

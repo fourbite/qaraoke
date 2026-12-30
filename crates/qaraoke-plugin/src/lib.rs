@@ -13,6 +13,8 @@ mod about;
 mod api;
 mod call;
 mod files;
+#[cfg(test)]
+mod page_tests;
 
 pub use about::About;
 pub use call::Exchange;
@@ -89,6 +91,9 @@ macro_rules! reader {
                     EXCHANGE.read(READ)
                 }
             };
+
+            // Anywhere else nothing calls the reader, and the compiler would say so.
+            let _ = (LENGTH, READ);
         };
     };
 }

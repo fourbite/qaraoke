@@ -11,6 +11,7 @@ user of it appears.
 | `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output, the microphone, the note of a voice, the score | `qaraoke-song` |
 | `qaraoke-library` | Folder scan, search, favourites, history, queue, singers, per-song settings, storage | `qaraoke-song` |
 | `qaraoke-plugins` | Reads packages with a look and their typeface, and runs plugins that read other kinds of song files in a closed box | nothing of ours |
+| `qaraoke-plugin` | The kit for people who make such plugins, with an example in `lrc`. The app does not have it | `qaraoke-song`, and one file of `qaraoke-plugins` |
 | `qaraoke-remote` | The server for phones on the home network: who may ask, for what, and how much | nothing of ours |
 | `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above. Plugins that read songs come with #171 |
 
