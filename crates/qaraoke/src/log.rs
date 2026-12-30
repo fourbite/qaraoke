@@ -85,10 +85,7 @@ impl fmt::Display for Event {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Trouble(trouble) => write!(f, "trouble: {trouble:?}"),
-            Self::SpeakerOpened(None) => f.write_str("a speaker is open"),
-            Self::SpeakerOpened(Some(frames)) => {
-                write!(f, "a speaker is open, {frames} frames in a buffer")
-            }
+            Self::SpeakerOpened(frames) => f.write_str(&speaker_opened(*frames)),
             Self::LibraryInUse => f.write_str("the library is in use by another Qaraoke"),
             Self::LibraryIsNewer => f.write_str("the library is from a newer version"),
             Self::LibraryFolder(kind) => {
@@ -101,6 +98,11 @@ impl fmt::Display for Event {
             Self::NoUpdate(trouble) => write!(f, "no update: {trouble}"),
         }
     }
+}
+
+fn speaker_opened(frames: Option<u32>) -> String {
+    let buffer = frames.map(|frames| format!(", {frames} frames in a buffer"));
+    format!("a speaker is open{}", buffer.unwrap_or_default())
 }
 
 struct Log {
