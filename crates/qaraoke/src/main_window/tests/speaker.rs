@@ -664,7 +664,7 @@ fn no_speaker_is_left_open_when_the_app_ends() {
         let before = party.speakers_opened();
         open_again(party);
         while party.speakers_opened() == before {
-            assert!(party.cx.executor().tick(), "no speaker opens");
+            assert!(party.cx.tick(), "no speaker opens");
         }
         let player = party.player();
         assert!(party.cx.read(|cx| player.read(cx).speaker().is_none()));
