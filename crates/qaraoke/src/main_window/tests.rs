@@ -39,7 +39,7 @@ use std::{
 };
 
 use gpui::{
-    AppContext, EntityInputHandler, Pixels, TestAppContext, TestBackgroundExecutorExt,
+    AppContext, EntityInputHandler, Pixels, Size, TestAppContext, TestBackgroundExecutorExt,
     VisualTestContext,
 };
 use jiff::{SignedDuration, ZonedDateTime};

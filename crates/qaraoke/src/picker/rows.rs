@@ -2,11 +2,11 @@
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, ElementId, PathBuilder, Pixels, Rgba,
-    ScrollStrategy, Stateful, UniformListScrollHandle, canvas, div, point, prelude::*, relative,
-    uniform_list,
+    ScrollStrategy, Stateful, UniformListScrollHandle, Window, canvas, div, point, prelude::*,
+    relative, uniform_list,
 };
 
-use crate::theme;
+use crate::{theme, words};
 
 /// The selected place of a list.
 #[derive(Default)]
@@ -271,25 +271,36 @@ pub fn star(text_size: Pixels, color: Option<Rgba>) -> Div {
         .children(shape)
 }
 
-/// Says that the microphone listens. A shape, for the same reason.
-pub fn listening(text_size: Pixels, cx: &App) -> Div {
-    let color = theme::muted(cx);
-    let part = |left, top, width, height| {
-        let part = div().absolute().left(relative(left)).top(relative(top));
-        part.w(relative(width)).h(relative(height))
-    };
-    // The holder goes around the lower half.
-    let holder = part(0.18, 0.35, 0.64, 0.45).border_color(color);
-    let holder = holder.border_b_2().border_l_2().border_r_2();
+/// Says that the app listens: a dot, and a word where `room` is wide enough for both.
+pub fn listening(text_size: Pixels, room: Pixels, window: &Window, cx: &App) -> Div {
+    let (dot, gap) = (text_size * 0.5, text_size * 0.35);
+    let word = words::LISTENING.get(cx);
+    let has_room = dot + gap + theme::width(word, text_size, window) <= room;
+    let word = has_room.then(|| {
+        div()
+            .debug_selector(|| "listening word".to_owned())
+            .child(word)
+    });
     div()
-        .flex_none()
-        .self_center()
-        .relative()
-        .size(text_size)
+        .flex()
+        .items_center()
+        .gap(gap)
+        .h(text_size * theme::LINE_HEIGHT)
+        .whitespace_nowrap()
+        .font_family(theme::FONT)
+        .text_size(text_size)
+        .line_height(relative(theme::LINE_HEIGHT))
+        .text_color(theme::text(cx))
         .debug_selector(|| "listening".to_owned())
-        .child(part(0.34, 0., 0.32, 0.62).rounded_full().bg(color))
-        .child(holder.rounded_b_full())
-        .child(part(0.44, 0.8, 0.12, 0.2).bg(color))
+        .child(
+            div()
+                .debug_selector(|| "listening dot".to_owned())
+                .flex_none()
+                .size(dot)
+                .rounded_full()
+                .bg(theme::accent(cx)),
+        )
+        .children(word)
 }
 
 /// The row of keys at the bottom of a screen. When they are too many for one line, they take two.

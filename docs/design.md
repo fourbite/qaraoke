@@ -151,9 +151,11 @@ top, in the place of the title, and so does a song that becomes a favourite: `�
 
 ![A new key over the lyrics](images/key.png)
 
-While the microphone listens, a small one stands in the top right corner, in `muted`. It is on every screen that can be open
-during a song and in both windows, so nobody has to go anywhere to know. In the last minutes of the year it stands to the
-left of the small time.
+While the app listens to a microphone, a dot in `accent` stands in the top right corner, with `ฟังอยู่` or `Listening` beside
+it in `text`. The word is there because a colour alone says nothing to somebody who cannot tell it apart. It is on every screen
+that can be open during a song and in both windows, so nobody has to go anywhere to know. It stands still, because one that
+blinks takes the eyes off the words. The dot is alone where the word does not fit into the corner. In the last minutes of the
+year that is so, and it stands to the left of the small time.
 
 ![The sign on the stage and on the picker](images/listening.png)
 
@@ -308,7 +310,7 @@ A song that is on waits from the last 10 seconds until the greeting is over, and
 that somebody paused stays paused. The keys of the stage and of the page of the song do nothing in that time,
 because nobody sees them.
 
-Every screen leaves the corner of the small time and of the microphone free all year, so a long title never reaches it and nothing
+Every screen leaves the corner of the small time and of the sign that the app listens free all year, so a long title never reaches it and nothing
 moves when it comes.
 
 ![The small time in its corner, on the picker and next to a long title on the stage](images/new-year-corner.png)
@@ -599,6 +601,7 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Chosen speaker away | `ลำโพงที่เลือกไว้ ยังไม่ได้เชื่อมต่อ` | `The speaker you chose is not connected` |
 | Chosen microphone away | `ไมโครโฟนที่เลือกไว้ ยังไม่ได้เชื่อมต่อ` | `The microphone you chose is not connected` |
 | On the rows of the microphones | `ฟังเฉพาะตอนเพลงเล่น และไม่บันทึกเสียง` | `Listens only while a song plays, and never saves the sound` |
+| While it listens, on every screen | `ฟังอยู่` | `Listening` |
 | The microphone is not allowed, on macOS | `Qaraoke ใช้ไมโครโฟนไม่ได้ เปิดได้ที่ การตั้งค่าของ macOS ในส่วนความเป็นส่วนตัว > ไมโครโฟน` | `Qaraoke may not use the microphone. Allow it in the settings of macOS, under Privacy > Microphone` |
 | The same on Windows | `Qaraoke ใช้ไมโครโฟนไม่ได้ เปิดได้ที่ การตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > ไมโครโฟน` | `Qaraoke may not use the microphone. Allow it in Settings > Privacy & security > Microphone` |
 | The system forgot what was allowed | `เลือกไมโครโฟนอีกครั้งเพื่ออนุญาต` | `Choose the microphone again to allow it` |

@@ -740,9 +740,18 @@ fn the_sign_is_in_both_windows() {
     assert_eq!(party.sees("listening"), [false; 2]);
 }
 
+/// What every screen leaves free in a window of this size, from the top of the screen.
+fn free_corner(window: Size<Pixels>) -> Bounds<Pixels> {
+    let width = countdown::corner(window);
+    Bounds::new(
+        gpui::point(window.width - width, px(0.)),
+        size(width, window.height * 0.12),
+    )
+}
+
 /// The small time of the new year is in the same corner.
 #[test]
-fn the_sign_is_small_and_next_to_the_small_time() {
+fn the_sign_is_a_dot_and_a_word_and_only_the_dot_next_to_the_small_time() {
     let room = room_at(eve("20:00:00"));
     room.lock().unwrap().microphones.devices = vec!["Mic"];
     let (mut party, mut screen) = drawn_party_in(two_songs(), room);
@@ -750,11 +759,7 @@ fn the_sign_is_small_and_next_to_the_small_time() {
     party.add_folder();
     party.choose_microphone("Mic");
     let window = size(px(960.), px(600.));
-    let width = countdown::corner(window);
-    let corner = Bounds::new(
-        gpui::point(window.width - width, px(0.)),
-        size(width, window.height * 0.12),
-    );
+    let corner = free_corner(window);
     for (page, way) in pages() {
         party.sing("Moon");
         party.press(&way);
@@ -763,22 +768,69 @@ fn the_sign_is_small_and_next_to_the_small_time() {
             party.play(ms(200));
             let shown = picture(&mut party, &mut screen);
             let sign = party.cx.debug_bounds("listening").unwrap();
-            assert!(shown.count(sign, MUTED) > 20, "none on {page:?}");
             assert_eq!(sign.intersect(&corner), sign, "{page:?}");
             // On the line of the time, which is 0.045 of the window high and begins half of that below the top.
             let middle = window.height * 0.045 * 1.25;
             assert!((sign.center().y - middle).abs() < px(1.), "{sign:?}");
+            let dot = party.cx.debug_bounds("listening dot").unwrap();
+            assert!(shown.count(dot, ACCENT) > 50, "none on {page:?}");
+            assert!((dot.center().y - middle).abs() < px(1.), "{dot:?}");
+            let word = party.cx.debug_bounds("listening word");
+            assert_eq!(word.is_none(), has_time, "{page:?}");
             // Nothing else is there, and the time is to the right of it.
-            assert_eq!(shown.count(corner, MUTED), shown.count(sign, MUTED));
-            assert_eq!(shown.count(sign, ACCENT), 0);
+            assert_eq!(shown.count(corner, MUTED), 0);
+            assert_eq!(shown.count(corner, TEXT), shown.count(sign, TEXT));
+            assert_eq!(shown.count(sign, TEXT) > 50, !has_time);
+            assert_eq!(shown.count(sign, ACCENT), shown.count(dot, ACCENT));
             let left = Bounds::from_corners(corner.origin, sign.bottom_left());
             assert_eq!(shown.count(left, ACCENT), 0);
-            assert_eq!(shown.count(corner, ACCENT) > 100, has_time);
+            let others = shown.count(corner, ACCENT) - shown.count(dot, ACCENT);
+            assert_eq!(others > 100, has_time);
+            assert!(has_time || others == 0, "{others} on {page:?}");
         }
     }
     party.sing("Moon");
     party.press("space");
     party.play(ms(200));
     let shown = picture(&mut party, &mut screen);
-    assert_eq!(shown.count(corner, MUTED), 0);
+    // The time is still there.
+    assert_eq!(shown.count(corner, TEXT), 0);
+    assert!(party.cx.debug_bounds("listening dot").is_none());
+}
+
+#[test]
+fn the_word_is_there_only_where_it_fits_into_the_corner() {
+    let room = room(Permission::Given);
+    let (mut party, _screen) = drawn_party_in(two_songs(), room);
+    party.use_sound_font();
+    party.add_folder();
+    party.choose_microphone("Mic");
+    party.sing("Moon");
+    party.play(ms(200));
+    let mut look = |language: Language, height: f32, scale: f32| {
+        party.cx.update(|_, cx| language.show(cx));
+        let window = party.cx.platform_window();
+        window.simulate_scale_factor_change(scale);
+        party.cx.simulate_resize(size(px(960.), px(height)));
+        party.cx.run_until_parked_with_frame();
+        let corner = free_corner(size(px(960.), px(height)));
+        let sign = party.cx.debug_bounds("listening").unwrap();
+        let name = format!("{language:?} {height} {scale}");
+        assert_eq!(sign.intersect(&corner), sign, "{name}");
+        let dot = party.cx.debug_bounds("listening dot").unwrap();
+        assert_eq!(dot.left(), sign.left(), "{name}");
+        let word = party.cx.debug_bounds("listening word");
+        if let Some(word) = word {
+            assert!(word.left() > dot.right(), "{name}");
+            assert_eq!(word.right(), sign.right(), "{name}");
+        }
+        word.is_some()
+    };
+    for language in Language::ALL {
+        assert!(look(language, 600., 1.));
+        assert!(look(language, 600., 2.));
+        assert!(look(language, 1080., 1.));
+        // The letters do not get smaller than 18 there, but the corner does.
+        assert!(!look(language, 240., 1.));
+    }
 }

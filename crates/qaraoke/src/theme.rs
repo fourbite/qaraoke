@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use gpui::{App, Global, Pixels, Rgba, Size, px, rgb};
+use gpui::{App, Global, Pixels, Rgba, Size, TextRun, Window, font, px, rgb, transparent_black};
 
 /// The family name inside the bundled font file.
 pub const FONT: &str = "Noto Sans Thai";
@@ -23,6 +23,21 @@ pub fn load_font(cx: &App) {
 /// The size of the text around the lyrics, for a window. It is read from as far away as they are.
 pub fn text_size(window: Size<Pixels>) -> Pixels {
     (window.height * 0.032).max(px(18.))
+}
+
+/// How wide a text is on one line.
+pub fn width(text: &str, text_size: Pixels, window: &Window) -> Pixels {
+    let run = TextRun {
+        len: text.len(),
+        font: font(FONT),
+        color: transparent_black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let system = window.text_system();
+    let line = system.shape_line(text.to_owned().into(), text_size, &[run], None);
+    line.width()
 }
 
 /// A value for each token.
