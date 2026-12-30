@@ -39,7 +39,7 @@ impl super::Party {
     }
 
     /// Opens a page from any other one, with something on it that stands still.
-    fn open(&mut self, page: Keys) {
+    fn open_page(&mut self, page: Keys) {
         self.press("escape escape escape");
         match page {
             Keys::Picker => {}
@@ -128,9 +128,9 @@ fn every_page_is_the_same_below_the_bar_as_in_a_window_of_that_size() {
         let below = picture(party, screen);
         let width = below.image.size().width.0 as usize;
         let bar = (36. * below.scale) as usize * width;
-        let (alone, below) = (alone.image.pixels(), below.image.pixels().skip(bar));
+        let (alone, below) = (alone.image.pixels(), &below.image.pixels()[bar..]);
         assert_eq!(alone.len(), below.len(), "{page}");
-        if alone.ne(below) {
+        if alone != below {
             others.push(page);
         }
     };
@@ -141,7 +141,7 @@ fn every_page_is_the_same_below_the_bar_as_in_a_window_of_that_size() {
         party.use_sound_font();
         party.add_folder();
         party.choose_microphone("Mic");
-        party.open(page);
+        party.open_page(page);
         compare(&mut party, &mut screen, format!("{page:?}"));
         if page == Keys::Taps {
             party.press("enter");
