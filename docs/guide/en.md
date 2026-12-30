@@ -70,6 +70,8 @@ Type a title, an artist or a song code. There is nothing to click first.
 | Cmd + Backspace | Take a song out of the queue |
 | Esc | Clear the search. Press it again to go back to the lyrics |
 
+From 0.4 on, Thai titles are in the order of the dictionary: `แมวส้ม` stands under `ม`, and not at the end of the list.
+
 From 0.2 on, you can also type a line that you remember. Songs that have the words in their lyrics come after the
 others, with the line under the title.
 
