@@ -95,6 +95,9 @@ fn measure(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Far more than 10,000 songs take.
+const PATIENCE: Duration = Duration::from_secs(300);
+
 /// Songs that only a plugin reads: when it is turned on, off and on again.
 fn measure_plugin(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
     let songs = folder.join("songs");
@@ -126,6 +129,9 @@ fn measure_plugin(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
             if found.iter().filter(|song| song.is_available).count() == count * usize::from(is_on) {
                 break;
             }
+            if start.elapsed() > PATIENCE {
+                return Err("not all songs were found".into());
+            }
             let _ = changed.recv_timeout(Duration::from_millis(20));
             while changed.try_recv().is_ok() {}
         }
@@ -136,8 +142,10 @@ fn measure_plugin(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
 }
 
 fn give_to_plugin(songs: &Path) -> io::Result<()> {
-    for song in fs::read_dir(songs)? {
-        let song = song?.path();
+    // All of them first: a list that is read bit by bit has the new files in it too.
+    let files: Vec<_> = fs::read_dir(songs)?.collect::<io::Result<_>>()?;
+    for song in files {
+        let song = song.path();
         fs::write(
             song.with_extension("abc"),
             [b"k", &*fs::read(&song)?].concat(),
