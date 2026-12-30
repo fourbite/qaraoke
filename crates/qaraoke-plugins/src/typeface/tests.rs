@@ -187,10 +187,10 @@ fn letters_of_another_size_are_left_to_ours() {
 
 #[test]
 fn a_letter_that_takes_too_much_of_a_line_is_left_to_ours() {
-    let glyph = ours().1[&'z'].to_u32() as usize;
+    let glyph = ours().1[&'*'].to_u32() as usize;
     for (width, has) in [(1500_u16, true), (2000, true), (2001, false)] {
         let font = with(OURS.to_vec(), b"hmtx", 4 * glyph, &width.to_be_bytes());
-        assert_eq!(read(&font, "wide").unwrap().has('z'), has, "{width}");
+        assert_eq!(read(&font, "wide").unwrap().has('*'), has, "{width}");
     }
 }
 
