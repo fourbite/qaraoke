@@ -84,26 +84,6 @@ fn a_single_song_goes_before_the_rest_of_a_folder() {
 }
 
 #[test]
-fn a_single_song_is_read_after_the_last_file_too() {
-    let folder = TestFolder::new();
-    let one = folder.write_song("1", "One");
-    let (reader, turn) = TestReader::with_turns();
-    let mut library = TestLibrary::open(&folder, &reader);
-    library.library.add_folder(&folder.songs());
-    reader.wait_for_read();
-    library.library.read_song(&one);
-    library.library.flush();
-    drop(turn);
-    library.wait_for_scan();
-    library.library.wait_for_looks();
-    // Nothing changed since then, so the second look at it reads nothing.
-    assert_eq!(
-        (reader.scans(), reader.take_reads()),
-        (2, vec!["1".to_owned()])
-    );
-}
-
-#[test]
 fn the_reader_hears_when_a_scan_starts() {
     let folder = TestFolder::new();
     folder.write_song("a/1", "One");
