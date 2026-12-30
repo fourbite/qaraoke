@@ -518,7 +518,12 @@ impl SongReader for KarReader {
         Some(Ok(vec![path.to_owned()]))
     }
 
-    fn read(&self, path: &Path, _: Option<&str>) -> Result<SongDetails, ReadError> {
+    fn read(
+        &self,
+        path: &Path,
+        _: Option<&str>,
+        _: Option<&str>,
+    ) -> Result<SongDetails, ReadError> {
         let song = SongFiles::find(path).and_then(|files| files.read(None));
         let song = song.map_err(|error| ReadError::Broken(error.to_string()))?;
         Ok(SongDetails {

@@ -171,7 +171,7 @@ impl Render for Countdown {
 }
 
 /// The width that every screen leaves free at the right end of its top, also when nothing is there, so
-/// that nothing moves when the small time or the sign of the microphone comes.
+/// that nothing moves when the small time or the sign that the app listens comes.
 pub fn corner(window: Size<Pixels>) -> Pixels {
     small_text_size(window) * 5.
 }

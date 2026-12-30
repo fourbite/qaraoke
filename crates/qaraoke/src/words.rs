@@ -14,7 +14,7 @@ use qaraoke_song::Channel;
 
 use crate::{
     background::Refusal, backups::Failure, language::Language, microphone::Deaf, phones::NoPhones,
-    player::Trouble, theme::Theme, updates::NoUpdates,
+    player::Trouble, reader, theme::Theme, updates::NoUpdates,
 };
 use reasons::REASONS;
 
@@ -216,6 +216,8 @@ pub const WHEN_IT_LISTENS: Text = text(
     "ฟังเฉพาะตอนเพลงเล่น และไม่บันทึกเสียง",
     "Listens only while a song plays, and never saves the sound",
 );
+/// Next to a dot on every screen, for as long as it does.
+pub const LISTENING: Text = text("ฟังอยู่", "Listening");
 pub const SCORE: Text = text("คะแนน", "Score");
 /// The row of the score while there is no microphone.
 pub const SCORE_NEEDS_MICROPHONE: Text =
@@ -1233,8 +1235,8 @@ pub fn trouble(trouble: Trouble) -> Text<String> {
             "Lost the speaker. The song goes on when there is one",
         )
         .into(),
-        Trouble::Song(problem) => {
-            let reason = reason(problem.code());
+        Trouble::Song(why) => {
+            let reason = reason(reader::reason(why));
             Text {
                 thai: format!("เปิดเพลงนี้ไม่ได้ {}", reason.thai),
                 english: format!("This song does not open. {}", reason.english),
@@ -1262,9 +1264,18 @@ const UNREADABLE: Text = text(
     "Cannot read it. Check the drive",
 );
 
-pub fn reason(code: &str) -> Text {
+pub fn reason(code: &str) -> Text<String> {
+    if let Some(text) = code.strip_prefix(reader::SAYS) {
+        // The start is short, to leave room in the row.
+        return Text {
+            thai: format!("ปลั๊กอิน: {text}"),
+            english: format!("Plugin: {text}"),
+        };
+    }
     let known = REASONS.iter().find(|(known, ..)| *known == code);
-    known.map_or(UNREADABLE, |(_, thai, english)| text(thai, english))
+    known
+        .map_or(UNREADABLE, |(_, thai, english)| text(thai, english))
+        .into()
 }
 
 #[cfg(test)]
@@ -1321,7 +1332,7 @@ mod tests {
             added: 320,
             skipped: 4,
         };
-        let cut_off = Trouble::Song(Problem::CutOff(Part::Words));
+        let cut_off = Trouble::Song(Problem::CutOff(Part::Words).into());
         let backup = BackupContents {
             favourites: 12,
             sung: 340,
@@ -1364,6 +1375,7 @@ mod tests {
             SPEAKER_AWAY.into(),
             MICROPHONE_AWAY.into(),
             WHEN_IT_LISTENS.into(),
+            LISTENING.into(),
             REFUSED_MACOS.into(),
             REFUSED_WINDOWS.into(),
             CHOOSE_AGAIN.into(),

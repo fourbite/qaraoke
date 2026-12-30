@@ -263,3 +263,71 @@ fn errors_say_what_is_wrong() {
         assert_eq!(error.to_string(), format!("a.kar: {text}"));
     }
 }
+
+#[test]
+fn finds_a_file_with_another_ending_beside_one() {
+    let folder = Folder::new();
+    let song = folder.add("My.song.lrc", b"");
+    let music = folder.add("my.SONG.Mid", b"");
+    folder.add("inner/My.song.txt", b"");
+    let beside = |ending| SongFinder::default().beside(&song, ending).unwrap();
+    // Some systems find it under the other name.
+    let found = beside("mid").unwrap();
+    assert_eq!(
+        fs::canonicalize(found).unwrap(),
+        fs::canonicalize(music).unwrap()
+    );
+    assert_eq!(beside("txt"), None);
+    assert_eq!(
+        SongFinder::default().beside(Path::new("/"), "mid"),
+        Ok(None)
+    );
+    let away = folder.add("gone/1.lrc", b"");
+    fs::remove_dir_all(away.parent().unwrap()).unwrap();
+    let error = SongFinder::default().beside(&away, "mid").unwrap_err();
+    assert_eq!(error.path, away);
+    assert!(matches!(error.problem, Problem::Unreadable(_)));
+}
+
+#[test]
+fn bytes_from_elsewhere_go_through_the_same_checks() {
+    let kar = |bytes: Vec<u8>| SongBytes::Kar(bytes).read(None, Path::new("a/name.lrc"));
+    let words = song(QUARTER, &[&[(1, TEXT, b"la")]]);
+    assert_eq!(kar(words).unwrap().title, "name");
+    assert_eq!(kar(song(QUARTER, &[])), Err(Problem::NoLyrics));
+    assert_eq!(kar(vec![0; music::MAX_BYTES + 1]), Err(Problem::TooLarge));
+    assert!(matches!(
+        kar(vec![0; music::MAX_BYTES]),
+        Err(Problem::Midi(_))
+    ));
+
+    let ncn = |mid: &[u8], lyr: &[u8], cur: &[u8]| {
+        let [mid, lyr, cur] = [mid, lyr, cur].map(<[u8]>::to_vec);
+        SongBytes::Ncn { mid, lyr, cur }.read(None, Path::new("1001.lrc"))
+    };
+    let (mid, times) = (song(QUARTER, &[]), cur(&[0, 24, 48]));
+    let read = ncn(&mid, LYR, &times).unwrap();
+    assert_eq!(
+        (read.title.as_str(), read.code.as_deref()),
+        ("Title", Some("1001"))
+    );
+    assert!(matches!(ncn(b"", LYR, &times), Err(Problem::Midi(_))));
+    let too_large = Err(Problem::TooLarge);
+    assert_eq!(ncn(&vec![0; music::MAX_BYTES + 1], LYR, &times), too_large);
+    let long = [LYR, &vec![b'a'; MAX_LYRIC_BYTES]].concat();
+    assert_eq!(ncn(&mid, &long, &times), too_large);
+    assert_eq!(ncn(&mid, LYR, &vec![0; MAX_TIME_BYTES + 1]), too_large);
+    let most = ncn(&mid, LYR, &vec![0; MAX_TIME_BYTES]);
+    assert_ne!(most, too_large);
+}
+
+#[test]
+fn a_part_has_two_limits() {
+    let folder = Folder::new();
+    let file = folder.add("1.lrc", b"12345");
+    assert_eq!(read_part(&file, 5).unwrap(), b"12345");
+    assert_eq!(read_part(&file, 4).unwrap_err().problem, Problem::TooLarge);
+    let large = folder.add("2.lrc", &vec![0; music::MAX_BYTES + 1]);
+    let error = read_part(&large, usize::MAX).unwrap_err();
+    assert_eq!(error.problem, Problem::TooLarge);
+}

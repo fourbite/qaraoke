@@ -4,6 +4,28 @@ use crate::test_plugins::{ABOUT, MEMORY, SPACE, quoted, read_call, section, text
 const LRC: &[u8] = include_bytes!("../../lrc/song.lrc");
 const MID: &[u8] = include_bytes!("../../lrc/song.mid");
 
+/// A folder that is gone after its use.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> std::io::Result<Self> {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let number = COUNT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("qaraoke-try-{}-{number}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        // Never one that somebody else made.
+        fs::create_dir(&folder)?;
+        Ok(Self(folder))
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Tries a plugin on the test song.
 fn try_plugin(plugin: &[u8]) -> Result<(String, bool), String> {
     let folder = Folder::new().unwrap();
@@ -88,7 +110,7 @@ fn each_failure_has_the_text_of_the_app() {
 #[test]
 fn a_song_that_does_not_open_has_the_text_of_the_app() {
     let reason = not_read(&answering(&[("kar", MID)]));
-    let expected = "There are no lyrics in the file (the song has no timed words)";
+    let expected = "The plugin's song is damaged (the song has no timed words)";
     assert_eq!(reason, expected);
 }
 

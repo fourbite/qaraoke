@@ -9,7 +9,7 @@ use super::{
 use crate::microphones::Permission;
 
 /// The pitch of every note of [`tune`], in Hz.
-const RIGHT: f32 = 261.63;
+pub(super) const RIGHT: f32 = 261.63;
 
 /// The words and the notes of the song begin here, one each half second.
 const START: u64 = 3000;

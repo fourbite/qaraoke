@@ -18,7 +18,7 @@ use crate::{
     keeper::{Job, Keeper, Question, Update, WatchJob},
     night::{Night, SungSong},
     queue::Queue,
-    scan,
+    scan::{self, Target},
     singers::Singers,
     song::{News, ScanProgress, Song, SongReader, SongSettings},
     store::{Change, OpenError, Saved, Store},
@@ -251,7 +251,13 @@ impl Library {
 
     /// Looks for new, changed and removed files in every folder.
     pub fn scan(&self) {
-        self.send(Job::Scan);
+        self.send(Job::Scan(Target::Folder));
+    }
+
+    /// The reader has another helper for some files from now on, or none: what [`SongReader::helper`] gives is not as it
+    /// was. Only the songs of these files are read again, and it is done without a word, as in [`Library::look`].
+    pub fn reader_changed(&self) {
+        self.send(Job::Scan(Target::Changes));
     }
 
     /// Reads one song in a folder of the library now. A new one is there as soon as that is done.

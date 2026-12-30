@@ -25,6 +25,9 @@ use crate::{
 const UNREADABLE_NAME: &str = "name";
 /// The reason for a file on which the reader panics.
 const PANIC: &str = "panic";
+/// How the fingerprint of a file starts that a helper read, or could not. No encoding starts like this, so a fingerprint
+/// without one is as it always was.
+const BY: &str = "by ";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
@@ -86,8 +89,8 @@ pub(crate) enum Finding {
         is_song: bool,
         was_available: bool,
     },
-    /// Not looked at, because it may still be written to.
-    Unsettled,
+    /// Nothing can be said about it now, so it stays as it is. It may still be written to.
+    Left,
     /// Out of reach for now.
     Unavailable(PathBuf),
     /// No longer there.
@@ -187,12 +190,10 @@ fn ask<T>(question: impl FnOnce() -> Result<T, ReadError>) -> Result<T, ReadErro
 /// Gives `None` when no song starts at this path.
 fn check(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<Finding> {
     let Some(files) = ask(|| reader.files(path).transpose()).transpose() else {
-        // Its other files may be missing only because the drive went away.
-        let is_lost = task.known.contains_key(path) && !is_reachable(path);
-        return is_lost.then(|| Finding::Unavailable(path.to_owned()));
+        return no_song(path, task.known.get(path)?);
     };
     if task.is_unsettled(path, files.as_deref().unwrap_or_default()) {
-        return Some(Finding::Unsettled);
+        return Some(Finding::Left);
     }
     if path.to_str().is_none() {
         let reason = UNREADABLE_NAME.to_owned();
@@ -209,14 +210,37 @@ fn check(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<Finding> {
             is_song,
             was_available: known.is_some_and(|known| known.is_available),
         },
-        // Without its first file nothing can be said about a song. The drive may be gone.
-        Err(_) if !is_reachable(&path) => Finding::Unavailable(path),
-        Err(ReadError::Unreadable(_)) if is_song => Finding::Unavailable(path),
+        Err(ReadError::Cancelled) => Finding::Left,
+        Err(error) if is_away(&path, is_song, &error) => Finding::Unavailable(path),
         Ok(Some(read)) => changed(path, read, task),
         Err(ReadError::Unreadable(reason) | ReadError::Broken(reason)) => {
             changed(path, Read::skipped(reason), task)
         }
     })
+}
+
+/// Whether a file that was not read may be fine, with its drive gone. Without its first file nothing can be said about a
+/// song.
+fn is_away(path: &Path, is_song: bool, error: &ReadError) -> bool {
+    !is_reachable(path) || (is_song && matches!(error, ReadError::Unreadable(_)))
+}
+
+/// For a file that was something before.
+fn no_song(path: &Path, known: &Known) -> Option<Finding> {
+    // Its other files may be missing only because the drive went away.
+    if !is_reachable(path) {
+        return Some(Finding::Unavailable(path.to_owned()));
+    }
+    // Writing each of thousands of songs again and again would take long.
+    had_helper(&known.fingerprint).then(|| match known.is_available {
+        true => Finding::Unavailable(path.to_owned()),
+        false => Finding::Left,
+    })
+}
+
+/// Whether a helper read the file with this fingerprint, or could not.
+pub(crate) fn had_helper(fingerprint: &str) -> bool {
+    fingerprint.starts_with(BY)
 }
 
 /// What a look at the files of a song gave.
@@ -246,12 +270,13 @@ fn read_if_changed(
 ) -> Result<Option<Read>, ReadError> {
     let encoding = task.encodings.get(path).map(String::as_str);
     let unreadable = |error: io::Error| ReadError::Unreadable(error.to_string());
-    let fingerprint = fingerprint(files, encoding).map_err(unreadable)?;
+    let helper = reader.helper(path);
+    let fingerprint = fingerprint(files, helper.as_deref(), encoding).map_err(unreadable)?;
     let known = task.known.get(path);
     if known.is_some_and(|known| known.fingerprint == fingerprint) {
         return Ok(None);
     }
-    let (content, digest) = match ask(|| reader.read(path, encoding)) {
+    let (content, digest) = match ask(|| reader.read(path, helper.as_deref(), encoding)) {
         Ok(details) => {
             let digest = Digest::of_files(files).map_err(unreadable)?;
             (Content::Song(details), Some(digest))
@@ -286,8 +311,13 @@ fn changed(path: PathBuf, read: Read, task: &Task) -> Finding {
 
 /// Differs when a song must be read again. It is taken before the song is read, so a change during the
 /// read is seen by the next scan.
-fn fingerprint(files: &[PathBuf], encoding: Option<&str>) -> io::Result<String> {
-    let mut text = encoding.unwrap_or_default().to_owned();
+fn fingerprint(
+    files: &[PathBuf],
+    helper: Option<&str>,
+    encoding: Option<&str>,
+) -> io::Result<String> {
+    let helper = helper.map(|helper| format!("{BY}{helper}\t"));
+    let mut text = helper.unwrap_or_default() + encoding.unwrap_or_default();
     for path in files {
         let file = fs::metadata(path)?;
         let time = file.modified()?;
@@ -316,7 +346,12 @@ mod tests {
             Some(Ok(Vec::new()))
         }
 
-        fn read(&self, _: &Path, _: Option<&str>) -> Result<SongDetails, ReadError> {
+        fn read(
+            &self,
+            _: &Path,
+            _: Option<&str>,
+            _: Option<&str>,
+        ) -> Result<SongDetails, ReadError> {
             unreachable!("the name is checked first")
         }
     }
@@ -326,6 +361,8 @@ mod tests {
         use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
         let path = PathBuf::from(OsStr::from_bytes(b"/songs/\xC3.kar"));
+        // Most readers need nobody, and do not have to say so.
+        assert_eq!(AnyPath.helper(&path), None);
         let task = Task {
             target: Target::Song(path),
             others: Vec::new(),
@@ -351,7 +388,12 @@ mod tests {
             Some(Ok(vec![path.to_owned(), path.join("none")]))
         }
 
-        fn read(&self, _: &Path, _: Option<&str>) -> Result<SongDetails, ReadError> {
+        fn read(
+            &self,
+            _: &Path,
+            _: Option<&str>,
+            _: Option<&str>,
+        ) -> Result<SongDetails, ReadError> {
             unreachable!("its files are looked at first")
         }
     }
@@ -395,7 +437,12 @@ mod tests {
             None
         }
 
-        fn read(&self, _: &Path, _: Option<&str>) -> Result<SongDetails, ReadError> {
+        fn read(
+            &self,
+            _: &Path,
+            _: Option<&str>,
+            _: Option<&str>,
+        ) -> Result<SongDetails, ReadError> {
             unreachable!("there is no song")
         }
     }

@@ -13,7 +13,7 @@ use std::{
 };
 
 use qaraoke_plugins::{Failure, Files, MAX_MEMORY, MAX_STEPS, Plugin, Refusal};
-use qaraoke_song::{LyricLine, Problem, Song, SongFiles};
+use qaraoke_song::{LyricLine, Problem, Song, SongBytes};
 
 #[path = "../../../qaraoke/src/words/reasons.rs"]
 mod reasons;
@@ -54,7 +54,7 @@ fn report(plugin: &Path, song: &Path) -> Result<(String, bool), Box<dyn Error>> 
     let reading = plugin.read(&parts, &AtomicBool::new(false));
     let time = start.elapsed();
     let answer = match reading.result {
-        Ok(files) => read(&files, song)?.map_err(reason_of_song),
+        Ok(files) => read(files, song).map_err(reason_of_song),
         Err(failure) => Err(reason_of_plugin(&failure)),
     };
 
@@ -95,47 +95,13 @@ fn files(plugin: &Plugin, song: &Path) -> Result<Vec<(String, Vec<u8>)>, String>
     Ok(files)
 }
 
-/// Goes through the same readers as every other song, which open files.
-fn read(files: &Files, song: &Path) -> Result<Result<Song, Problem>, Box<dyn Error>> {
-    let folder = Folder::new()?;
-    // Without a title in it, the name of the file is the title.
-    let path = folder.0.join(song.file_name().unwrap_or_default());
-    let add = |ending, bytes| -> std::io::Result<PathBuf> {
-        let path = path.with_extension(ending);
-        fs::write(&path, bytes)?;
-        Ok(path)
-    };
+/// Goes through the same readers as every other song. Without a title in it, the name of the file is the title.
+fn read(files: Files, song: &Path) -> Result<Song, Problem> {
     let files = match files {
-        Files::Kar(kar) => SongFiles::Kar(add("kar", kar)?),
-        Files::Ncn { mid, lyr, cur } => SongFiles::Ncn {
-            mid: add("mid", mid)?,
-            lyr: add("lyr", lyr)?,
-            cur: add("cur", cur)?,
-        },
+        Files::Kar(kar) => SongBytes::Kar(kar),
+        Files::Ncn { mid, lyr, cur } => SongBytes::Ncn { mid, lyr, cur },
     };
-    Ok(files.read(None).map_err(|error| error.problem))
-}
-
-/// A folder that is gone after its use.
-struct Folder(PathBuf);
-
-impl Folder {
-    fn new() -> std::io::Result<Self> {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        static COUNT: AtomicU32 = AtomicU32::new(0);
-        let number = COUNT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("qaraoke-try-{}-{number}", std::process::id());
-        let folder = std::env::temp_dir().join(name);
-        // Never one that somebody else made.
-        fs::create_dir(&folder)?;
-        Ok(Self(folder))
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+    files.read(None, song)
 }
 
 fn show(song: &Song) -> String {
@@ -169,9 +135,9 @@ fn words(code: &str) -> Option<&'static str> {
     known.map(|(.., english)| *english)
 }
 
-/// The text of the app, with what it does not say in brackets.
+/// The text of the app, which is the same for every broken song of a plugin. What is wrong with it is in brackets.
 fn reason_of_song(problem: Problem) -> String {
-    let words = words(problem.code()).unwrap_or("Cannot read it");
+    let words = words("plugin-song").unwrap_or("Cannot read it");
     format!("{words} ({problem})")
 }
 

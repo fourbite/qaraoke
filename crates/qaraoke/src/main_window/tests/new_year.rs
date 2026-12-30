@@ -12,7 +12,7 @@ pub(super) fn eve(clock: &str) -> ZonedDateTime {
     at(&format!("2026-12-31T{clock}"))
 }
 
-fn at(time: &str) -> ZonedDateTime {
+pub(super) fn at(time: &str) -> ZonedDateTime {
     format!("{time}[Asia/Bangkok]").parse().unwrap()
 }
 

@@ -22,6 +22,7 @@ mod offers;
 mod own_songs;
 mod pauses;
 mod phones;
+mod plugins;
 mod report;
 mod score;
 mod singers;
@@ -44,7 +45,7 @@ use std::{
 };
 
 use gpui::{
-    AppContext, EntityInputHandler, Pixels, TestAppContext, TestBackgroundExecutorExt,
+    AppContext, EntityInputHandler, Pixels, Size, TestAppContext, TestBackgroundExecutorExt,
     VisualTestContext,
 };
 use jiff::{SignedDuration, ZonedDateTime};

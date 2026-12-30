@@ -300,6 +300,11 @@ fn a_text_is_one_line_that_hides_nothing_and_not_too_long() {
         "\u{17b4}",
         "\u{17b5}",
         "\u{2800}",
+        "\u{fffc}",
+        "\u{1bca0}",
+        "\u{1bca3}",
+        "\u{1d173}",
+        "\u{1d17a}",
     ];
     let hidden = hidden.map(|letter| format!("a{letter}b"));
     for text in hidden.iter().map(String::as_str).chain(["", "  "]) {

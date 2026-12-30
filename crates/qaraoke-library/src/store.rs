@@ -23,7 +23,8 @@ use crate::{
 
 /// Each step brings the database from the version of its place to the next. Never change one that was
 /// released. When a new reader understands more, add a step that empties the fingerprints of the files it
-/// may read in another way.
+/// may read in another way, but keeps `by ` at the start of one: without it, the songs of a plugin that is off would be
+/// gone, and not out of reach.
 const STEPS: &[&str] = &[
     "
     CREATE TABLE folders (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE) STRICT;

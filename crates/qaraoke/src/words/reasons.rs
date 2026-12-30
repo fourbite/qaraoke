@@ -73,8 +73,13 @@ pub const REASONS: &[(&str, &str, &str)] = &[
     ),
     (
         "plugin-answer",
-        "ปลั๊กอินส่งเพลงกลับมาผิดแบบ",
+        "ปลั๊กอินไม่ได้ส่งเพลงกลับมา",
         "The plugin gave back no song",
+    ),
+    (
+        "plugin-song",
+        "เพลงที่ปลั๊กอินส่งมาเสียหาย",
+        "The plugin's song is damaged",
     ),
     (
         "plugin-refused",

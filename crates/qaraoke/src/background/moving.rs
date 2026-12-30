@@ -97,7 +97,8 @@ pub fn picture(levels: Levels, colors: Colors) -> impl IntoElement {
         |_, _, _| (),
         move |area, _, window, _| {
             for (place, shape) in SHAPES.into_iter().enumerate() {
-                let (bounds, color) = shape_at(place, shape, levels, area.size, colors);
+                let (mut bounds, color) = shape_at(place, shape, levels, area.size, colors);
+                bounds.origin += area.origin;
                 let round = bounds.size.width * 0.12;
                 window.paint_quad(fill(bounds, color).corner_radii(Corners {
                     top_left: round,

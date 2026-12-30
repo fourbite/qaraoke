@@ -2,7 +2,15 @@
 
 use gpui::{Bounds, Decorations, Modifiers, MouseButton, ResizeEdge, Tiling, point};
 
-use super::*;
+use super::{
+    microphone::room,
+    new_year::{at, eve, room_at},
+    score::{RIGHT, tunes},
+    summary::key_for_it,
+    taps::add_music,
+    *,
+};
+use crate::microphones::Permission;
 
 const OURS: Decorations = Decorations::Client {
     tiling: Tiling {
@@ -14,6 +22,11 @@ const OURS: Decorations = Decorations::Client {
 };
 
 impl super::Party {
+    /// Leaves the title bar to the app, as GNOME does.
+    pub(super) fn draw_title_bar(&mut self) {
+        self.decorate(OURS);
+    }
+
     fn decorate(&mut self, decorations: Decorations) {
         let window = self.cx.platform_window();
         window.simulate_decorations_change(decorations);
@@ -24,6 +37,34 @@ impl super::Party {
         self.cx.update(|window, _| window.refresh());
         self.cx.run_until_parked_with_frame();
         self.cx.debug_bounds(name)
+    }
+
+    /// Opens a page from any other one, with something on it that stands still.
+    fn open_page(&mut self, page: Keys) {
+        self.press("escape escape escape");
+        match page {
+            Keys::Picker => {}
+            Keys::Settings => self.press(&command(",")),
+            Keys::Report => self.press(&command("r")),
+            Keys::Summary => self.press(&key_for_it()),
+            Keys::Stage => {
+                self.sing("Rest");
+                self.press("space");
+            }
+            Keys::Song => {
+                self.sing("Rest");
+                self.press(&command("i"));
+            }
+            Keys::Break => {
+                self.end_song_before(&["Rest"]);
+                self.press("space");
+            }
+            Keys::Score => self.sing_along("Tune", Some(RIGHT)),
+            Keys::Idle => self.cx.advance_clock(Duration::from_secs(61)),
+            Keys::Taps => self.open_words(),
+        }
+        self.cx.run_until_parked();
+        assert_eq!(self.keys(), page);
     }
 
     fn click_on(&mut self, name: &'static str) {
@@ -57,6 +98,69 @@ fn the_bar_is_there_only_where_the_desktop_has_none() {
         party.cx.update(|window, _| crate::title_bar::room(window)),
         window
     );
+}
+
+/// The page after this one. A new page does not compile until it is here, and so in the test below.
+fn page_after(page: &Keys) -> Option<Keys> {
+    match page {
+        Keys::Picker => Some(Keys::Settings),
+        Keys::Settings => Some(Keys::Report),
+        Keys::Report => Some(Keys::Summary),
+        Keys::Summary => Some(Keys::Idle),
+        Keys::Idle => Some(Keys::Score),
+        Keys::Score => Some(Keys::Taps),
+        Keys::Taps => Some(Keys::Song),
+        Keys::Song => Some(Keys::Stage),
+        Keys::Stage => Some(Keys::Break),
+        Keys::Break => None,
+    }
+}
+
+/// A page that asks for the size of the whole window, and not for [`crate::title_bar::room`], is larger with the bar.
+#[test]
+fn every_page_is_the_same_below_the_bar_as_in_a_window_of_that_size() {
+    let mut others = Vec::new();
+    let mut compare = |party: &mut Party, screen: &mut OffScreenApp, page: String| {
+        party.decorate(Decorations::Server);
+        party.cx.simulate_resize(size(px(960.), px(564.)));
+        let alone = picture(party, screen);
+        party.draw_title_bar();
+        party.cx.simulate_resize(size(px(960.), px(600.)));
+        let below = picture(party, screen);
+        let width = below.image.size().width.0 as usize;
+        let bar = (36. * below.scale) as usize * width;
+        let (alone, below) = (alone.image.pixels(), &below.image.pixels()[bar..]);
+        assert_eq!(alone.len(), below.len(), "{page}");
+        if alone != below {
+            others.push(page);
+        }
+    };
+    for page in std::iter::successors(Some(Keys::Picker), page_after) {
+        let folder = tunes();
+        add_music(&folder, 60_000);
+        let (mut party, mut screen) = drawn_party_in(folder, room(Permission::Given));
+        party.use_sound_font();
+        party.add_folder();
+        party.choose_microphone("Mic");
+        party.open_page(page);
+        compare(&mut party, &mut screen, format!("{page:?}"));
+        if page == Keys::Taps {
+            party.press("enter");
+            assert_eq!(party.step(), Some(crate::tap_page::Step::Taps));
+            compare(&mut party, &mut screen, "the taps on the words".to_owned());
+        }
+    }
+    let (mut party, mut screen) = drawn_party_in(two_songs(), room_at(eve("20:00:00")));
+    party.use_sound_font();
+    party.add_folder();
+    party.turn_moving_on();
+    party.sing("Moon");
+    party.press("space");
+    compare(&mut party, &mut screen, "the moving picture".to_owned());
+    // The fireworks are there, and the clock stands still.
+    party.set_time(at("2027-01-01T00:00:02"));
+    compare(&mut party, &mut screen, "the new year".to_owned());
+    assert_eq!(others, Vec::<String>::new());
 }
 
 #[test]

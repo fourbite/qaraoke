@@ -12,6 +12,9 @@ pub mod host;
 pub mod idle;
 pub mod language;
 pub mod log;
+#[cfg(test)]
+#[path = "../examples/common/plugin.rs"]
+mod made_plugin;
 pub mod main_window;
 pub mod microphone;
 pub mod microphones;

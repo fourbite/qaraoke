@@ -1,6 +1,9 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    fs::{self, File},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use crate::{
@@ -62,6 +65,23 @@ fn a_file_over_16_mb_is_refused() {
     assert!(Plugin::new(&file).is_ok());
     file.push(0);
     assert_eq!(Plugin::new(&file).unwrap_err(), Refusal::TooLarge);
+}
+
+#[test]
+fn a_file_is_read_as_far_as_a_plugin_can_be_long() {
+    let folder = std::env::temp_dir();
+    // Anything can lie where our copy was.
+    assert!(Plugin::read_file(&folder).is_err());
+    let path = folder.join(format!("qaraoke-long-plugin-{}", std::process::id()));
+    fs::write(&path, b"\0asm").unwrap();
+    let small = Plugin::read_file(&path);
+    let file = File::options().write(true).open(&path).unwrap();
+    file.set_len(20 * 1024 * 1024).unwrap();
+    let large = Plugin::read_file(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    assert_eq!(small.unwrap(), b"\0asm");
+    assert_eq!(large.len(), 16 * 1024 * 1024 + 1);
+    assert_eq!(Plugin::new(&large).unwrap_err(), Refusal::TooLarge);
 }
 
 #[test]

@@ -14,7 +14,7 @@ impl Party {
         self.cx.read(Background::moves)
     }
 
-    fn turn_moving_on(&mut self) {
+    pub(super) fn turn_moving_on(&mut self) {
         let text = if self.has_picture() {
             words::YOUR_PICTURE
         } else {
