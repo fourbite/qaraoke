@@ -321,7 +321,7 @@ fn read_line(line: &str) -> Option<LyricLine> {
 [00:10.00]One little orange cat
 ```
 
-**5. Try it.** The first time takes some minutes.
+**5. Try it.** The first time takes a few minutes.
 
 ```sh
 cp ../qaraoke/crates/qaraoke-plugin/lrc/song.mid cat.mid
@@ -338,9 +338,9 @@ Artist:   -
     2.00  แมวส้มตัวหนึ่งเดินมา
     6.00  นั่งลงฟังเพลงของเรา
    10.00  One little orange cat
-Steps:    590000 of 200000000
+Steps:    314279 of 200000000
 Memory:   1.2 of 64 MB
-Time:     0.7 ms
+Time:     0.6 ms
 ```
 
 For a song that it cannot read, it prints the reason that the app shows. `lrc_reader.wasm` is the plugin.
