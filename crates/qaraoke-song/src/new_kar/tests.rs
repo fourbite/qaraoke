@@ -9,6 +9,8 @@ use crate::{
 };
 
 const END: &[u8] = &[0xFF, 0x2F, 0];
+/// The bytes before the first track.
+const HEADER: usize = 14;
 const NOTE: &[(u32, &[u8])] = &[(0, &[0x90, 60, 100]), (9_000, &[0x80, 60, 0]), (0, END)];
 
 fn ms(ms: u64) -> Duration {
@@ -192,6 +194,15 @@ fn a_file_with_one_track_gets_a_second_one() {
     let bytes = save(&file(0, 96, &[NOTE]), &[line(&[(20, "la")])]).unwrap();
     let smf = Smf::parse(&bytes).unwrap();
     assert_eq!((smf.header.format, smf.tracks.len()), (Format::Parallel, 2));
+}
+
+#[test]
+fn a_track_without_old_words_keeps_its_bytes() {
+    // Its distances are written longer than they have to be, which the writer does not do itself.
+    let music = file(1, QUARTER, &[NOTE]);
+    let (_, track) = music.split_at(HEADER);
+    let bytes = save(&music, &[line(&[(20, "la")])]).unwrap();
+    assert!(bytes.windows(track.len()).any(|part| part == track));
 }
 
 #[test]
