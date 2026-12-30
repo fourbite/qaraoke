@@ -366,6 +366,8 @@ mod tests {
         assert_eq!(Event::of_news(&finished), None);
         let trouble = Event::Trouble(Trouble::Song(Problem::NoLyrics.into()));
         assert_eq!(trouble.to_string(), "trouble: Song(File(NoLyrics))");
+        let no_update = Event::NoUpdate(UpdateTrouble::NoList).to_string();
+        assert!(no_update.starts_with("no update: the list"), "{no_update}");
         let ready = Event::UpdateReady.to_string();
         assert_eq!(ready, "a newer version is ready");
         let lost = Event::PluginLost.to_string();

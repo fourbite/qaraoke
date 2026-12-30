@@ -363,6 +363,8 @@ mod tests {
         use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
         let path = PathBuf::from(OsStr::from_bytes(b"/songs/\xC3.kar"));
+        // Most readers need nobody, and do not have to say so.
+        assert_eq!(AnyPath.helper(&path), None);
         let task = Task {
             target: Target::Song(path),
             others: Vec::new(),

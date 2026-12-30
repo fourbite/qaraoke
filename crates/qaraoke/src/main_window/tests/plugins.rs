@@ -142,8 +142,14 @@ fn another_version_takes_over_and_gives_back() {
     party.wait_for_song(&moon, true);
     let new = party.turn_on(plugin("2"));
     assert_ne!(old, new);
-    for hash in [&new, &old] {
+    let both = format!("{old} {new}");
+    for (hash, on) in [(&new, &both), (&old, &old)] {
         party.wait_for_song(&moon, true);
+        let window = party.window.clone();
+        party.cx.read(|cx| {
+            let on_next_time = window.read(cx).host.read(cx).setting("readers");
+            assert_eq!(on_next_time, Some(on.as_str()));
+        });
         party.turn_off(hash);
     }
     party.wait_for_song(&moon, false);

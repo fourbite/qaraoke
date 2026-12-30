@@ -176,6 +176,8 @@ fn an_answer_goes_through_our_own_readers() {
     folder.add("1.abc", "+", &vec![0; 3 * 1024 * 1024]);
     folder.add("1.mid", "", &vec![0; 2 * 1024 * 1024]);
     assert_eq!(sing(&large, &plugins), Err(Problem::TooLarge.into()));
+    folder.add("1.mid", "", &kar("Rain"));
+    assert_eq!(sing(&large, &plugins).unwrap(), "Rain");
     fs::remove_file(&large).unwrap();
     assert!(matches!(
         scan(&large, &plugins),

@@ -1,8 +1,7 @@
 //! Which plugins read songs, now and at the next start.
 
 use std::{
-    fs::{self, File},
-    io::{self, Read},
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -21,9 +20,6 @@ use crate::{
 /// The setting with the SHA-256 of each plugin that is on, with a space between them and the one that was turned on last at
 /// the end. One whose copy is lost stays in it, so that its songs are back when the copy is.
 const READERS: &str = "readers";
-
-/// More than a plugin can have. Whoever takes it says that it is too large.
-const MAX_COPY: u64 = 17 * 1024 * 1024;
 
 /// Why a plugin is not turned on. Everything stays as it was.
 #[derive(Debug, PartialEq, Eq)]
@@ -99,9 +95,9 @@ pub(super) fn restore(plugins: &Plugins, data_folder: &Path, library: &Library) 
 fn read_copy(folder: &Path, hash: &str) -> Option<Plugin> {
     // It becomes a part of a path.
     let is_hash = hash.bytes().all(|letter| letter.is_ascii_hexdigit());
-    let mut file = Vec::new();
-    let copy = File::open(copy(folder, hash)).ok().filter(|_| is_hash)?;
-    copy.take(MAX_COPY).read_to_end(&mut file).ok()?;
+    let file = is_hash
+        .then(|| fs::read(copy(folder, hash)).ok())
+        .flatten()?;
     (hash_of(&file) == hash).then(|| load(&file).ok()).flatten()
 }
 
