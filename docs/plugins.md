@@ -338,7 +338,7 @@ Artist:   -
     2.00  แมวส้มตัวหนึ่งเดินมา
     6.00  นั่งลงฟังเพลงของเรา
    10.00  One little orange cat
-Steps:    314279 of 200000000
+Steps:    322434 of 200000000
 Memory:   1.2 of 64 MB
 Time:     0.6 ms
 ```

@@ -1,7 +1,7 @@
 name: Kit for plugins
 
 # Makes the example for WebAssembly and reads its song, and does what docs/plugins.md says from an empty folder. It takes
-# about four minutes, and nothing else tests either of them.
+# about a minute and a half, and nothing else tests either of them.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
