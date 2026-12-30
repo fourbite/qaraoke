@@ -17,6 +17,7 @@ mod tapped;
 #[cfg(test)]
 mod test_files;
 mod text;
+mod tracks;
 
 pub use caught::{Catcher, catch, take_catcher};
 pub use files::{SongFiles, SongFinder};
@@ -28,4 +29,4 @@ pub use new_kar::{Language, NewKar, file_name};
 pub use song::{Part, Problem, Song, SongError};
 pub use split::{SplitLine, SplitLyrics};
 pub use tapped::{Tap, TappedLyrics};
-pub use text::{Encoding, count_words};
+pub use text::{Encoding, count_words, read_text};

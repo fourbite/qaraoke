@@ -24,14 +24,14 @@ fn line(syllables: &[(u64, &str)]) -> LyricLine {
 fn save(music: &[u8], lyrics: &[LyricLine]) -> Result<Vec<u8>, Problem> {
     let folder = Folder::new();
     let new = NewKar {
-        music: &folder.add("music.mid", music),
         title: "เพลง",
         artist: Some("นักร้อง"),
         language: Some(Language::Thai),
         lyrics,
     };
     let path = folder.0.join("new.kar");
-    new.save(&path).map_err(|error| error.problem)?;
+    new.save(&folder.add("music.mid", music), &path)
+        .map_err(|error| error.problem)?;
     Ok(fs::read(path).unwrap())
 }
 
@@ -103,15 +103,15 @@ fn the_words_go_into_a_track_of_their_own() {
 #[test]
 fn what_nobody_knows_is_left_out() {
     let folder = Folder::new();
+    let music = folder.add("music.mid", &file(1, QUARTER, &[NOTE]));
     let new = NewKar {
-        music: &folder.add("music.mid", &file(1, QUARTER, &[NOTE])),
         title: " \n",
         artist: None,
         language: None,
         lyrics: &[line(&[(1, "la")])],
     };
     let path = folder.0.join("My song.kar");
-    new.save(&path).unwrap();
+    new.save(&music, &path).unwrap();
     let texts = words(&fs::read(&path).unwrap());
     let texts: Vec<_> = texts.iter().map(|(_, text)| text.as_str()).collect();
     // Without a title the artist would be taken for one, so there is always a title.
@@ -120,7 +120,7 @@ fn what_nobody_knows_is_left_out() {
 
     let path = folder.0.join("English.kar");
     let language = Some(Language::English);
-    NewKar { language, ..new }.save(&path).unwrap();
+    NewKar { language, ..new }.save(&music, &path).unwrap();
     assert_eq!(words(&fs::read(&path).unwrap())[2].1, "@LENGL");
 }
 
@@ -304,14 +304,13 @@ fn every_kind_of_song_reads_back_the_same() {
         let read = |path: &Path| SongFiles::find(path).unwrap().read(None).unwrap();
         let old = read(&path);
         let new = NewKar {
-            music: &path,
             title: &old.title,
             artist: old.artist.as_deref(),
             language: None,
             lyrics: &old.lyrics,
         };
         let saved = path.with_extension("new.kar");
-        new.save(&saved).unwrap();
+        new.save(&path, &saved).unwrap();
         let new = read(&saved);
         assert_eq!(
             (new.title.as_str(), &new.artist),
@@ -329,13 +328,12 @@ fn a_file_that_is_there_stays_as_it_is() {
     let music = folder.add("song.kar", &song(QUARTER, &[&[(1, TEXT, b"old")]]));
     let before = fs::read(&music).unwrap();
     let new = NewKar {
-        music: &music,
         title: "New",
         artist: None,
         language: None,
         lyrics: &[line(&[(1, "new")])],
     };
-    let error = new.save(&music).unwrap_err();
+    let error = new.save(&music, &music).unwrap_err();
     assert_eq!(error.path, music);
     let there = Problem::Unreadable(io::ErrorKind::AlreadyExists);
     assert_eq!(error.problem, there);
@@ -362,13 +360,12 @@ fn a_song_that_would_not_open_is_not_saved() {
         (&broken, &words, &broken, no_notes),
     ] {
         let new = NewKar {
-            music,
             title: "",
             artist: None,
             language: None,
             lyrics,
         };
-        let error = new.save(&path).unwrap_err();
+        let error = new.save(music, &path).unwrap_err();
         assert_eq!((&error.path, error.problem), (file, problem));
         assert!(!path.exists());
     }
@@ -404,4 +401,21 @@ fn the_name_of_a_file_works_on_every_system() {
 fn only_thai_is_known_by_its_letters() {
     assert_eq!(Language::of("la la รัก"), Some(Language::Thai));
     assert_eq!(Language::of("la la 24/7"), None);
+}
+
+#[test]
+fn a_file_without_a_title_has_no_artist_either() {
+    let new = NewKar {
+        title: " ",
+        artist: Some("Somebody"),
+        language: None,
+        lyrics: &[line(&[(1, "la")])],
+    };
+    let bytes = new.bytes(&file(1, QUARTER, &[NOTE])).unwrap();
+    let texts: Vec<_> = words(&bytes).into_iter().map(|(_, text)| text).collect();
+    assert_eq!(texts, ["@KMIDI KARAOKE FILE", "@V0100", "\\la"]);
+    let song = read(&bytes);
+    assert_eq!((&*song.title, song.artist), ("name of the file", None));
+    let no_music = new.bytes(b"no music").unwrap_err();
+    assert!(matches!(no_music, Problem::Midi(_)));
 }

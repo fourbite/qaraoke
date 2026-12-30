@@ -131,11 +131,6 @@ impl Music {
         self.tempo.time_at(tick)
     }
 
-    /// The tick that is nearest to a time. A time that comes from a tick gives the same time again.
-    pub(crate) fn tick_at(&self, time: Duration) -> u64 {
-        self.tempo.tick_at(time)
-    }
-
     pub fn ticks_per_quarter(&self) -> u16 {
         self.tempo.ticks_per_quarter
     }
@@ -337,7 +332,7 @@ fn read_message(message: MidiMessage) -> Option<Message> {
 
 /// Turns ticks into time, following every tempo change.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct TempoMap {
+pub(crate) struct TempoMap {
     ticks_per_quarter: u16,
     /// In order, starting at tick 0.
     changes: Vec<TempoChange>,
@@ -352,7 +347,7 @@ struct TempoChange {
 
 impl TempoMap {
     /// Takes the changes in tick order.
-    fn new(ticks_per_quarter: u16, tempos: &[(u64, u32)]) -> Self {
+    pub fn new(ticks_per_quarter: u16, tempos: &[(u64, u32)]) -> Self {
         let mut map = Self {
             ticks_per_quarter,
             changes: vec![TempoChange {
@@ -385,7 +380,8 @@ impl TempoMap {
         Duration::from_nanos(u64::try_from(self.nanos_at(tick)).unwrap_or(u64::MAX))
     }
 
-    fn tick_at(&self, time: Duration) -> u64 {
+    /// The tick that is nearest to a time. A time that comes from a tick gives the same time again.
+    pub fn tick_at(&self, time: Duration) -> u64 {
         let nanos = time.as_nanos();
         let next = self.changes.partition_point(|change| change.nanos <= nanos);
         let change = self.changes[next - 1];

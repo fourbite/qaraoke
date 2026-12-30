@@ -107,10 +107,14 @@ fn a_time_from_a_tick_gives_the_same_time_again() {
         let music = read(&[&[NOTE, NOTE_END, (20, &tempo)]]);
         for tick in 0..2_000 {
             let time = music.time_at(tick);
-            assert_eq!(music.time_at(music.tick_at(time)), time, "tick {tick}");
+            assert_eq!(
+                music.time_at(music.tempo.tick_at(time)),
+                time,
+                "tick {tick}"
+            );
         }
         // Later than any song, and still a number.
-        assert!(music.tick_at(Duration::MAX) > 500);
+        assert!(music.tempo.tick_at(Duration::MAX) > 500);
     }
 }
 
@@ -119,7 +123,7 @@ fn time_that_stands_still_has_no_later_tick() {
     let music = read(&[&[NOTE, NOTE_END, (20, &[0xFF, 0x51, 3, 0, 0, 0])]]);
     let end = music.time_at(500);
     assert_eq!(music.time_at(9_000), end);
-    assert_eq!(music.tick_at(end + Duration::from_secs(1)), 500);
+    assert_eq!(music.tempo.tick_at(end + Duration::from_secs(1)), 500);
 }
 
 #[test]

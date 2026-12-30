@@ -31,13 +31,12 @@ impl OwnSong {
         let path = folder.join(file_name(&self.title, artist));
         let mut texts = self.lyrics.iter().map(LyricLine::text);
         let new = NewKar {
-            music: &self.music,
             title: &self.title,
             artist,
             language: texts.find_map(Language::of),
             lyrics: &self.lyrics,
         };
-        new.save(&path).map(|()| path)
+        new.save(&self.music, &path).map(|()| path)
     }
 }
 

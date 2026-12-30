@@ -1,4 +1,4 @@
-//! Makes `.kar` files: the music of a file that is there, with words that other players can show too.
+//! Makes `.kar` files: music that is there, with words that other players can show too.
 
 use std::{
     fs::{self, File},
@@ -6,23 +6,20 @@ use std::{
     path::Path,
 };
 
-use midly::{Format, Header, MetaMessage, Smf, Track, TrackEvent, TrackEventKind, num::u28};
-
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::{
-    Encoding, LyricLine, MidiError, Music, Problem, SongError,
+    Encoding, LyricLine, Music, Problem, SongError,
     files::{error, read_file, stem},
     kar,
-    music::{MAX_BYTES, not_midi},
+    music::{MAX_BYTES, TempoMap},
     text::name,
+    tracks::{self, END, LYRIC, META, NAME, NewTrack, RawEvent, RawEvents, TEMPO, TEXT},
 };
 
-/// A `.kar` file to be made.
+/// What a new `.kar` file has besides its music.
 #[derive(Clone, Copy, Debug)]
 pub struct NewKar<'a> {
-    /// The `.mid` or `.kar` file with the music. Words that are in it are left out.
-    pub music: &'a Path,
     pub title: &'a str,
     pub artist: Option<&'a str>,
     /// `None` when nobody knows.
@@ -75,15 +72,17 @@ pub fn file_name(title: &str, artist: Option<&str>) -> String {
 }
 
 impl NewKar<'_> {
-    /// Makes the file, and never writes over one that is there: that gives
-    /// [`Problem::Unreadable`] with [`AlreadyExists`](std::io::ErrorKind::AlreadyExists).
-    pub fn save(&self, path: &Path) -> Result<(), SongError> {
-        let midi = read_file(self.music, MAX_BYTES)?;
-        let music =
-            Music::from_midi(&midi).map_err(|midi| error(self.music, Problem::Midi(midi)))?;
-        let title = name(self.title).unwrap_or_else(|| stem(path));
-        let bytes = self
-            .bytes(&midi, &music, &title)
+    /// Makes the file from the music of a `.mid` or `.kar` file, whose own words are left out. Without a title, the name of
+    /// the new file is its title.
+    ///
+    /// It never writes over a file that is there: that gives [`Problem::Unreadable`] with
+    /// [`AlreadyExists`](std::io::ErrorKind::AlreadyExists).
+    pub fn save(&self, music: &Path, path: &Path) -> Result<(), SongError> {
+        let midi = read_file(music, MAX_BYTES)?;
+        Music::from_midi(&midi).map_err(|midi| error(music, Problem::Midi(midi)))?;
+        let title = &name(self.title).unwrap_or_else(|| stem(path));
+        let bytes = NewKar { title, ..*self }
+            .bytes_that_open(&midi)
             .map_err(|problem| error(path, problem))?;
 
         let failed = |e: io::Error| error(path, Problem::Unreadable(e.kind()));
@@ -96,47 +95,56 @@ impl NewKar<'_> {
         written.map_err(failed)
     }
 
-    /// `music` is what is read from `midi`.
-    pub(crate) fn bytes(
-        &self,
-        midi: &[u8],
-        music: &Music,
-        title: &str,
-    ) -> Result<Vec<u8>, Problem> {
-        let old = Smf::parse(midi).map_err(|error| Problem::Midi(not_midi(error)))?;
-        let texts = self.texts(music, title);
-        let words = texts
-            .iter()
-            .map(|(tick, text)| (*tick, MetaMessage::Text(text.as_bytes())));
-        let words = std::iter::once((0, MetaMessage::TrackName(b"Words"))).chain(words);
-
-        let mut new = Smf::new(Header::new(Format::Parallel, old.header.timing));
-        for track in &old.tracks {
-            new.tracks.extend(without_words(track)?);
-        }
-        let words = words.map(|(tick, message)| (tick, TrackEventKind::Meta(message)));
-        new.tracks.push(track(words.collect())?);
-
-        let mut bytes = Vec::new();
-        // The only thing that can be wrong is the number of tracks.
-        new.write_std(&mut bytes).map_err(|_| Problem::TooLarge)?;
-        // A file that does not open is found out now, and not when somebody wants to sing.
-        kar::read(&bytes, Some(Encoding::Utf8), title)?;
+    /// The same as bytes. A file that does not open is found out now, and not when somebody wants to sing.
+    pub(crate) fn bytes_that_open(&self, midi: &[u8]) -> Result<Vec<u8>, Problem> {
+        let bytes = self.bytes(midi)?;
+        kar::read(&bytes, Some(Encoding::Utf8), self.title)?;
         Ok(bytes)
     }
 
+    /// The bytes of the file, for whoever has the music as bytes too. This finds only the problems that are in its way:
+    /// whether the music can be played and the words are sung is known when the file is read.
+    ///
+    /// Without a title it has no artist either, because the first name in a file is its title. A reader then takes the
+    /// name of the file.
+    pub fn bytes(&self, midi: &[u8]) -> Result<Vec<u8>, Problem> {
+        if midi.len() > MAX_BYTES {
+            return Err(Problem::TooLarge);
+        }
+        let (ticks_per_quarter, old) = tracks::open(midi).map_err(Problem::Midi)?;
+        let mut tempos = Vec::new();
+        let mut new = Vec::new();
+        for track in old {
+            new.extend(without_words(track, &mut tempos)?);
+        }
+        tempos.sort_by_key(|(tick, _)| *tick);
+
+        let mut words = NewTrack::default();
+        words.push(RawEvent::meta(0, NAME, b"Words"))?;
+        for (tick, text) in self.texts(&TempoMap::new(ticks_per_quarter, &tempos)) {
+            words.push(RawEvent::meta(tick, TEXT, text.as_bytes()))?;
+        }
+        new.push(words);
+        tracks::write(ticks_per_quarter, new)
+    }
+
     /// The details and the syllables, each with its tick.
-    fn texts(&self, music: &Music, title: &str) -> Vec<(u64, String)> {
+    fn texts(&self, tempo: &TempoMap) -> Vec<(u64, String)> {
         let language = self.language.map(|language| match language {
             Language::Thai => "@LTHAI".to_owned(),
             Language::English => "@LENGL".to_owned(),
         });
-        let artist = self.artist.and_then(name);
+        let title = name(self.title);
+        let artist = title.as_ref().and(self.artist).and_then(name);
         let details = ["@KMIDI KARAOKE FILE".to_owned(), "@V0100".to_owned()]
             .into_iter()
             .chain(language)
-            .chain([format!("@T{title}")])
-            .chain(artist.map(|artist| format!("@T{artist}")));
+            .chain(
+                title
+                    .into_iter()
+                    .chain(artist)
+                    .map(|name| format!("@T{name}")),
+            );
         let mut texts: Vec<_> = details.map(|text| (0, text)).collect();
 
         let mut latest = 0;
@@ -149,7 +157,7 @@ impl NewKar<'_> {
                     // A control character is not shown, and keeps this from being a mark.
                     mark = "\t";
                 }
-                latest = latest.max(music.tick_at(syllable[0].start));
+                latest = latest.max(tempo.tick_at(syllable[0].start));
                 texts.push((latest, format!("{mark}{text}")));
                 mark = "";
             }
@@ -158,55 +166,46 @@ impl NewKar<'_> {
     }
 }
 
-/// Leaves out what a player could take for the words. Gives `None` when the track was only there for them.
-fn without_words<'a>(events: &Track<'a>) -> Result<Option<Track<'a>>, Problem> {
-    let is_for_words = events.iter().any(|event| is_words_name(event.kind));
-    let mut tick = 0;
-    let mut kept = Vec::new();
-    for event in events {
-        tick += u64::from(event.delta.as_int());
-        if !is_old_word(tick, event.kind, is_for_words) {
-            kept.push((tick, event.kind));
+/// Leaves out what a player could take for the words. Gives `None` when the track was only there for them. Adds the changes
+/// of the tempo, each with its tick.
+fn without_words(track: &[u8], tempos: &mut Vec<(u64, u32)>) -> Result<Option<NewTrack>, Problem> {
+    let (mut is_for_words, mut has_words, mut has_end) = (false, false, false);
+    for event in RawEvents::new(track).filter(|event| event.status == META) {
+        match (event.kind, event.data) {
+            (NAME, name) => is_for_words |= kar::is_words(name),
+            (END, _) => has_end = true,
+            (TEMPO, [a, b, c, ..]) => {
+                tempos.push((event.tick, u32::from_be_bytes([0, *a, *b, *c])))
+            }
+            _ => {}
         }
+        has_words |= is_old_word(&event, false);
     }
-    if is_for_words && kept.iter().all(|(_, kind)| *kind == END) {
-        return Ok(None);
+    // Nearly all notes are in tracks like this.
+    if has_end && !has_words {
+        return Ok(Some(NewTrack::copy(track)));
     }
-    track(kept).map(Some)
+
+    let mut new = NewTrack::default();
+    let mut has_more = false;
+    for event in RawEvents::new(track).filter(|event| !is_old_word(event, is_for_words)) {
+        has_more |= !event.is_meta(END);
+        new.push(event)?;
+    }
+    Ok((has_more || !is_for_words).then_some(new))
 }
 
-fn is_words_name(kind: TrackEventKind) -> bool {
-    matches!(kind, TrackEventKind::Meta(MetaMessage::TrackName(name)) if kar::is_words(name))
-}
-
-fn is_old_word(tick: u64, kind: TrackEventKind, is_in_words: bool) -> bool {
-    match kind {
-        TrackEventKind::Meta(MetaMessage::Lyric(_)) => true,
+fn is_old_word(event: &RawEvent, is_in_words: bool) -> bool {
+    if event.status != META {
+        return false;
+    }
+    match event.kind {
+        LYRIC => true,
         // Comments are on the first tick.
-        TrackEventKind::Meta(MetaMessage::Text(text)) => {
-            is_in_words || tick > 0 || text.starts_with(b"@")
-        }
-        kind => is_words_name(kind),
+        TEXT => is_in_words || event.tick > 0 || event.data.starts_with(b"@"),
+        NAME => kar::is_words(event.data),
+        _ => false,
     }
-}
-
-const END: TrackEventKind = TrackEventKind::Meta(MetaMessage::EndOfTrack);
-
-/// Takes the events in tick order.
-fn track(mut events: Vec<(u64, TrackEventKind<'_>)>) -> Result<Track<'_>, Problem> {
-    if events.iter().all(|(_, kind)| *kind != END) {
-        let last = events.last().map_or(0, |(tick, _)| *tick);
-        events.push((last, END));
-    }
-    let mut last = 0;
-    let events = events.into_iter().map(|(tick, kind)| {
-        let delta = u32::try_from(tick - last).ok().and_then(u28::try_from);
-        last = tick;
-        // At any usual tempo, this is a silence of days.
-        let delta = delta.ok_or(Problem::Midi(MidiError::TooLong))?;
-        Ok(TrackEvent { delta, kind })
-    });
-    events.collect()
 }
 
 #[cfg(test)]
