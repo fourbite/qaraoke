@@ -233,7 +233,7 @@ fn what_a_plugin_says_is_one_plain_line_and_not_in_the_log() {
         };
         words::reason(&reason)
     };
-    let text = said("No\nmusic\t\u{202e}for\u{200b} \u{7}Malee\u{feff}\r\n");
+    let text = said("No\nmusic\t\u{202e}for\u{200b}\u{7}Malee\u{feff}\r\n");
     assert_eq!(text.english, "Plugin: No music for Malee");
     assert_eq!(text.thai, "ปลั๊กอิน: No music for Malee");
     assert!(said("น้ำใส ๆ").thai.ends_with(": น้ำใส ๆ"));
