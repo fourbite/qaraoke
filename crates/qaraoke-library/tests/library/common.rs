@@ -20,7 +20,7 @@ const PATIENCE: Duration = Duration::from_secs(60);
 
 /// How long the other tests wait once one waited in vain. The run has failed by then, and what is broken often
 /// breaks many tests: a minute for each of them takes longer than a mutant may.
-const PATIENCE_AFTER_THAT: Duration = Duration::from_secs(10);
+const PATIENCE_AFTER_THAT: Duration = Duration::from_secs(1);
 
 /// Whether a test of this run waited in vain.
 static WAITED_IN_VAIN: AtomicBool = AtomicBool::new(false);
