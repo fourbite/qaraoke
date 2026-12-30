@@ -1,6 +1,6 @@
 //! Listens to a microphone. The sound stays in memory, for a moment, and nothing here can save it.
 
-use std::time::Duration;
+use std::{sync::mpsc::Sender, time::Duration};
 
 use cpal::{
     Device, DeviceId, ErrorKind, Stream, StreamConfig,
@@ -8,7 +8,9 @@ use cpal::{
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use crate::device::{Signs, SoundDevice, host, is_microphone, since_start, stream_config};
+use crate::device::{
+    Signs, SoundDevice, host, is_microphone, is_there, since_start, stream_config,
+};
 
 /// Samples that travel together.
 const PIECE: usize = 256;
@@ -117,6 +119,7 @@ impl Heard {
 pub struct Input {
     stream: Stream,
     signs: Signs,
+    _watch: Option<Sender<()>>,
 }
 
 /// `None` for what is no microphone.
@@ -146,12 +149,17 @@ impl Input {
 
     // untested: only a real microphone opens
     fn open_device(device: &Device) -> Result<(Self, Heard), InputError> {
+        let about = SoundDevice::new(device)?;
         let config = device.default_input_config()?;
         let (ear, heard) = listen(config.sample_rate());
         let signs = Signs::default();
-        build_stream(device, stream_config(device, config.into()), ear, &signs)
-            .map(|stream| (Self { stream, signs }, heard))
-            .map_err(InputError::from)
+        let input = Self {
+            stream: build_stream(device, stream_config(device, config.into()), ear, &signs)?,
+            // Without it, the server would let the app listen to another microphone.
+            _watch: about.watch(&signs, is_there),
+            signs,
+        };
+        Ok((input, heard))
     }
 
     /// Listens from now on. On macOS the system asks the user when nobody did before.
