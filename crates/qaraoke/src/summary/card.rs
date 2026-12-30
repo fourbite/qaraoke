@@ -50,7 +50,8 @@ const MOST_LETTERS: usize = 200;
 const GAP: f32 = 32.;
 
 /// What is known about a night.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Card {
     colors: Colors,
     typeface: Option<Arc<Typeface>>,
