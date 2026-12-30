@@ -80,9 +80,6 @@ impl Typeface {
         let family = format!("Qaraoke-{name}");
         // What is checked is what the system gets. Another program may read other tables of the file that came.
         let mut reduced = reduced(file, &family, beside)?;
-        if !rules::are_few(&FontRef::new(&reduced).ok()?) {
-            return None;
-        }
         let found = shapes::make_fit(&mut reduced, end)?;
         let tables = FontRef::new(&reduced).ok()?;
         let mut letters = letters_of(&Font::new(reduced.clone(), 0)?);
@@ -146,11 +143,13 @@ impl PartialEq for Typeface {
     }
 }
 
-/// The file with only what is needed, and all of its letters.
+/// The file with only what is needed, and all of its letters. `None` also when its rules would keep the system busy.
 fn reduced(file: &[u8], family: &str, beside: &[u8]) -> Option<Vec<u8>> {
     let given = FontRef::new(file).ok()?;
     let all = letters_of(&Font::new(file.to_vec(), 0)?);
-    written::write(&given, family, &all, beside)
+    let file = written::write(&given, family, &all, beside)?;
+    let has_few_rules = rules::are_few(&FontRef::new(&file).ok()?);
+    has_few_rules.then_some(file)
 }
 
 /// GPUI takes a font of the system without a word when there is no `m`, and measures with the space. A look without digits

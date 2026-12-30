@@ -38,6 +38,18 @@ enum Kind {
     Elsewhere,
 }
 
+impl Kind {
+    /// Where the list of the sets of rules is, in a part of this format.
+    fn sets(self, format: usize) -> Option<usize> {
+        match (self, format) {
+            (Self::Ligatures | Self::After | Self::Around, 1) => Some(4),
+            (Self::After, 2) => Some(6),
+            (Self::Around, 2) => Some(10),
+            _ => None,
+        }
+    }
+}
+
 fn change(kind: usize) -> Kind {
     match kind {
         4 => Kind::Ligatures,
@@ -95,38 +107,51 @@ impl Names<'_> {
         Some(())
     }
 
-    /// What is on for each language of each script: features, and their lookups. A list that is not there has the place 0.
+    /// A list of places: how many there are, and then each of them, every `step` bytes at the end of an entry. They count from
+    /// `start`. One that is not there is 0.
+    fn places(&mut self, start: usize, list: usize, step: usize) -> Option<Vec<usize>> {
+        let count = self.word(start + list)?;
+        self.spend(count)?;
+        let place = |entry| self.word(start + list + step * (entry + 1));
+        let places = (0..count).map(place).collect::<Option<Vec<_>>>()?;
+        let places = places.into_iter().filter(|place| *place != 0);
+        Some(places.map(|place| start + place).collect())
+    }
+
+    /// What is on for each language of each script: features, and their lookups.
     fn languages(&mut self) -> Option<()> {
         let (scripts, features) = (self.word(4)?, self.word(6)?);
         if scripts == 0 || features == 0 {
             return Some(());
         }
-        for script in 0..self.word(scripts)? {
-            let script = scripts + self.word(scripts + 6 + 6 * script)?;
-            self.language(script, script, features)?;
-            for language in 0..self.word(script + 2)? {
-                self.language(script, script + 8 + 6 * language, features)?;
-            }
-        }
-        Some(())
+        let scripts = self.places(scripts, 0, 6)?;
+        scripts
+            .into_iter()
+            .try_for_each(|script| self.script(script, features))
     }
 
-    /// `named` is where the place of the language is. A script can be without the usual one.
-    fn language(&mut self, script: usize, named: usize, features: usize) -> Option<()> {
-        self.spend(1)?;
-        let language = match self.word(named)? {
-            0 => return Some(()),
-            place => script + place,
-        };
+    fn script(&mut self, script: usize, features: usize) -> Option<()> {
+        // The usual language has its place in front of the others.
+        let usual = self.word(script)?;
+        if usual != 0 {
+            self.language(script + usual, features)?;
+        }
+        let others = self.places(script, 2, 6)?;
+        others
+            .into_iter()
+            .try_for_each(|language| self.language(language, features))
+    }
+
+    fn language(&mut self, language: usize, features: usize) -> Option<()> {
         // One feature that is always on has a place of its own, and mostly there is none.
         let always = self.word(language + 2)?;
         if always != 0xFFFF {
             self.feature(features, always)?;
         }
-        for feature in 0..self.word(language + 4)? {
-            self.feature(features, self.word(language + 6 + 2 * feature)?)?;
-        }
-        Some(())
+        (0..self.word(language + 4)?).try_for_each(|name| {
+            let feature = self.word(language + 6 + 2 * name)?;
+            self.feature(features, feature)
+        })
     }
 
     fn feature(&mut self, features: usize, feature: usize) -> Option<()> {
@@ -149,56 +174,54 @@ impl Names<'_> {
         }
         let at = self.lookups + self.word(self.lookups + 2 + 2 * lookup)?;
         let kind = (self.kind_of)(self.word(at)?);
-        for part in 0..self.word(at + 4)? {
-            self.spend(1)?;
-            let part = at + self.word(at + 6 + 2 * part)?;
-            self.part(part, kind, depth)?;
-        }
-        Some(())
+        let parts = self.places(at, 4, 2)?;
+        parts
+            .into_iter()
+            .try_for_each(|part| self.part(part, kind, depth))
     }
 
     fn part(&mut self, at: usize, kind: Kind, depth: usize) -> Option<()> {
-        match (kind, self.word(at)?) {
-            (Kind::Elsewhere, _) => {
-                let place = (self.word(at + 4)? << 16) + self.word(at + 6)?;
-                let kind = match (self.kind_of)(self.word(at + 2)?) {
-                    Kind::Elsewhere => return None,
-                    kind => kind,
-                };
-                self.part(at + place, kind, depth)
-            }
-            // The third format of both is a single rule. It names its first letter as well.
-            (Kind::After, 3) => self.after(at + 2, 0, depth),
-            (Kind::Around, 3) => self.around(at + 2, 0, depth),
-            (Kind::Ligatures | Kind::After | Kind::Around, 1) => self.sets(at, 4, kind, depth),
-            (Kind::After, 2) => self.sets(at, 6, kind, depth),
-            (Kind::Around, 2) => self.sets(at, 10, kind, depth),
-            _ => Some(()),
+        if matches!(kind, Kind::Elsewhere) {
+            return self.elsewhere(at, depth);
         }
+        let format = self.word(at)?;
+        // The third format is a single rule. It names its first letter as well.
+        if format == 3 {
+            return self.rule(at + 2, kind, 0, depth);
+        }
+        kind.sets(format)
+            .map_or(Some(()), |list| self.sets(at, list, kind, depth))
+    }
+
+    fn elsewhere(&mut self, at: usize, depth: usize) -> Option<()> {
+        let place = (self.word(at + 4)? << 16) + self.word(at + 6)?;
+        let kind = (self.kind_of)(self.word(at + 2)?);
+        if matches!(kind, Kind::Elsewhere) {
+            return None;
+        }
+        self.part(at + place, kind, depth)
     }
 
     /// The rules for each first letter, or for each kind of one.
     fn sets(&mut self, part: usize, list: usize, kind: Kind, depth: usize) -> Option<()> {
-        for set in 0..self.word(part + list)? {
-            self.spend(1)?;
-            let set = match self.word(part + list + 2 + 2 * set)? {
-                0 => continue,
-                place => part + place,
-            };
-            for rule in 0..self.word(set)? {
-                self.spend(1)?;
-                let rule = set + self.word(set + 2 + 2 * rule)?;
-                match kind {
-                    Kind::After => self.after(rule, 1, depth)?,
-                    Kind::Around => self.around(rule, 1, depth)?,
-                    _ => {}
-                }
+        for set in self.places(part, list, 2)? {
+            for rule in self.places(set, 0, 2)? {
+                self.rule(rule, kind, 1, depth)?;
             }
         }
         Some(())
     }
 
-    /// A rule: how many letters, how many lookups, the letters without the first `known` ones, and the lookups.
+    /// The lookups that a rule names. It leaves out the first `known` ones of its letters.
+    fn rule(&mut self, at: usize, kind: Kind, known: usize, depth: usize) -> Option<()> {
+        match kind {
+            Kind::After => self.after(at, known, depth),
+            Kind::Around => self.around(at, known, depth),
+            _ => Some(()),
+        }
+    }
+
+    /// How many letters, how many lookups, the letters, and the lookups.
     fn after(&mut self, at: usize, known: usize, depth: usize) -> Option<()> {
         let letters = self.word(at)?.saturating_sub(known);
         self.named(self.word(at + 2)?, at + 4 + 2 * letters, depth)
@@ -215,9 +238,6 @@ impl Names<'_> {
 
     /// The lookups of a rule, each with the letter it is for in front.
     fn named(&mut self, count: usize, list: usize, depth: usize) -> Option<()> {
-        for name in 0..count {
-            self.lookup(self.word(list + 2 + 4 * name)?, depth + 1)?;
-        }
-        Some(())
+        (0..count).try_for_each(|name| self.lookup(self.word(list + 2 + 4 * name)?, depth + 1))
     }
 }
