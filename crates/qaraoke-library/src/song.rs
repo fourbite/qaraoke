@@ -18,7 +18,7 @@ pub trait SongReader: Send + 'static {
 
     /// What this file needs besides the reader itself, when that can come, go or become another one, such as a plugin.
     /// Every scan asks this too. With another one, the song is read again. While there is none and
-    /// [`SongReader::files`] finds no song, one that was read before is out of reach and not gone.
+    /// [`SongReader::files`] finds no song, a file that was read before is out of reach and not gone, also when it was skipped.
     fn helper(&self, _: &Path) -> Option<String> {
         None
     }

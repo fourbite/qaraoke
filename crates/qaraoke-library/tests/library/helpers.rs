@@ -93,11 +93,21 @@ fn a_skipped_file_leaves_the_list_with_its_helper() {
     let mut library = party(&folder, &reader);
     folder.write_other_song("4", "");
     library.scan();
-    assert_eq!(library.skipped(), [("4".to_owned(), "empty".to_owned())]);
+    let skipped = [("4".to_owned(), "empty".to_owned())];
+    assert_eq!(library.skipped(), skipped);
+    reader.take_reads();
     change(&mut library, &reader, None);
     assert_eq!(library.skipped(), []);
+    // It is not back after the next start either.
+    drop(library);
+    let mut library = TestLibrary::open(&folder, &reader);
+    assert_eq!(library.skipped(), []);
     change(&mut library, &reader, Some("a"));
-    assert_eq!(library.skipped().len(), 1);
+    assert_eq!(library.skipped(), skipped);
+    // The same helper could not read it before, and that can have taken long.
+    assert_eq!(reader.take_reads(), [""; 0]);
+    change(&mut library, &reader, Some("b"));
+    assert_eq!(reader.take_reads(), ["2", "3", "4"]);
 }
 
 #[test]

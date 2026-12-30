@@ -25,7 +25,7 @@ use crate::{
 const UNREADABLE_NAME: &str = "name";
 /// The reason for a file on which the reader panics.
 const PANIC: &str = "panic";
-/// How the fingerprint of a song starts that was read with a helper. No encoding starts like this, so a fingerprint
+/// How the fingerprint of a file starts that a helper read, or could not. No encoding starts like this, so a fingerprint
 /// without one is as it always was.
 const BY: &str = "by ";
 
@@ -72,13 +72,6 @@ pub(crate) struct Known {
     pub fingerprint: String,
     pub is_song: bool,
     pub is_available: bool,
-}
-
-impl Known {
-    /// Whether this is a song that only a helper could read.
-    fn had_helper(&self) -> bool {
-        self.is_song && self.fingerprint.starts_with(BY)
-    }
 }
 
 #[derive(Debug)]
@@ -239,10 +232,15 @@ fn no_song(path: &Path, known: &Known) -> Option<Finding> {
         return Some(Finding::Unavailable(path.to_owned()));
     }
     // Writing each of thousands of songs again and again would take long.
-    known.had_helper().then(|| match known.is_available {
+    had_helper(&known.fingerprint).then(|| match known.is_available {
         true => Finding::Unavailable(path.to_owned()),
         false => Finding::Left,
     })
+}
+
+/// Whether a helper read the file with this fingerprint, or could not.
+pub(crate) fn had_helper(fingerprint: &str) -> bool {
+    fingerprint.starts_with(BY)
 }
 
 /// What a look at the files of a song gave.
