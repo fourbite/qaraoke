@@ -263,9 +263,9 @@ impl Plugins {
 }
 
 fn show(on_top: OnTop, picture: Option<Arc<RenderImage>>, words: Changed, cx: &mut App) {
-    on_top.show(cx);
+    cx.set_global(on_top);
+    cx.set_global(words);
     background::show_look(picture, cx);
-    words.show(cx);
 }
 
 impl Ready {

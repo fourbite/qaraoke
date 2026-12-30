@@ -41,12 +41,7 @@ pub fn unpack(zip: &[u8]) -> Result<Files, Unfit> {
     let mut places = Vec::new();
     while !entries.0.is_empty() {
         let entry = Entry::read(&mut entries).ok_or(Unfit::BrokenZip)?;
-        let place = entry.place(&zip[..list.start]).ok_or(Unfit::BrokenZip)?;
-        if let Some(name) = entry.file_name()? {
-            let content = entry.unpack(&zip[place.content.clone()], files.room())?;
-            files.add(name, content)?;
-        }
-        places.push(place.start..place.content.end);
+        places.push(add(&entry, &zip[..list.start], &mut files)?);
     }
     // Files that share their bytes are how a small zip becomes a huge one.
     places.sort_by_key(|place| place.start);
@@ -56,22 +51,33 @@ pub fn unpack(zip: &[u8]) -> Result<Files, Unfit> {
     Ok(files)
 }
 
-/// Where the list of the files is. The end of the zip says so, and can have a comment of any text behind it.
+/// Unpacks one file. `before` is everything in front of the list. Gives the bytes that it takes there.
+fn add(entry: &Entry, before: &[u8], files: &mut Files) -> Result<Range<usize>, Unfit> {
+    let content = entry.content(before).ok_or(Unfit::BrokenZip)?;
+    if let Some(name) = entry.file_name()? {
+        files.add(name, entry.unpack(&before[content.clone()], files.room())?)?;
+    }
+    Ok(entry.start..content.end)
+}
+
+/// Where the list of the files is. The end of the zip says so.
 fn find_list(zip: &[u8]) -> Option<Range<usize>> {
+    let (at, end) = find_end(zip)?;
+    let list = end.size(16)..end.size(16) + end.size(12);
+    // One part, with all files in it.
+    let is_whole = end.u32(4) == 0 && end.u16(8) == end.u16(10) && list.end == at;
+    (is_whole && count(&zip[list.clone()]) == Some(end.length(8))).then_some(list)
+}
+
+/// The end can have a comment of any text behind it. Only the last one that reaches to the end of the file counts, because
+/// trying them all could take very long.
+fn find_end(zip: &[u8]) -> Option<(usize, Head<'_>)> {
     let last = zip.len().checked_sub(END_SIZE)?;
     let first = last.saturating_sub(u16::MAX.into());
-    // Only the last one that reaches to the end. Trying them all could take very long.
-    let (at, mut end) = (first..=last).rev().find_map(|at| {
-        let end = Bytes(zip[at..].strip_prefix(END)?);
-        let comment = Bytes(&end.0[END_SIZE - END.len() - 2..]).u16()?;
-        (at + END_SIZE + usize::from(comment) == zip.len()).then_some((at, end))
-    })?;
-    let parts = [end.u16()?, end.u16()?];
-    let counts = [end.u16()?, end.u16()?];
-    let (size, start) = (end.size()?, end.size()?);
-    let list = start..start.checked_add(size)?;
-    let is_whole = parts == [0, 0] && counts[0] == counts[1] && list.end == at;
-    (is_whole && count(&zip[list.clone()]) == Some(counts[0].into())).then_some(list)
+    (first..=last).rev().find_map(|at| {
+        let end = Bytes(&zip[at..]).head(END, END_SIZE)?;
+        (at + END_SIZE + end.length(20) == zip.len()).then_some((at, end))
+    })
 }
 
 fn count(list: &[u8]) -> Option<usize> {
@@ -97,57 +103,41 @@ struct Entry<'a> {
     start: usize,
 }
 
-/// Where a file is in the zip, with and without what stands in front of it.
-struct Place {
-    start: usize,
-    content: Range<usize>,
-}
-
 impl<'a> Entry<'a> {
     fn read(list: &mut Bytes<'a>) -> Option<Self> {
-        let mut head = Bytes(list.take(LISTED_SIZE)?.strip_prefix(LISTED)?);
-        let _versions = head.take(4)?;
-        let (flags, method) = (head.u16()?, head.u16()?);
-        let _time = head.take(4)?;
-        let (checksum, packed, size) = (head.u32()?, head.size()?, head.size()?);
-        let [name, extra, comment] = [head.u16()?, head.u16()?, head.u16()?].map(usize::from);
-        let _part_and_kind = head.take(4)?;
-        let (mode, start) = (head.u32()? >> 16, head.size()?);
-        let name = list.take(name)?;
-        list.take(extra + comment)?;
+        let head = list.head(LISTED, LISTED_SIZE)?;
+        let name = list.take(head.length(28))?;
+        // Extras and a comment, which nobody needs.
+        list.take(head.length(30) + head.length(32))?;
         Some(Self {
             name,
-            flags,
-            method,
-            checksum,
-            packed,
-            size,
-            mode,
-            start,
+            flags: head.u16(8),
+            method: head.u16(10),
+            checksum: head.u32(16),
+            packed: head.size(20),
+            size: head.size(24),
+            mode: head.u32(38) >> 16,
+            start: head.size(42),
         })
     }
 
-    /// `before` is everything in front of the list. Gives `None` when the file says something else there.
-    fn place(&self, before: &[u8]) -> Option<Place> {
+    /// Where its bytes are. `None` when it says something else in front of them.
+    fn content(&self, before: &[u8]) -> Option<Range<usize>> {
         let mut rest = Bytes(before.get(self.start..)?);
-        let mut head = Bytes(rest.take(LOCAL_SIZE)?.strip_prefix(LOCAL)?);
-        let _version = head.take(2)?;
-        let kind = [head.u16()?, head.u16()?];
-        let _time = head.take(4)?;
-        let says = (head.u32()?, head.size()?, head.size()?);
-        let [name, extra] = [head.u16()?, head.u16()?].map(usize::from);
-        let is_same = says == (self.checksum, self.packed, self.size)
-            || self.flags & SIZES_AFTER != 0 && says == (0, 0, 0);
-        if kind != [self.flags, self.method] || !is_same || rest.take(name)? != self.name {
-            return None;
-        }
-        rest.take(extra)?;
+        let head = rest.head(LOCAL, LOCAL_SIZE)?;
+        let name = rest.take(head.length(26))?;
+        rest.take(head.length(28))?;
         let content = before.len() - rest.0.len();
         rest.take(self.packed)?;
-        Some(Place {
-            start: self.start,
-            content: content..content + self.packed,
-        })
+        let is_same = self.is_like(&head) && name == self.name;
+        is_same.then_some(content..content + self.packed)
+    }
+
+    fn is_like(&self, head: &Head) -> bool {
+        let says = (head.u32(14), head.size(18), head.size(22));
+        let comes_after = self.flags & SIZES_AFTER != 0 && says == (0, 0, 0);
+        [head.u16(6), head.u16(8)] == [self.flags, self.method]
+            && (comes_after || says == (self.checksum, self.packed, self.size))
     }
 
     /// `None` for a folder, which is only there for its name.
@@ -198,7 +188,7 @@ fn inflate(packed: &[u8], size: usize) -> Option<Vec<u8>> {
     (unpacked.get_ref().total_in() == packed.len() as u64).then_some(content)
 }
 
-/// What is left to read. Every number has its lowest byte first.
+/// What is left to read.
 struct Bytes<'a>(&'a [u8]);
 
 impl<'a> Bytes<'a> {
@@ -208,15 +198,31 @@ impl<'a> Bytes<'a> {
         Some(taken)
     }
 
-    fn u16(&mut self) -> Option<u16> {
-        self.take(2)?.try_into().ok().map(u16::from_le_bytes)
+    /// So many bytes, which start with these.
+    fn head(&mut self, start: &[u8], length: usize) -> Option<Head<'a>> {
+        self.take(length)
+            .filter(|head| head.starts_with(start))
+            .map(Head)
+    }
+}
+
+/// A head that is whole, with numbers at known places in it. Each has its lowest byte first.
+struct Head<'a>(&'a [u8]);
+
+impl Head<'_> {
+    fn u16(&self, at: usize) -> u16 {
+        u16::from_le_bytes([self.0[at], self.0[at + 1]])
     }
 
-    fn u32(&mut self) -> Option<u32> {
-        self.take(4)?.try_into().ok().map(u32::from_le_bytes)
+    fn u32(&self, at: usize) -> u32 {
+        u32::from(self.u16(at)) | u32::from(self.u16(at + 2)) << 16
     }
 
-    fn size(&mut self) -> Option<usize> {
-        self.u32()?.try_into().ok()
+    fn length(&self, at: usize) -> usize {
+        self.u16(at).into()
+    }
+
+    fn size(&self, at: usize) -> usize {
+        self.u32(at) as usize
     }
 }

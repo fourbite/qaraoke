@@ -12,30 +12,15 @@ const KEPT: [&[u8; 4]; 9] = [
     b"maxp", b"hmtx", b"glyf", b"loca", b"CFF ", b"GDEF", b"GPOS", b"GSUB", b"head",
 ];
 
+type Tables = Vec<([u8; 4], Vec<u8>)>;
+
 pub fn write(font: &FontRef, name: &str, letters: &Letters) -> Option<Vec<u8>> {
-    let table = |tag: &[u8; 4]| {
-        font.table_data(Tag::new(tag))
-            .map(|data| data.as_bytes().to_vec())
-    };
-    let mut tables: Vec<([u8; 4], Vec<u8>)> = KEPT
-        .into_iter()
-        .filter_map(|tag| Some((*tag, table(tag)?)))
-        .collect();
-    let has = |tag: &[u8; 4]| tables.iter().any(|(known, _)| known == tag);
-    let has_curves = has(b"CFF ");
-    let has_lines = has(b"glyf") && has(b"loca");
-    // With both kinds of outlines, each system could draw another one.
-    if !(has(b"maxp") && has(b"hmtx")) || has_curves == has_lines {
-        return None;
-    }
-    let (_, head) = tables.last_mut().filter(|(tag, _)| tag == b"head")?;
-    let em = u16::from_be_bytes(head.get(18..20)?.try_into().ok()?);
-    // The checksum of the whole file, which nobody checks, and that it is neither bold nor slanted.
-    head.get_mut(8..12)?.fill(0);
-    head.get_mut(44..46)?.fill(0);
+    let (kind, mut tables) = kept(font)?;
+    let (_, head) = tables.iter_mut().find(|(tag, _)| tag == b"head")?;
+    let em = make_regular(head)?;
     let line = Line::of_ours(em)?;
-    let widths = table(b"hhea")?;
-    let widths = widths.get(34..36)?;
+    let widths = font.table_data(Tag::new(b"hhea"))?;
+    let widths = widths.as_bytes().get(34..36)?;
     tables.extend([
         (*b"hhea", hhea(&line, widths)),
         (*b"OS/2", os_2(&line, em, letters)),
@@ -44,10 +29,33 @@ pub fn write(font: &FontRef, name: &str, letters: &Letters) -> Option<Vec<u8>> {
         (*b"post", post(em)),
     ]);
     tables.sort_by_key(|(tag, _)| *tag);
-    Some(sfnt(
-        if has_curves { b"OTTO" } else { b"\0\x01\0\0" },
-        &tables,
-    ))
+    Some(sfnt(kind, &tables))
+}
+
+/// The tables that stay, and how a file with them starts.
+fn kept(font: &FontRef) -> Option<(&'static [u8; 4], Tables)> {
+    let table = |tag: &[u8; 4]| Some((*tag, font.table_data(Tag::new(tag))?.as_bytes().to_vec()));
+    let tables: Tables = KEPT.into_iter().filter_map(table).collect();
+    let has = |all: &[&[u8; 4]]| {
+        let has = |tag: &[u8; 4]| tables.iter().any(|(known, _)| known == tag);
+        all.iter().all(|tag| has(tag))
+    };
+    // With both kinds of outlines, each system could draw another one.
+    let kind = match (has(&[b"glyf", b"loca"]), has(&[b"CFF "])) {
+        (true, false) => b"\0\x01\0\0",
+        (false, true) => b"OTTO",
+        _ => return None,
+    };
+    has(&[b"maxp", b"hmtx"]).then_some((kind, tables))
+}
+
+/// Says in the head that the font is neither bold nor slanted, and gives its units for one size of text.
+fn make_regular(head: &mut [u8]) -> Option<u16> {
+    let em = u16::from_be_bytes(head.get(18..20)?.try_into().ok()?);
+    // Nobody checks the checksum of the whole file.
+    head.get_mut(8..12)?.fill(0);
+    head.get_mut(44..46)?.fill(0);
+    Some(em)
 }
 
 /// How far a line reaches above and below the foot of its letters, as with ours. So a text of both stays in place, and a

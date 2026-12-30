@@ -410,7 +410,7 @@ impl Drawing {
 mod tests {
     use super::*;
     use crate::off_screen::OffScreenApp;
-    use crate::theme::Theme;
+    use crate::{theme::Theme, typeface::tests::boxes};
 
     fn renderer(app: &mut OffScreenApp) -> SvgRenderer {
         app.update(|cx| {
@@ -604,5 +604,48 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// In the typeface and the words of a look, with a title that would be wider than the picture.
+    #[test]
+    fn a_long_heading_gets_smaller_and_each_letter_has_its_font() {
+        let mut app = OffScreenApp::new();
+        let svg = renderer(&mut app);
+        let typeface = Arc::new(Typeface::read(&boxes(), "card").unwrap());
+        app.update(|cx| {
+            let file = typeface.file().to_vec();
+            cx.text_system().add_fonts(vec![file.into()]).unwrap();
+        });
+        let fonts = Fonts(Some(&typeface));
+        assert_eq!(
+            fonts.runs("abที่c"),
+            [
+                ("Qaraoke-card", "ab"),
+                (theme::FONT, "ที่"),
+                ("Qaraoke-card", "c")
+            ]
+        );
+        assert_eq!(fonts.runs(""), []);
+        assert!(fonts.width("iii", 50., &svg) > Fonts(None).width("iii", 50., &svg));
+        assert_eq!(
+            fonts.width("ที่", 50., &svg),
+            Fonts(None).width("ที่", 50., &svg)
+        );
+
+        let looked = Card {
+            typeface: Some(typeface),
+            title: "W".repeat(60),
+            ..card()
+        };
+        assert_eq!(looked, looked.clone());
+        let picture = picture(&looked, &svg);
+        let background = *picture.get_pixel(0, 0);
+        let wide = picture
+            .enumerate_pixels()
+            .filter(|(_, y, pixel)| *y < 170 && **pixel != background);
+        let places: Vec<_> = wide.map(|(x, ..)| x).collect();
+        let (left, right) = (places.iter().min().unwrap(), places.iter().max().unwrap());
+        assert!((100..150).contains(left), "{left}");
+        assert!((1770..1820).contains(right), "{right}");
     }
 }

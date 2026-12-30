@@ -14,8 +14,9 @@ pub fn number(number: u32) -> impl IntoElement {
         |_, _, _| (),
         move |bounds, _, window, cx| {
             let typeface = theme::typeface(cx);
-            let look = typeface.and_then(|it| shape(number, it.file(), bounds));
-            let shape = look.or_else(|| shape(number, theme::FONT_FILE, bounds));
+            // It has all digits, or it would not be on.
+            let file = typeface.as_ref().map_or(theme::FONT_FILE, |it| it.file());
+            let shape = shape(number, file, bounds);
             if let Some(Ok(shape)) = shape.map(PathBuilder::build) {
                 window.paint_path(shape, theme::accent(cx));
             }

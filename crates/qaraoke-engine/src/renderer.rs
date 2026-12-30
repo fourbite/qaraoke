@@ -142,22 +142,7 @@ impl<S: Synth> Ends<S> {
             // Nothing has sounded yet.
             self.fader.jump();
         }
-        while let Ok(command) = self.commands.pop() {
-            self.loads += u64::from(matches!(command, Command::Load(_)));
-            self.moves += u64::from(moves_to(&command).is_some());
-            let old = match command {
-                Command::Sound(clip) => self.clips.start(clip).map(|_clip| Old::Sound { _clip }),
-                _ => self
-                    .player
-                    .apply(command)
-                    .map(|_music| Old::Song { _music }),
-            };
-            if let Some(old) = old {
-                // Freeing memory here could make the sound stop. The queue has room, and if it ever
-                // did not, a lost one costs less than a dropout.
-                let _ = self.old.push(old).map_err(std::mem::forget);
-            }
-        }
+        self.take_commands();
 
         let start = self.player.position();
         if self.jumps != self.player.jumps() {
@@ -214,6 +199,25 @@ impl<S: Synth> Ends<S> {
             moves: self.moves,
             state: self.player.state(),
         });
+    }
+
+    fn take_commands(&mut self) {
+        while let Ok(command) = self.commands.pop() {
+            self.loads += u64::from(matches!(command, Command::Load(_)));
+            self.moves += u64::from(moves_to(&command).is_some());
+            let old = match command {
+                Command::Sound(clip) => self.clips.start(clip).map(|_clip| Old::Sound { _clip }),
+                _ => self
+                    .player
+                    .apply(command)
+                    .map(|_music| Old::Song { _music }),
+            };
+            if let Some(old) = old {
+                // Freeing memory here could make the sound stop. The queue has room, and if it ever
+                // did not, a lost one costs less than a dropout.
+                let _ = self.old.push(old).map_err(std::mem::forget);
+            }
+        }
     }
 
     fn length_of(&self, frames: u64) -> Duration {

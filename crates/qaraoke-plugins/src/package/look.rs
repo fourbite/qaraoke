@@ -46,22 +46,24 @@ pub struct Look {
 impl Look {
     pub(super) fn read(look: &[u8], files: &Files) -> Result<Self, Unfit> {
         let look = json(look).ok_or(Unfit::BadLook(""))?;
-        let file = |value: &Value, field| match value {
-            Value::Null => Ok(None),
-            Value::String(name) => files.named(name).map(Some),
-            _ => Err(Unfit::BadLook(field)),
-        };
-        let sounds = object(&look, "sounds")?;
+        let file = |field| files.named(&look[field], Unfit::BadLook(field));
         Ok(Self {
             colors: colors(object(&look, "colors")?)?,
-            typeface: file(&look["typeface"], "typeface")?,
-            background: file(&look["background"], "background")?,
-            sounds: Sounds {
-                start: file(&sounds["start"], "sounds.start")?,
-                end: file(&sounds["end"], "sounds.end")?,
-                countdown: file(&sounds["countdown"], "sounds.countdown")?,
-            },
+            typeface: file("typeface")?,
+            background: file("background")?,
+            sounds: Sounds::read(object(&look, "sounds")?, files)?,
             words: words(object(&look, "words")?)?,
+        })
+    }
+}
+
+impl Sounds {
+    fn read(sounds: &Value, files: &Files) -> Result<Self, Unfit> {
+        let file = |field, name| files.named(&sounds[field], Unfit::BadLook(name));
+        Ok(Self {
+            start: file("start", "sounds.start")?,
+            end: file("end", "sounds.end")?,
+            countdown: file("countdown", "sounds.countdown")?,
         })
     }
 }

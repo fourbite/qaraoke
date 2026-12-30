@@ -438,7 +438,7 @@ fn width(party: &mut Party, text: &str) -> Pixels {
 
 #[test]
 fn a_typeface_has_its_own_letters_and_ours_for_thai() {
-    let (mut party, mut screen) = drawn_party(two_songs());
+    let (mut party, mut screen) = drawn_party_in(two_songs(), room_at(eve("22:00:00")));
     party.use_sound_font();
     party.add_folder();
     let texts = ["iii", "ที่นี่น้ำ", "iii ที่นี่"];
@@ -452,9 +452,20 @@ fn a_typeface_has_its_own_letters_and_ours_for_thai() {
     assert!(theirs[2] > ours[2] + px(20.), "{ours:?} {theirs:?}");
     let shown = picture(&mut party, &mut screen);
     assert!(shown.image.pixels() != before.image.pixels());
+    // The large number of the countdown has it too.
+    party.press("escape");
+    party.press(&command("t"));
+    let numbers =
+        |party: &mut Party, screen: &mut OffScreenApp| picture(party, screen).count(WHOLE, ACCENT);
+    let theirs_drawn = numbers(&mut party, &mut screen);
+    party.press(&command("t"));
     // Again, with the font that is there already.
     party.turn_look_off();
     assert_eq!(texts.map(|text| width(&mut party, text)), ours);
+    party.press(&command("t"));
+    let ours_drawn = numbers(&mut party, &mut screen);
+    party.press(&command("t"));
+    assert!(ours_drawn > 0 && theirs_drawn > 0 && ours_drawn != theirs_drawn);
     party.put_on(&packed(&look, &[("boxes.ttf", &boxes())]));
     assert_eq!(texts.map(|text| width(&mut party, text)), theirs);
 }

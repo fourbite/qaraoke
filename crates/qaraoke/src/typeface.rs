@@ -11,7 +11,6 @@ pub(crate) mod tests;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fmt,
     time::{Duration, Instant},
 };
 
@@ -22,7 +21,7 @@ use skrifa::{
         FontRef, ReadError, TableProvider,
         tables::{
             glyf::Glyph,
-            gpos::{MarkBasePos, MarkMarkPos, PositionSubtables},
+            gpos::{Gpos, MarkBasePos, MarkMarkPos, PositionSubtables},
             layout::CoverageTable,
             loca::LocaGlyph,
         },
@@ -130,12 +129,6 @@ impl PartialEq for Typeface {
     }
 }
 
-impl fmt::Debug for Typeface {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.family)
-    }
-}
-
 /// Every letter that the font says it has.
 fn letters_of(font: &Font) -> Letters {
     let letters = font.charmap();
@@ -148,28 +141,32 @@ fn letters_of(font: &Font) -> Letters {
 /// The letters that have a size which fits between others. `None` when an outline is broken, also one that no letter has,
 /// because letters can turn into others when they stand together.
 fn sound_letters(tables: &FontRef, font: &Font, end: Instant) -> Option<Letters> {
-    let outlines = ScalerFont::unhinted(font.clone(), None);
-    let widths = outlines.linear_glyph_metrics();
-    let em = f32::from(font.units_per_em());
     let mut fitting = Vec::new();
     for glyph in 0..font.num_glyphs() {
         if Instant::now() > end {
             return None;
         }
-        let mut ends = Ends::NONE;
-        // A space has one too, with nothing in it.
-        let outline = outlines.outline(GlyphId::new(glyph))?;
-        outline.draw(DrawMemory::Scratch, &mut ends).ok()?;
-        if !ends.has_any && says_more(tables, GlyphId::new(glyph)) {
-            return None;
-        }
-        let width = widths.h_advance(GlyphId::new(glyph));
-        fitting.push(ends.fit(em) && (0. ..=WIDEST * em).contains(&width));
+        fitting.push(fits(tables, font, GlyphId::new(glyph))?);
     }
     let fits = |glyph: GlyphId| fitting.get(glyph.to_u32() as usize) == Some(&true);
     let mut letters = letters_of(font);
     letters.retain(|_, glyph| glyph.to_u32() > 0 && fits(*glyph));
     Some(letters)
+}
+
+/// Whether this outline has a size that fits. `None` when it is broken.
+fn fits(tables: &FontRef, font: &Font, glyph: GlyphId) -> Option<bool> {
+    let outlines = ScalerFont::unhinted(font.clone(), None);
+    let mut ends = Ends::NONE;
+    // A space has one too, with nothing in it.
+    let outline = outlines.outline(glyph)?;
+    outline.draw(DrawMemory::Scratch, &mut ends).ok()?;
+    if !ends.has_any && says_more(tables, glyph) {
+        return None;
+    }
+    let em = f32::from(font.units_per_em());
+    let width = outlines.linear_glyph_metrics().h_advance(glyph);
+    Some(ends.fit(em) && (0. ..=WIDEST * em).contains(&width))
 }
 
 /// Whether a letter has lines, whatever could be read of them. A damaged one comes out empty.
@@ -196,10 +193,12 @@ impl Ends {
         has_any: false,
     };
 
-    fn reach(&mut self, x: f32, y: f32) {
-        let [left, down, right, up] = self.ends;
+    fn reach(&mut self, points: &[(f32, f32)]) {
         self.has_any = true;
-        self.ends = [left.min(x), down.min(y), right.max(x), up.max(y)];
+        for (x, y) in points {
+            let [left, down, right, up] = self.ends;
+            self.ends = [left.min(*x), down.min(*y), right.max(*x), up.max(*y)];
+        }
     }
 
     fn fit(&self, em: f32) -> bool {
@@ -212,22 +211,19 @@ impl Ends {
 /// The points beside a curve are further out than the curve, or as far.
 impl PathSink for Ends {
     fn move_to(&mut self, x: f32, y: f32) {
-        self.reach(x, y);
+        self.reach(&[(x, y)]);
     }
 
     fn line_to(&mut self, x: f32, y: f32) {
-        self.reach(x, y);
+        self.reach(&[(x, y)]);
     }
 
     fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-        self.reach(x1, y1);
-        self.reach(x, y);
+        self.reach(&[(x1, y1), (x, y)]);
     }
 
     fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-        self.reach(x1, y1);
-        self.reach(x2, y2);
-        self.reach(x, y);
+        self.reach(&[(x1, y1), (x2, y2), (x, y)]);
     }
 
     fn close(&mut self) {}
@@ -264,6 +260,7 @@ fn has_thai(font: &FontRef, letters: &Letters) -> bool {
 }
 
 /// For each table with places of marks: the marks, and what they can stand on.
+#[derive(Default)]
 struct MarkPlaces<'a> {
     on_letters: Vec<(CoverageTable<'a>, CoverageTable<'a>)>,
     on_marks: Vec<(CoverageTable<'a>, CoverageTable<'a>)>,
@@ -271,46 +268,63 @@ struct MarkPlaces<'a> {
 
 impl<'a> MarkPlaces<'a> {
     fn read(font: &FontRef<'a>) -> Result<Self, ReadError> {
-        let mut places = Self {
-            on_letters: Vec::new(),
-            on_marks: Vec::new(),
-        };
         let gpos = font.gpos()?;
-        let (features, lookups) = (gpos.feature_list()?, gpos.lookup_list()?);
-        // Only these are always on.
-        let wanted = [Tag::new(b"mark"), Tag::new(b"mkmk")];
-        // Many features can name the same one.
-        let mut wanted_lookups = BTreeSet::new();
-        for record in features.feature_records() {
-            if !wanted.contains(&record.feature_tag()) {
-                continue;
-            }
-            let feature = record.feature(features.offset_data())?;
-            let lookups = feature.lookup_list_indices().iter();
-            wanted_lookups.extend(lookups.map(|lookup| lookup.get()));
-        }
-        for lookup in wanted_lookups {
-            // The second format of both is for fonts with far more letters.
+        let lookups = gpos.lookup_list()?;
+        let mut places = Self::default();
+        for lookup in lookups_for_marks(&gpos)? {
             match lookups.lookups().get(lookup.into())?.subtables()? {
-                PositionSubtables::MarkToBase(tables) => {
-                    for table in tables.iter().take(MOST_PLACES - places.on_letters.len()) {
-                        if let MarkBasePos::Format1(table) = table? {
-                            let both = (table.mark_coverage()?, table.base_coverage()?);
-                            places.on_letters.push(both);
-                        }
-                    }
-                }
-                PositionSubtables::MarkToMark(tables) => {
-                    for table in tables.iter().take(MOST_PLACES - places.on_marks.len()) {
-                        if let MarkMarkPos::Format1(table) = table? {
-                            let both = (table.mark1_coverage()?, table.mark2_coverage()?);
-                            places.on_marks.push(both);
-                        }
-                    }
-                }
+                PositionSubtables::MarkToBase(tables) => places.add_on_letters(tables.iter())?,
+                PositionSubtables::MarkToMark(tables) => places.add_on_marks(tables.iter())?,
                 _ => {}
             }
         }
         Ok(places)
     }
+
+    // The second format of both tables is for fonts with far more letters.
+
+    fn add_on_letters(
+        &mut self,
+        tables: impl Iterator<Item = Result<MarkBasePos<'a>, ReadError>>,
+    ) -> Result<(), ReadError> {
+        for table in tables.take(MOST_PLACES - self.on_letters.len()) {
+            if let MarkBasePos::Format1(table) = table? {
+                let both = (table.mark_coverage()?, table.base_coverage()?);
+                self.on_letters.push(both);
+            }
+        }
+        Ok(())
+    }
+
+    fn add_on_marks(
+        &mut self,
+        tables: impl Iterator<Item = Result<MarkMarkPos<'a>, ReadError>>,
+    ) -> Result<(), ReadError> {
+        for table in tables.take(MOST_PLACES - self.on_marks.len()) {
+            if let MarkMarkPos::Format1(table) = table? {
+                self.on_marks
+                    .push((table.mark1_coverage()?, table.mark2_coverage()?));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The parts of the table with places that are for marks, each once, however many features name it.
+fn lookups_for_marks(gpos: &Gpos) -> Result<BTreeSet<u16>, ReadError> {
+    let features = gpos.feature_list()?;
+    let records = features.feature_records().iter();
+    // Only these two are always on.
+    let wanted = [Tag::new(b"mark"), Tag::new(b"mkmk")];
+    let mut lookups = BTreeSet::new();
+    for record in records.filter(|record| wanted.contains(&record.feature_tag())) {
+        let feature = record.feature(features.offset_data())?;
+        lookups.extend(
+            feature
+                .lookup_list_indices()
+                .iter()
+                .map(|lookup| lookup.get()),
+        );
+    }
+    Ok(lookups)
 }

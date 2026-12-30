@@ -106,11 +106,6 @@ impl Changed {
         };
         words.iter().map(change).collect::<Result<_, _>>().map(Self)
     }
-
-    pub fn show(self, cx: &mut App) {
-        cx.set_global(self);
-        cx.refresh_windows();
-    }
 }
 
 /// One of [`CHANGEABLE`], as it is now.

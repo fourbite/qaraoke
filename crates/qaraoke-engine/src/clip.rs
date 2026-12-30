@@ -1,6 +1,6 @@
 //! Short sounds of a look, over the song or between two of them.
 
-use std::{fmt, sync::Arc};
+use std::sync::Arc;
 
 /// As long as the countdown.
 const LONGEST: usize = 10;
@@ -23,14 +23,6 @@ const EXTENSIBLE: u16 = 0xFFFE;
 /// It is no `.wav`, of a kind that we do not read, or longer than 10 seconds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClipError;
-
-impl fmt::Display for ClipError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("not a sound of up to 10 seconds")
-    }
-}
-
-impl std::error::Error for ClipError {}
 
 /// A sound that is read, and never louder than a song.
 #[derive(Clone, Debug, PartialEq)]
@@ -76,22 +68,25 @@ struct Format {
 
 impl Format {
     fn read(chunk: &[u8]) -> Option<Self> {
-        let word = |at: usize| Some(u16::from_le_bytes(chunk.get(at..at + 2)?.try_into().ok()?));
-        // The real kind is further back then.
-        let kind = match word(0)? {
-            EXTENSIBLE => word(24)?,
+        let head: &[u8; 16] = chunk.first_chunk()?;
+        let word = |at: usize| u16::from_le_bytes([head[at], head[at + 1]]);
+        let kind = match word(0) {
+            // The real one is further back then.
+            EXTENSIBLE => u16::from_le_bytes(chunk.get(24..26)?.try_into().ok()?),
             kind => kind,
         };
-        let (channels, bits) = (word(2)?, word(14)?);
-        let rate = u32::from_le_bytes(chunk.get(4..8)?.try_into().ok()?);
-        let is_known = matches!((kind, bits), (PCM, 8 | 16 | 24 | 32) | (FLOAT, 32));
-        let fits = is_known && matches!(channels, 1 | 2) && RATES.contains(&rate);
-        fits.then_some(Self {
+        let format = Self {
             kind,
-            channels,
-            rate,
-            bytes: usize::from(bits / 8),
-        })
+            channels: word(2),
+            rate: u32::from(word(4)) | u32::from(word(6)) << 16,
+            bytes: usize::from(word(14) / 8),
+        };
+        (word(14) % 8 == 0 && format.is_known()).then_some(format)
+    }
+
+    fn is_known(&self) -> bool {
+        let is_known = matches!((self.kind, self.bytes), (PCM, 1..=4) | (FLOAT, 4));
+        is_known && matches!(self.channels, 1 | 2) && RATES.contains(&self.rate)
     }
 
     fn sample(&self, bytes: &[u8]) -> f32 {
@@ -108,21 +103,30 @@ impl Format {
 }
 
 fn read(file: &[u8]) -> Option<Clip> {
-    let rest = file.strip_prefix(b"RIFF")?.get(4..)?;
-    let mut rest = rest.strip_prefix(b"WAVE")?;
+    let (head, mut rest) = file.split_at_checked(12)?;
+    if !head.starts_with(b"RIFF") || !head.ends_with(b"WAVE") {
+        return None;
+    }
     let mut format = None;
     loop {
-        let (head, body) = rest.split_at_checked(8)?;
-        let length = u32::from_le_bytes(head[4..].try_into().ok()?) as usize;
-        let (chunk, after) = body.split_at_checked(length)?;
-        match &head[..4] {
+        let (name, chunk, after) = split_chunk(rest)?;
+        match name {
             b"fmt " => format = Some(Format::read(chunk)?),
             b"data" => return frames(chunk, &format?),
             _ => {}
         }
-        // Each chunk starts at an even place.
-        rest = after.get(length % 2..)?;
+        rest = after;
     }
+}
+
+/// The name and the content of the first chunk, and what comes after it.
+fn split_chunk(rest: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
+    let (head, body) = rest.split_at_checked(8)?;
+    let (name, length) = head.split_at(4);
+    let length = u32::from_le_bytes(length.try_into().ok()?) as usize;
+    let (chunk, after) = body.split_at_checked(length)?;
+    // Each one starts at an even place.
+    Some((name, chunk, after.get(length % 2..)?))
 }
 
 fn frames(data: &[u8], format: &Format) -> Option<Clip> {

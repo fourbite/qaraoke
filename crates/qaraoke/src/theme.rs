@@ -118,13 +118,6 @@ pub struct OnTop {
 
 impl Global for OnTop {}
 
-impl OnTop {
-    pub fn show(self, cx: &mut App) {
-        cx.set_global(self);
-        cx.refresh_windows();
-    }
-}
-
 /// The colours that everything has now.
 pub fn colors(cx: &App) -> Colors {
     let on_top = cx.try_global::<OnTop>().and_then(|it| it.colors);

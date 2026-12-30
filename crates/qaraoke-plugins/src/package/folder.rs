@@ -1,9 +1,9 @@
 //! Reads the folder that a package is made from.
 
 use std::{
-    fs::{self, File},
+    fs::{self, DirEntry, File},
     io::{self, Read},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use super::{
@@ -24,22 +24,30 @@ pub fn read(folder: &Path) -> Result<Files, Unfit> {
             return Err(Unfit::TooManyFiles);
         }
         for entry in fs::read_dir(folder).map_err(unreadable)? {
-            let entry = entry.map_err(unreadable)?;
-            let name = format!("{before}{}", entry.file_name().to_string_lossy());
-            check_name(&name)?;
-            // It says what a link is, and not where it leads.
-            let kind = entry.file_type().map_err(unreadable)?;
-            if kind.is_dir() {
-                to_do.push((entry.path(), format!("{name}/")));
-            } else if kind.is_file() {
-                let content = content(&entry.path(), files.room())?;
-                files.add(&name, content)?;
-            } else {
-                return Err(Unfit::NoFile(name));
-            }
+            to_do.extend(add(&entry.map_err(unreadable)?, &before, &mut files)?);
         }
     }
     Ok(files)
+}
+
+/// Takes one entry of a folder. One that is a folder itself is given back, with the start of the names in it.
+fn add(
+    entry: &DirEntry,
+    before: &str,
+    files: &mut Files,
+) -> Result<Option<(PathBuf, String)>, Unfit> {
+    let name = format!("{before}{}", entry.file_name().to_string_lossy());
+    check_name(&name)?;
+    // It says what a link is, and not where it leads.
+    let kind = entry.file_type().map_err(unreadable)?;
+    if kind.is_dir() {
+        return Ok(Some((entry.path(), format!("{name}/"))));
+    }
+    if !kind.is_file() {
+        return Err(Unfit::NoFile(name));
+    }
+    files.add(&name, content(&entry.path(), files.room())?)?;
+    Ok(None)
 }
 
 /// At most one byte more than there is room for, which is enough to refuse it.

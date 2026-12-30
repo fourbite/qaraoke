@@ -2,6 +2,8 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
+use serde_json::Value;
+
 use super::Unfit;
 
 const MAX_FILES: usize = 200;
@@ -41,10 +43,16 @@ impl Files {
         self.files.get(name).map(|content| &**content)
     }
 
-    /// A file that the package itself names.
-    pub fn named(&self, name: &str) -> Result<Arc<[u8]>, Unfit> {
-        let file = self.files.get(name).cloned();
-        file.ok_or_else(|| Unfit::Missing(name.to_owned()))
+    /// The file that the package names here, when it does. `bad` is for something that is no name.
+    pub fn named(&self, value: &Value, bad: Unfit) -> Result<Option<Arc<[u8]>>, Unfit> {
+        match value {
+            Value::Null => Ok(None),
+            Value::String(name) => match self.files.get(name) {
+                Some(file) => Ok(Some(file.clone())),
+                None => Err(Unfit::Missing(name.clone())),
+            },
+            _ => Err(bad),
+        }
     }
 }
 

@@ -3,6 +3,12 @@ use fastrand::Rng;
 use super::*;
 use crate::theme;
 
+impl std::fmt::Debug for Typeface {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.family())
+    }
+}
+
 fn ours() -> (FontRef<'static>, Letters) {
     let letters = Font::new(theme::FONT_FILE, 0)
         .unwrap()
@@ -250,4 +256,25 @@ fn random_typefaces_end_nothing() {
         });
     }
     assert!(taken > 0, "none of {case} is taken");
+}
+
+/// A font can have more runs of letters than the older list can name. Then only the newer one is there.
+#[test]
+fn many_letters_apart_are_all_in_the_list() {
+    let (font, _) = ours();
+    let letters = |last: u32| -> Letters {
+        let apart = (0x20..last).step_by(2).filter_map(char::from_u32);
+        apart.map(|letter| (letter, GlyphId::new(7))).collect()
+    };
+    for (last, kinds) in [(0x3000, 2), (0x9000, 1)] {
+        let letters = letters(last);
+        let file = written::write(&font, "Many", &letters).unwrap();
+        let written = Font::new(file.clone(), 0).unwrap();
+        assert_eq!(letters_of(&written), letters);
+        let list = FontRef::new(&file)
+            .unwrap()
+            .table_data(Tag::new(b"cmap"))
+            .unwrap();
+        assert_eq!(list.as_bytes()[2..4], u16::to_be_bytes(kinds));
+    }
 }

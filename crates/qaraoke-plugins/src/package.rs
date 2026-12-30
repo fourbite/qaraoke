@@ -98,20 +98,9 @@ impl Package {
     }
 
     fn new(files: &Files) -> Result<Self, Unfit> {
-        let manifest = files.get(MANIFEST).ok_or(Unfit::NoManifest)?;
-        let manifest = json(manifest).ok_or(Unfit::BadManifest(""))?;
-        // This comes first, because the rest can be different in another one.
-        match manifest["api"].as_u64() {
-            Some(API) => {}
-            Some(other) => return Err(Unfit::OtherApi(other)),
-            None => return Err(Unfit::BadManifest("api")),
-        }
+        let manifest = manifest(files)?;
         let about = PackageAbout::read(&manifest)?;
-        let file = |field| match &manifest[field] {
-            Value::Null => Ok(None),
-            Value::String(name) => files.named(name).map(Some),
-            _ => Err(Unfit::BadManifest(field)),
-        };
+        let file = |field| files.named(&manifest[field], Unfit::BadManifest(field));
         let (look, script) = (file("look")?, file("script")?);
         if look.is_none() && script.is_none() {
             return Err(Unfit::Empty);
@@ -129,6 +118,17 @@ impl Package {
     }
 }
 
+fn manifest(files: &Files) -> Result<Value, Unfit> {
+    let manifest = files.get(MANIFEST).ok_or(Unfit::NoManifest)?;
+    let manifest = json(manifest).ok_or(Unfit::BadManifest(""))?;
+    // This comes first, because the rest can be different in another one.
+    match manifest["api"].as_u64() {
+        Some(API) => Ok(manifest),
+        Some(other) => Err(Unfit::OtherApi(other)),
+        None => Err(Unfit::BadManifest("api")),
+    }
+}
+
 impl PackageAbout {
     fn read(manifest: &Value) -> Result<Self, Unfit> {
         let bad = Unfit::BadManifest;
@@ -137,22 +137,25 @@ impl PackageAbout {
             text.ok_or(bad(field))
         };
         let both = |field, most| Line::read(&manifest[field], most).ok_or(bad(field));
-        let id = manifest["id"].as_str().ok_or(bad("id"))?;
-        if !is_id(id) {
-            return Err(Unfit::BadId);
-        }
+        let page = (!manifest["page"].is_null()).then(|| text("page", 200));
         Ok(Self {
-            id: id.to_owned(),
+            id: id(&manifest["id"])?,
             name: both("name", 40)?,
             about: both("about", 200)?,
             version: text("version", 20)?,
             by: text("by", 40)?,
             license: text("license", 40)?,
-            page: match &manifest["page"] {
-                Value::Null => None,
-                _ => Some(text("page", 200)?),
-            },
+            page: page.transpose()?,
         })
+    }
+}
+
+fn id(value: &Value) -> Result<String, Unfit> {
+    let id = value.as_str().ok_or(Unfit::BadManifest("id"))?;
+    if is_id(id) {
+        Ok(id.to_owned())
+    } else {
+        Err(Unfit::BadId)
     }
 }
 
