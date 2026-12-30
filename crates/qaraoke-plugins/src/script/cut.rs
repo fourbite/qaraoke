@@ -4,35 +4,43 @@ use super::{look::Area, picture::Point};
 
 /// The part of a path that is inside. Where two sides cross, it stays empty. Fewer than three points are nothing.
 pub fn cut(points: Vec<Point>, [left, top, right, bottom]: Area) -> Vec<Point> {
-    let edges: [(usize, f32, f32); 4] = [
-        (0, left, 1.),
-        (0, right, -1.),
-        (1, top, 1.),
-        (1, bottom, -1.),
+    let edges = [
+        (0, left, true),
+        (0, right, false),
+        (1, top, true),
+        (1, bottom, false),
     ];
-    edges.into_iter().fold(points, |points, (axis, at, sign)| {
-        // How far a point is inside of this edge.
-        let inside = |point: &Point| (point[axis] - at) * sign;
-        if points.iter().all(|point| inside(point) >= 0.) {
-            return points;
-        }
-        let ends = points.iter().cycle().skip(1);
-        let mut kept = Vec::with_capacity(points.len() + 4);
-        for (one, other) in points.iter().zip(ends) {
-            let (from, to) = (inside(one), inside(other));
-            if from >= 0. {
-                kept.push(*one);
+    edges
+        .into_iter()
+        .fold(points, |points, (axis, at, is_first)| {
+            // How far a point is inside of this edge.
+            let inside = |point: &Point| {
+                if is_first {
+                    point[axis] - at
+                } else {
+                    at - point[axis]
+                }
+            };
+            if points.iter().all(|point| inside(point) >= 0.) {
+                return points;
             }
-            if (from >= 0.) != (to >= 0.) {
-                let part = from / (from - to);
-                let mut edge: Point =
-                    std::array::from_fn(|axis| one[axis] + (other[axis] - one[axis]) * part);
-                edge[axis] = at;
-                kept.push(edge);
+            let ends = points.iter().cycle().skip(1);
+            let mut kept = Vec::with_capacity(points.len() + 4);
+            for (one, other) in points.iter().zip(ends) {
+                let (from, to) = (inside(one), inside(other));
+                if from >= 0. {
+                    kept.push(*one);
+                }
+                if (from >= 0.) != (to >= 0.) {
+                    let part = from / (from - to);
+                    let mut edge: Point =
+                        std::array::from_fn(|axis| one[axis] + (other[axis] - one[axis]) * part);
+                    edge[axis] = at;
+                    kept.push(edge);
+                }
             }
-        }
-        kept
-    })
+            kept
+        })
 }
 
 #[cfg(test)]

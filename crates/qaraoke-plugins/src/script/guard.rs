@@ -115,7 +115,8 @@ mod tests {
     #[test]
     fn more_than_a_quarter_gets_brighter_twice_in_a_second_at_most() {
         assert_eq!(rises(1000, CELLS, 1.).len(), 5);
-        assert_eq!(rises(250, CELLS, 1.).len(), 20);
+        let twice: Vec<_> = (0..20).map(|rise| 250 + rise * 500).collect();
+        assert_eq!(rises(250, CELLS, 1.), twice);
         for every in [100, 50, 30, 10] {
             for places in [CELLS, MOST + 1] {
                 let rises = rises(every, places, 1.);

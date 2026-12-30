@@ -146,10 +146,11 @@ impl<'a> ScriptBox<'a> {
 
     /// Hands a text over and gives back what comes out.
     fn ask(&mut self, name: &str, text: &str, allowed: &Allowance) -> Result<Option<Value>, Miss> {
-        let length = u32::try_from(text.len()).map_err(|_| Miss::Broken)?;
-        let place: u32 = self.call("space", length + 1, allowed)?;
-        self.write(place, &[text.as_bytes(), &[0]].concat())?;
-        let answer: u64 = self.call(name, (place, length), allowed)?;
+        // The engine wants a zero behind the text, and its length without that.
+        let bytes = [text.as_bytes(), &[0]].concat();
+        let place: u32 = self.call("space", bytes.len() as u32, allowed)?;
+        self.write(place, &bytes)?;
+        let answer: u64 = self.call(name, (place, text.len() as u32), allowed)?;
         let is_late = allowed.is_over(self.clock);
         self.write(self.late, &[0; 4])?;
 
@@ -254,5 +255,54 @@ mod tests {
         }
         assert_eq!(script.write(u32::MAX, &[0]), Err(Miss::Broken));
         assert!(Miss::Broken.needs_fresh_box());
+    }
+
+    #[test]
+    fn an_answer_that_was_not_stopped_can_still_be_late() {
+        let (clock, is_over) = (Clock::default(), AtomicBool::new(false));
+        let allowed = Allowance::new(&clock, Duration::from_secs(60));
+        let mut script = ScriptBox::new(&clock, &is_over, &allowed).unwrap();
+        script
+            .load("function hear() { return {}; }", &allowed)
+            .unwrap();
+        assert!(matches!(script.hear("{}", &allowed), Ok(Some(_))));
+        // The engine looks only now and then, and this is over before.
+        let nothing = Allowance {
+            time: Duration::ZERO,
+            ..Allowance::new(&clock, Duration::ZERO)
+        };
+        assert_eq!(script.hear("{}", &nothing), Err(Miss::Late));
+        // It is not late for good.
+        assert!(matches!(script.hear("{}", &allowed), Ok(Some(_))));
+    }
+
+    #[test]
+    fn it_is_hopeless_when_both_clocks_say_so() {
+        use std::sync::{Arc, atomic::AtomicU64};
+        let start = Instant::now();
+        let times = Arc::new([const { AtomicU64::new(0) }; 2]);
+        let read = |which: usize| {
+            let times = times.clone();
+            move || Duration::from_millis(times[which].load(Ordering::Relaxed))
+        };
+        let (wall, worked) = (read(0), read(1));
+        let clock = Clock {
+            wall: Arc::new(move || start + wall()),
+            worked: Arc::new(worked),
+        };
+        let allowed = Allowance {
+            time: Duration::from_millis(50),
+            ..Allowance::new(&clock, Duration::ZERO)
+        };
+        let at = |wall: u64, worked: u64| {
+            times[0].store(wall, Ordering::Relaxed);
+            times[1].store(worked, Ordering::Relaxed);
+            (allowed.is_over(&clock), allowed.is_hopeless(&clock))
+        };
+        assert_eq!(at(5000, 49), (false, false));
+        assert_eq!(at(5000, 50), (true, false));
+        assert_eq!(at(5000, 299), (true, false));
+        assert_eq!(at(1999, 300), (true, false));
+        assert_eq!(at(2000, 300), (true, true));
     }
 }

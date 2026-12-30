@@ -151,7 +151,7 @@ impl Drawn<'_> {
 }
 
 /// The points around a rectangle, with some more where a corner is round.
-fn corners([x, y, width, height]: [f32; 4], round: f32) -> Vec<Point> {
+pub(super) fn corners([x, y, width, height]: [f32; 4], round: f32) -> Vec<Point> {
     const STEPS: usize = 4;
     let round = round.min(width / 2.).min(height / 2.);
     if round <= 0. {
@@ -215,6 +215,7 @@ impl Outline {
             Self::Path(points) => {
                 let ends = points.iter().cycle().skip(1);
                 let sides = points.iter().zip(ends);
+                // untested: no corner is ever at this height
                 let crossed = sides.filter(|(one, other)| (one[1] > y) != (other[1] > y));
                 let mut places: Vec<f32> = crossed
                     .map(|(one, other)| {
@@ -253,7 +254,7 @@ pub fn put_on(
         left -= cost;
         let outline = match shape.form {
             // What is outside of a round corner stays as it is.
-            Form::Rect { at, round } if *round > 0. => &shape.rounded(*at, *round),
+            Form::Rect { at, round } => &shape.rounded(*at, *round),
             _ => &drawn,
         };
         Cover::new(shape, outline, images).put_on(light, width, &mut stretches);
@@ -323,12 +324,14 @@ impl<'a> Cover<'a> {
         let top = (row as f32 * HEIGHT).max(self.heights.start);
         let bottom = ((row + 1) as f32 * HEIGHT).min(self.heights.end);
         lines.clear();
+        // untested: lines without any height go in the end
         if bottom <= top {
             return;
         }
         let step = (bottom - top) / LINES as f32;
         let mut cuts: Vec<f32> = (0..=LINES).map(|line| top + line as f32 * step).collect();
         if let Outline::Path(points) = self.outline {
+            // untested: the same
             let inside = |y: &f32| *y > top && *y < bottom;
             cuts.extend(points.iter().map(|[_, y]| *y).filter(inside));
             cuts.sort_by(f32::total_cmp);
@@ -359,6 +362,7 @@ impl<'a> Cover<'a> {
             texts[cell] *= 1. - part * over.alpha;
         }
         // Beside a shape that is smaller than the place, nothing gets darker.
+        // untested: no part is exactly this one
         *peak = if part > ALL { bright } else { peak.max(bright) };
     }
 

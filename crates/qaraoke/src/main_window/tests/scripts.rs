@@ -6,7 +6,10 @@ use serde_json::json;
 use super::{microphone::room, score::tunes, *};
 use crate::{
     microphones::Permission,
-    plugins::{Refusal, tests::scripted},
+    plugins::{
+        Refusal,
+        tests::{png, scripted},
+    },
     scripts::Scripts,
 };
 
@@ -205,6 +208,59 @@ fn a_script_hears_the_song() {
 }
 
 #[test]
+fn a_script_hears_the_beats_while_the_song_plays() {
+    let mut party = Party::new(two_songs());
+    let beats = "const heard = [];
+        function hear(event) {
+            if (event.what === 'beat') heard.push([event.at, event.beat, event.bar, event.every].join('/'));
+            return {parts: [{name: 'a', shapes: [{text: heard.join(' '), at: [0, 0]}]}]};
+        }";
+    party.add_script(&scripted("a", "top", beats, &[]));
+    party.sing("Moon");
+    for _ in 0..3 {
+        party.settle();
+        party.play(ms(500));
+    }
+    let heard = party.heard("a");
+    assert!(heard.contains("0/0/0/500"), "{heard}");
+    assert!(heard.contains("500/1/0/500 1000/2/0/500"), "{heard}");
+}
+
+#[test]
+fn each_script_has_its_own_pictures_and_goes_alone() {
+    let (mut party, mut screen) = drawn_party(two_songs());
+    party.use_sound_font();
+    party.add_folder();
+    let draws = |x: u32| {
+        format!(
+            "function hear() {{ return {{parts: [{{name: 'a', shapes: [{{image: 'a.png', at: [{x}, 80, 10, 10]}}]}}]}}; }}"
+        )
+    };
+    let red = scripted("red", "top", &draws(2), &[("a.png", &png([255, 0, 0]))]);
+    let blue = scripted("blue", "top", &draws(20), &[("a.png", &png([0, 0, 255]))]);
+    party.add_script(&red);
+    party.add_script(&blue);
+    party.sing("Moon");
+    party.settle();
+    let count = |party: &mut Party, screen: &mut OffScreenApp| {
+        let shown = picture(party, screen);
+        let whole = Bounds::new(gpui::point(px(0.), px(0.)), gpui::size(px(960.), px(600.)));
+        [[0, 0, 0xFF], [0xFF, 0, 0]].map(|color| shown.count(whole, color) > 1000)
+    };
+    assert_eq!(count(&mut party, &mut screen), [true, true]);
+    let scripts = party.scripts();
+    assert_eq!(party.cx.read(|cx| scripts.read(cx).stopped()), 0);
+    let plugins = party.all_plugins();
+    let hash = qaraoke_plugins::hash_of(&red);
+    party
+        .cx
+        .update(|_, cx| plugins.update(cx, |plugins, cx| plugins.turn_script_off(&hash, cx)));
+    party.settle();
+    assert_eq!(party.scripts_on(), ["blue"]);
+    assert_eq!(count(&mut party, &mut screen), [false, true]);
+}
+
+#[test]
 fn a_script_hears_the_points_before_the_next_song() {
     let mut party = Party::start(tunes(), None, room(Permission::Given));
     party.use_sound_font();
@@ -341,4 +397,18 @@ fn no_script_hides_that_the_app_listens() {
     assert_eq!(shown.count(sign, [0, 0xFF, 0]), 0);
     let beside = Bounds::new(sign.origin - gpui::point(px(20.), px(0.)), sign.size);
     assert!(shown.count(beside, [0, 0xFF, 0]) > 0, "the script is there");
+}
+
+#[test]
+fn a_picture_behind_the_lyrics_is_known() {
+    let folder = two_songs();
+    let red = folder.picture("red.png", [255, 0, 0]);
+    let mut party = Party::new(folder);
+    let is_there = |party: &mut Party| party.cx.read(crate::background::has_picture_behind);
+    assert!(!is_there(&mut party));
+    party.choose_picture(red);
+    assert!(is_there(&mut party));
+    // The one that moves takes its place.
+    party.press("right");
+    assert!(is_there(&mut party));
 }

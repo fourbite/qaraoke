@@ -63,8 +63,8 @@ pub struct Shapes {
 pub struct Letters {
     known: HashSet<(char, i32)>,
     bytes: f32,
-    /// For pixels of the screen in this many parts of its height.
-    unit: f32,
+    /// For a screen that is this high, with so many pixels in one unit.
+    screen: (Pixels, f32),
 }
 
 impl Letters {
@@ -73,6 +73,7 @@ impl Letters {
         let new: HashSet<_> = text.chars().map(|letter| (letter, step)).collect();
         let new: Vec<_> = new.difference(&self.known).copied().collect();
         let bytes = self.bytes + new.len() as f32 * pixels * pixels * LETTER;
+        // untested: no letters take exactly as much
         if bytes > MOST_IN_LETTERS {
             return false;
         }
@@ -81,10 +82,10 @@ impl Letters {
         true
     }
 
-    fn follow(&mut self, unit: f32) {
-        if self.unit != unit {
+    fn follow(&mut self, screen: (Pixels, f32)) {
+        if self.screen != screen {
             *self = Self {
-                unit,
+                screen,
                 ..Self::default()
             };
         }
@@ -125,7 +126,7 @@ impl Shapes {
         });
         self.parts = parts.collect();
         self.area = area;
-        letters.follow(f32::from(area.size.height) / 100. * window.scale_factor());
+        letters.follow((area.size.height, window.scale_factor()));
         let mut making = Making {
             area,
             unit: area.size.height / 100.,
@@ -226,6 +227,7 @@ impl Making<'_> {
             (Outline::Path(points), _) => {
                 let known = made.remove(&shape.number);
                 let path = match known {
+                    // untested: a path at another place is tested, and one that is made again without need only takes time
                     Some(Made::Path(place, path)) if place == shape.place => path,
                     _ => self.path(points),
                 };
@@ -267,6 +269,7 @@ impl Making<'_> {
         // A little outside, so that nobody sees the cut.
         const OUTSIDE: f32 = 1.;
         let width = self.area.size.width / self.unit;
+        // untested: so far outside nobody sees where it ends
         let edges = [-OUTSIDE, -OUTSIDE, width + OUTSIDE, 100. + OUTSIDE];
         let points = cut(points, edges);
         if points.len() < 3 {
@@ -287,15 +290,16 @@ impl Making<'_> {
         window: &Window,
         cx: &App,
     ) -> Option<(Pixels, Arc<ShapedLine>)> {
-        let step = (size.min(LARGEST).log2() * SIZES).floor();
-        let size = self.unit * (step / SIZES).exp2();
+        let (step, size) = step_of(size);
+        let size = self.unit * size;
+        // untested: a text in another size is tested, and one that is made again without need only takes time
         if let Some(Made::Text(of, line)) = known
             && of == size
         {
             return Some((size, line));
         }
         let pixels = f32::from(size) * window.scale_factor();
-        let has_room = !text.is_empty() && self.letters.take(text, step as i32, pixels);
+        let has_room = !text.is_empty() && self.letters.take(text, step, pixels);
         if !has_room {
             return None;
         }
@@ -332,6 +336,12 @@ impl Making<'_> {
         element.prepaint_as_root(bounds.origin, room, window, cx);
         Some(Step::Faded(element))
     }
+}
+
+/// The next smaller one of the sizes that there are, with its number.
+fn step_of(size: f32) -> (i32, f32) {
+    let step = (size.min(LARGEST).log2() * SIZES).floor();
+    (step as i32, (step / SIZES).exp2())
 }
 
 fn round_of(form: &Form) -> f32 {

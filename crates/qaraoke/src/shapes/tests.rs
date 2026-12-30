@@ -9,6 +9,9 @@ use crate::off_screen::OffScreenApp;
 
 /// Shows a picture inside of a frame, with nothing around it but white.
 struct Framed {
+    /// Left, top, width and height.
+    frame: [f32; 4],
+    moment: Moment,
     picture: Picture,
     images: Vec<Arc<RenderImage>>,
     shapes: Shapes,
@@ -22,11 +25,11 @@ const FRAME: [f32; 4] = [100., 80., 200., 100.];
 impl Render for Framed {
     fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let this = cx.entity();
-        let [left, top, width, height] = FRAME.map(px);
+        let [left, top, width, height] = self.frame.map(px);
         let shapes = canvas(
             move |area, window, cx| {
                 this.update(cx, |this, cx| {
-                    let drawn = this.picture.at(Moment::default());
+                    let drawn = this.picture.at(this.moment);
                     let sheet = Sheet {
                         picture: &this.picture,
                         drawn: &drawn,
@@ -62,6 +65,8 @@ impl Shown {
         let window = cx
             .open_headless_window(size(width, height), |_, cx| {
                 cx.new(|_| Framed {
+                    frame: FRAME,
+                    moment: Moment::default(),
                     picture: Picture::default(),
                     images,
                     shapes: Shapes::default(),
@@ -89,6 +94,166 @@ impl Shown {
             .update(&mut *self.cx, |framed, _, _| framed.steps);
         let width = image.size().width.0 as usize;
         (steps.unwrap(), image.pixels().to_vec(), width)
+    }
+}
+
+impl Shown {
+    /// The bounds of all that is not white, in units of the frame: left, top, right and bottom.
+    fn drawn_at(&mut self, frame: [f32; 4], at: u64) -> Option<[f32; 4]> {
+        let picture = self
+            .window
+            .update(&mut *self.cx, |framed, _, _| {
+                framed.frame = frame;
+                framed.moment.at = std::time::Duration::from_millis(at);
+                framed.picture.clone()
+            })
+            .unwrap();
+        let (_, pixels, width) = self.draw(picture);
+        let scale = width as f32 / WINDOW[0];
+        let unit = frame[3] / 100. * scale;
+        let is_drawn = |(_, pixel): &(usize, &[u8; 4])| pixel[..3] != [255; 3];
+        let places = pixels.iter().enumerate().filter(is_drawn).map(|(at, _)| {
+            let [x, y] = [(at % width) as f32, (at / width) as f32];
+            let [left, top] = [frame[0], frame[1]].map(|it| it * scale);
+            [(x - left) / unit, (y - top) / unit]
+        });
+        places
+            .map(|[x, y]| [x, y, x + 1. / unit, y + 1. / unit])
+            .reduce(|one, other| {
+                [
+                    one[0].min(other[0]),
+                    one[1].min(other[1]),
+                    one[2].max(other[2]),
+                    one[3].max(other[3]),
+                ]
+            })
+    }
+
+    fn show(&mut self, shapes: Value) {
+        let answer = json!({"parts": [{"name": "a", "shapes": shapes}]});
+        self.draw(picture(&answer).unwrap());
+    }
+}
+
+#[track_caller]
+fn assert_near(one: Option<[f32; 4]>, other: [f32; 4]) {
+    let one = one.expect("something is drawn");
+    let is_near = one
+        .iter()
+        .zip(&other)
+        .all(|(one, other)| (one - other).abs() <= 1.);
+    assert!(is_near, "{one:?} is not {other:?}");
+}
+
+#[test]
+fn each_shape_is_drawn_in_its_bounds_at_every_moment_and_place() {
+    let mut shown = Shown::new();
+    let moves = json!({"by": [40, 20], "over": 1000});
+    let other = [20., 40., 300., 200.];
+    for (shape, bounds) in [
+        (json!({"rect": [10, 20, 30, 40]}), [10., 20., 40., 60.]),
+        (json!({"circle": [40, 30, 20]}), [20., 10., 60., 50.]),
+        (
+            json!({"path": [[10, 20], [40, 20], [40, 60], [10, 60]]}),
+            [10., 20., 40., 60.],
+        ),
+        (
+            json!({"image": "cat.png", "at": [10, 20, 30, 40]}),
+            [10., 20., 40., 60.],
+        ),
+        (
+            json!({"image": "cat.png", "at": [10, 20, 30, 40], "alpha": 0.5}),
+            [10., 20., 40., 60.],
+        ),
+    ] {
+        let mut shape = shape;
+        shape["color"] = json!("#000000");
+        shape["move"] = moves.clone();
+        shown.show(json!([shape]));
+        // What was made for one moment and one place is not used for another.
+        assert_near(shown.drawn_at(FRAME, 0), bounds);
+        let [left, top, right, bottom] = bounds;
+        let moved = [left + 40., top + 20., right + 40., bottom + 20.];
+        assert_near(shown.drawn_at(FRAME, 1000), moved);
+        assert_near(shown.drawn_at(other, 1000), moved);
+        assert_near(shown.drawn_at(other, 0), bounds);
+    }
+    // Something larger than its place fills it to each edge.
+    shown.show(
+        json!([{"path": [[-90, -90], [900, -90], [900, 900], [-90, 900]], "color": "#000000"}]),
+    );
+    assert_near(shown.drawn_at(FRAME, 0), [0., 0., 200., 100.]);
+}
+
+#[test]
+fn a_round_corner_grows_with_its_rectangle() {
+    let mut shown = Shown::new();
+    let corners = json!([{
+        "rect": [80, 40, 20, 20], "round": 10, "color": "#000000", "move": {"grow": 3, "over": 50},
+    }]);
+    shown.show(corners);
+    let mut is_dark = |at: u64, x: f32, y: f32| {
+        assert!(shown.drawn_at(FRAME, at).is_some());
+        let image = shown.cx.capture_screenshot(shown.window.into()).unwrap();
+        let width = image.size().width.0 as usize;
+        let scale = width as f32 / WINDOW[0];
+        let [x, y] = [(FRAME[0] + x) * scale, (FRAME[1] + y) * scale].map(|it| it as usize);
+        image.pixels()[y * width + x][0] < 128
+    };
+    // A circle, and later one that is three times as large.
+    assert!(is_dark(0, 90., 42.) && is_dark(0, 84., 44.));
+    assert!(!is_dark(0, 82., 42.));
+    assert!(is_dark(50, 90., 23.) && is_dark(50, 72., 32.));
+    assert!(!is_dark(50, 67., 27.) && !is_dark(50, 64., 24.));
+}
+
+#[test]
+fn a_text_is_in_the_middle_of_its_place_and_grows() {
+    let mut shown = Shown::new();
+    let text = json!([{
+        "text": "ooo", "at": [100, 50], "size": 8, "color": "#000000", "move": {"grow": 2, "over": 50},
+    }]);
+    shown.show(text);
+    let small = shown.drawn_at(FRAME, 0).unwrap();
+    let large = shown.drawn_at(FRAME, 50).unwrap();
+    for [left, top, right, bottom] in [small, large] {
+        assert!(((left + right) / 2. - 100.).abs() < 1.5, "{left} {right}");
+        let size = (bottom - top) * 2.;
+        // The letters stand a little below the middle of their line.
+        assert!(
+            ((top + bottom) / 2. - 50.).abs() < size * 0.25,
+            "{top} {bottom}"
+        );
+    }
+    let grown = (large[2] - large[0]) / (small[2] - small[0]);
+    assert!((1.8..=2.2).contains(&grown), "{grown}");
+    // One letter in two sizes, of 8 and 16 units in a frame that is 100 high.
+    let letters = shown.window.update(&mut *shown.cx, |framed, window, _| {
+        (framed.letters.bytes, window.scale_factor())
+    });
+    let (bytes, scale) = letters.unwrap();
+    let expected = (8. * scale).powi(2) * LETTER + (16. * scale).powi(2) * LETTER;
+    assert!((bytes - expected).abs() < 1., "{bytes} is not {expected}");
+}
+
+#[test]
+fn texts_come_in_four_sizes_between_one_and_twice_as_large() {
+    for (size, step, is) in [
+        (1., 0, 1.),
+        (1.18, 0, 1.),
+        (1.2, 1, 1.189),
+        (2., 4, 2.),
+        (6., 10, 5.657),
+        (16., 16, 16.),
+        (20., 17, 19.027),
+        (400., 17, 19.027),
+        (0.5, -4, 0.5),
+    ] {
+        let (number, of) = step_of(size);
+        assert!(
+            number == step && (of - is).abs() < 0.001,
+            "{size}: {number} {of}"
+        );
     }
 }
 
@@ -168,9 +333,9 @@ fn a_text_in_endless_sizes_ends_when_its_letters_take_too_much() {
     assert_eq!(sizes.count(), 9);
     assert!(letters.take("abc", 0, 400.), "the known ones stay");
     // Another window has other pixels.
-    letters.follow(2.);
+    letters.follow((px(300.), 2.));
     assert!(letters.take(&text, 5000, 400.));
-    letters.follow(2.);
+    letters.follow((px(300.), 2.));
     assert!(letters.bytes > 0.);
 }
 

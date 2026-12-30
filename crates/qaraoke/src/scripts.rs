@@ -273,12 +273,7 @@ impl Scripts {
             background.is_some_and(|on| layers.iter().any(|layer| layer.owner == on.owner))
         };
         let bearable = theme::brightest_behind(cx);
-        let below = if !has_background(&layers) && background::has_picture_behind(cx) {
-            bearable
-        } else {
-            let Rgba { r, g, b, .. } = theme::background(cx);
-            luminance([r, g, b].map(linear))
-        };
+        let below = light_below(has_background(&layers), cx);
         let wanted = Wanted {
             layers,
             moment: Moment {
@@ -339,7 +334,6 @@ impl Scripts {
         let unit = room.height / 100.;
         let shaded = self.look.shown().shaded.into_iter();
         let shaded = shaded.filter_map(|(area, shade)| Some((area?, shade)));
-        let shaded = shaded.filter(|(_, shade)| *shade > 0.);
         shaded.map(move |([left, top, right, bottom], shade)| {
             div()
                 .absolute()
@@ -374,6 +368,15 @@ pub fn layers(
         .h(room.height.max(px(0.)))
         .child(shapes.size_full())
         .children(shades)
+}
+
+/// The light of what is behind all scripts. A picture there is dark enough for every text, and nobody knows more of it here.
+fn light_below(has_background: bool, cx: &App) -> f32 {
+    if background::has_picture_behind(cx) && !has_background {
+        return theme::brightest_behind(cx);
+    }
+    let Rgba { r, g, b, .. } = theme::background(cx);
+    luminance([r, g, b].map(linear))
 }
 
 fn area(bounds: Bounds<Pixels>, unit: Pixels) -> Area {
@@ -457,5 +460,28 @@ impl On {
             images: self.ready.light.clone(),
             has_lyrics: self.ready.on == DrawsOn::Stage,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::*;
+
+    #[test]
+    fn a_picture_is_as_bright_as_a_text_bears_unless_a_script_is_in_its_place() {
+        let cx = TestAppContext::single();
+        cx.update(|cx| {
+            let night = light_below(false, cx);
+            assert!(night < 0.01, "{night}");
+            assert_eq!(light_below(true, cx), night);
+            let picture = image::RgbaImage::new(1, 1);
+            background::show_look(Some(background::for_display(picture)), cx);
+            let bright = light_below(false, cx);
+            assert_eq!(bright, theme::brightest_behind(cx));
+            assert!(bright > night);
+            assert_eq!(light_below(true, cx), night);
+        });
     }
 }

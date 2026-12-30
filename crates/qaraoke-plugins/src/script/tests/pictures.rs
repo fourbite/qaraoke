@@ -404,3 +404,55 @@ fn random_pictures_never_panic() {
     });
     assert!(good > cases / 20, "only {good} pictures in {cases} cases");
 }
+
+#[test]
+fn each_form_knows_its_bounds() {
+    let picture = shapes(json!([
+        {"rect": [10, 20, 30, 40]},
+        {"circle": [50, 60, 7]},
+        {"text": "a", "at": [3, 4]},
+        {"path": [[5, 9], [8, 2], [6, 4]]},
+        {"image": "cat.png", "at": [1, 2, 3, 4]},
+        {"group": [{"circle": [50, 60, 7]}, {"rect": [10, 20, 30, 45]}]},
+        {"group": []},
+    ]));
+    let forms = picture.parts[0].shapes.iter();
+    let bounds: Vec<_> = forms.map(|shape| picture::bounds(&shape.form)).collect();
+    let expected = [
+        [10., 20., 40., 60.],
+        [43., 53., 57., 67.],
+        [3., 4., 3., 4.],
+        [5., 2., 8., 9.],
+        [1., 2., 4., 6.],
+        [10., 20., 57., 67.],
+        [0.; 4],
+    ];
+    assert_eq!(bounds, expected);
+}
+
+#[test]
+fn paths_that_cross_themselves_are_found_anywhere() {
+    let is_taken = |points: &[[f32; 2]]| {
+        read(&json!({"parts": [{"name": "a", "shapes": [{"path": points}]}]})).is_ok()
+    };
+    let crossed = [[0., 0.], [10., 7.], [10., 0.], [0., 7.]];
+    let hollow = [[0., 0.], [9., 1.], [4., 3.], [10., 8.], [1., 9.], [3., 4.]];
+    for by in [[0., 0.], [3., 40.], [-70., 5.], [100., 90.], [-20., -30.]] {
+        for turns in 0..4 {
+            let moved = |points: &[[f32; 2]]| {
+                let turned = points.iter().map(|[x, y]| match turns {
+                    0 => [*x, *y],
+                    1 => [-y, *x],
+                    2 => [-x, -y],
+                    _ => [*y, -x],
+                });
+                let moved = turned.map(|[x, y]| [x + by[0], y + by[1]]);
+                moved.collect::<Vec<_>>()
+            };
+            assert!(!is_taken(&moved(&crossed)), "{by:?} {turns}");
+            assert!(is_taken(&moved(&hollow)), "{by:?} {turns}");
+        }
+    }
+    // The last side goes back to the first point.
+    assert!(!is_taken(&[[0., 0.], [10., 0.], [10., 10.], [5., -5.]]));
+}

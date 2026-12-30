@@ -166,6 +166,13 @@ fn the_lyrics_can_be_read_on_a_white_stage_in_every_window() {
                     let behind = picture.light(x, y[0] - 0.002);
                     assert!(behind <= bearable + 0.002, "{window:?}: {behind} at {x}");
                 }
+                // Farther away it is as the script wants it.
+                let far = f32::from(bounds.size.height) / window.0;
+                for x in [x[0] - far, x[2] + far] {
+                    if (0.0..=1.).contains(&x) {
+                        assert_eq!(picture.light(x, y[1]), 1., "{window:?} {x}");
+                    }
+                }
                 for (x, y) in [(x[0] - 0.003, y[1]), (x[2] + 0.003, y[1])] {
                     let behind = picture.light(x, y);
                     assert!(
@@ -423,4 +430,113 @@ fn the_truck_is_there_on_a_slow_computer() {
         there += usize::from(picture.light(0.3, 0.75) > 0.02);
     }
     assert!(there >= 24, "{there} of 30");
+}
+
+#[test]
+fn the_next_line_takes_its_place_with_a_script_too() {
+    let stage = || draws(json!({"lyrics": {"y": 40, "size": 0.5}}));
+    let lyrics = || vec![line(1, "ก"), line(10, "ร้องเพลงกัน"), line(20, "คืนนี้")];
+    let mut drawn = Drawn::new((960., 600.), lyrics(), vec![stage()]);
+    let first = drawn.settle(secs(6));
+    let second = drawn.settle(secs(15));
+    assert!(first.pixels != second.pixels);
+    drop(drawn);
+    let mut fresh = Drawn::new((960., 600.), lyrics(), vec![stage()]);
+    assert!(fresh.settle(secs(15)).pixels == second.pixels);
+}
+
+#[test]
+fn the_dark_place_at_the_top_has_room_for_what_is_there() {
+    let room = size(px(1000.), px(500.));
+    let left = countdown::corner(room);
+    let area = top_area(room, px(20.), 2.);
+    assert_eq!(area.origin, point(left, px(0.)));
+    // A line of space above and below, and two of 30.
+    assert_eq!(area.size, size(px(1000.) - left - left, px(100.)));
+    assert!(left > px(100.));
+
+    let cx = gpui::TestAppContext::single();
+    let there = |make: fn(Stage) -> Stage, at: Duration| {
+        let place = |_: &mut App| Place::default();
+        let stage = make(Stage::new("title".to_owned(), None, Vec::new(), place));
+        stage.lines_at_the_top(at)
+    };
+    let title = secs(4);
+    assert_eq!(there(|stage| stage, title), Some((1., 1.)));
+    assert_eq!(there(|stage| stage, TITLE_TIME), None);
+    let singer = |stage: Stage| stage.with_singer(Some("a".to_owned()));
+    assert_eq!(there(singer, title), Some((1., 2.)));
+    let both = |stage: Stage| {
+        let singer = stage.with_singer(Some("a".to_owned()));
+        singer.with_hint("a", words::SONG_SETTINGS)
+    };
+    assert_eq!(there(both, title), Some((1., 3.)));
+    let stage = cx.update(|cx| {
+        cx.new(|_| Stage::new("title".to_owned(), None, Vec::new(), |_| Place::default()))
+    });
+    let mut lines = |act: fn(&mut Stage, &mut Context<Stage>)| {
+        cx.update(|cx| {
+            stage.update(cx, |stage, cx| {
+                act(stage, cx);
+                stage.lines_at_the_top(secs(60))
+            })
+        })
+    };
+    assert_eq!(lines(|_, _| {}), None);
+    let value =
+        |stage: &mut Stage, cx: &mut Context<Stage>| stage.show_value("a".to_owned().into(), cx);
+    assert_eq!(lines(value), Some((VALUE_SIZE, 1.)));
+    let sentence =
+        |stage: &mut Stage, cx: &mut Context<Stage>| stage.show_sentence("a".to_owned().into(), cx);
+    assert_eq!(lines(sentence), Some((1., 2.)));
+    let trouble = |stage: &mut Stage, cx: &mut Context<Stage>| {
+        stage.set_trouble(Some("a".to_owned().into()), cx);
+    };
+    assert_eq!(lines(trouble), Some((1., 2.)));
+}
+
+#[test]
+fn a_long_sentence_takes_a_second_line_and_a_value_does_not() {
+    let mut screen = Screen::new((960., 600.), Vec::new());
+    let long = "หยุดจนกว่าจะถึงเพลงหน้า ".repeat(6);
+    let rows = |screen: &mut Screen, show: fn(&mut Stage, String, &mut Context<Stage>)| {
+        let text = long.clone();
+        screen
+            .window
+            .update(&mut *screen.cx, |stage, _, cx| show(stage, text, cx))
+            .unwrap();
+        let picture = screen.picture_at(secs(60));
+        let (top, bottom) = picture.rows_with(|[_, green, ..]| green > 0x80).unwrap();
+        bottom - top
+    };
+    let value = rows(&mut screen, |stage, text, cx| {
+        stage.show_value(text.into(), cx)
+    });
+    let sentence = rows(&mut screen, |stage, text, cx| {
+        stage.show_sentence(text.into(), cx)
+    });
+    // The value is half as large again, on one line.
+    assert!(sentence > value * 1.2, "{sentence} {value}");
+}
+
+#[test]
+fn both_lines_stay_whole_at_the_edge() {
+    let mut drawn = Drawn::new((960., 600.), two_lines(), Vec::new());
+    drawn.settle(secs(50));
+    drawn.screen.with_layout(|layout| {
+        let bounds = |middle: f32| {
+            let (rows, next) = layout.place_at(0, middle);
+            let last = &next[next.len() - 1];
+            (
+                rows[0].origin.y,
+                last.origin.y + layout.lines[1].row_height(),
+            )
+        };
+        let near = |one: Pixels, other: f32| (one - px(other)).abs() < px(0.01);
+        assert!(near(bounds(0.).0, 30.));
+        assert!(near(bounds(1.).1, 570.));
+        let (top, _) = bounds(0.4);
+        let middle = top + layout.lines[0].row_height() / 2.;
+        assert!(near(middle, 240.), "{middle:?}");
+    });
 }

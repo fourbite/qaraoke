@@ -344,6 +344,35 @@ fn a_slow_script_that_keeps_a_little_is_only_late() {
     assert_eq!(end, Miss::Late);
 }
 
+/// What a script does before it goes on for ever, when it is asked for the nth time.
+fn end_after(loads: &str, does: &str) -> Miss {
+    let text = format!(
+        "const all = []; let count = 0;
+         function take(bytes) {{ all.push('x'.repeat(bytes) + all.length); }}
+         {loads}
+         function hear() {{ count++; {does}; for (;;); }}"
+    );
+    end_of(does, &start(&text, quick()))
+}
+
+#[test]
+fn only_one_that_takes_much_each_time_wants_all_memory() {
+    let much = "for (let i = 0; i < 25; i++) take(100000)";
+    assert_eq!(end_after("", much), Miss::TooMuchMemory);
+    assert_eq!(end_after("", "take(200000)"), Miss::Late);
+    let once = format!("if (count === 1) {much}");
+    assert_eq!(end_after("", &once), Miss::Late);
+    let later = format!("if (count > 1) {much}");
+    assert_eq!(end_after("", &later), Miss::Late);
+    // Already while it is loaded.
+    assert_eq!(end_after("for (;;);", ""), Miss::Late);
+    let loads = format!("{much}; for (;;);");
+    assert_eq!(end_after(&loads, ""), Miss::TooMuchMemory);
+    // Nothing is full when it throws nothing.
+    let nothing = start("function hear() { throw null; }", patient());
+    assert_eq!(end_of("null", &nothing), Miss::Threw("null".to_owned()));
+}
+
 #[test]
 fn a_busy_computer_stops_nobody() {
     // An hour goes by on the wall with each look, and the thread worked for a moment only.

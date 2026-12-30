@@ -61,6 +61,7 @@ impl Pace {
             }
         } else {
             self.slow = (0, Duration::ZERO);
+            // untested: when there is room for all, there is nothing to give back
             if has_waited && self.room < 1. {
                 self.room = (self.room * 2.).min(1.);
                 (self.before, self.since) = (None, now);
@@ -72,22 +73,21 @@ impl Pace {
     fn count(&mut self, gap: Duration, used: f32) {
         self.slow = (self.slow.0 + 1, self.slow.1 + gap);
         if self.slow.0 == SLOW_ONES {
-            let mean = self.slow.1 / SLOW_ONES;
-            self.change(mean, used);
+            self.change(self.slow.1, used);
         }
     }
 
     /// Less to draw, or all of it again when the last time did not make the frames a tenth shorter.
-    fn change(&mut self, mean: Duration, used: f32) {
+    fn change(&mut self, time: Duration, used: f32) {
         self.slow = (0, Duration::ZERO);
         self.patience = (self.patience * 2).min(MOST_PATIENCE);
-        let has_helped = self.before.is_none_or(|before| mean * 10 <= before * 9);
+        let has_helped = self.before.is_none_or(|before| time * 10 <= before * 9);
         if !has_helped {
             (self.before, self.room, self.is_other) = (None, 1., true);
         } else if used <= LITTLE {
             self.is_other = true;
         } else {
-            self.before = Some(mean);
+            self.before = Some(time);
             self.room = used.min(self.room) / 2.;
         }
     }
@@ -151,6 +151,11 @@ mod tests {
         let (mut pace, mut now) = (Pace::default(), Duration::ZERO);
         for apart in [100, 100, 16, 100, 100, 16] {
             now += Duration::from_millis(apart);
+            assert_eq!(pace.follow(now, true, 1.), 1.);
+        }
+        // 45 ms are not late yet.
+        for _ in 0..10 {
+            now += SLOW;
             assert_eq!(pace.follow(now, true, 1.), 1.);
         }
         // Nobody waits for the frames of a pause.

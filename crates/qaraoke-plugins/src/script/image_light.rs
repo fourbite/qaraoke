@@ -123,7 +123,7 @@ impl ImageLight {
         let peaks = self.peaks.iter().find(is_enough).unwrap_or(coarsest);
         let places = |from: f64, to: f64| {
             let first = from as usize / peaks.step;
-            first..(to.ceil() as usize).div_ceil(peaks.step).max(first + 1)
+            first..(to.ceil() as usize).div_ceil(peaks.step)
         };
         let rows = places(top, bottom).map(|row| &peaks.cells[row * peaks.width..]);
         let cells = rows.flat_map(|row| &row[places(left, right)]);
@@ -254,6 +254,36 @@ mod tests {
             assert!(part.mean < 0.1);
         }
         assert_eq!(light.part([0.8, 0.8, 1., 1.]).peak, 0.);
+    }
+
+    /// A small part is exact, and a large one takes places of a sixteenth of the picture.
+    #[test]
+    fn a_peak_is_looked_for_in_places_as_large_as_the_part_needs() {
+        for is_turned in [false, true] {
+            let light = |bright: u32| {
+                let is_there = |x: u32, y: u32| if is_turned { y } else { x } == bright;
+                image(256, 256, |x, y| if is_there(x, y) { WHITE } else { BLACK })
+            };
+            let peak = |bright: u32, from: f32, to: f32| {
+                let [from, to] = [from, to].map(|at| at / 256.);
+                let part = if is_turned {
+                    [0., from, 1. / 256., to]
+                } else {
+                    [from, 0., to, 1. / 256.]
+                };
+                light(bright).part(part).peak
+            };
+            assert_eq!(peak(200, 200., 201.), 1.);
+            assert_eq!(peak(200, 201., 208.), 0.);
+            assert_eq!(peak(200, 193., 200.), 0.);
+            // 99 of the finest places: 16 of them are one here.
+            assert_eq!(peak(200, 100., 199.), 1.);
+            assert_eq!(peak(215, 100., 199.), 0.);
+            assert_eq!(peak(90, 100., 199.), 0.);
+        }
+        let light = image(256, 100, |_, _| BLACK);
+        let steps: Vec<_> = light.peaks.iter().map(|peaks| peaks.step).collect();
+        assert_eq!(steps, [1, 2, 4, 8, 16, 32, 64, 128, 256]);
     }
 
     #[test]

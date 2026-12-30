@@ -260,7 +260,7 @@ fn middle(form: &Form) -> Point {
 }
 
 /// Left, top, right and bottom, as the script gave it.
-fn bounds(form: &Form) -> [f32; 4] {
+pub(super) fn bounds(form: &Form) -> [f32; 4] {
     match form {
         Form::Rect { at, .. } | Form::Image { at, .. } => {
             [at[0], at[1], at[0] + at[2], at[1] + at[3]]

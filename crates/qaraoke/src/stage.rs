@@ -302,15 +302,9 @@ impl Stage {
             line,
             beat: (with.beat)(cx),
         };
-        let top = self.lines_at_the_top(position).map(|(size, lines)| {
-            let size = theme::text_size(room) * size;
-            let left = countdown::corner(room);
-            let height = size * (2. + lines * theme::LINE_HEIGHT);
-            Bounds::new(
-                point(left, px(0.)),
-                gpui::size(room.width - left * 2., height),
-            )
-        });
+        let top = self
+            .lines_at_the_top(position)
+            .map(|(size, lines)| top_area(room, theme::text_size(room) * size, lines));
         let words = |lyrics: &Lyrics| {
             let line = moment.map(|moment| moment.line);
             let placed = line.map(|line| self.with_lines(line, lyrics, window, around));
@@ -349,6 +343,7 @@ impl Stage {
         let kept = self.scripts.as_ref().map(|with| with.layout.borrow_mut());
         let mut kept = kept.expect("only scripts want them in another way");
         let size = (whole.text_size * lyrics.size).max(whole.window.height * SMALLEST);
+        // untested: a layout for another line or size is tested, and one that is made again without need only takes time
         let is_same = |(of, kept): &TwoLines| {
             *of == line
                 && kept.text_size == size
@@ -476,6 +471,13 @@ impl Stage {
     pub fn value(&self, cx: &App) -> Option<String> {
         self.value.as_ref().map(|(value, _)| value.get(cx))
     }
+}
+
+/// The place of so many lines at the top, as [`at_the_top`] puts them there.
+fn top_area(room: Size<Pixels>, text_size: Pixels, lines: f32) -> Bounds<Pixels> {
+    let left = countdown::corner(room);
+    let height = text_size * (2. + lines * theme::LINE_HEIGHT);
+    Bounds::new(point(left, px(0.)), size(room.width - left * 2., height))
 }
 
 type Rows = (Vec<PlacedRow>, Vec<PlacedRow>);

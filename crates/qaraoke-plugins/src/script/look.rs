@@ -176,7 +176,7 @@ pub(super) fn shade(bright: f32, limit: f32) -> f32 {
 }
 
 /// The part of the light that is left below it.
-fn left_over(shade: f32) -> f32 {
+pub(super) fn left_over(shade: f32) -> f32 {
     (1. - shade).powf(GAMMA)
 }
 
