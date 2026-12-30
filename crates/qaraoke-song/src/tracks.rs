@@ -14,6 +14,7 @@ pub(crate) const NAME: u8 = 0x03;
 pub(crate) const LYRIC: u8 = 0x05;
 pub(crate) const END: u8 = 0x2F;
 pub(crate) const TEMPO: u8 = 0x51;
+const OFFSET: u8 = 0x54;
 const KEY: u8 = 0x59;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,12 +44,31 @@ impl<'a> RawEvent<'a> {
 
     /// Whether it has data that it cannot have.
     fn is_damaged(&self) -> bool {
-        if self.status < 0xF0 {
-            self.data.iter().any(|byte| *byte >= 0x80)
-        } else {
-            self.is_meta(KEY) && self.data.len() < 2
+        match (self.status, self.kind) {
+            (..0xF0, _) => self.data.iter().any(|byte| *byte >= 0x80),
+            (META, KEY) => self.data.len() < 2,
+            (META, OFFSET) => is_damaged_offset(self.data),
+            _ => false,
         }
     }
+}
+
+/// Whether `midly` refuses the hour, minute, second, frame or part of a frame at which a track starts. One that is too
+/// short is only unknown to it.
+fn is_damaged_offset(data: &[u8]) -> bool {
+    let [hour, minute, second, frame, part, ..] = *data else {
+        return false;
+    };
+    // At 29.97 frames in a second there is a frame 29 too, but `midly` does not take it.
+    let frames = [24, 25, 29, 30][usize::from(hour >> 5 & 3)];
+    let limits = [
+        (hour & 0x1F, 24),
+        (minute, 60),
+        (second, 60),
+        (frame, frames),
+        (part, 100),
+    ];
+    limits.iter().any(|(number, limit)| number >= limit)
 }
 
 /// The ticks in a quarter note, and the tracks behind the header.

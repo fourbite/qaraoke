@@ -4,13 +4,16 @@ use midly::Smf;
 use super::*;
 use crate::test_files::{QUARTER, file};
 
-/// One of each kind, with a running status, a long text and a long distance.
+/// One of each kind, with a running status, a long text and a long distance. The last tracks go on after their end mark,
+/// with an offset that `midly` does not take: a frame and an hour too many.
 fn every_kind() -> Vec<u8> {
     let long = [b"\xFF\x01\x81\x48".as_slice(), &[b'a'; 200]].concat();
     let track: &[(u32, &[u8])] = &[
         (0, b"\xFF\x03\x05Piano"),
         (0, b"\xFF\x51\x03\x07\xA1\x23"),
         (0, b"\xFF\x59\x02\xFE\x01"),
+        (0, b"\xFF\x54\x05\x57\x3B\x3B\x1C\x63"),
+        (0, b"\xFF\x54\x04\xFF\xFF\xFF\xFF"),
         (0, &long),
         (0, &[0xC3, 12]),
         (127, &[0x93, 60, 100]),
@@ -23,7 +26,11 @@ fn every_kind() -> Vec<u8> {
         (0, b"\xF7\x01\xF8"),
         (3, b"\xFF\x2F\0"),
     ];
-    file(1, QUARTER, &[track, &track[4..], &[(5, b"\xFF\x2F\0")]])
+    let end: (u32, &[u8]) = (5, b"\xFF\x2F\0");
+    let more: (u32, &[u8]) = (0, b"\xFF\x51\x03\x07\xA1\x23");
+    let frame = [end, (0, b"\xFF\x54\x05\x40\0\0\x1D\0"), more];
+    let hour = [end, (0, b"\xFF\x54\x05\x18\0\0\0\0"), more];
+    file(1, QUARTER, &[track, &track[4..], &[end], &frame, &hour])
 }
 
 /// The file with all of its events, by this code.
@@ -87,6 +94,27 @@ fn a_damaged_file_has_the_events_that_midly_finds() {
         compared += 1;
     }
     assert!(compared > 4_500, "only {compared}");
+}
+
+#[test]
+fn a_track_ends_at_the_offsets_that_midly_does_not_take() {
+    let mut taken = 0;
+    for hour in 0..=u8::MAX {
+        for place in 1..5 {
+            for number in 0..=u8::MAX {
+                let mut offset = [hour, 0, 0, 0, 0];
+                offset[place] = number;
+                let event = [&b"\xFF\x54\x05"[..], &offset].concat();
+                let midi = file(1, QUARTER, &[&[(0, &event), (0, b"\xFF\x2F\0")]]);
+                let expected = Smf::parse(&midi).unwrap().tracks[0].len();
+                let track = open(&midi).unwrap().1.next().unwrap();
+                assert_eq!(RawEvents::new(track).count(), expected, "{offset:?}");
+                taken += usize::from(expected == 2);
+            }
+        }
+    }
+    // Of 8 rates with 24 hours each: 60 minutes, 60 seconds, all frames of a second and 100 parts of a frame.
+    assert_eq!(taken, 24 * (8 * (60 + 60 + 100) + 2 * (24 + 25 + 29 + 30)));
 }
 
 #[test]

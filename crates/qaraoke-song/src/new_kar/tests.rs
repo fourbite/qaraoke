@@ -239,6 +239,30 @@ fn times_stay_through_tempo_changes() {
     assert_eq!(again.music, song.music);
 }
 
+/// A track ends at an offset that cannot be read, so nobody hears a tempo behind it.
+#[test]
+fn a_word_is_read_back_at_its_time_when_an_offset_is_damaged() {
+    let offsets: [(&[u8], u32); 4] = [
+        // The last frame, and one more than there is.
+        (b"\xFF\x54\x05\x40\0\0\x1C\0", 60_000 * 480 / 1_000),
+        (b"\xFF\x54\x05\x40\0\0\x1D\0", 60_000 * 480 / 500),
+        (b"\xFF\x54\x05\x17\0\0\0\0", 60_000 * 480 / 1_000),
+        (b"\xFF\x54\x05\x18\0\0\0\0", 60_000 * 480 / 500),
+    ];
+    for (offset, tick) in offsets {
+        let tempo: &[(u32, &[u8])] = &[(0, offset), (0, b"\xFF\x51\x03\x0F\x42\x40"), (0, END)];
+        let music = file(1, 480, &[tempo, NOTE]);
+        let lyrics = [line(&[(60_000, "la")])];
+        let saved = save(&music, &lyrics).unwrap();
+        assert_eq!(words(&saved).last(), Some(&(tick, "\\la".into())));
+        let song = read(&saved);
+        assert_eq!(lines(&song), [[("l", 60_000), ("a", 60_000)]]);
+        assert_eq!(song.music, Music::from_midi(&music).unwrap());
+        // Correcting the song moves nothing either.
+        assert_eq!(save(&saved, &song.lyrics), Ok(saved));
+    }
+}
+
 #[test]
 fn a_time_between_two_ticks_takes_the_nearest() {
     // A tick is 10 ms.
