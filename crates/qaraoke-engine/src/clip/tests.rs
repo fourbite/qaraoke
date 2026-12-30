@@ -86,6 +86,14 @@ fn one_channel_is_on_both_sides_and_other_chunks_are_skipped() {
 }
 
 #[test]
+fn the_last_chunk_can_miss_the_byte_that_makes_it_even() {
+    let mut file = wav(1, 1, 8000, 8, &[128, 255, 0]);
+    let whole = frames(&file);
+    file.pop();
+    assert_eq!(frames(&file), whole);
+}
+
+#[test]
 fn a_sound_has_up_to_10_seconds() {
     let of = |frames: usize| Clip::read(&wav(PCM, 2, 8_000, 16, &vec![0; frames * 4]));
     assert_eq!(of(80_000).unwrap().frames.len(), 80_000);

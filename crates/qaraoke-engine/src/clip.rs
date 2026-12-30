@@ -130,8 +130,9 @@ fn split_chunk(rest: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
     let (name, length) = head.split_at(4);
     let length = u32::from_le_bytes(length.try_into().ok()?) as usize;
     let (chunk, after) = body.split_at_checked(length)?;
-    // Each one starts at an even place.
-    Some((name, chunk, after.get(length % 2..)?))
+    // Each one starts at an even place. Some programs leave that out behind the last one.
+    let after = after.get(length % 2..).unwrap_or_default();
+    Some((name, chunk, after))
 }
 
 fn frames(data: &[u8], format: &Format) -> Option<Clip> {
