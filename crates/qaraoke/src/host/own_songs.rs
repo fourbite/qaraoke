@@ -96,7 +96,7 @@ impl Host {
             meanwhile.made.push((folder.to_owned(), path.to_owned()));
         } else if let Some(library) = self.library() {
             take(library, folder, path);
-        }
+        } // untested: without both, another Qaraoke took the library while a backup went in
         // What somebody changed since then is in no file yet, so the page has to find it under the old one.
         let kept = self.setting(&song.setting).unwrap_or_default();
         if !kept.is_empty() && kept != song.work {
