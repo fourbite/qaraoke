@@ -14,9 +14,9 @@ use std::{
 
 use gpui::{
     AnyView, AnyWindowHandle, App, Bounds, Context, Entity, FocusHandle, KeyBinding, KeyDownEvent,
-    KeyUpEvent, Keystroke, Modifiers, MouseMoveEvent, Pixels, Point, Render, Result, Size,
-    Subscription, Task, TitlebarOptions, Window, WindowAppearance, WindowBounds, WindowHandle,
-    WindowOptions, actions, div, prelude::*, px, size,
+    KeyUpEvent, Keystroke, Modifiers, MouseMoveEvent, Pixels, Point, Render, Result, Subscription,
+    Task, TitlebarOptions, Window, WindowAppearance, WindowBounds, WindowHandle, WindowOptions,
+    actions, div, prelude::*, px, size,
 };
 
 use jiff::{Timestamp, tz::TimeZone};
@@ -26,7 +26,7 @@ use qaraoke_library::{SongList, SongSettings};
 use crate::{
     background::Background,
     between_songs::Break,
-    countdown::Countdown,
+    countdown::{self, Countdown},
     displays::Displays,
     host::{Host, HostEvent},
     idle::Idle,
@@ -1933,7 +1933,7 @@ impl MainWindow {
     }
 
     /// Puts a screen into a window, with what is the same in both windows: the keys that work on every
-    /// screen, the countdown, and the sign of the microphone. So no screen can hide that it listens.
+    /// screen, the countdown, and the sign that the app listens. So no screen can hide that it listens.
     fn with_window_keys(
         &self,
         screen: gpui::Div,
@@ -1941,7 +1941,7 @@ impl MainWindow {
         cx: &Context<Self>,
     ) -> gpui::Div {
         let is_listening = self.microphone.read(cx).is_listening();
-        let sign = is_listening.then(|| self.render_sign(title_bar::room(window), cx));
+        let sign = is_listening.then(|| self.render_sign(window, cx));
         let window = div().size_full().relative();
         #[cfg(target_os = "macos")]
         let window = Self::menu_actions(window, cx);
@@ -1959,12 +1959,16 @@ impl MainWindow {
         .children(sign)
     }
 
-    /// The small microphone, in the corner that every screen leaves free.
-    fn render_sign(&self, window: Size<Pixels>, cx: &App) -> gpui::Div {
-        let text_size = theme::text_size(window);
-        let place = self.countdown.read(cx).beside(window);
-        let sign = listening(text_size, cx).absolute();
-        sign.right(place.x).top(place.y - text_size / 2.)
+    /// The sign that the app listens, in the corner that every screen leaves free. It never leaves that corner, so
+    /// it moves nothing.
+    fn render_sign(&self, window: &Window, cx: &App) -> gpui::Div {
+        let room = title_bar::room(window);
+        let text_size = theme::text_size(room);
+        let place = self.countdown.read(cx).beside(room);
+        let free = countdown::corner(room) - place.x;
+        let sign = listening(text_size, free, window, cx).absolute();
+        let half = text_size * theme::LINE_HEIGHT / 2.;
+        sign.right(place.x).top(place.y - half)
     }
 
     /// With the lyrics away, the picker is there while the keys are for the stage. A click in it is for the

@@ -213,6 +213,8 @@ pub const WHEN_IT_LISTENS: Text = text(
     "ฟังเฉพาะตอนเพลงเล่น และไม่บันทึกเสียง",
     "Listens only while a song plays, and never saves the sound",
 );
+/// Next to a dot on every screen, for as long as it does.
+pub const LISTENING: Text = text("ฟังอยู่", "Listening");
 pub const SCORE: Text = text("คะแนน", "Score");
 /// The row of the score while there is no microphone.
 pub const SCORE_NEEDS_MICROPHONE: Text =
@@ -1455,6 +1457,7 @@ mod tests {
             SPEAKER_AWAY.into(),
             MICROPHONE_AWAY.into(),
             WHEN_IT_LISTENS.into(),
+            LISTENING.into(),
             REFUSED_MACOS.into(),
             REFUSED_WINDOWS.into(),
             CHOOSE_AGAIN.into(),

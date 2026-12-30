@@ -95,6 +95,17 @@ pub fn fitting(
     window: &Window,
     cx: &App,
 ) -> Pixels {
+    let wide = width(text, usual, window, cx);
+    if wide <= room {
+        usual
+    } else {
+        // Whole pixels, so that rounding does not make it a little too wide.
+        (usual * (room / wide)).floor().max(smallest)
+    }
+}
+
+/// How wide a text is on one line, in the font for every text.
+pub fn width(text: &str, text_size: Pixels, window: &Window, cx: &App) -> Pixels {
     let run = TextRun {
         len: text.len(),
         font: text_font(cx),
@@ -104,13 +115,8 @@ pub fn fitting(
         strikethrough: None,
     };
     let system = window.text_system();
-    let line = system.shape_line(text.to_owned().into(), usual, &[run], None);
-    if line.width() <= room {
-        usual
-    } else {
-        // Whole pixels, so that rounding does not make it a little too wide.
-        (usual * (room / line.width())).floor().max(smallest)
-    }
+    let line = system.shape_line(text.to_owned().into(), text_size, &[run], None);
+    line.width()
 }
 
 pub fn font_of(typeface: &Typeface) -> Font {
