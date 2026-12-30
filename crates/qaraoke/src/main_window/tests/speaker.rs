@@ -688,7 +688,8 @@ fn no_speaker_is_left_open_when_the_app_ends() {
             let room = party.room.clone();
             assert!(open_speakers(&room) > 0);
             end_app(party, closes_window);
-            assert_eq!(open_speakers(&room), 0, "{number}, {closes_window}");
+            let left_open = room.lock().unwrap().left_open;
+            assert_eq!(left_open, Some(0), "{number}, {closes_window}");
         }
     }
 }
@@ -706,7 +707,7 @@ fn a_speaker_that_hangs_does_not_keep_the_app_open() {
         let hangs = letting_go.lock().unwrap();
         party.cx.executor().allow_blocking_threads();
         let (folder, waited) = time_the_end(party, closes_window);
-        assert_eq!(open_speakers(&room), 1);
+        assert_eq!(room.lock().unwrap().left_open, Some(1));
         assert!(waited >= ms(9000), "nobody waited for it: {waited:?}");
         assert!(waited < ms(15_000), "it waited for too long: {waited:?}");
         drop(hangs);

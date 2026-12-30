@@ -159,6 +159,9 @@ struct Room {
     opened: usize,
     /// How many speakers were let go.
     closed: usize,
+    /// How many were still open when the app had ended. After that a test lets go of all that is left, and a real app
+    /// does not.
+    left_open: Option<usize>,
     /// Letting go of a speaker takes until this is free.
     letting_go: Arc<Mutex<()>>,
     logged: Vec<Event>,
@@ -188,6 +191,7 @@ impl Default for Room {
             is_unplugged: false,
             opened: 0,
             closed: 0,
+            left_open: None,
             letting_go: Arc::default(),
             logged: Vec::new(),
             updates: Err(NoUpdates::Built),
@@ -818,7 +822,7 @@ fn time_the_end(party: Party, closes_window: bool) -> (Folder, Duration) {
         mut cx,
         window,
         folder,
-        ..
+        room,
     } = party;
     // Otherwise the test gives up waiting after a random number of steps.
     cx.executor().set_block_on_ticks(1000..=1000);
@@ -830,6 +834,8 @@ fn time_the_end(party: Party, closes_window: bool) -> (Folder, Duration) {
         drop(window);
         cx.shutdown();
     });
+    let left_open = speaker::open_speakers(&room);
+    room.lock().unwrap().left_open = Some(left_open);
     (folder, cx.executor().now() - start)
 }
 
