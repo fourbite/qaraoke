@@ -73,6 +73,25 @@ fn busy_song() -> Arc<Music> {
 }
 
 #[test]
+fn a_dropout_is_counted_without_memory() {
+    let (mut renderer, controls) =
+        connect(&SoundFont::read(&sound_font_bytes()[..]).unwrap(), RATE).unwrap();
+    // 10 ms of sound, every 30 ms.
+    let mut samples = [0.0f32; 2 * RATE as usize / 100];
+    let calls = calls(|| {
+        for buffer in 0..100 {
+            let asked_at = Duration::from_millis(30 * buffer);
+            let heard_at = asked_at + Duration::from_millis(5);
+            renderer.render_asked(&mut samples, 2, asked_at, heard_at);
+        }
+    });
+    assert_eq!(calls, 0);
+    let dropouts = controls.dropouts();
+    assert_eq!(dropouts.count().late, 99);
+    assert_eq!(dropouts.gaps(98..99), [Duration::from_millis(20)]);
+}
+
+#[test]
 fn the_callback_neither_allocates_nor_frees() {
     assert_eq!(calls(|| drop(std::hint::black_box(Box::new(1)))), 2);
 

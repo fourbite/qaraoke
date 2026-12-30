@@ -127,8 +127,14 @@ impl Party {
 
     fn on_player(&mut self, event: &PlayerEvent, cx: &mut Context<Self>) {
         match event {
-            PlayerEvent::SpeakerOpened if !self.has_begun => self.begin(cx),
-            PlayerEvent::SpeakerOpened => self.note("a speaker is open", cx),
+            PlayerEvent::SpeakerOpened => {
+                if !self.has_begun {
+                    self.begin(cx);
+                }
+                let speaker = self.player.read(cx).speaker();
+                let name = speaker.map_or("nobody knows which", |speaker| &speaker.name);
+                self.note(&format!("the speaker is open: {name}"), cx);
+            }
             PlayerEvent::SpeakerLost if !self.is_away => self.error("the speaker was lost", cx),
             // The host tells about the troubles.
             _ => {}
@@ -276,7 +282,8 @@ impl Party {
         }
         self.look_at_song(cx);
         let mut report = self.report.borrow_mut();
-        report.count(time, self.setup.speakers.dropouts());
+        let (dropouts, gaps) = self.setup.speakers.dropouts();
+        report.count(time, dropouts, &gaps);
         let panics = (self.setup.panics)();
         if panics > self.panics {
             report.error(time, &format!("{} panics", panics - self.panics));

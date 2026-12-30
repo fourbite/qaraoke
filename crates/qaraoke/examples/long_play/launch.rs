@@ -77,6 +77,7 @@ pub fn measure(mut app: Command, report: &mut Report) -> io::Result<Numbers> {
         launch: all.iter().map(|(time, _)| *time).max(),
         memory: all.iter().map(|(_, used)| *used).max(),
         search: None,
+        without_launches: false,
     })
 }
 

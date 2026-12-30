@@ -4,7 +4,10 @@
 #[allow(dead_code)]
 mod sounds;
 
-use std::sync::{Mutex, atomic::AtomicU32};
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, AtomicU32},
+};
 
 use gpui::{Entity, TestAppContext, TestBackgroundExecutorExt};
 use qaraoke::speakers::{Device, Speaker, Speakers};
@@ -208,6 +211,7 @@ fn launched() -> Numbers {
         launch: Some(Duration::ZERO),
         search: None,
         memory: Some(0),
+        without_launches: false,
     }
 }
 
@@ -300,6 +304,10 @@ fn two_minutes_of_a_party_go_well() {
         "{text}"
     );
     assert!(text.contains("0:00:00  song 1 starts"), "{text}");
+    assert!(
+        text.contains("0:00:00  the speaker is open: Memory\n"),
+        "{text}"
+    );
     assert!(text.contains("memory 100.0 MB"), "{text}");
     assert!(text.ends_with("Result: YES, for 0:02:00\n"), "{text}");
 }
@@ -405,11 +413,110 @@ fn a_forced_dropout_makes_the_result_a_no() {
     let (is_good, text) = run.finish(LENGTH);
     assert!(!is_good, "{text}");
     assert!(
-        text.contains("0:00:03  DROPOUT, so far 1 (1 late"),
+        text.contains(
+            "0:00:03  DROPOUT, so far 1 (1 late, 0 slow, 0 silent, 0 reported), 20.0ms gone\n"
+        ),
         "{text}"
     );
     assert!(text.contains("NO   Dropouts (N-4): 1 "), "{text}");
     assert!(text.contains("yes  Errors: 0"), "{text}");
+}
+
+/// Opens what it is asked for, or the first one when that is away, as the system does.
+#[derive(Clone, Default)]
+struct TwoSpeakers(MemorySpeakers, Arc<AtomicBool>);
+
+impl Speakers for TwoSpeakers {
+    fn open(&self, id: Option<&str>, sound_font: &SoundFont) -> Result<Speaker, OutputError> {
+        let mut all = self.list();
+        let at = usize::from(id == Some("cable") && !self.1.load(Ordering::Relaxed));
+        let Speaker { controls, .. } = self.0.open(id, sound_font)?;
+        let device = Box::new(MemoryDevice(self.0.0.clone(), all.remove(at)));
+        Ok(Speaker { controls, device })
+    }
+
+    fn list(&self) -> Vec<OutputDevice> {
+        let device = |(id, name): (&str, &str)| OutputDevice {
+            id: id.to_owned(),
+            name: name.to_owned(),
+        };
+        [("air", "Headphones"), ("cable", "Built-in")]
+            .map(device)
+            .into()
+    }
+}
+
+#[test]
+fn only_the_named_speaker_opens() {
+    let sound_font = SoundFont::read(&sound_font_bytes()[..]).unwrap();
+    let two = TwoSpeakers::default();
+    let named = |name| Removable::new(two.clone()).only(name);
+    let error = named(Some("Built")).err().unwrap();
+    assert_eq!(error, "there is no speaker called Built");
+
+    let speakers = named(Some("Built-in")).unwrap();
+    for asked in [None, Some("air")] {
+        let speaker = speakers.open(asked, &sound_font).unwrap();
+        assert_eq!(speaker.device.about().id, "cable");
+    }
+    // It does not open, and the one of the system takes its place.
+    two.1.store(true, Ordering::Relaxed);
+    let refused = speakers.open(None, &sound_font);
+    assert!(matches!(refused, Err(OutputError::NoDevice)));
+
+    let any = named(None).unwrap().open(Some("air"), &sound_font);
+    assert_eq!(any.unwrap().device.about().id, "air");
+}
+
+#[test]
+fn a_gap_is_told_once() {
+    let room = MemorySpeakers::default();
+    let speakers = Removable::new(room.clone());
+    let sound_font = SoundFont::read(&sound_font_bytes()[..]).unwrap();
+    let _speaker = speakers.open(None, &sound_font).unwrap();
+    let play = |at| {
+        let mut samples = [0.0; RATE as usize / 50 * 2];
+        let mut room = room.0.lock().unwrap();
+        room.renderer.as_mut().unwrap().render(&mut samples, 2, at);
+    };
+    play(BUFFER);
+    play(BUFFER * 4);
+    assert_eq!(speakers.dropouts().1, [BUFFER * 2]);
+    assert_eq!(speakers.dropouts().1, []);
+    play(BUFFER * 8);
+    let (count, gaps) = speakers.dropouts();
+    assert_eq!((count.late, gaps), (2, vec![BUFFER * 3]));
+}
+
+#[test]
+fn a_wrong_speaker_and_no_launches() {
+    let folder = Folder::new();
+    let sound_font = folder.0.join("sounds.sf2");
+    fs::write(&sound_font, sound_font_bytes()).unwrap();
+    let file = folder.0.join("report.txt");
+    let args = |more: [&str; 2]| {
+        let paths = [&file, &sound_font].map(|path| path.to_str().unwrap());
+        let args = ["--report", paths[0], "--sound-font", paths[1]];
+        let small = ["--songs", "2"];
+        [&args[..], &small, &more]
+            .concat()
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    };
+    let computer = Computer {
+        measure_app: |_, _, _| panic!("the app was launched"),
+        play: |_, _| {},
+    };
+    let error = start(args(["--speaker", "no such one"]), &computer).unwrap_err();
+    assert_eq!(error.to_string(), "there is no speaker called no such one");
+    assert!(!file.exists(), "the run has started");
+
+    // Nothing was played in truth.
+    let result = start(args(["--launches", "no"]), &computer).unwrap();
+    assert_eq!(result, ExitCode::FAILURE);
+    let text = fs::read_to_string(file).unwrap();
+    assert!(text.contains("Launches were not measured"), "{text}");
 }
 
 #[test]
@@ -501,6 +608,15 @@ fn the_options_have_good_defaults_and_wrong_ones_are_refused() {
     assert_eq!(
         (options.minutes, options.seed, options.songs),
         (120, 1, 10_000)
+    );
+    assert_eq!((options.speaker, options.launches), (None, true));
+    let options = parse(&["--speaker", "Built-in", "--launches", "no"]).unwrap();
+    assert_eq!(options.speaker.as_deref(), Some("Built-in"));
+    assert!(!options.launches);
+    assert!(parse(&["--launches", "yes"]).unwrap().launches);
+    assert_eq!(
+        parse(&["--launches", "0"]).err().unwrap(),
+        "neither yes nor no: 0"
     );
     assert_eq!(parse(&["--songs", "0"]).unwrap().songs, 1);
     let options = parse(&["--minutes", "10", "--volume", "0", "--seed", "7"]).unwrap();

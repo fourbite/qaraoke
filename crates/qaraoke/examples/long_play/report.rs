@@ -35,6 +35,8 @@ pub struct Numbers {
     pub search: Option<Duration>,
     /// Of the app with its window and its speaker open.
     pub memory: Option<u64>,
+    /// Nobody wanted the app to be launched, so what comes from that is no failure.
+    pub without_launches: bool,
 }
 
 #[derive(Default)]
@@ -81,11 +83,12 @@ impl Report {
         self.at(time, &format!("ERROR: {text}"));
     }
 
-    /// Notes what the speakers have counted since the last look.
-    pub fn count(&mut self, time: Duration, dropouts: DropoutCount) {
+    /// Notes what the speakers have counted since the last look, with the length of each new gap.
+    pub fn count(&mut self, time: Duration, dropouts: DropoutCount, gaps: &[Duration]) {
         if dropouts != self.dropouts {
             self.dropouts = dropouts;
-            self.at(time, &format!("DROPOUT, so far {}", kinds(dropouts)));
+            let gaps: String = gaps.iter().map(|gap| format!(", {gap:.1?} gone")).collect();
+            self.at(time, &format!("DROPOUT, so far {}{gaps}", kinds(dropouts)));
         }
     }
 
@@ -96,7 +99,11 @@ impl Report {
 
     /// Writes the result. Gives whether everything is as it has to be.
     pub fn finish(&mut self, length: Duration, numbers: Numbers) -> bool {
-        let checks = self.checks(numbers);
+        let is_left_out = |check: &Check| {
+            numbers.without_launches && [LAUNCH_CHECK, WINDOW_CHECK].contains(&check.name)
+        };
+        let checks = self.checks(numbers).into_iter();
+        let checks: Vec<_> = checks.filter(|check| !is_left_out(check)).collect();
         self.line("");
         for check in &checks {
             let answer = if check.is_met { "yes" } else { "NO" };
@@ -107,6 +114,9 @@ impl Report {
             ));
         }
         let is_met = checks.iter().all(|check| check.is_met);
+        if numbers.without_launches {
+            self.line("Launches were not measured, as asked: N-1, and N-5 with the window");
+        }
         self.line("Not looked at here: N-3, N-6 and N-7");
         if length < NIGHT {
             self.line("This was a short run. N-4 asks for two hours");
@@ -160,13 +170,13 @@ impl Report {
                 is_met: most.is_some_and(|most| most <= MEMORY),
             },
             Check {
-                name: "Memory of the app with its window (N-5)",
+                name: WINDOW_CHECK,
                 target: at_most_300,
                 measured: megabytes(numbers.memory),
                 is_met: numbers.memory.is_some_and(|memory| memory <= MEMORY),
             },
             Check {
-                name: "Launch (N-1)",
+                name: LAUNCH_CHECK,
                 target: "2 s or less",
                 measured: time(numbers.launch),
                 is_met: numbers.launch.is_some_and(|launch| launch <= LAUNCH),
@@ -188,6 +198,10 @@ fn clock(time: Duration) -> String {
 }
 
 const MISSING: &str = "not measured";
+
+/// The checks that need the window of the app.
+const LAUNCH_CHECK: &str = "Launch (N-1)";
+const WINDOW_CHECK: &str = "Memory of the app with its window (N-5)";
 
 struct Check {
     name: &'static str,
@@ -246,6 +260,7 @@ mod tests {
             launch: Some(LAUNCH),
             search: Some(SEARCH),
             memory: Some(MEMORY),
+            without_launches: false,
         };
         (report, numbers)
     }
@@ -312,6 +327,26 @@ mod tests {
     }
 
     #[test]
+    fn launches_that_nobody_wanted_are_no_failure() {
+        let run = |without_launches| {
+            let (mut report, numbers) = good();
+            let numbers = Numbers {
+                without_launches,
+                search: numbers.search,
+                ..Numbers::default()
+            };
+            (report.finish(NIGHT, numbers), report.text)
+        };
+        let (is_met, text) = run(true);
+        assert!(is_met, "{text}");
+        assert!(text.contains("Launches were not measured, as asked"));
+        assert!(!text.contains("Launch (N-1)"), "{text}");
+        let (is_met, text) = run(false);
+        assert!(!is_met, "{text}");
+        assert!(!text.contains("as asked"), "{text}");
+    }
+
+    #[test]
     fn the_last_megabyte_that_is_allowed_is_a_yes() {
         assert_eq!(not_met(|r, _| r.memory[3] = Some(MEMORY)), [""; 0]);
         let steps = |more| {
@@ -347,9 +382,19 @@ mod tests {
             ..DropoutCount::default()
         };
         for second in [3661, 3662] {
-            report.count(Duration::from_secs(second), count);
+            report.count(Duration::from_secs(second), count, &[]);
         }
         let line = "1:01:01  DROPOUT, so far 2 (0 late, 2 slow, 0 silent, 0 reported)\n";
         assert_eq!(report.text, line);
+
+        let mut report = Report::default();
+        let count = DropoutCount {
+            late: 2,
+            ..DropoutCount::default()
+        };
+        let gaps = [58_000, 7_250].map(Duration::from_micros);
+        report.count(Duration::ZERO, count, &gaps);
+        let line = "(2 late, 0 slow, 0 silent, 0 reported), 58.0ms gone, 7.2ms gone\n";
+        assert!(report.text.ends_with(line), "{}", report.text);
     }
 }
