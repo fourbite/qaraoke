@@ -46,6 +46,16 @@ impl TappedLyrics {
 /// The shortest time between two pieces, which are kept in whole milliseconds.
 const LEAST: Duration = Duration::from_millis(1);
 
+/// What people see of a syllable. A line starts with something else than a space.
+fn shown(syllable: &str, is_first: bool) -> String {
+    let syllable = clean(syllable);
+    if is_first {
+        syllable.trim_start().to_owned()
+    } else {
+        syllable
+    }
+}
+
 /// Where a piece can start in a syllable. Spaces and some signs go with the piece before, when there is one.
 fn piece_in(syllable: &str, is_first: bool) -> Option<usize> {
     let goes_before = |c: char| c.is_whitespace() || KAR_SIGNS.contains(&c);
@@ -68,10 +78,7 @@ fn pieces(
     for syllable in line.characters().chunk_by(|a, b| a.start == b.start) {
         let start = whole(syllable[0].start.saturating_add(LEAST / 2));
         let bytes = syllable[0].bytes.start..syllable[syllable.len() - 1].bytes.end;
-        let mut syllable = clean(&line.text()[bytes]);
-        if text.is_empty() {
-            syllable = syllable.trim_start().to_owned();
-        }
+        let syllable = shown(&line.text()[bytes], text.is_empty());
         let at = piece_in(&syllable, text.is_empty());
         if syllable.trim().is_empty() {
             space = space.or(Some(start));
