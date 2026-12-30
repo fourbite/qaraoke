@@ -189,7 +189,7 @@ fn words_are_changed_and_the_others_keep_their_times() {
     assert_eq!((party.field(), party.searched()), (None, String::new()));
     assert_eq!(party.pieces(), ["ข|นม|ใน", "la |lo"]);
     assert_eq!(party.starts(), TIMES);
-    assert_eq!(party.step(), Some(Step::Check));
+    assert_eq!((party.step(), party.said()), (Some(Step::Check), None));
 
     // A new word has no time, so that is what comes next.
     party.press(&command("e"));
@@ -408,6 +408,13 @@ fn it_goes_into_the_folder_that_was_chosen() {
     party.press("escape");
     party.cx.simulate_input("Wind");
     party.wait_until(|party| party.titles() == ["Wind"]);
+    // It is offered once, although the library has it too now.
+    let window = party.window.clone();
+    let folders = party.cx.read(|cx| {
+        let host = window.read(cx).host.read(cx);
+        host.folders_for(&own).0
+    });
+    assert_eq!(folders, [songs, own]);
 }
 
 #[test]
@@ -588,5 +595,8 @@ fn every_step_fits_into_the_smallest_window() {
         let folder = party.cx.debug_bounds("row 2").unwrap().center();
         party.cx.simulate_click(folder, Modifiers::none());
         assert_eq!(party.field(), None);
+        party.cx.simulate_click(artist.center(), Modifiers::none());
+        assert_eq!(party.field().as_deref(), Some(""));
+        assert!(title.size.height < px(60.), "{title:?}");
     }
 }
