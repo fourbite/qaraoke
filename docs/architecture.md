@@ -480,6 +480,9 @@ Search runs on the copy in memory. It compares texts in one form: no upper case,
 invisible, and one way to write ำ and แ, which can be typed in two. The exact song code goes first, then
 titles that start with the text, then the rest by title.
 
+"By title" is the order of a Thai dictionary. For it, each song has a key that no search looks at: `เ แ โ ใ ไ` go behind their
+consonant, and the marks from ็ to ๎ are left out. They decide only between titles with the same key.
+
 Every word of the text has to be there. What the title, artist and code of a song do not have can be in its lyrics, and
 these songs go last: first the ones with a line that has all of it. `lyric_line` gives the line to show, only for the
 songs on the screen.

@@ -13,11 +13,14 @@ use crate::{
     taste::{Now, SongList, Taste},
 };
 
+const KO_KAI: char = '\u{0E01}';
+const HO_NOKHUK: char = '\u{0E2E}';
 const NIKHAHIT: char = '\u{0E4D}';
 const SARA_AA: char = '\u{0E32}';
 const SARA_AM: char = '\u{0E33}';
 const SARA_E: char = '\u{0E40}';
 const SARA_AE: char = '\u{0E41}';
+const SARA_AI_MAIMALAI: char = '\u{0E44}';
 
 /// In how many songs of a list to look for a line to guess, at most. The thread that draws waits for it.
 const MOST_LOOKS: usize = 50;
@@ -51,6 +54,8 @@ impl Songs {
 #[derive(Clone)]
 struct Entry {
     song: Arc<Song>,
+    /// The title as [`order_key`] gives it.
+    order: String,
     title: String,
     artist: String,
     code: String,
@@ -60,13 +65,20 @@ struct Entry {
 impl Entry {
     fn new(song: Song, lyrics: String) -> Self {
         let fold = |text: &Option<String>| fold(text.as_deref().unwrap_or_default());
+        let title = self::fold(&song.title);
         Self {
-            title: self::fold(&song.title),
+            order: order_key(&title),
+            title,
             artist: fold(&song.artist),
             code: fold(&song.code),
             lyrics: Arc::new(Lyrics::new(lyrics)),
             song: Arc::new(song),
         }
+    }
+
+    /// Titles with the same key differ in their marks, and one without a mark goes first.
+    fn place(&self) -> (&str, &str, &Path) {
+        (&self.order, &self.title, &self.song.path)
     }
 
     fn has(&self, word: &str) -> bool {
@@ -155,7 +167,7 @@ impl Index {
     /// Makes the search show the changes. Apart from them, as it is slow for one song at a time.
     pub fn sort(&mut self) {
         let mut order: Vec<_> = self.songs.values().cloned().collect();
-        order.sort_by(|a, b| (&a.title, &a.song.path).cmp(&(&b.title, &b.song.path)));
+        order.sort_by(|a, b| a.place().cmp(&b.place()));
         self.order = Songs(Arc::new(order));
     }
 
@@ -317,6 +329,25 @@ pub(crate) fn fold(text: &str) -> String {
     }
     folded.truncate(folded.trim_end().len());
     folded
+}
+
+/// What decides the place of a [`fold`]ed title, as in a Thai dictionary: a vowel that is written before its
+/// consonant counts behind it, and the marks do not count. Unicode has everything else in that order.
+fn order_key(folded: &str) -> String {
+    let mut key = String::with_capacity(folded.len());
+    let mut letters = folded.chars().filter(|c| !is_mark(*c)).peekable();
+    while let Some(c) = letters.next() {
+        if (SARA_E..=SARA_AI_MAIMALAI).contains(&c) {
+            key.extend(letters.next_if(|next| (KO_KAI..=HO_NOKHUK).contains(next)));
+        }
+        key.push(c);
+    }
+    key
+}
+
+/// From ็ over the tone marks and ์ to ๎.
+fn is_mark(c: char) -> bool {
+    ('\u{0E47}'..='\u{0E4E}').contains(&c)
 }
 
 fn is_invisible(c: char) -> bool {
