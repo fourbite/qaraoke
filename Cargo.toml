@@ -17,6 +17,8 @@ qaraoke-remote = { path = "crates/qaraoke-remote" }
 qaraoke-song = { path = "crates/qaraoke-song" }
 
 async-channel = { version = "2.5", default-features = false }
+# The songs in a backup, which is a text file. GPUI uses it too.
+base64 = "0.23"
 cpal = "0.18.2"
 # The icon in the program on Windows. GPUI uses it too.
 embed-resource = "3.0"
@@ -57,6 +59,8 @@ wat = { version = "1.264", default-features = false }
 # Updates: the network, the list of versions, and the check of what was loaded. From 3.5 on, ureq brings a library in
 # C that needs more tools to build.
 semver = "1.0"
+# The file of a backup, and what the system says on Linux. GPUI uses it too.
+serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.11"
 ureq = { version = "~3.4.2", default-features = false, features = ["rustls"] }
@@ -64,7 +68,6 @@ ureq = { version = "~3.4.2", default-features = false, features = ["rustls"] }
 # What GPUI does not ask the system. GPUI uses the same versions.
 libc = "0.2.192"
 pollster = "1.0.3"
-serde = "1.0"
 zbus = "6.9"
 block2 = "0.6.2"
 objc2 = "0.6.5"

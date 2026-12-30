@@ -2,6 +2,7 @@
 
 use std::{future::Future, time::Duration};
 
+use async_channel::Sender;
 use gpui::{App, Subscription};
 
 /// How long the app waits for one thing when it ends. The updater waits up to a minute for the app, so this has
@@ -19,4 +20,23 @@ pub fn wait_for(work: impl Future<Output = ()> + 'static, cx: &App) -> Subscript
             .block_with_timeout(PATIENCE, work.as_mut());
         async {}
     })
+}
+
+/// Work in the background that begins now, and that the end of the app waits for until this is dropped, also by a
+/// panic. The page and the window that asked for it may be gone by then.
+pub fn begin(cx: &App) -> Sender<()> {
+    let (working, is_done) = async_channel::bounded::<()>(1);
+    let ends = is_done.clone();
+    let wait = wait_for(
+        async move {
+            let _ = ends.recv().await;
+        },
+        cx,
+    );
+    cx.spawn(async move |_| {
+        let _ = is_done.recv().await;
+        drop(wait);
+    })
+    .detach();
+    working
 }

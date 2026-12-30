@@ -253,6 +253,8 @@ fn a_library_from_before_the_names_keeps_everything() {
         INSERT INTO queue (path) VALUES ('b'), ('a');
         INSERT INTO history (path, sung_at) VALUES ('a', 100);
         INSERT INTO favourites VALUES ('a');
+        DROP TABLE digests;
+        DROP TABLE made_here;
         PRAGMA user_version = 2;";
     database.execute_batch(sql).unwrap();
     drop(database);

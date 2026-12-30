@@ -1,7 +1,7 @@
 //! The database on disk.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     error::Error,
     fmt, fs, io,
     path::{Path, PathBuf},
@@ -11,6 +11,8 @@ use std::{
 use rusqlite::{Connection, ErrorCode, Row, ToSql, config::DbConfig, params, types::FromSql};
 
 use crate::{
+    digest::Digest,
+    kept::{Files, Kept},
     night::{Night, SungSong},
     queue::{Queue, QueueEntry},
     scan::Known,
@@ -80,7 +82,18 @@ const STEPS: &[&str] = &[
     "
     ALTER TABLE history ADD COLUMN score INTEGER;
 ",
+    // What is in the files of a song, and the songs that somebody made here. The next scan reads every song again
+    // for the first of them. Without the index, each song that comes later goes through the whole history.
+    "
+    CREATE TABLE digests (path TEXT PRIMARY KEY, digest TEXT NOT NULL) STRICT;
+    CREATE TABLE made_here (path TEXT PRIMARY KEY) STRICT;
+    CREATE INDEX history_by_path ON history (path);
+    UPDATE scanned SET fingerprint = '';
+",
 ];
+
+/// The tables with something about a song that a scan cannot find again.
+const KEPT: [&str; 4] = ["favourites", "history", "song_settings", "made_here"];
 
 /// Settings that belong to the queue: who sings the next songs, and whether singers take turns.
 const SINGER: &str = "queue_singer";
@@ -96,6 +109,14 @@ pub(crate) struct Scanned {
     pub content: Content,
 }
 
+/// What is in the files of a song.
+pub(crate) struct InFiles {
+    pub digest: Digest,
+    /// Something was kept for it before it was here, and belongs to its path now. It is saved together with the song:
+    /// the next scan does not look at a song again that is saved, and the rest would wait for good.
+    pub was_awaited: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Content {
     Song(SongDetails),
@@ -107,7 +128,8 @@ pub(crate) enum Content {
 pub(crate) enum Change {
     /// Whether the folder is in the library now.
     Folder(PathBuf, bool),
-    Scanned(Scanned),
+    /// What a scan found, with what is in the files when they could be read.
+    Scanned(Scanned, Option<InFiles>),
     Available(PathBuf, bool),
     Gone(Vec<PathBuf>),
     SongSettings(PathBuf, SongSettings),
@@ -120,6 +142,8 @@ pub(crate) enum Change {
 #[derive(Default)]
 pub(crate) struct Saved {
     pub folders: Vec<PathBuf>,
+    /// The songs that something is kept for and that are not here yet.
+    pub waiting: HashSet<Digest>,
     pub scanned: Vec<Scanned>,
     pub song_settings: HashMap<PathBuf, SongSettings>,
     pub settings: HashMap<String, String>,
@@ -174,14 +198,18 @@ impl Store {
             Ok((store, saved)) => Ok((store, saved, None)),
             Err(Fault::Damaged) => {
                 let moved = move_aside(folder, &path)?;
-                match Self::open_file(&path) {
-                    Ok((store, saved)) => Ok((store, saved, Some(moved))),
-                    Err(Fault::Damaged) => Err(OpenError::Database("a new one is damaged".into())),
-                    Err(Fault::Other(error)) => Err(error),
-                }
+                let (store, saved) = Self::open_file(&path)?;
+                Ok((store, saved, Some(moved)))
             }
             Err(Fault::Other(error)) => Err(error),
         }
+    }
+
+    /// The same, but a damaged one stays where it is and is an error, for whoever cannot tell the user about it.
+    pub fn open_sound(folder: &Path) -> Result<Self, OpenError> {
+        fs::create_dir_all(folder)?;
+        let (store, _) = Self::open_file(&folder.join("library.db"))?;
+        Ok(store)
     }
 
     fn open_file(path: &Path) -> Result<(Self, Saved), Fault> {
@@ -200,17 +228,26 @@ impl Store {
     }
 
     fn load(&self) -> rusqlite::Result<Saved> {
-        let settings = self.by_name("SELECT name, value FROM settings")?;
+        let settings: HashMap<_, _> = self.by_name("SELECT name, value FROM settings")?;
         let singers = self.by_name("SELECT name, used_at FROM singers")?;
         Ok(Saved {
             queue: self.queue(&settings)?,
             settings,
             singers: Singers::new(singers),
             folders: self.rows("SELECT path FROM folders ORDER BY id", path)?,
-            scanned: self.scanned()?,
-            song_settings: self.rows("SELECT * FROM song_settings", song_settings)?,
             taste: self.taste()?,
             night: self.night()?,
+            ..self.songs()?
+        })
+    }
+
+    /// Only what is about single songs.
+    fn songs(&self) -> rusqlite::Result<Saved> {
+        Ok(Saved {
+            waiting: self.waiting()?,
+            scanned: self.scanned()?,
+            song_settings: self.rows("SELECT * FROM song_settings", song_settings)?,
+            ..Saved::default()
         })
     }
 
@@ -276,7 +313,62 @@ impl Store {
         self.rows(sql, |row| Ok((path(row)?, row.get(1)?)))
     }
 
-    fn by_name<T: FromSql>(&self, sql: &str) -> rusqlite::Result<HashMap<String, T>> {
+    /// The songs that something is kept for and that are not here yet.
+    pub fn waiting(&self) -> rusqlite::Result<HashSet<Digest>> {
+        let mut waiting = HashSet::new();
+        for table in KEPT {
+            let sql = format!("SELECT DISTINCT path FROM {table} WHERE path LIKE 'digest:%'");
+            let paths: Vec<PathBuf> = self.rows(&sql, path)?;
+            waiting.extend(paths.iter().filter_map(|path| Digest::waiting_at(path)));
+        }
+        Ok(waiting)
+    }
+
+    /// How many entries of the history a song has that were also kept for it while it was not here.
+    pub fn sung_twice(&self, path: &Path, digest: &Digest) -> rusqlite::Result<u32> {
+        let sql = "SELECT COUNT(*) FROM history WHERE path = ?2
+            AND sung_at IN (SELECT sung_at FROM history WHERE path = ?1)";
+        let waiting = digest.waiting_path();
+        let paths = params![text(path), text(&waiting)];
+        self.connection.query_row(sql, paths, |row| row.get(0))
+    }
+
+    pub fn kept(&self) -> rusqlite::Result<Kept> {
+        Ok(Kept {
+            favourites: self.rows("SELECT path FROM favourites", path)?,
+            history: self.rows("SELECT * FROM history ORDER BY id", sung_song)?,
+            song_settings: self.rows("SELECT * FROM song_settings", song_settings)?,
+            made_here: self.rows("SELECT path FROM made_here", path)?,
+            singers: self.by_name("SELECT name, used_at FROM singers")?,
+            settings: self.by_name("SELECT name, value FROM settings")?,
+        })
+    }
+
+    pub fn files(&self) -> rusqlite::Result<Files> {
+        let digests: Vec<_> = self.rows("SELECT path, digest FROM digests", |row| {
+            Ok((path(row)?, row.get::<_, String>("digest")?))
+        })?;
+        let digests = digests.into_iter();
+        let digests =
+            digests.filter_map(|(path, digest)| Some((path, Digest::from_text(&digest)?)));
+        Ok(Files {
+            digests: digests.collect(),
+            here: self.rows("SELECT path FROM scanned", path)?,
+            away: self.rows("SELECT path FROM scanned WHERE NOT is_available", path)?,
+        })
+    }
+
+    /// Puts this in the place of everything that is kept, and adds a folder when there is one. All of it or nothing.
+    pub fn replace_kept(&mut self, kept: &Kept, folder: Option<&Path>) -> rusqlite::Result<()> {
+        let transaction = self.connection.transaction()?;
+        save_kept(&transaction, kept)?;
+        if let Some(folder) = folder {
+            save(&transaction, &Change::Folder(folder.to_owned(), true))?;
+        }
+        transaction.commit()
+    }
+
+    fn by_name<T: FromSql, C: FromIterator<(String, T)>>(&self, sql: &str) -> rusqlite::Result<C> {
         self.rows(sql, |row| Ok((row.get(0)?, row.get(1)?)))
     }
 
@@ -289,7 +381,10 @@ impl Store {
     }
 
     /// Saves all of the changes or none.
-    pub fn save(&mut self, changes: &[Change]) -> rusqlite::Result<()> {
+    pub fn save<'a>(
+        &mut self,
+        changes: impl IntoIterator<Item = &'a Change>,
+    ) -> rusqlite::Result<()> {
         let transaction = self.connection.transaction()?;
         for change in changes {
             save(&transaction, change)?;
@@ -335,12 +430,12 @@ fn save(db: &Connection, change: &Change) -> rusqlite::Result<()> {
             let remove = "DELETE FROM folders WHERE path = ?";
             add_or_remove(db, path, *is_in, [add, remove])
         }
-        Change::Scanned(scanned) => save_scanned(db, scanned),
+        Change::Scanned(scanned, files) => save_scanned(db, scanned, files.as_ref()),
         Change::Available(path, is_available) => {
             let sql = "UPDATE scanned SET is_available = ? WHERE path = ?";
             run(db, sql, params![is_available, text(path)])
         }
-        Change::Gone(paths) => run_each(db, "DELETE FROM scanned WHERE path = ?", paths),
+        Change::Gone(paths) => save_gone(db, paths),
         Change::SongSettings(path, settings) => save_song_settings(db, path, settings),
         Change::Setting(name, value) => save_setting(db, name, Some(value)),
         Change::Queue(queue) => save_queue(db, queue),
@@ -367,7 +462,74 @@ fn run_each(db: &Connection, sql: &str, paths: &[PathBuf]) -> rusqlite::Result<(
     paths.try_for_each(|path| run(db, sql, params![text(path)]))
 }
 
-fn save_scanned(db: &Connection, scanned: &Scanned) -> rusqlite::Result<()> {
+/// The digest stays when something is kept for the song.
+fn save_gone(db: &Connection, paths: &[PathBuf]) -> rusqlite::Result<()> {
+    run_each(db, "DELETE FROM scanned WHERE path = ?", paths)?;
+    let kept = KEPT.map(|table| format!(" UNION SELECT path FROM {table}"));
+    let sql = format!(
+        "DELETE FROM digests WHERE path NOT IN (SELECT path FROM scanned{})",
+        kept.concat()
+    );
+    run(db, &sql, params![])
+}
+
+/// Moves what was kept for a song to its path. What is there already stays.
+fn save_found(db: &Connection, path: &Path, waiting: &Path) -> rusqlite::Result<()> {
+    let (path, waiting) = (text(path), text(waiting));
+    let twice = "DELETE FROM history WHERE path = ?2
+        AND sung_at IN (SELECT sung_at FROM history WHERE path = ?1)";
+    run(db, twice, params![path, waiting])?;
+    for table in KEPT {
+        let sql = format!("UPDATE OR IGNORE {table} SET path = ?1 WHERE path = ?2");
+        run(db, &sql, params![path, waiting])?;
+        let sql = format!("DELETE FROM {table} WHERE path = ?");
+        run(db, &sql, params![waiting])?;
+    }
+    Ok(())
+}
+
+fn save_kept(db: &Connection, kept: &Kept) -> rusqlite::Result<()> {
+    for table in KEPT {
+        run(db, &format!("DELETE FROM {table}"), params![])?;
+    }
+    let mut changes = changes(kept);
+    changes.try_for_each(|change| save(db, &change))
+}
+
+/// What to save for all of it, with new ids for the history.
+fn changes(kept: &Kept) -> impl Iterator<Item = Change> {
+    let favourites = kept.favourites.iter().cloned();
+    let favourites = favourites.map(|path| TasteChange::Favourite(path, true));
+    let made_here = kept.made_here.iter().cloned().map(TasteChange::MadeHere);
+    let history = (1..).zip(kept.history.iter().cloned());
+    let history = history.map(|(id, song)| TasteChange::Sung(SungSong { id, ..song }));
+    let singers = kept.singers.iter();
+    let singers = singers.map(|(name, at)| TasteChange::Singer(name.clone(), *at));
+    let taste = favourites.chain(made_here).chain(history).chain(singers);
+
+    let songs = kept.song_settings.clone().into_iter();
+    let songs = songs.map(|(path, settings)| Change::SongSettings(path, settings));
+    let settings = kept.settings.clone().into_iter();
+    let settings = settings.map(|(name, value)| Change::Setting(name, value));
+    taste.map(Change::Taste).chain(songs).chain(settings)
+}
+
+fn save_scanned(
+    db: &Connection,
+    scanned: &Scanned,
+    files: Option<&InFiles>,
+) -> rusqlite::Result<()> {
+    if let Some(InFiles {
+        digest,
+        was_awaited,
+    }) = files
+    {
+        let sql = "INSERT OR REPLACE INTO digests VALUES (?, ?)";
+        run(db, sql, params![text(&scanned.path), digest.as_str()])?;
+        if *was_awaited {
+            save_found(db, &scanned.path, &digest.waiting_path())?;
+        }
+    }
     let (details, reason) = match &scanned.content {
         Content::Song(details) => (Some(details), None),
         Content::Skipped(reason) => (None, Some(reason)),
@@ -441,18 +603,18 @@ fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
             add_or_remove(db, path, *is_favourite, [add, remove])
         }
         TasteChange::Sung(song) => {
-            let sql = "INSERT OR REPLACE INTO history (id, path, singer, sung_at, seconds)
-                VALUES (?, ?, ?, ?, ?)";
+            let sql = "INSERT OR REPLACE INTO history (id, path, singer, sung_at, seconds, score)
+                VALUES (?, ?, ?, ?, ?, ?)";
             let SungSong {
                 id,
                 path,
                 singer,
                 at,
                 seconds,
-                // It comes later.
-                score: _,
+                score,
             } = song;
-            run(db, sql, params![id, text(path), singer, at, seconds])
+            let entry = params![id, text(path), singer, at, seconds, score];
+            run(db, sql, entry)
         }
         // An entry that was cleared in the meantime does not come back.
         TasteChange::Heard(id, seconds) => {
@@ -470,6 +632,10 @@ fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
             run(db, sql, params![name, at])
         }
         TasteChange::ForgetSinger(name, queue) => forget_singer(db, name, queue),
+        TasteChange::MadeHere(path) => {
+            let sql = "INSERT OR IGNORE INTO made_here VALUES (?)";
+            run(db, sql, params![text(path)])
+        }
     }
 }
 
@@ -553,6 +719,15 @@ enum Fault {
     /// It will never open again.
     Damaged,
     Other(OpenError),
+}
+
+impl From<Fault> for OpenError {
+    fn from(fault: Fault) -> Self {
+        match fault {
+            Fault::Damaged => Self::Database("it is damaged".into()),
+            Fault::Other(error) => error,
+        }
+    }
 }
 
 impl From<rusqlite::Error> for Fault {

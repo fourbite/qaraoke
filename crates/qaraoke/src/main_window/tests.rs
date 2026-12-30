@@ -5,6 +5,7 @@
 mod sounds;
 
 mod background;
+mod backups;
 mod displays;
 mod first_run;
 mod folders;
@@ -35,7 +36,7 @@ use std::{
     rc::Rc,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -60,6 +61,13 @@ use sounds::{RATE, midi, sound_font_bytes};
 
 /// Long enough for a busy computer. Only a broken test waits for all of it.
 const PATIENCE: Duration = Duration::from_secs(60);
+
+/// How long the other tests wait once one waited in vain. The run has failed by then, and what is broken often
+/// breaks many tests: a minute for each of them takes longer than a mutant may.
+const PATIENCE_AFTER_THAT: Duration = Duration::from_secs(10);
+
+/// Whether a test of this run waited in vain.
+static WAITED_IN_VAIN: AtomicBool = AtomicBool::new(false);
 
 const fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
@@ -377,13 +385,22 @@ impl Party {
     }
 
     fn wait_until(&mut self, check: impl Fn(&mut Self) -> bool) {
-        let end = Instant::now() + PATIENCE;
+        let start = Instant::now();
         loop {
             self.cx.run_until_parked();
             if check(self) {
                 return;
             }
-            assert!(Instant::now() < end, "it never happened");
+            let waited = start.elapsed();
+            if waited >= PATIENCE {
+                WAITED_IN_VAIN.store(true, Ordering::Relaxed);
+                panic!("it never happened");
+            }
+            let is_short = WAITED_IN_VAIN.load(Ordering::Relaxed);
+            assert!(
+                !is_short || waited < PATIENCE_AFTER_THAT,
+                "it did not happen in the short time after another test waited in vain"
+            );
             std::thread::sleep(ms(2));
             self.cx.advance_clock(ms(100));
         }

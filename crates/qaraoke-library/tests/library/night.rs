@@ -113,6 +113,9 @@ fn a_library_from_before_the_times_keeps_its_history() {
     let sql = "
         ALTER TABLE history DROP COLUMN seconds;
         ALTER TABLE history DROP COLUMN score;
+        DROP TABLE digests;
+        DROP TABLE made_here;
+        DROP INDEX history_by_path;
         PRAGMA user_version = 4;";
     database.execute_batch(sql).unwrap();
     drop(database);
@@ -179,7 +182,12 @@ fn a_library_from_before_the_scores_keeps_its_history() {
     sing(&mut library.library, "a", Some("Aek"), HOUR, 100);
     drop(library);
     let database = rusqlite::Connection::open(folder.data().join("library.db")).unwrap();
-    let sql = "ALTER TABLE history DROP COLUMN score; PRAGMA user_version = 5;";
+    let sql = "
+        ALTER TABLE history DROP COLUMN score;
+        DROP TABLE digests;
+        DROP TABLE made_here;
+        DROP INDEX history_by_path;
+        PRAGMA user_version = 5;";
     database.execute_batch(sql).unwrap();
     drop(database);
 
