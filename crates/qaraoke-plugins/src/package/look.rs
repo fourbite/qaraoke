@@ -77,12 +77,15 @@ fn object<'a>(look: &'a Value, field: &'static str) -> Result<&'a Value, Unfit> 
 }
 
 fn colors(look: &Value) -> Result<Option<LookColors>, Unfit> {
-    let colors = object(look, "colors")?;
-    if colors.is_null() {
-        return Ok(None);
+    match object(look, "colors")? {
+        Value::Null => Ok(None),
+        colors => all_colors(colors).map(Some),
     }
+}
+
+fn all_colors(colors: &Value) -> Result<LookColors, Unfit> {
     let one = |field, name| color(&colors[field]).ok_or(Unfit::BadLook(name));
-    Ok(Some(LookColors {
+    Ok(LookColors {
         background: one("background", "colors.background")?,
         surface: one("surface", "colors.surface")?,
         text: one("text", "colors.text")?,
@@ -90,7 +93,7 @@ fn colors(look: &Value) -> Result<Option<LookColors>, Unfit> {
         accent: one("accent", "colors.accent")?,
         danger: one("danger", "colors.danger")?,
         fireworks: fireworks(&colors["fireworks"]).ok_or(Unfit::BadLook("colors.fireworks"))?,
-    }))
+    })
 }
 
 fn fireworks(colors: &Value) -> Option<[Color; 4]> {

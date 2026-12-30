@@ -18,7 +18,7 @@ use crate::{
         tests::{COLORS, colors_json, our_own, packed, png, wav},
     },
     settings_page,
-    typeface::tests::boxes,
+    typeface::tests::{boxes, curves},
 };
 
 const WHOLE: Bounds<Pixels> = Bounds {
@@ -468,6 +468,17 @@ fn a_typeface_has_its_own_letters_and_ours_for_thai() {
     assert!(ours_drawn > 0 && theirs_drawn > 0 && ours_drawn != theirs_drawn);
     party.put_on(&packed(&look, &[("boxes.ttf", &boxes())]));
     assert_eq!(texts.map(|text| width(&mut party, text)), theirs);
+}
+
+/// Without a width, nobody would see any text.
+#[test]
+fn a_typeface_that_the_system_cannot_measure_is_refused() {
+    let mut party = Party::new(two_songs());
+    let look = json!({"typeface": "curves.otf"});
+    let refusal = party.add_look(&packed(&look, &[("curves.otf", &curves())]));
+    // Only Windows takes this font without reading it.
+    assert_eq!(refusal, cfg!(windows).then_some(Refusal::Typeface));
+    assert_eq!(party.has_look(), !cfg!(windows));
 }
 
 #[test]

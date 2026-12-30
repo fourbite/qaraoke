@@ -230,6 +230,7 @@ impl Plugins {
         let is_used = fonts.get_font_for_id(id) == Some(font);
         // A system can also take a font that it cannot read. All its letters are without a width then.
         let width = fonts.advance(id, px(100.), 'm').map(|size| size.width);
+        // untested: here every font that is taken can be read, the CI on Windows has one that cannot
         let is_read = width.is_ok_and(|width| width > px(0.));
         (is_used && is_read).then_some(()).ok_or(Refusal::Typeface)
     }
