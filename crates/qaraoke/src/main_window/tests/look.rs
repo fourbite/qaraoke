@@ -574,10 +574,14 @@ fn no_word_is_cut_off_in_the_smallest_window() {
 #[test]
 fn a_short_sentence_is_as_large_as_ours() {
     let (mut party, mut screen) = drawn_party_in(four_songs(), room_at(eve("22:00:00")));
+    party.use_sound_font();
+    party.add_folder();
     party.put_on(&packed(
         &json!({"words": {"idle": "Hi", "new_year": "Hi"}}),
         &[],
     ));
+    party.sing("Moon");
+    party.press(&command("right"));
     party.cx.advance_clock(Duration::from_secs(61));
     assert!(party.is_idle());
     let mut height = |party: &mut Party, name| {
