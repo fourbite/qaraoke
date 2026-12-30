@@ -220,9 +220,19 @@ but turn keys into its steps.
 
 - **The time of a tap** is the place that the lyrics show at that moment, so the delay of the speaker, the user's setting
   and the speed are out of it already. A key counts only while the music moves.
-- **Times always grow**, by 50 ms at least, because two pieces on one tick become one in a `.kar` file. A tap takes away
+- **Times always grow**, and what is tapped or moved by 50 ms at least, because two pieces on one tick become one in a `.kar`
+  file. The times of a file only have to grow, and are rounded to the nearest millisecond, so that saving a song and opening
+  it again and again moves nothing. A tap takes away
   the times further on that are not later any more. That is how a line in the middle can be done again.
-- **A key that is down for 0.3 seconds or more** also gives the piece an end. A `.kar` file has no place for it.
+- **A key that is down for 0.3 seconds or more** also gives the piece an end. A `.kar` file has no place for it, so it becomes
+  the time of the space after the piece. Without a space there, the end is not in the file.
+- **Other words:** the pieces at the start and at the end of a line that are the same, and the same lines of a text that is put
+  in again, keep their splits and times. A piece is only the same when the new text can be split behind it: `ก` is not the
+  start of `กาง`.
+- **Saving** is in `Host`, in the background, so it ends also when the page is closed. The library reads the new file at once,
+  without waiting for a look, and marks it as made here, for the backup. While a backup goes in, the library is closed, and
+  gets the song when it is open again. The kept work goes only when it is still what was saved. Otherwise the page also
+  opens the old file the next time, because the change is kept under that one.
 - **Undo** keeps the state before each step. The lines that a step leaves alone are the same ones in memory.
 - **The music is no song.** `Player::try_out` plays it on the way of a song, so a lost speaker, the test of the lyric
   timing and the new year work as always. But `Player::song` does not give it, and no event tells of it, so it never gets
@@ -591,7 +601,8 @@ chords and beats, and is the source from which the app makes the `.kar` file, th
 
 An empty library offers it. Choosing it writes the file to `Songs` in the application data folder and adds that
 folder to the library. From there on it is a song like any other, so nothing else in the app knows about
-it. Whoever only adds their own folder never gets it. A file that is there and whole is left alone.
+it. Whoever only adds their own folder never gets it. A file that is there is left alone, because people save their own songs in
+the same folder. Only one that was cut off while it was written is made again.
 
 ## Storage
 

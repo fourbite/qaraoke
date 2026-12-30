@@ -1,5 +1,6 @@
 //! The host of the party: has the songs and the queue, and knows which song is on.
 
+mod own_songs;
 mod sound;
 
 use std::{
@@ -32,6 +33,8 @@ const NEWS_PAUSE: Duration = Duration::from_millis(100);
 
 /// The time between two looks for songs that came or went. A song is there after two of them.
 const LOOK_PAUSE: Duration = Duration::from_secs(3);
+
+pub use own_songs::OwnSong;
 
 /// Whether a setting goes into a backup and comes out of it. The speaker, the display and the files of this computer
 /// mean nothing on another one. Whether the app updates itself is for each computer to say: a file from somebody else
@@ -82,6 +85,8 @@ struct Meanwhile {
     /// The settings that were changed since then, such as the words that somebody taps. The library gets them when it
     /// is open again.
     changed: HashMap<String, String>,
+    /// The songs that were saved since then, each with its folder. The library takes them when it is open again.
+    made: Vec<(PathBuf, PathBuf)>,
 }
 
 /// A song on its way to the stage. The queue changes when it is there.
@@ -122,6 +127,8 @@ pub enum HostEvent {
     WordsChanged,
     /// The name of a singer was deleted. It may be the one of the song that is on.
     SingerForgotten,
+    /// A song that was made here is in this file now, or why it is not.
+    SongSaved(Result<PathBuf, SongError>),
     /// A song cannot be read in the encoding that was chosen, so it keeps the one it had.
     WordsNotRead,
 }
@@ -249,6 +256,9 @@ impl Host {
             for (name, value) in meanwhile.changed {
                 library.set_setting(&name, &value);
             }
+            for (folder, song) in meanwhile.made {
+                own_songs::take(library, &folder, &song);
+            }
             library.scan();
         } else {
             // untested: another Qaraoke has to take it in this moment
@@ -277,6 +287,7 @@ impl Host {
             queue: library.queue().clone(),
             settings: library.settings().clone(),
             changed: HashMap::new(),
+            made: Vec::new(),
         });
         let library = self.library.take();
         self.sung = None;

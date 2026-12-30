@@ -194,19 +194,33 @@ An encoding that does not fit the song changes nothing, and the page says so.
 
 Cmd + K in the picker opens it, and closes it again. While somebody sings, a song opens, a break counts or
 a score shows, it does nothing.
-Three names at the top say where one is: `เพลง`, `เนื้อ` and `จับจังหวะ`. The open one is in `text`, the others in
-`muted`. Enter goes on, and Esc goes back.
+Five names at the top say where one is: `เพลง`, `เนื้อ`, `จับจังหวะ`, `ฟังและแก้` and `บันทึก`. The open one is in `text`, the
+others in `muted`. Enter goes on, and Esc goes back. Where Enter is for the music, Cmd + Enter goes on, once every piece has
+its time.
 
 1. **Song:** Enter asks for a file. The page goes on with the one from last time, and Cmd + O takes another one.
 2. **Words:** Cmd + V puts in what was copied. Each line is a row, and each piece in it has a line below it. In the selected
    row a bar shows a place: Left and Right move it, and Space splits there, or joins the two pieces. A piece that was
-   split wrongly gets right this way. Cmd + Backspace takes all words away.
+   split wrongly gets right this way. Cmd + E opens the line in a field, and Enter takes what is in it. Cmd + Backspace takes
+   all words away. Words that did not change keep their times, also when all of the text is put in again.
 3. **Timing:** the lyrics look as on the stage, with one text size for all lines, and the next piece is underlined. Enter plays from three seconds before it.
    Each press of Space gives the next piece its time, and one that is held down lasts until the key is let go. Up and Down
    choose another line while the music stands still. Backspace takes the times of a line away and goes back to its start:
    the line that was chosen, or else the one that is being tapped, or the line before when nothing of this one is tapped
    yet. Music that plays goes on from there, and music that stands still waits for Enter. Tab is half the speed, and back.
    Left, Right, or another window in front ends a piece that is held, and another window in front also lets the music wait.
+4. **Correct:** the same picture, but the colour follows the times. Enter plays from three seconds before the chosen line. Up
+   and Down choose a line, Left and Right a piece, which is underlined. While the music plays they first stop it, at the line
+   that is heard. Shift + Left and Shift + Right move the piece by 0.05 seconds, and it is heard again at once, from a second
+   before it. Cmd + E changes the words of the line. When new words have no time yet, the page goes back to the timing, at the
+   first of them. It is a step of its own because in the timing every Space gives a new time.
+5. **Save:** three rows, for the title, the artist and the folder. What the file says is in them already. The folder is the
+   one with the music file when it is in the library, or else the first one, and Left and Right choose another. The last one is
+   the app's own. The sentence about rights stands below them. Enter saves a new `.kar` file, never over another one, and
+   Enter again sings it.
+
+The page goes on with the new file the next time. A file whose words all have their times opens at the step where they are
+corrected, also when it was changed and not saved yet. So does every `.kar` file that is chosen for the first step.
 
 Cmd + Z takes back every step, also the words. Backspace and Cmd + Z act once, however long they are held down. All of it is kept after each key, for each file. A letter does nothing here,
 and neither does the key for the next song, so that a wrong key does not end the work. Settings, a report or the
@@ -216,6 +230,8 @@ While the work cannot be saved, the page says so over the keys, in the colour fo
 tries again every few seconds, and the line goes away when it worked.
 
 ![The words in pieces, and the timing with the next piece underlined](images/tap-words.png)
+
+![A piece that can be moved, and the last step](images/save-song.png)
 
 ### Break
 
@@ -699,5 +715,12 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Too much to paste | `ยาวเกินไปสำหรับหนึ่งเพลง คัดลอกมาแค่เนื้อของเพลงนี้` | `That is too long for a song. Copy only the words of this one` |
 | Every piece has its time | `ครบทุกคำแล้ว จังหวะที่จับไว้ไม่หายไปไหน` | `Every word has its time, and all of it is kept` |
 | The work on it cannot be saved | `บันทึกไม่ได้ ถ้าปิดแอปตอนนี้ งานที่ทำไว้จะหาย ลองดูว่าดิสก์ยังมีที่ว่าง` | `Cannot save. Your work is lost if the app closes now. See if the disk still has room` |
+| Words were changed, and some are new | `คำใหม่ยังไม่มีจังหวะ กด Enter แล้วจับจังหวะตรงที่ขีดเส้นใต้` | `The new words have no time yet. Press Enter, and tap the underlined ones` |
+| Before a song is saved | `ร้องกันเองที่บ้านได้เลย แต่ถ้าจะแบ่งให้คนอื่น ต้องเป็นเพลงที่คุณแต่งเองหรือมีสิทธิ์แบ่งเท่านั้น` | `Sing it at home as you like, and share only what you wrote or may share` |
+| It is saved | `บันทึกแล้ว เพลงนี้อยู่ในรายการเพลงแล้ว` | `Saved. The song is in your list now` |
+| It has no title | `ใส่ชื่อเพลงก่อน` | `Give the song a title first` |
+| The name of its file is taken | `โฟลเดอร์นี้มีไฟล์เพลงชื่อนี้แล้ว เปลี่ยนชื่อเพลง แล้วบันทึกอีกครั้ง` | `This folder has a file for a song with that name. Change the title, and save again` |
+| All of its words are on the first tick | `ทุกคำอยู่ตรงต้นเพลงพอดี กลับไปเลื่อนคำให้ช้าลง แล้วบันทึกอีกครั้ง` | `Every word is at the very start. Go back, move them later, and save again` |
+| It cannot be saved | `บันทึกเพลงไม่ได้ ลองเลือกโฟลเดอร์อื่น หรือดูว่าดิสก์ยังมีที่ว่าง` | `Cannot save the song. Try another folder, or see if the disk still has room` |
 | Midnight | `สวัสดีปีใหม่` | `Happy New Year` |
 | The year at midnight | `2570` | `2027` |

@@ -6,6 +6,7 @@ mod held;
 mod kar;
 mod lyrics;
 mod music;
+mod music_file;
 mod ncn;
 mod new_kar;
 #[cfg(test)]
@@ -22,7 +23,8 @@ pub use files::{SongFiles, SongFinder};
 pub use held::follow_melody;
 pub use lyrics::{Character, LyricLine};
 pub use music::{Channel, Event, Message, MidiError, Music, Note};
-pub use new_kar::{Language, NewKar};
+pub use music_file::MusicFile;
+pub use new_kar::{Language, NewKar, file_name};
 pub use song::{Part, Problem, Song, SongError};
 pub use split::{SplitLine, SplitLyrics};
 pub use tapped::{Tap, TappedLyrics};

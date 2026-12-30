@@ -56,6 +56,8 @@ that is there, and what it makes is read back first, so every file it saves open
 - A syllable in the middle of a line can start with `/`, `\` or `@`. A tab goes in front of it, so that it is
   not taken for a mark. We leave out control characters when we read. Some players, such as dmidiplayer, break
   the line at every `/` and `\`, wherever it is.
+- A space can have a later time than the word before it. That is when a held word ends, because the colour reaches the space
+  unseen. Reading the song to correct it takes the end from there.
 - A time becomes the nearest tick. One that was read from a file gives exactly the same time again.
 - The other tracks keep their events and their ticks. What a player could take for the old words is left out:
   every lyric event, every text after the first tick, those that start with `@`, and all texts of a track
@@ -130,6 +132,9 @@ space, at the edge of a line, and between two digits, as in `24/7`. Of two in a 
 No piece after the first one starts with `/`, `\` or `@`, because a `.kar` file uses them. They go with the piece
 before. A `.kar` file does not say where a piece ends, so two pieces with the same time are one when it is read
 again.
+
+When a song is opened to correct it, each of its syllables is a piece. Spaces and those signs at the start of one go with the
+piece before, and two syllables in the same millisecond are one piece.
 
 `TappedLyrics` keeps the same text with `U+001E` and the times behind it: a line for each line, with a comma between two
 pieces. A time is `1500`, or `1500-2200` with an end, in milliseconds, and nothing for a piece without one.

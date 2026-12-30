@@ -51,6 +51,14 @@ impl SearchBox {
         other
     }
 
+    /// Another one with a text to correct, and room for this many bytes. The cursor is at the end.
+    pub fn with_text(&self, hint: Text, text: &str, room: usize) -> Self {
+        let mut other = Self::new(self.focus.clone(), hint);
+        other.line = Line::with_room(room);
+        other.line.insert(text);
+        other
+    }
+
     /// Whether it leaves what is typed to another one, and has no cursor.
     pub fn rest(&mut self, is_resting: bool, cx: &mut Context<Self>) {
         self.is_resting = is_resting;

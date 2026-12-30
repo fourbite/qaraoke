@@ -8,14 +8,22 @@ use unicode_segmentation::UnicodeSegmentation;
 const LONGEST: usize = 200;
 
 /// Places are in bytes, always between two code points.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Line {
     text: String,
+    /// The most that it takes, in bytes.
+    room: usize,
     /// Where the selection starts, and the cursor, which can be on either side of it.
     anchor: usize,
     cursor: usize,
     /// The part that an input method is still composing.
     composing: Option<Range<usize>>,
+}
+
+impl Default for Line {
+    fn default() -> Self {
+        Self::with_room(LONGEST)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +35,16 @@ pub enum Move {
 }
 
 impl Line {
+    pub fn with_room(room: usize) -> Self {
+        Self {
+            text: String::new(),
+            room,
+            anchor: 0,
+            cursor: 0,
+            composing: None,
+        }
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -87,7 +105,7 @@ impl Line {
 
     /// Puts text in the place of a part, with the cursor behind it. Gives where it is now.
     pub fn replace(&mut self, range: Range<usize>, text: &str) -> Range<usize> {
-        let room = LONGEST.saturating_sub(self.text.len() - range.len());
+        let room = self.room.saturating_sub(self.text.len() - range.len());
         let one_line: String = text
             .chars()
             .map(|c| if c.is_control() { ' ' } else { c })

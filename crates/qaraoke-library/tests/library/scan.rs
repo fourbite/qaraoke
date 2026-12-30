@@ -685,3 +685,14 @@ fn everything_in(folder: &Path) -> Vec<(std::path::PathBuf, Vec<u8>, SystemTime)
     files.sort();
     files
 }
+
+#[test]
+fn a_song_can_be_read_without_a_scan() {
+    let folder = TestFolder::new();
+    let reader = TestReader::default();
+    let mut library = TestLibrary::with_songs(&folder, &reader);
+    let song = folder.write_song("new", "Moon River");
+    library.library.read_song(&song);
+    library.wait_until(|library| library.song(&song).is_some());
+    assert_eq!(library.titles("moon"), ["Moon River"]);
+}

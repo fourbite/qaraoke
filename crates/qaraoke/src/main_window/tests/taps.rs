@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{player::LyricDelay, tap_page::Step};
 
-const WORDS: &str = "ขนมใน\nla la";
+pub(super) const WORDS: &str = "ขนมใน\nla la";
 
 /// Music of this many milliseconds without words, beside a folder with two songs.
 pub(super) fn with_music(length: u32) -> Folder {
@@ -22,7 +22,7 @@ pub(super) fn with_music(length: u32) -> Folder {
     folder
 }
 
-fn music(folder: &Folder) -> PathBuf {
+pub(super) fn music(folder: &Folder) -> PathBuf {
     folder.0.join("Wind.mid")
 }
 
@@ -46,7 +46,7 @@ impl Party {
         self.press(&command("k"));
     }
 
-    fn give_file(&mut self, file: PathBuf) {
+    pub(super) fn give_file(&mut self, file: PathBuf) {
         self.cx.platform().simulate_path_prompt_response(|options| {
             assert!(options.files && !options.directories && !options.multiple);
             Some(vec![file])
@@ -71,7 +71,7 @@ impl Party {
     }
 
     /// The page with the music, these words, and the last step open.
-    fn with_words(folder: Folder, words: &str) -> Self {
+    pub(super) fn with_words(folder: Folder, words: &str) -> Self {
         let mut party = Self::new(folder);
         party.open_words();
         party.put_on_clipboard(words);
@@ -93,7 +93,7 @@ impl Party {
     }
 
     /// The start and the end of each piece in milliseconds, with 0 for what there is not.
-    fn tapped_times(&mut self) -> Vec<(u128, u128)> {
+    pub(super) fn tapped_times(&mut self) -> Vec<(u128, u128)> {
         let ms = |time: Option<Duration>| time.map_or(0, |time| time.as_millis());
         let read = |page: &mut TapPage, _: &mut Context<TapPage>| {
             let lines = 0..page.work().words().lines().len();
@@ -109,15 +109,15 @@ impl Party {
         self.taps(read).unwrap()
     }
 
-    fn next(&mut self) -> Option<(usize, usize)> {
+    pub(super) fn next(&mut self) -> Option<(usize, usize)> {
         self.taps(|page, _| page.work().next()).unwrap()
     }
 
-    fn said(&mut self) -> Option<String> {
+    pub(super) fn said(&mut self) -> Option<String> {
         self.taps(TapPage::texts).unwrap()[1].clone()
     }
 
-    fn page_keys(&mut self) -> Vec<&'static str> {
+    pub(super) fn page_keys(&mut self) -> Vec<&'static str> {
         self.taps(|page, cx| page.keys(cx)).unwrap()
     }
 
@@ -137,14 +137,14 @@ impl Party {
     }
 
     /// Holds Space for this long.
-    fn tap(&mut self, time: Duration) {
+    pub(super) fn tap(&mut self, time: Duration) {
         self.hold_space();
         self.play(time);
         self.let_go();
     }
 
     /// Plays, and gives every piece of [`WORDS`] its time.
-    fn tap_all(&mut self) {
+    pub(super) fn tap_all(&mut self) {
         self.press("enter");
         for _ in 0..5 {
             self.play(ms(1000));
@@ -317,7 +317,7 @@ fn it_says_so_for_as_long_as_the_work_is_not_kept() {
         assert_eq!(party.said().as_deref(), not_saved);
         party.press(&command("k"));
         party.open_taps();
-        party.wait_until(|party| party.step() == Some(Step::Taps));
+        party.wait_until(|party| party.step() == Some(Step::Check));
         assert_eq!(party.said().as_deref(), not_saved, "the trouble is older");
 
         // Somebody makes room, and touches nothing here.
@@ -326,12 +326,12 @@ fn it_says_so_for_as_long_as_the_work_is_not_kept() {
             let host = window.read(cx).host.clone();
             host.update(cx, |host, _| host.set_setting("room", "yes"));
         });
-        party.wait_until(|party| party.said().as_deref() == Some(words::ALL_TAPPED.thai));
+        party.wait_until(|party| party.said().is_none());
         let times = party.tapped_times();
         drop_party(party, |folder| {
             let mut party = Party::start(folder, None, Arc::default());
             party.open_taps();
-            party.wait_until(|party| party.step() == Some(Step::Taps));
+            party.wait_until(|party| party.step() == Some(Step::Check));
             assert_eq!(party.tapped_times(), times);
         });
     });
@@ -802,7 +802,7 @@ fn the_keys_work_in_the_window_of_the_television() {
 }
 
 /// The page with words, drawn at the smallest size of the window.
-fn drawn_taps(language: Language) -> (Party, OffScreenApp) {
+pub(super) fn drawn_taps(language: Language) -> (Party, OffScreenApp) {
     let room = Arc::new(Mutex::new(Room {
         language,
         ..Room::default()
@@ -972,8 +972,8 @@ fn the_words_have_one_size_from_the_first_line_to_the_last() {
 #[test]
 fn every_key_of_the_page_is_said_and_none_is_cut_off() {
     use words::{
-        ADD_FOLDER_KEY, ARROW_KEYS, BACKSPACE_KEY, ENTER_KEY, ESCAPE_KEY, PASTE_KEY, REMOVE_KEY,
-        SPACE_KEY, TAB_KEY, UNDO_KEY, UP_DOWN_KEYS,
+        ADD_FOLDER_KEY, ARROW_KEYS, BACKSPACE_KEY, CHANGE_LINE_KEY, ENTER_KEY, ESCAPE_KEY,
+        PASTE_KEY, REMOVE_KEY, SPACE_KEY, TAB_KEY, UNDO_KEY, UP_DOWN_KEYS,
     };
     for language in Language::ALL {
         let (mut party, mut screen) = drawn_taps(language);
@@ -1002,6 +1002,7 @@ fn every_key_of_the_page_is_said_and_none_is_cut_off() {
             UP_DOWN_KEYS,
             ARROW_KEYS,
             SPACE_KEY,
+            CHANGE_LINE_KEY,
             PASTE_KEY,
             REMOVE_KEY,
             UNDO_KEY,

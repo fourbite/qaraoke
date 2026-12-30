@@ -3,12 +3,13 @@
 use icu_segmenter::{WordSegmenter, options::WordBreakInvariantOptions};
 use unicode_segmentation::UnicodeSegmentation;
 
+mod change;
 mod syllables;
 
 /// People type these where they want a split.
 const MARKS: [char; 2] = ['-', '/'];
 /// At the start of a text in a `.kar` file, these say that it is something else.
-const KAR_SIGNS: [char; 3] = ['/', '\\', '@'];
+pub(crate) const KAR_SIGNS: [char; 3] = ['/', '\\', '@'];
 /// Between two pieces in the saved form. The text itself has no control characters.
 const SEPARATOR: char = '\u{1F}';
 
@@ -19,8 +20,8 @@ const SEPARATOR: char = '\u{1F}';
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SplitLyrics {
     lines: Vec<SplitLine>,
-    /// The splits of a line before each change, the last one at the end.
-    changes: Vec<(usize, Vec<usize>)>,
+    /// A line before each change, the last one at the end.
+    changes: Vec<(usize, SplitLine)>,
 }
 
 /// One line of lyrics in pieces. It always has something to show.
@@ -34,15 +35,14 @@ pub struct SplitLine {
 impl SplitLyrics {
     /// Splits a text that somebody typed. Lines with nothing to show are left out.
     pub fn new(text: &str) -> Self {
-        let words = WordSegmenter::new_dictionary(WordBreakInvariantOptions::default());
-        let find_words = |text: &str| words.segment_str(text).collect();
+        let find_words = word_finder();
         Self::from_lines(text.split(['\n', '\r']).filter_map(|line| {
             let (text, marks) = take_marks(clean(line).trim());
             let mut splits = marks.clone();
             let ends = marks.iter().copied().chain([text.len()]);
             let mut start = 0;
             for end in ends {
-                let pieces = piece_starts(&text[start..end], find_words);
+                let pieces = piece_starts(&text[start..end], &find_words);
                 splits.extend(pieces.into_iter().map(|at| start + at));
                 start = end;
             }
@@ -74,7 +74,7 @@ impl SplitLyrics {
         lines.collect::<Vec<_>>().join("\n")
     }
 
-    fn from_lines(lines: impl Iterator<Item = SplitLine>) -> Self {
+    pub(crate) fn from_lines(lines: impl Iterator<Item = SplitLine>) -> Self {
         Self {
             lines: lines.collect(),
             changes: Vec::new(),
@@ -107,10 +107,10 @@ impl SplitLyrics {
 
     /// Takes the last change back. Gives `false` when there is none.
     pub fn undo(&mut self) -> bool {
-        let Some((line, splits)) = self.changes.pop() else {
+        let Some((line, before)) = self.changes.pop() else {
             return false;
         };
-        self.lines[line].splits = splits;
+        self.lines[line] = before;
         true
     }
 
@@ -125,15 +125,23 @@ impl SplitLyrics {
         let Some(splits) = change(changed) else {
             return false;
         };
-        let before = std::mem::replace(&mut changed.splits, splits);
-        self.changes.push((line, before));
+        let changed_line = SplitLine {
+            text: changed.text.clone(),
+            splits,
+        };
+        self.put(line, changed_line);
         true
+    }
+
+    fn put(&mut self, line: usize, new: SplitLine) {
+        let before = std::mem::replace(&mut self.lines[line], new);
+        self.changes.push((line, before));
     }
 }
 
 impl SplitLine {
     /// Leaves out the splits that are not at one of the places. Gives `None` when there is nothing to show.
-    fn new(text: String, mut splits: Vec<usize>) -> Option<Self> {
+    pub(crate) fn new(text: String, mut splits: Vec<usize>) -> Option<Self> {
         let shown = text.trim_start();
         let before = text.len() - shown.len();
         let mut line = Self {
@@ -191,8 +199,13 @@ impl SplitLine {
     }
 }
 
+fn word_finder() -> impl Fn(&str) -> Vec<usize> {
+    let words = WordSegmenter::new_dictionary(WordBreakInvariantOptions::default());
+    move |text| words.segment_str(text).collect()
+}
+
 /// Leaves out what nobody can see, and writes Thai vowels that can be typed in two ways in one.
-fn clean(text: &str) -> String {
+pub(crate) fn clean(text: &str) -> String {
     let shown = text.chars().filter_map(|c| match c {
         c if c.is_whitespace() => Some(' '),
         '\u{00AD}' | '\u{200B}' | '\u{2060}' | '\u{FEFF}' => None,

@@ -8,6 +8,8 @@ use std::{
 
 use midly::{Format, Header, MetaMessage, Smf, Track, TrackEvent, TrackEventKind, num::u28};
 
+use unicode_segmentation::UnicodeSegmentation;
+
 use crate::{
     Encoding, LyricLine, MidiError, Music, Problem, SongError,
     files::{error, read_file, stem},
@@ -34,6 +36,42 @@ pub struct NewKar<'a> {
 pub enum Language {
     Thai,
     English,
+}
+
+impl Language {
+    /// Thai has letters of its own. Which language other letters are, nobody can tell.
+    pub fn of(text: &str) -> Option<Self> {
+        let is_thai = |c| ('\u{0E01}'..='\u{0E5B}').contains(&c);
+        text.contains(is_thai).then_some(Self::Thai)
+    }
+}
+
+/// A name for the file of a song that every system takes.
+pub fn file_name(title: &str, artist: Option<&str>) -> String {
+    // Some systems have room for 255 bytes, and Thai letters have three.
+    const LONGEST: usize = 200;
+    const DEVICES: [&str; 6] = ["CON", "PRN", "AUX", "NUL", "COM", "LPT"];
+    let names = [artist.and_then(name), name(title)];
+    let whole = names.into_iter().flatten().collect::<Vec<_>>().join(" - ");
+    let whole = whole.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
+    let mut short = String::new();
+    for character in whole.graphemes(true) {
+        if short.len() + character.len() > LONGEST {
+            break;
+        }
+        short += character;
+    }
+    // A name with a dot in front is out of sight, and Windows takes dots at the end away.
+    let short = short.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    let first = short.split('.').next().unwrap_or_default().trim_end();
+    let device = first.trim_end_matches(|c: char| c.is_ascii_digit());
+    let is_device = DEVICES.iter().any(|name| name.eq_ignore_ascii_case(device));
+    let start = if is_device || short.is_empty() {
+        "_"
+    } else {
+        ""
+    };
+    format!("{start}{short}.kar")
 }
 
 impl NewKar<'_> {
