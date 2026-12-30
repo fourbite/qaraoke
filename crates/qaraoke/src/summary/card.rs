@@ -12,7 +12,8 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::{
     host::Host,
     language::Language,
-    theme::{self, Theme},
+    theme::{self, Colors},
+    typeface::Typeface,
     words,
 };
 
@@ -51,7 +52,10 @@ const GAP: f32 = 32.;
 /// What is known about a night.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Card {
-    theme: Theme,
+    colors: Colors,
+    typeface: Option<Arc<Typeface>>,
+    /// Its heading.
+    title: String,
     language: Language,
     day: Date,
     songs: usize,
@@ -89,7 +93,9 @@ impl Card {
             times,
         });
         Some(Self {
-            theme: Theme::current(cx),
+            colors: theme::colors(cx),
+            typeface: theme::typeface(cx),
+            title: words::said(words::SUMMARY, cx),
             language: Language::current(cx),
             day: host.day_of(night.began()?),
             songs: night.songs(),
@@ -108,10 +114,7 @@ impl Card {
     /// Each line with the place of its foot.
     fn lines(&self, svg: &SvgRenderer) -> Vec<(f32, Vec<Part>)> {
         let mut lines = vec![
-            (
-                150.,
-                vec![self.text(words::SUMMARY.of(self.language), TITLE)],
-            ),
+            (150., vec![self.heading(svg)]),
             (
                 225.,
                 vec![self.muted(words::date(self.day).of(self.language))],
@@ -146,7 +149,7 @@ impl Card {
     }
 
     fn number(&self, number: u64, unit: &str) -> Vec<Part> {
-        let colors = self.theme.colors();
+        let colors = self.colors;
         vec![
             Part::new(number.to_string(), NUMBER, colors.accent).after(GAP),
             Part::new(unit, UNIT, colors.text).after(GAP),
@@ -159,11 +162,11 @@ impl Card {
         let line = |heading: words::Text, name: &str, color, count: String| {
             vec![
                 self.muted(heading.of(self.language)),
-                Part::new(fit(name, NAME, NAME_WIDTH, svg), NAME, color).after(GAP),
+                Part::new(fit(name, NAME, NAME_WIDTH, self.fonts(), svg), NAME, color).after(GAP),
                 self.muted(&count).after(GAP),
             ]
         };
-        let colors = self.theme.colors();
+        let colors = self.colors;
         let mut lines = Vec::new();
         if let Some((name, songs)) = &self.singer {
             let count = said(words::songs(*songs));
@@ -173,24 +176,31 @@ impl Card {
             let count = said(words::times(song.times));
             lines.push(line(words::TOP_SONG, &song.title, colors.text, count));
             let artist = song.artist.as_ref();
-            lines
-                .extend(artist.map(|artist| vec![self.muted(&fit(artist, NAME, NAME_WIDTH, svg))]));
+            lines.extend(
+                artist.map(|artist| {
+                    vec![self.muted(&fit(artist, NAME, NAME_WIDTH, self.fonts(), svg))]
+                }),
+            );
         }
         lines
     }
 
     /// As many lines as the scores need. More singers than there is room for are the ones with the lowest scores.
     fn score_lines(&self, svg: &SvgRenderer) -> Vec<Vec<Part>> {
-        let colors = self.theme.colors();
+        let colors = self.colors;
         let mut line = vec![self.muted(words::BEST_SCORES.of(self.language))];
         let mut lines = Vec::new();
         for (name, score) in &self.scores {
-            let name = fit(name, SMALL, SCORED_WIDTH, svg);
+            let name = fit(name, SMALL, SCORED_WIDTH, self.fonts(), svg);
             let entry = [
                 Part::new(name, SMALL, colors.text).after(GAP * 1.5),
                 Part::new(score.to_string(), SMALL, colors.accent).after(GAP / 2.),
             ];
-            let width: f32 = line.iter().chain(&entry).map(|part| part.width(svg)).sum();
+            let width: f32 = line
+                .iter()
+                .chain(&entry)
+                .map(|part| part.width(self.fonts(), svg))
+                .sum();
             // untested: no name is exactly as wide as the room for it
             if width > LINE_WIDTH {
                 lines.push(std::mem::take(&mut line));
@@ -201,24 +211,31 @@ impl Card {
         lines
     }
 
-    fn text(&self, text: &str, size: f32) -> Part {
-        Part::new(text, size, self.theme.colors().text)
+    /// A look can have a longer one, which gets smaller then.
+    fn heading(&self, svg: &SvgRenderer) -> Part {
+        let mut heading = Part::new(&self.title, TITLE, self.colors.text);
+        let width = heading.width(self.fonts(), svg);
+        heading.size *= (LINE_WIDTH / width).min(1.);
+        heading
+    }
+
+    fn fonts(&self) -> Fonts<'_> {
+        Fonts(self.typeface.as_deref())
     }
 
     fn muted(&self, text: &str) -> Part {
-        Part::new(text, SMALL, self.theme.colors().muted)
+        Part::new(text, SMALL, self.colors.muted)
     }
 
     pub fn draw(&self, svg: SvgRenderer) -> Drawing {
-        let background = hex(self.theme.colors().background);
+        let background = hex(self.colors.background);
         let mut source = format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" font-family="{}" text-anchor="middle"><rect width="100%" height="100%" fill="{background}"/>"#,
-            theme::FONT,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" text-anchor="middle"><rect width="100%" height="100%" fill="{background}"/>"#,
         );
         for (foot, parts) in self.lines(&svg) {
             source.push_str(&format!(r#"<text x="{}" y="{foot}">"#, WIDTH / 2));
             for (place, part) in parts.iter().enumerate() {
-                part.write(place == 0, &mut source);
+                part.write(place == 0, self.fonts(), &mut source);
             }
             source.push_str("</text>");
         }
@@ -253,17 +270,21 @@ impl Part {
     }
 
     /// With the gap before it.
-    fn width(&self, svg: &SvgRenderer) -> f32 {
-        self.gap + width(&self.text, self.size, svg).unwrap_or_default()
+    fn width(&self, fonts: Fonts, svg: &SvgRenderer) -> f32 {
+        self.gap + fonts.width(&self.text, self.size, svg).unwrap_or_default()
     }
 
-    fn write(&self, is_first: bool, source: &mut String) {
+    fn write(&self, is_first: bool, fonts: Fonts, source: &mut String) {
         let gap = if is_first { 0. } else { self.gap };
         let (size, color) = (self.size, hex(self.color));
         source.push_str(&format!(
-            r#"<tspan font-size="{size}" dx="{gap}" fill="{color}">{}</tspan>"#,
-            escaped(&self.text)
+            r#"<tspan font-size="{size}" dx="{gap}" fill="{color}">"#
         ));
+        for (family, text) in fonts.runs(&self.text) {
+            let text = escaped(text);
+            source.push_str(&format!(r#"<tspan font-family="{family}">{text}</tspan>"#));
+        }
+        source.push_str("</tspan>");
     }
 }
 
@@ -293,19 +314,53 @@ fn best_scores(night: &Night) -> Vec<(String, u8)> {
     best.map(|(name, score)| (name.to_owned(), score)).collect()
 }
 
-fn width(text: &str, size: f32, svg: &SvgRenderer) -> Option<f32> {
-    let font = SvgTextFont {
-        family: theme::FONT,
-        size,
-        weight: "400",
-        style: "normal",
-    };
-    svg.measure_text_width(text, &font).ok()
+/// The typeface of the look that is on, and ours. A drawing takes any font of the system for a letter that its own does not
+/// have, so each piece of a text names the one that has its letters.
+#[derive(Clone, Copy)]
+struct Fonts<'a>(Option<&'a Typeface>);
+
+impl<'a> Fonts<'a> {
+    fn runs<'t>(self, text: &'t str) -> Vec<(&'a str, &'t str)> {
+        let family = |letter| match self.0 {
+            Some(typeface) if typeface.has(letter) => typeface.family(),
+            _ => theme::FONT,
+        };
+        let mut runs: Vec<(&str, &str)> = Vec::new();
+        let mut start = 0;
+        for (at, letter) in text.char_indices() {
+            let family = family(letter);
+            if runs.last().is_none_or(|(last, _)| *last != family) {
+                start = at;
+                runs.push((family, ""));
+            }
+            if let Some((_, run)) = runs.last_mut() {
+                *run = &text[start..at + letter.len_utf8()];
+            }
+        }
+        runs
+    }
+
+    fn width(self, text: &str, size: f32, svg: &SvgRenderer) -> Option<f32> {
+        let width = |(family, text)| {
+            let font = SvgTextFont {
+                family,
+                size,
+                weight: "400",
+                style: "normal",
+            };
+            svg.measure_text_width(text, &font).ok()
+        };
+        self.runs(text).into_iter().map(width).sum()
+    }
 }
 
 /// The name, or as much of its start as there is room for.
-fn fit(name: &str, size: f32, room: f32, svg: &SvgRenderer) -> String {
-    let fits = |text: &str| width(text, size, svg).is_some_and(|width| width <= room);
+fn fit(name: &str, size: f32, room: f32, fonts: Fonts, svg: &SvgRenderer) -> String {
+    let fits = |text: &str| {
+        fonts
+            .width(text, size, svg)
+            .is_some_and(|width| width <= room)
+    };
     // Between whole letters, so that no mark loses the one it belongs to.
     let mut ends = name
         .grapheme_indices(true)
@@ -355,6 +410,7 @@ impl Drawing {
 mod tests {
     use super::*;
     use crate::off_screen::OffScreenApp;
+    use crate::theme::Theme;
 
     fn renderer(app: &mut OffScreenApp) -> SvgRenderer {
         app.update(|cx| {
@@ -365,7 +421,9 @@ mod tests {
 
     fn card() -> Card {
         Card {
-            theme: Theme::Night,
+            colors: Theme::Night.colors(),
+            typeface: None,
+            title: words::SUMMARY.english.to_owned(),
             language: Language::English,
             day: jiff::civil::date(2026, 12, 28),
             songs: 12,
@@ -412,7 +470,7 @@ mod tests {
     #[test]
     fn a_name_is_cut_only_when_it_is_too_long_and_between_letters() {
         let svg = renderer(&mut OffScreenApp::new());
-        let fit = |name| fit(name, NAME, NAME_WIDTH, &svg);
+        let fit = |name| fit(name, NAME, NAME_WIDTH, Fonts(None), &svg);
         for name in ["", "Moon", "ที่นี่มีน้ำ"] {
             assert_eq!(fit(name), name);
         }
@@ -519,7 +577,9 @@ mod tests {
         ] {
             for theme in Theme::ALL {
                 let card = Card {
-                    theme,
+                    colors: theme.colors(),
+                    typeface: None,
+                    title: words::SUMMARY.of(language).to_string(),
                     language,
                     day: jiff::civil::date(2026, 11, 28),
                     songs: 888,

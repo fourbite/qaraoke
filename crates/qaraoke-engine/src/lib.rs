@@ -1,9 +1,10 @@
-//! The player: clock, key, speed, seek, guide melody, the strength of the instruments, synthesizer and audio output.
+//! The player: clock, key, speed, seek, guide melody, short sounds, the strength of the instruments, synthesizer and audio output.
 //!
 //! [`Output::open`] plays through a device, and [`connect`] renders to memory. Both give
 //! [`Controls`] for the interface thread. [`Input::open`] listens to a microphone, and [`listen`] to memory.
 //! [`Singer`] finds the notes of a voice in what they hear, and [`Judge`] gives the score.
 
+mod clip;
 mod clock;
 mod device;
 mod dropouts;
@@ -19,6 +20,7 @@ mod singer;
 mod sound_font;
 mod volume;
 
+pub use clip::{Clip, ClipError};
 pub use device::SoundDevice;
 pub use dropouts::{DropoutCount, Dropouts};
 pub use guide::guess_melody;

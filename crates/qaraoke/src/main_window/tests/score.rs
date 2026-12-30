@@ -16,7 +16,7 @@ const START: u64 = 3000;
 const END: u64 = 9000;
 
 /// A song with a melody, others without one, and Rest, which is too long for a test.
-fn tunes() -> Folder {
+pub(super) fn tunes() -> Folder {
     let folder = short_songs();
     add_tune(&folder, "Tune", &[(1, 60)]);
     folder
@@ -44,7 +44,7 @@ fn add_tune(folder: &Folder, title: &str, channels: &[(u8, u8)]) {
 }
 
 impl Party {
-    fn score_page(&mut self) -> Option<Vec<String>> {
+    pub(super) fn score_page(&mut self) -> Option<Vec<String>> {
         let window = self.window.clone();
         self.cx.read(|cx| {
             let (page, _) = window.read(cx).score_page.as_ref()?;
@@ -53,7 +53,7 @@ impl Party {
     }
 
     /// Sings along with this tone, or stays silent, until the song is over.
-    fn sing_along(&mut self, title: &str, tone: Option<f32>) {
+    pub(super) fn sing_along(&mut self, title: &str, tone: Option<f32>) {
         self.sing(title);
         self.sing_on(tone);
     }

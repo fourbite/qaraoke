@@ -8,8 +8,7 @@ use std::ops::Range;
 use gpui::{
     App, Bounds, ClipboardItem, ClipboardKind, Context, ElementInputHandler, Entity,
     EntityInputHandler, EventEmitter, FocusHandle, Hsla, Pixels, Point, ShapedLine, TextAlign,
-    TextRun, UTF16Selection, UnderlineStyle, Window, canvas, fill, font, point, prelude::*, px,
-    size,
+    TextRun, UTF16Selection, UnderlineStyle, Window, canvas, fill, point, prelude::*, px, size,
 };
 
 use crate::{theme, words::Text};
@@ -180,7 +179,11 @@ impl Render for SearchBox {
                 let selected = x(selection.end) - x(selection.start);
                 let accent = Hsla::from(theme::accent(cx));
                 if !is_resting {
-                    window.paint_quad(mark(x(selection.start), selected, accent.opacity(0.35)));
+                    window.paint_quad(mark(
+                        x(selection.start),
+                        selected,
+                        accent.opacity(theme::SELECTED),
+                    ));
                 }
                 // The hint starts behind the cursor, which would cover its first letter.
                 let hint = if is_empty { cursor_width * 2. } else { px(0.) };
@@ -208,7 +211,7 @@ impl SearchBox {
     fn shape(&self, text_size: Pixels, window: &Window, cx: &App) -> ShapedLine {
         let run = |len, color: Hsla, is_composing: bool| TextRun {
             len,
-            font: font(theme::FONT),
+            font: theme::text_font(cx),
             color,
             background_color: None,
             underline: is_composing.then(|| UnderlineStyle {

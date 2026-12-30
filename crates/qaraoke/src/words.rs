@@ -4,9 +4,10 @@
 
 use std::time::Duration;
 
-use gpui::App;
+use gpui::{App, Global};
 use jiff::civil::Date;
 use qaraoke_library::{BackupContents, News, OpenError, ScanProgress};
+use qaraoke_plugins::Line;
 use qaraoke_song::Channel;
 
 use crate::{
@@ -75,6 +76,49 @@ pub const NEW: (&str, Text) = (
 
 /// The greeting at midnight, above the year.
 pub const HAPPY_NEW_YEAR: Text = text("สวัสดีปีใหม่", "Happy New Year");
+
+/// The sentences that a look can change, with the names it has for them. docs/plugins.md has them too. Each of them has room
+/// for 60 letters where it stands, and none says what a key does.
+pub const CHANGEABLE: [(&str, Text); 4] = [
+    ("next_song", NEXT_SONG),
+    ("idle", INVITATION),
+    ("summary", SUMMARY),
+    ("new_year", HAPPY_NEW_YEAR),
+];
+
+/// What the look that is on says in the place of some of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Changed(Vec<(Text, Text<String>)>);
+
+impl Global for Changed {}
+
+impl Changed {
+    /// Takes each sentence with its name. Gives back the name that is none.
+    pub fn new(words: &[(String, Line)]) -> Result<Self, String> {
+        let change = |(name, line): &(String, Line)| {
+            let ours = CHANGEABLE.iter().find(|(known, _)| known == name);
+            let (_, ours) = ours.ok_or_else(|| name.clone())?;
+            let new = Text {
+                thai: line.thai.clone(),
+                english: line.english.clone(),
+            };
+            Ok((*ours, new))
+        };
+        words.iter().map(change).collect::<Result<_, _>>().map(Self)
+    }
+
+    pub fn show(self, cx: &mut App) {
+        cx.set_global(self);
+        cx.refresh_windows();
+    }
+}
+
+/// One of [`CHANGEABLE`], as it is now.
+pub fn said(text: Text, cx: &App) -> String {
+    let changed = cx.try_global::<Changed>();
+    let changed = changed.and_then(|it| it.0.iter().find(|(ours, _)| *ours == text));
+    changed.map_or_else(|| text.get(cx).to_owned(), |(_, new)| new.get(cx))
+}
 
 pub const SEARCH: Text = text(
     "พิมพ์ชื่อเพลง นักร้อง เนื้อเพลง หรือรหัสเพลง",

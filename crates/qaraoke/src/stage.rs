@@ -132,13 +132,14 @@ impl Render for Stage {
             window.request_animation_frame();
         }
         let viewport = title_bar::room(window);
+        let font = theme::text_font(cx);
         let layout = match self.layout.take() {
             // untested: without this, the same words are only shaped once more
-            Some(layout) if layout.window == viewport => layout,
+            Some(layout) if layout.window == viewport && layout.font == font => layout,
             _ => {
                 let texts = || self.lyrics.iter().map(LyricLine::text);
-                let size = text_size(texts(), viewport, window.text_system());
-                Layout::new(texts(), viewport, size, window.text_system())
+                let size = text_size(texts(), viewport, &font, window.text_system());
+                Layout::new(texts(), viewport, size, font, window.text_system())
             }
         };
         let layout = self.layout.insert(layout);
@@ -269,6 +270,11 @@ impl Stage {
     }
 
     #[cfg(test)]
+    pub fn shaped_with(&self) -> Option<gpui::Font> {
+        self.layout.as_ref().map(|layout| layout.font.clone())
+    }
+
+    #[cfg(test)]
     pub fn value(&self, cx: &App) -> Option<String> {
         self.value.as_ref().map(|value| value.get(cx))
     }
@@ -283,7 +289,7 @@ fn at_the_top(text_size: Pixels, window: Size<Pixels>, cx: &App) -> Div {
         .py(text_size)
         .px(countdown::corner(window))
         .text_center()
-        .font_family(theme::FONT)
+        .font(theme::text_font(cx))
         .text_size(text_size)
         .line_height(relative(theme::LINE_HEIGHT))
         .text_color(theme::text(cx))

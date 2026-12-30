@@ -4661,6 +4661,7 @@ dependencies = [
  "pollster 1.0.3",
  "qaraoke-engine",
  "qaraoke-library",
+ "qaraoke-plugins",
  "qaraoke-remote",
  "qaraoke-song",
  "qrcodegen",

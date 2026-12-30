@@ -6,7 +6,10 @@ use std::{sync::Arc, time::Duration};
 
 use qaraoke_song::{Channel, Event, Message, Music};
 
-use crate::instruments::{Meter, Strengths};
+use crate::{
+    clip::Clip,
+    instruments::{Meter, Strengths},
+};
 
 /// The sustain pedal: at 64 or more, notes ring on after they end.
 const HOLD: u8 = 64;
@@ -86,6 +89,9 @@ pub enum Command {
     Mute(Channel, bool),
     /// Says which channel is the guide melody, for [`crate::Controls::strengths`].
     Melody(Option<Channel>),
+    /// Plays a short sound on top of whatever is on, in the place of the one before, or lets that one fade. It has nothing
+    /// to do with the song, which can be paused.
+    Sound(Option<Arc<Clip>>),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -177,7 +183,8 @@ impl<S: Synth> Player<S> {
             | Command::Play
             | Command::Pause
             | Command::Stop
-            | Command::Seek(_) => {} // untested: `apply` hands none of these on
+            | Command::Seek(_)
+            | Command::Sound(_) => {} // untested: neither `apply` nor the renderer hands these on
         }
     }
 

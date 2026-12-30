@@ -107,7 +107,7 @@ impl Render for ScorePage {
             .items_center()
             .justify_center()
             .px(corner(viewport))
-            .font_family(theme::FONT)
+            .font(theme::text_font(cx))
             .text_size(text_size)
             .line_height(relative(theme::LINE_HEIGHT))
             .text_color(theme::text(cx))

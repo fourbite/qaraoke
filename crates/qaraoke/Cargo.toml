@@ -20,6 +20,7 @@ jiff.workspace = true
 midly.workspace = true
 qaraoke-engine.workspace = true
 qaraoke-library.workspace = true
+qaraoke-plugins.workspace = true
 qaraoke-remote.workspace = true
 qaraoke-song.workspace = true
 qrcodegen.workspace = true

@@ -13,7 +13,10 @@ pub fn number(number: u32) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, cx| {
-            if let Ok(shape) = shape(number, bounds).build() {
+            let typeface = theme::typeface(cx);
+            let look = typeface.and_then(|it| shape(number, it.file(), bounds));
+            let shape = look.or_else(|| shape(number, theme::FONT_FILE, bounds));
+            if let Some(Ok(shape)) = shape.map(PathBuilder::build) {
                 window.paint_path(shape, theme::accent(cx));
             }
         },
@@ -22,8 +25,9 @@ pub fn number(number: u32) -> impl IntoElement {
     .inset_0()
 }
 
-fn shape(number: u32, bounds: Bounds<Pixels>) -> PathBuilder {
-    let font = Font::new(theme::FONT_FILE, 0).expect("the bundled font is a font");
+/// `None` when the font does not have the digits.
+fn shape(number: u32, file: &[u8], bounds: Bounds<Pixels>) -> Option<PathBuilder> {
+    let font = Font::new(file.to_vec(), 0)?;
     // Without a size, everything it gives is in units of the font.
     let outlines = ScalerFont::unhinted(font.clone(), None);
     let characters = font.charmap();
@@ -31,8 +35,8 @@ fn shape(number: u32, bounds: Bounds<Pixels>) -> PathBuilder {
     let digits: Vec<_> = number
         .to_string()
         .chars()
-        .filter_map(|digit| characters.map_unicode(digit))
-        .collect();
+        .map(|digit| characters.map_unicode(digit))
+        .collect::<Option<_>>()?;
     let width = |digit: GlyphId| widths.h_advance(digit);
 
     // As large as the window is high, or less when 10 would be too wide.
@@ -47,13 +51,12 @@ fn shape(number: u32, bounds: Bounds<Pixels>) -> PathBuilder {
     };
     for digit in digits {
         outlines
-            .outline(digit)
-            .expect("the bundled font has an outline for each digit")
+            .outline(digit)?
             .draw(DrawMemory::Scratch, &mut pen)
-            .expect("the outlines in the bundled font are whole");
+            .ok()?;
         pen.start.x += scale * width(digit);
     }
-    pen.shape
+    Some(pen.shape)
 }
 
 /// Takes the outline of a digit from the font, where up is more, to the window, where it is less.

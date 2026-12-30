@@ -55,7 +55,7 @@ fn bar(cx: &App) -> AnyElement {
         .pl(px(16.))
         .bg(theme::surface(cx))
         .text_color(theme::muted(cx))
-        .font_family(theme::FONT)
+        .font(theme::text_font(cx))
         .text_size(px(14.))
         .on_mouse_down(MouseButton::Left, |event, window, _| {
             if event.click_count == 2 {

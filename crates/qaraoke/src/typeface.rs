@@ -1,0 +1,297 @@
+//! Takes the typeface of a look. A font is as little to be trusted as a song, and GPUI hands it to the system.
+//!
+//! So the file is read once here, with each of its outlines, and written again with only what is needed: under a name of
+//! its own, so that it takes the place of no other font, with the line height of ours, and without the letters that are
+//! better left to ours.
+
+mod written;
+
+#[cfg(test)]
+pub(crate) mod tests;
+
+use std::{
+    collections::BTreeMap,
+    fmt,
+    time::{Duration, Instant},
+};
+
+use qaraoke_song::{Catcher, catch};
+use skrifa::{
+    DrawMemory, Font, GlyphId, PathSink, ScalerFont, Tag,
+    raw::{
+        FontRef, ReadError, TableProvider,
+        tables::{
+            glyf::Glyph,
+            gpos::{MarkBasePos, MarkMarkPos, PositionSubtables},
+            layout::CoverageTable,
+            loca::LocaGlyph,
+        },
+    },
+};
+
+/// The typeface cannot be used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unreadable;
+
+/// Each letter with its place in the font.
+type Letters = BTreeMap<char, GlyphId>;
+
+/// Our own font takes a tenth of a second in a debug build. One that is made to be slow has to end too.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// How far a letter may reach, for one unit of text size: to the left, below, to the right and above. A larger one would
+/// lie on the lines next to it.
+const REACH: [f32; 4] = [-1., -0.75, 3., 1.5];
+const WIDEST: f32 = 2.;
+
+const THAI: std::ops::RangeInclusive<char> = '\u{e00}'..='\u{e7f}';
+const CONSONANTS: std::ops::RangeInclusive<char> = 'ก'..='ฮ';
+/// Marks that stand on a consonant or below it.
+const VOWELS: [char; 11] = [
+    '\u{e31}', '\u{e34}', '\u{e35}', '\u{e36}', '\u{e37}', '\u{e38}', '\u{e39}', '\u{e3a}',
+    '\u{e47}', '\u{e4d}', '\u{e4e}',
+];
+/// The ones that can have one of the next above them.
+const UPPER_VOWELS: [char; 6] = [
+    '\u{e31}', '\u{e34}', '\u{e35}', '\u{e36}', '\u{e37}', '\u{e4d}',
+];
+const TONES: [char; 5] = ['\u{e48}', '\u{e49}', '\u{e4a}', '\u{e4b}', '\u{e4c}'];
+/// The other letters of Thai, without signs that are hardly used.
+const BESIDE: [char; 10] = ['ะ', 'า', 'ำ', 'เ', 'แ', 'โ', 'ใ', 'ไ', 'ๅ', 'ๆ'];
+
+/// A font that is safe to hand to the system.
+pub struct Typeface {
+    family: String,
+    file: Vec<u8>,
+    letters: Letters,
+}
+
+impl Typeface {
+    /// `name` has to be another one for each file. It has letters, digits and hyphens, at most 40.
+    pub fn read(file: &[u8], name: &str) -> Result<Self, Unreadable> {
+        let read = || Self::read_within(file, name, PATIENCE);
+        catch(Catcher::Background, read).flatten().ok_or(Unreadable)
+    }
+
+    fn read_within(file: &[u8], name: &str, patience: Duration) -> Option<Self> {
+        let tables = FontRef::new(file).ok()?;
+        let font = Font::new(file.to_vec(), 0)?;
+        let mut letters = sound_letters(&tables, &font, patience)?;
+        if !has_thai(&tables, &letters) {
+            letters.retain(|letter, _| !THAI.contains(letter));
+        }
+        // GPUI takes a font of the system without a word when there is no `m`, and measures with the space.
+        let is_needed = |letter: char| letters.contains_key(&letter);
+        if !(' '..='~')
+            .filter(char::is_ascii_alphanumeric)
+            .chain([' '])
+            .all(is_needed)
+        {
+            return None;
+        }
+        let family = format!("Qaraoke-{name}");
+        let file = written::write(&tables, &family, &letters)?;
+        Some(Self {
+            family,
+            file,
+            letters,
+        })
+    }
+
+    pub fn family(&self) -> &str {
+        &self.family
+    }
+
+    pub fn file(&self) -> &[u8] {
+        &self.file
+    }
+
+    /// Whether this letter is from here, and not from ours.
+    pub fn has(&self, letter: char) -> bool {
+        self.letters.contains_key(&letter)
+    }
+}
+
+/// Two with the same name are from the same file.
+impl PartialEq for Typeface {
+    fn eq(&self, other: &Self) -> bool {
+        self.family == other.family
+    }
+}
+
+impl fmt::Debug for Typeface {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.family)
+    }
+}
+
+/// The letters that have a size which fits between others. `None` when an outline is broken, also one that no letter has,
+/// because letters can turn into others when they stand together.
+fn sound_letters(tables: &FontRef, font: &Font, patience: Duration) -> Option<Letters> {
+    let start = Instant::now();
+    let outlines = ScalerFont::unhinted(font.clone(), None);
+    let widths = outlines.linear_glyph_metrics();
+    let em = f32::from(font.units_per_em());
+    let mut fitting = Vec::new();
+    for glyph in 0..font.num_glyphs() {
+        if start.elapsed() > patience {
+            return None;
+        }
+        let mut ends = Ends::NONE;
+        // A space has one too, with nothing in it.
+        let outline = outlines.outline(GlyphId::new(glyph))?;
+        outline.draw(DrawMemory::Scratch, &mut ends).ok()?;
+        if !ends.has_any && says_more(tables, GlyphId::new(glyph)) {
+            return None;
+        }
+        let width = widths.h_advance(GlyphId::new(glyph));
+        fitting.push(ends.fit(em) && (0. ..=WIDEST * em).contains(&width));
+    }
+    let letters = font.charmap().unicodes();
+    let letters = letters.filter_map(|(letter, glyph)| Some((char::from_u32(letter)?, glyph)));
+    let fits = |glyph: GlyphId| fitting.get(glyph.to_u32() as usize) == Some(&true);
+    Some(
+        letters
+            .filter(|(_, glyph)| glyph.to_u32() > 0 && fits(*glyph))
+            .collect(),
+    )
+}
+
+/// Whether a letter has lines, whatever could be read of them. A damaged one comes out empty.
+fn says_more(tables: &FontRef, glyph: GlyphId) -> bool {
+    let (Ok(places), Ok(outlines)) = (tables.loca(None), tables.glyf()) else {
+        return false;
+    };
+    match places.get(glyph, &outlines) {
+        Some(LocaGlyph::Glyph(Glyph::Simple(outline))) => outline.number_of_contours() > 0,
+        _ => false,
+    }
+}
+
+/// How far an outline reaches.
+struct Ends {
+    /// Left, down, right and up.
+    ends: [f32; 4],
+    has_any: bool,
+}
+
+impl Ends {
+    const NONE: Self = Self {
+        ends: [0.; 4],
+        has_any: false,
+    };
+
+    fn reach(&mut self, x: f32, y: f32) {
+        let [left, down, right, up] = self.ends;
+        self.has_any = true;
+        self.ends = [left.min(x), down.min(y), right.max(x), up.max(y)];
+    }
+
+    fn fit(&self, em: f32) -> bool {
+        let [left, down, right, up] = self.ends.map(|end| end / em);
+        let [most_left, most_down, most_right, most_up] = REACH;
+        left >= most_left && down >= most_down && right <= most_right && up <= most_up
+    }
+}
+
+/// The points beside a curve are further out than the curve, or as far.
+impl PathSink for Ends {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.reach(x, y);
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.reach(x, y);
+    }
+
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        self.reach(x1, y1);
+        self.reach(x, y);
+    }
+
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        self.reach(x1, y1);
+        self.reach(x2, y2);
+        self.reach(x, y);
+    }
+
+    fn close(&mut self) {}
+}
+
+/// Whether Thai can be written with it: all letters are there, and every mark has a place on what it stands on. Without
+/// that, marks lie on each other or beside their letter.
+fn has_thai(font: &FontRef, letters: &Letters) -> bool {
+    let all = CONSONANTS.chain(VOWELS).chain(TONES).chain(BESIDE);
+    if !all.clone().all(|letter| letters.contains_key(&letter)) {
+        return false;
+    }
+    let Ok(places) = MarkPlaces::read(font) else {
+        return false;
+    };
+    let is_placed = |on: &[_], mark, base| {
+        let (mark, base) = (letters[&mark], letters[&base]);
+        let covers = |(marks, bases): &(CoverageTable, CoverageTable)| {
+            marks.get(mark).is_some() && bases.get(base).is_some()
+        };
+        on.iter().any(covers)
+    };
+    let on_letters = VOWELS.into_iter().chain(TONES).all(|mark| {
+        CONSONANTS
+            .into_iter()
+            .all(|base| is_placed(&places.on_letters, mark, base))
+    });
+    on_letters
+        && TONES.into_iter().all(|mark| {
+            UPPER_VOWELS
+                .into_iter()
+                .all(|below| is_placed(&places.on_marks, mark, below))
+        })
+}
+
+/// For each table with places of marks: the marks, and what they can stand on.
+struct MarkPlaces<'a> {
+    on_letters: Vec<(CoverageTable<'a>, CoverageTable<'a>)>,
+    on_marks: Vec<(CoverageTable<'a>, CoverageTable<'a>)>,
+}
+
+impl<'a> MarkPlaces<'a> {
+    fn read(font: &FontRef<'a>) -> Result<Self, ReadError> {
+        let mut places = Self {
+            on_letters: Vec::new(),
+            on_marks: Vec::new(),
+        };
+        let gpos = font.gpos()?;
+        let (features, lookups) = (gpos.feature_list()?, gpos.lookup_list()?);
+        // Only these are always on.
+        let wanted = [Tag::new(b"mark"), Tag::new(b"mkmk")];
+        for record in features.feature_records() {
+            if !wanted.contains(&record.feature_tag()) {
+                continue;
+            }
+            let feature = record.feature(features.offset_data())?;
+            for lookup in feature.lookup_list_indices() {
+                match lookups.lookups().get(lookup.get().into())?.subtables()? {
+                    PositionSubtables::MarkToBase(tables) => {
+                        for table in tables.iter() {
+                            // The second format is for fonts with far more letters.
+                            if let MarkBasePos::Format1(table) = table? {
+                                let both = (table.mark_coverage()?, table.base_coverage()?);
+                                places.on_letters.push(both);
+                            }
+                        }
+                    }
+                    PositionSubtables::MarkToMark(tables) => {
+                        for table in tables.iter() {
+                            if let MarkMarkPos::Format1(table) = table? {
+                                let both = (table.mark1_coverage()?, table.mark2_coverage()?);
+                                places.on_marks.push(both);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(places)
+    }
+}

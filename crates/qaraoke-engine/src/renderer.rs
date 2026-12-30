@@ -7,6 +7,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use rustysynth::SynthesizerError;
 
 use crate::{
+    clip::{Clip, ClipPlayer},
     clock::{Clock, Report, ReportWriter, Stretch, report_channel},
     dropouts::{Dropouts, Watch},
     input::{Ear, Heard, listen},
@@ -55,7 +56,7 @@ impl Renderer {
 
 fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
     let (command_sender, commands) = RingBuffer::new(COMMANDS);
-    // The interface empties this before each command, so there are never more songs in it than
+    // The interface empties this before each command, so there is never more in it than
     // commands on their way.
     let (old_sender, old) = RingBuffer::new(COMMANDS);
     let (reports, clock) = report_channel();
@@ -65,6 +66,7 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
     let (ear, played) = listen(sample_rate);
     let ends = Ends {
         player: Player::new(synth, sample_rate),
+        clips: ClipPlayer::new(sample_rate),
         sample_rate,
         commands,
         old: old_sender,
@@ -98,11 +100,18 @@ fn connect_synth<S: Synth>(synth: S, sample_rate: u32) -> (Ends<S>, Controls) {
     (ends, controls)
 }
 
+/// What the callback does not need any more. It is only here to be freed on the other end.
+enum Old {
+    Song { _music: Arc<Music> },
+    Sound { _clip: Arc<Clip> },
+}
+
 struct Ends<S> {
     player: Player<S>,
+    clips: ClipPlayer,
     sample_rate: u32,
     commands: Consumer<Command>,
-    old: Producer<Arc<Music>>,
+    old: Producer<Old>,
     reports: ReportWriter,
     strengths: StrengthWriter,
     latest: Stretch,
@@ -129,16 +138,23 @@ impl<S: Synth> Ends<S> {
         asked_at: Duration,
         heard_at: Duration,
     ) {
-        if self.loads == 0 {
+        if self.loads == 0 && !self.clips.was_used() {
             // Nothing has sounded yet.
             self.fader.jump();
         }
         while let Ok(command) = self.commands.pop() {
             self.loads += u64::from(matches!(command, Command::Load(_)));
             self.moves += u64::from(moves_to(&command).is_some());
-            if let Some(old) = self.player.apply(command) {
+            let old = match command {
+                Command::Sound(clip) => self.clips.start(clip).map(|_clip| Old::Sound { _clip }),
+                _ => self
+                    .player
+                    .apply(command)
+                    .map(|_music| Old::Song { _music }),
+            };
+            if let Some(old) = old {
                 // Freeing memory here could make the sound stop. The queue has room, and if it ever
-                // did not, a lost song costs less than a dropout.
+                // did not, a lost one costs less than a dropout.
                 let _ = self.old.push(old).map_err(std::mem::forget);
             }
         }
@@ -173,6 +189,7 @@ impl<S: Synth> Ends<S> {
                 self.strengths.write(from, to, strengths);
             }
             moved += part_moved;
+            self.clips.mix(left, right);
             self.fader.apply(left, right);
             let both = left
                 .iter()
@@ -234,7 +251,8 @@ fn moves_to(command: &Command) -> Option<Duration> {
         | Command::Key(_)
         | Command::Speed(_)
         | Command::Mute(..)
-        | Command::Melody(_) => None,
+        | Command::Melody(_)
+        | Command::Sound(_) => None,
     }
 }
 
@@ -251,7 +269,7 @@ fn write_frame(frame: &mut [f32], left: f32, right: f32) {
 /// The end for the interface thread. Nothing here waits for the audio.
 pub struct Controls {
     commands: Producer<Command>,
-    old: Consumer<Arc<Music>>,
+    old: Consumer<Old>,
     clock: Clock,
     strengths: StrengthReader,
     volume: Knob,
