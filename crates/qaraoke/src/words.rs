@@ -1281,10 +1281,7 @@ const REASONS: &[(&str, Text)] = &[
     ),
     (
         "plugin-memory",
-        text(
-            "ปลั๊กอินใช้หน่วยความจำมากเกินไป",
-            "The plugin needed too much memory",
-        ),
+        text("ปลั๊กอินใช้หน่วยความจำมากเกินไป", "The plugin ran out of memory"),
     ),
     (
         "plugin-stopped",
@@ -1300,11 +1297,11 @@ const REASONS: &[(&str, Text)] = &[
     ),
 ];
 
-/// What a plugin says about a file that it cannot read.
+/// What a plugin says about a file that it cannot read. The start is short, to leave room in the row.
 fn said_by_plugin(text: &str) -> Text<String> {
     Text {
-        thai: format!("ปลั๊กอินบอกว่า: {text}"),
-        english: format!("The plugin says: {text}"),
+        thai: format!("ปลั๊กอิน: {text}"),
+        english: format!("Plugin: {text}"),
     }
 }
 
