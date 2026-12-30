@@ -5,6 +5,12 @@ use super::{new_year::beat, *};
 /// How much higher a note is in the next key.
 const SEMITONE: f32 = 1.059_463;
 
+/// How many speakers were opened and not let go yet.
+pub(super) fn open_speakers(room: &Mutex<Room>) -> usize {
+    let room = room.lock().unwrap();
+    room.opened - room.closed
+}
+
 impl Party {
     pub(super) fn unplug(&mut self) {
         let mut room = self.room.lock().unwrap();
@@ -638,4 +644,68 @@ fn the_selected_row_stays_and_is_bright_when_a_device_comes() {
     party.wait_until(|party| party.rows_from_speaker().len() == 26);
     assert_eq!(party.selected_setting().as_deref(), Some("100%"));
     assert_eq!(bright(&mut party, &mut screen), [false, false, true]);
+}
+
+/// Asks for the speaker once more, and does nothing of what follows from it yet.
+fn open_again(party: &mut Party) {
+    let player = party.player();
+    party
+        .cx
+        .update(|_, cx| player.update(cx, |player, cx| player.use_speaker(None, cx)));
+}
+
+#[test]
+fn no_speaker_is_left_open_when_the_app_ends() {
+    fn plays(_: &mut Party) {}
+    fn is_on_its_way_out(party: &mut Party) {
+        open_again(party);
+    }
+    fn is_open_and_nobody_has_it_yet(party: &mut Party) {
+        let before = party.speakers_opened();
+        open_again(party);
+        while party.speakers_opened() == before {
+            assert!(party.cx.executor().tick(), "no speaker opens");
+        }
+        let player = party.player();
+        assert!(party.cx.read(|cx| player.read(cx).speaker().is_none()));
+    }
+    fn is_not_wanted_any_more(party: &mut Party) {
+        is_open_and_nobody_has_it_yet(party);
+        open_again(party);
+    }
+    let moments = [
+        plays,
+        is_on_its_way_out,
+        is_open_and_nobody_has_it_yet,
+        is_not_wanted_any_more,
+    ];
+    for (number, moment) in moments.into_iter().enumerate() {
+        for closes_window in [false, true] {
+            let mut party = Party::new(two_songs());
+            party.sing("Moon");
+            party.play(ms(500));
+            moment(&mut party);
+            let room = party.room.clone();
+            assert!(open_speakers(&room) > 0);
+            end_app(party, closes_window);
+            assert_eq!(open_speakers(&room), 0, "{number}, {closes_window}");
+        }
+    }
+}
+
+#[test]
+fn a_speaker_that_hangs_does_not_keep_the_app_open() {
+    for closes_window in [false, true] {
+        let mut party = Party::new(two_songs());
+        party.sing("Moon");
+        party.play(ms(500));
+        let room = party.room.clone();
+        let letting_go = room.lock().unwrap().letting_go.clone();
+        let hangs = letting_go.lock().unwrap();
+        party.cx.executor().allow_blocking_threads();
+        let (_folder, waited) = time_the_end(party, closes_window);
+        assert_eq!(open_speakers(&room), 1);
+        assert!(waited >= ms(9000), "nobody waited for it: {waited:?}");
+        drop(hangs);
+    }
 }

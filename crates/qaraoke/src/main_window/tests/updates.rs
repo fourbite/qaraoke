@@ -1,8 +1,9 @@
 //! When the app looks for a newer version, when it installs one, and what it says about it.
 
-use std::sync::atomic::AtomicBool;
+use std::sync::{Weak, atomic::AtomicBool};
 
 use super::{
+    speaker::open_speakers,
     summary::{key_for_it, short_songs},
     *,
 };
@@ -16,6 +17,9 @@ struct TestUpdates {
     is_on: AtomicBool,
     looks: AtomicU32,
     installed: AtomicU32,
+    /// The room with the speaker, and how many speakers were open in it at the last installation.
+    room: Mutex<Weak<Mutex<Room>>>,
+    open_speakers: AtomicU32,
 }
 
 impl Default for TestUpdates {
@@ -25,6 +29,8 @@ impl Default for TestUpdates {
             is_on: AtomicBool::new(false),
             looks: AtomicU32::new(0),
             installed: AtomicU32::new(0),
+            room: Mutex::default(),
+            open_speakers: AtomicU32::new(0),
         }
     }
 }
@@ -42,6 +48,9 @@ impl Updates for TestUpdates {
 
     fn install(&self) {
         self.installed.fetch_add(1, Ordering::Relaxed);
+        let room = self.room.lock().unwrap().upgrade();
+        let open = room.map_or(0, |room| open_speakers(&room));
+        self.open_speakers.store(open as u32, Ordering::Relaxed);
     }
 }
 
@@ -60,7 +69,9 @@ fn room(updates: &Arc<TestUpdates>) -> Arc<Mutex<Room>> {
         updates: Ok(updates.clone()),
         ..Room::default()
     };
-    Arc::new(Mutex::new(room))
+    let room = Arc::new(Mutex::new(room));
+    *updates.room.lock().unwrap() = Arc::downgrade(&room);
+    room
 }
 
 impl Party {
@@ -127,9 +138,12 @@ fn it_is_installed_when_the_app_ends_and_never_during_a_song() {
     party.play(ms(500));
     assert_eq!(updates.installed(), 0);
     assert_eq!(party.song_on().as_deref(), Some("Moon"));
+    assert_eq!(open_speakers(&party.room), 1);
     party.cx.quit();
     party.cx.run_until_parked();
     assert_eq!(updates.installed(), 1);
+    // The updater waits for the app to end, and nothing may be left to do by then.
+    assert_eq!(updates.open_speakers.load(Ordering::Relaxed), 0);
 }
 
 #[test]

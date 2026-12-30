@@ -159,6 +159,8 @@ struct Room {
     opened: usize,
     /// How many speakers were let go.
     closed: usize,
+    /// Letting go of a speaker takes until this is free.
+    letting_go: Arc<Mutex<()>>,
     logged: Vec<Event>,
     updates: Result<Arc<dyn Updates>, NoUpdates>,
     network: phones::TestNetwork,
@@ -186,6 +188,7 @@ impl Default for Room {
             is_unplugged: false,
             opened: 0,
             closed: 0,
+            letting_go: Arc::default(),
             logged: Vec::new(),
             updates: Err(NoUpdates::Built),
             network: phones::TestNetwork::default(),
@@ -236,6 +239,8 @@ fn system(room: &Arc<Mutex<Room>>) -> System {
 
 impl Drop for TestSpeaker {
     fn drop(&mut self) {
+        let letting_go = self.room.lock().unwrap().letting_go.clone();
+        let _done = letting_go.lock().unwrap();
         self.room.lock().unwrap().closed += 1;
     }
 }
@@ -799,6 +804,16 @@ fn drop_party(party: Party, next: impl FnOnce(Folder)) {
 
 /// Ends the app at once, whatever it still does in the background. As in the real app, nothing runs after this.
 fn end_app(party: Party, closes_window: bool) -> Folder {
+    let (folder, waited) = time_the_end(party, closes_window);
+    assert!(
+        waited < ms(5000),
+        "it waited for something that never comes"
+    );
+    folder
+}
+
+/// The same, with the time that it took.
+fn time_the_end(party: Party, closes_window: bool) -> (Folder, Duration) {
     let Party {
         mut cx,
         window,
@@ -815,12 +830,7 @@ fn end_app(party: Party, closes_window: bool) -> Folder {
         drop(window);
         cx.shutdown();
     });
-    let waited = cx.executor().now() - start;
-    assert!(
-        waited < ms(5000),
-        "it waited for something that never comes"
-    );
-    folder
+    (folder, cx.executor().now() - start)
 }
 
 #[test]
