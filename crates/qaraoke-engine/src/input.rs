@@ -149,17 +149,23 @@ impl Input {
 
     // untested: only a real microphone opens
     fn open_device(device: &Device) -> Result<(Self, Heard), InputError> {
-        let about = SoundDevice::new(device)?;
         let config = device.default_input_config()?;
         let (ear, heard) = listen(config.sample_rate());
+        Self::open_with(device, stream_config(device, config.into()), ear)
+            .map(|input| (input, heard))
+            .map_err(InputError::from)
+    }
+
+    // untested: only a real microphone opens. `packaging/linux/try.sh` takes one away
+    fn open_with(device: &Device, config: StreamConfig, ear: Ear) -> Result<Self, cpal::Error> {
         let signs = Signs::default();
-        let input = Self {
-            stream: build_stream(device, stream_config(device, config.into()), ear, &signs)?,
-            // Without it, the server would let the app listen to another microphone.
-            _watch: about.watch(&signs, is_there),
+        // Without it, the server would let the app listen to another microphone.
+        let watch = SoundDevice::new(device).map(|about| about.watch(&signs, is_there))?;
+        build_stream(device, config, ear, &signs).map(|stream| Self {
+            stream,
             signs,
-        };
-        Ok((input, heard))
+            _watch: watch,
+        })
     }
 
     /// Listens from now on. On macOS the system asks the user when nobody did before.
