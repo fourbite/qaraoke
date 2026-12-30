@@ -167,7 +167,7 @@ fn a_table_that_ends_too_early_is_refused() {
     }
 }
 
-/// The system did not finish three letters of such a font in half a minute.
+/// With two more of these lookups, the system did not finish three letters in half a minute.
 #[test]
 fn a_font_with_too_many_rules_is_refused() {
     // Ten lookups that name the next one ten times each, and a last one.
@@ -175,13 +175,13 @@ fn a_font_with_too_many_rules_is_refused() {
         let names = [0, next].repeat(10);
         lookup(5, &[words(&[&[3, 0, 10][..], &names].concat())])
     };
-    let lookups: Vec<_> = (1..=9).map(ten).chain([lookup(1, &[])]).collect();
+    let lookups: Vec<_> = (1..=6).map(ten).chain([lookup(1, &[])]).collect();
     for tag in [b"GSUB", b"GPOS"] {
         let few = with(OURS.to_vec(), tag, 0, &table(&[]));
         assert!(read(&few, "few").is_ok());
         let kinds = if tag == b"GPOS" { 2 } else { 0 };
         let mut many = lookups.clone();
-        for lookup in &mut many[..9] {
+        for lookup in &mut many[..6] {
             lookup[1] += kinds;
         }
         let many = with(OURS.to_vec(), tag, 0, &table(&many));

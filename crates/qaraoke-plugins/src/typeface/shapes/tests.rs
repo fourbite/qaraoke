@@ -261,17 +261,22 @@ fn a_font_with_more_or_fewer_outlines_than_glyphs_is_refused() {
     }
 }
 
-/// To open the outlines again for each glyph would take minutes here.
+/// To open the outlines again for each glyph would take a minute here.
 #[test]
 fn many_large_glyphs_get_empty_in_no_time() {
     // The ends of the font, again and again.
-    let says = [139, 139, 139, 139, 5].repeat(12_000);
-    let count = 30_000;
-    let font = curves_with(&says, &[LONG].repeat(count.into()), count);
-    let mut file = font.clone();
-    let found = make_fit(&mut file, End::after(crate::patience::PATIENCE)).unwrap();
-    assert_eq!(found.iter().filter(|shape| !shape.fits()).count(), 30_000);
-    assert!(empty(&mut file, &found, End::after(std::time::Duration::ZERO)).is_none());
+    let says = [139, 139, 139, 139, 5].repeat(40_000);
+    let count = 10_000;
+    let mut font = curves_with(&says, &[LONG].repeat(count.into()), count);
+    let shape = |glyph| Shape {
+        outline_fits: glyph < 3,
+        width_fits: true,
+        has_lines: true,
+    };
+    let shapes: Vec<_> = (0..count + 3).map(shape).collect();
+    let mut empty_within = |patience| empty(&mut font, &shapes, End::after(patience));
+    assert!(empty_within(crate::patience::PATIENCE).is_some());
+    assert!(empty_within(std::time::Duration::ZERO).is_none());
 }
 
 /// Here a small one hangs on a point of a large one, which is gone then.
