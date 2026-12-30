@@ -19,6 +19,7 @@ mod microphone;
 mod moving;
 mod new_year;
 mod offers;
+mod own_songs;
 mod pauses;
 mod phones;
 mod report;
@@ -251,6 +252,10 @@ impl Device for TestSpeaker {
 
     fn about(&self) -> &SoundDevice {
         &self.about
+    }
+
+    fn buffer_size(&self) -> Option<u32> {
+        Some(2048)
     }
 }
 
@@ -927,7 +932,10 @@ fn without_a_speaker_a_chosen_song_waits_for_the_next_try() {
     party.wait_until(|party| party.notice().as_ref() == Some(&text));
     assert_eq!(party.queue(), ["Moon"]);
     let [lost, not_opened] = [Trouble::OutputLost, Trouble::NoOutput].map(Event::Trouble);
-    assert_eq!(party.logged(), [Event::SpeakerOpened, lost, not_opened]);
+    assert_eq!(
+        party.logged(),
+        [Event::SpeakerOpened(Some(2048)), lost, not_opened]
+    );
 
     // The key that the sentence names.
     party.room.lock().unwrap().is_unplugged = false;

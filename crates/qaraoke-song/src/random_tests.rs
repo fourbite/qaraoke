@@ -8,7 +8,8 @@ use std::{
 use fastrand::Rng;
 
 use crate::{
-    Channel, Encoding, MidiError, Music, NewKar, Problem, Song, follow_melody, kar, ncn,
+    Channel, Encoding, MidiError, Music, NewKar, Problem, Song, TappedLyrics, follow_melody, kar,
+    ncn,
     test_files::{LYRIC, QUARTER, TEXT, TRACK_NAME, cur, lines, song, windows_874},
 };
 
@@ -59,6 +60,7 @@ fn read_case(case: u64) -> u64 {
         .inspect(|song| {
             check(song);
             check_saved(song, &midi);
+            check_corrected(song);
         })
         .count() as u64
 }
@@ -134,6 +136,17 @@ fn check_saved(song: &Song, midi: &[u8]) {
     assert_eq!((&saved.title, &saved.artist), (&song.title, &song.artist));
     assert_eq!(saved.music, song.music);
     assert_eq!(lines(&saved), lines(song));
+}
+
+/// Every song can be opened to correct it, and that work can be kept.
+fn check_corrected(song: &Song) {
+    let words = TappedLyrics::from_lines(&song.lyrics);
+    assert!(words.words().lines().is_empty() || words.is_done());
+    let again = TappedLyrics::from_saved(&words.to_saved());
+    assert_eq!(again.words().lines(), words.words().lines());
+    for line in 0..words.words().lines().len() {
+        assert_eq!(again.times(line), words.times(line));
+    }
 }
 
 /// Whether a track has more ticks than fit between two events.

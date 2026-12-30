@@ -93,6 +93,29 @@ frame is heard. The output delay is part of that time, when the audio system rep
 interface counts back from there, so it never runs ahead of the audio, and it never moves backwards
 without a jump.
 
+On macOS, that time already has the wait for the buffer in it, and `cpal` 0.18.2 adds the length of the buffer once
+more: measured, 44 ms became 90 ms with 2,048 frames. So the callback takes the same length off again: the
+buffer that the device says it has, read once when the speaker opens, as `cpal` does. A device can ask for less at a
+time than that, as Bluetooth headphones do. Only when it does not say its size, it is the length of what it asked for.
+Look at this again with every new version of `cpal`.
+
+**The buffers on macOS have 2,048 frames**, 43 ms at 48 kHz. The system would choose 512, which is 11 ms, and on a very
+busy Mac its sound service can wake up later than that has room for. In 90 minutes on such a Mac there were 5 gaps with
+512 frames, 2 with 1,024 and 1 with 2,048. No size closes them all: the one that was left was 130 ms long.
+
+- **The price** is that a pause, a new key or a new volume is heard later: 48 ms on average, and 64 ms at the most, which
+  is up to 90 ms from the key to the sound in the speaker of a Mac. A jump still shows at once.
+- **Always a power of two**, the nearest that the speaker allows. With 2,000 and 2,016 frames, macOS never came back
+  from starting the speaker.
+- **At less than 44.1 kHz it has fewer frames**, so that it lasts no longer. Headphones have 16 kHz while their
+  microphone is on.
+- **When the speaker says no**, or does not say what it allows, it opens with the size that the system chooses. That is
+  for an error. There is no way back from a size that never starts: after one, no other size starts in the same process
+  either, so a time limit with a second try would not help.
+- **Windows** keeps the size of the system. There, `cpal` uses a fixed size only for the length of the queue: the
+  system still asks every 10 ms, and the range that it reports is just those 10 ms.
+- **Linux** keeps its own: 25 ms for a sound server, and what the device has for ALSA.
+
 The user's setting is for what the audio system does not report, as with many wireless speakers. It is up
 to a second either way and is kept under the id of the device that plays. Only the lyrics use it. The
 place in the song stays the one that is heard.
@@ -197,9 +220,19 @@ but turn keys into its steps.
 
 - **The time of a tap** is the place that the lyrics show at that moment, so the delay of the speaker, the user's setting
   and the speed are out of it already. A key counts only while the music moves.
-- **Times always grow**, by 50 ms at least, because two pieces on one tick become one in a `.kar` file. A tap takes away
+- **Times always grow**, and what is tapped or moved by 50 ms at least, because two pieces on one tick become one in a `.kar`
+  file. The times of a file only have to grow, and are rounded to the nearest millisecond, so that saving a song and opening
+  it again and again moves nothing. A tap takes away
   the times further on that are not later any more. That is how a line in the middle can be done again.
-- **A key that is down for 0.3 seconds or more** also gives the piece an end. A `.kar` file has no place for it.
+- **A key that is down for 0.3 seconds or more** also gives the piece an end. A `.kar` file has no place for it, so it becomes
+  the time of the space after the piece. Without a space there, the end is not in the file.
+- **Other words:** the pieces at the start and at the end of a line that are the same, and the same lines of a text that is put
+  in again, keep their splits and times. A piece is only the same when the new text can be split behind it: `ก` is not the
+  start of `กาง`.
+- **Saving** is in `Host`, in the background, so it ends also when the page is closed. The library reads the new file at once,
+  without waiting for a look, and marks it as made here, for the backup. While a backup goes in, the library is closed, and
+  gets the song when it is open again. The kept work goes only when it is still what was saved. Otherwise the page also
+  opens the old file the next time, because the change is kept under that one.
 - **Undo** keeps the state before each step. The lines that a step leaves alone are the same ones in memory.
 - **The music is no song.** `Player::try_out` plays it on the way of a song, so a lost speaker, the test of the lyric
   timing and the new year work as always. But `Player::song` does not give it, and no event tells of it, so it never gets
@@ -592,7 +625,8 @@ chords and beats, and is the source from which the app makes the `.kar` file, th
 
 An empty library offers it. Choosing it writes the file to `Songs` in the application data folder and adds that
 folder to the library. From there on it is a song like any other, so nothing else in the app knows about
-it. Whoever only adds their own folder never gets it. A file that is there and whole is left alone.
+it. Whoever only adds their own folder never gets it. A file that is there is left alone, because people save their own songs in
+the same folder. Only one that was cut off while it was written is made again.
 
 ## Storage
 
@@ -654,7 +688,7 @@ They are plain text in the place the system has for logs: `~/Library/Logs/Qaraok
 
 | File | Holds |
 |---|---|
-| `qaraoke.log` | The start with the version and the system, when a speaker opens or is lost, when an update is ready, what else did not work, panics, and the end. Times are in UTC |
+| `qaraoke.log` | The start with the version and the system, when a speaker opens, with the frames in its buffers, or is lost, when an update is ready, what else did not work, panics, and the end. Times are in UTC |
 | `qaraoke.old.log` | The part before that. Each of the two has at most 2.4 MB, and a full one replaces the old one |
 | `problem-<time>-<code>.txt` | One panic. The newest 20 stay |
 | `qaraoke.running` | When this run began. It is there, and locked, while the app runs |
@@ -756,15 +790,15 @@ With `--microphone NAME` it listens to that one too, and the report says for how
 
 - **`--speaker NAME`** opens only that speaker, whatever the system uses. Without one of that name, the run does
   not start. When it goes away during the run, that is an error, and no other one opens. The report names
-  each speaker that opens.
+  each speaker that opens, with the frames in its buffers.
 - **`--launches no`** opens no window at the start, so a run can go on beside other work. The report says that
   launches were not measured, and that is no failure.
 - **A dropout is counted in the audio callback**, where the sound is made: a buffer that is late, one that took
   longer to make than it lasts, one that is silent because the player has failed, and one that the system
   reports. One hole can count in more than one way. The player counts for every speaker, also for one that
   plays to memory.
-- **Late** means both: the buffer is heard more than half a buffer after the end of the one before, and the device
-  asked for it more than 1 ms later than it should have. The clock of Bluetooth headphones moves by up to 10 ms to and
+- **Late** means both: the buffer is heard more than half a buffer, or more than 6 ms, after the end of the one before,
+  and the device asked for it more than 1 ms later than it should have. The clock of Bluetooth headphones moves by up to 10 ms to and
   fro while the device goes on asking at the same pace, and nothing is missing then. In measurements it asked at most
   0.4 ms late when only the clock moved, and at least 1.7 ms late when sound was missing. The time it asked is from the
   clock of the computer, because the one that comes with the sound moves too.

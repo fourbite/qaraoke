@@ -492,6 +492,8 @@ pub const PUT_WORDS: Text = text("ใส่เนื้อให้ MIDI", "Put 
 pub const STEP_SONG: Text = text("เพลง", "Song");
 pub const STEP_WORDS: Text = text("เนื้อ", "Words");
 pub const STEP_TAPS: Text = text("จับจังหวะ", "Timing");
+pub const STEP_CHECK: Text = text("ฟังและแก้", "Correct");
+pub const STEP_SAVE: Text = text("บันทึก", "Save");
 pub const CHOOSE_MUSIC: Text = text(
     "เลือกไฟล์ MIDI ของเพลงที่ยังไม่มีเนื้อ",
     "Choose the MIDI file of a song without words",
@@ -512,16 +514,60 @@ pub const TAPS_NOT_SAVED: Text = text(
     "บันทึกไม่ได้ ถ้าปิดแอปตอนนี้ งานที่ทำไว้จะหาย ลองดูว่าดิสก์ยังมีที่ว่าง",
     "Cannot save. Your work is lost if the app closes now. See if the disk still has room",
 );
+/// After words were changed, and some of them are new.
+pub const NEW_WORDS: Text = text(
+    "คำใหม่ยังไม่มีจังหวะ กด Enter แล้วจับจังหวะตรงที่ขีดเส้นใต้",
+    "The new words have no time yet. Press Enter, and tap the underlined ones",
+);
+/// The last step of that page.
+pub const RIGHTS: Text = text(
+    "ร้องกันเองที่บ้านได้เลย แต่ถ้าจะแบ่งให้คนอื่น ต้องเป็นเพลงที่คุณแต่งเองหรือมีสิทธิ์แบ่งเท่านั้น",
+    "Sing it at home as you like, and share only what you wrote or may share",
+);
+pub const SONG_SAVED: Text = text(
+    "บันทึกแล้ว เพลงนี้อยู่ในรายการเพลงแล้ว",
+    "Saved. The song is in your list now",
+);
+pub const NO_TITLE: Text = text("ใส่ชื่อเพลงก่อน", "Give the song a title first");
+pub const NAME_TAKEN: Text = text(
+    "โฟลเดอร์นี้มีไฟล์เพลงชื่อนี้แล้ว เปลี่ยนชื่อเพลง แล้วบันทึกอีกครั้ง",
+    "This folder has a file for a song with that name. Change the title, and save again",
+);
+pub const ALL_AT_START: Text = text(
+    "ทุกคำอยู่ตรงต้นเพลงพอดี กลับไปเลื่อนคำให้ช้าลง แล้วบันทึกอีกครั้ง",
+    "Every word is at the very start. Go back, move them later, and save again",
+);
+pub const SONG_NOT_SAVED: Text = text(
+    "บันทึกเพลงไม่ได้ ลองเลือกโฟลเดอร์อื่น หรือดูว่าดิสก์ยังมีที่ว่าง",
+    "Cannot save the song. Try another folder, or see if the disk still has room",
+);
+pub const TITLE: Text = text("ชื่อเพลง", "Title");
+pub const ARTIST: Text = text("ศิลปิน", "Artist");
+/// In the field for the artist while it is empty.
+pub const NO_ARTIST: Text = text("ไม่ใส่ก็ได้", "Can stay empty");
+pub const FOLDER: Text = text("โฟลเดอร์", "Folder");
+pub const OWN_FOLDER: Text = text("โฟลเดอร์ของ Qaraoke", "The folder of Qaraoke");
+/// In the field for a line while it is empty.
+pub const LINE_WORDS: Text = text("เนื้อของบรรทัดนี้", "The words of this line");
 /// What the keys of that page do.
+pub const TO_CHECK: Text = text("ไปฟังและแก้", "Go on to correct it");
+pub const TO_SAVE: Text = text("ไปบันทึก", "Go on to save");
+pub const LISTEN: Text = text("ฟังจากบรรทัดนี้", "Listen from this line");
+pub const PIECE: Text = text("เลือกคำ", "Pick a piece");
+pub const MOVE_PIECE: Text = text("เร็วขึ้น ช้าลง", "Earlier, later");
+pub const CHANGE_LINE: Text = text("แก้เนื้อ", "Change words");
+pub const USE_LINE: Text = text("ใช้เนื้อนี้", "Use these words");
+pub const SAVE_SONG: Text = text("บันทึกเพลง", "Save the song");
+pub const ANOTHER_FOLDER: Text = text("โฟลเดอร์อื่น", "Another folder");
 pub const TO_WORDS: Text = text("ใส่เนื้อ", "Go on to the words");
 pub const TO_TAPS: Text = text("ไปจับจังหวะ", "Go on to the timing");
 pub const ANOTHER_FILE: Text = text("ไฟล์อื่น", "Another file");
-pub const PASTE: Text = text("วางเนื้อเพลง", "Paste the words");
-pub const REMOVE_WORDS: Text = text("ลบเนื้อ", "Remove the words");
+pub const PASTE: Text = text("วางเนื้อเพลง", "Paste");
+pub const REMOVE_WORDS: Text = text("ลบเนื้อ", "Remove all");
 pub const UNDO: Text = text("ย้อนกลับ", "Undo");
 pub const LINE: Text = text("เลือกบรรทัด", "Pick a line");
 pub const PLACE: Text = text("เลือกจุด", "Pick a place");
-pub const SPLIT_OR_JOIN: Text = text("แยกหรือรวมคำ", "Split or join there");
+pub const SPLIT_OR_JOIN: Text = text("แยกหรือรวมคำ", "Split or join");
 pub const TAP: Text = text("คำถัดไป กดค้างได้", "Next piece, hold to stretch it");
 pub const PAUSE_MUSIC: Text = text("หยุด", "Pause");
 pub const PLAY_FROM_LINE: Text = text("เริ่มจากตรงนี้", "Play from here");
@@ -620,6 +666,8 @@ pub const SETTINGS_KEY: &str = with_command!(",");
 pub const TRY_KEY: &str = with_command!("T");
 pub const REPORT_KEY: &str = with_command!("R");
 pub const CHANGE_CODE_KEY: &str = with_command!("Shift+P");
+pub const CHANGE_LINE_KEY: &str = with_command!("E");
+pub const MOVE_PIECE_KEYS: &str = "Shift+Left/Right";
 pub const ARROW_KEYS: &str = "Left/Right";
 pub const KEY_KEYS: &str = "Up/Down";
 
@@ -1421,6 +1469,13 @@ mod tests {
             TOO_MANY_WORDS.into(),
             ALL_TAPPED.into(),
             TAPS_NOT_SAVED.into(),
+            NEW_WORDS.into(),
+            RIGHTS.into(),
+            SONG_SAVED.into(),
+            NO_TITLE.into(),
+            NAME_TAKEN.into(),
+            ALL_AT_START.into(),
+            SONG_NOT_SAVED.into(),
             HAPPY_NEW_YEAR.into(),
             year(2027),
         ];

@@ -104,7 +104,10 @@ fn sound() -> Arc<Clip> {
 #[test]
 fn the_callback_neither_allocates_nor_frees() {
     assert_eq!(calls(|| drop(std::hint::black_box(Box::new(1)))), 2);
+    [512, 2048].into_iter().for_each(play_all_in_buffers_of);
+}
 
+fn play_all_in_buffers_of(frames: usize) {
     let (mut renderer, mut controls) =
         connect(&SoundFont::read(&sound_font_bytes()[..]).unwrap(), RATE).unwrap();
     let melody = Channel::from_number(1).unwrap();
@@ -129,7 +132,7 @@ fn the_callback_neither_allocates_nor_frees() {
         Command::Sound(None),
         Command::Sound(Some(sound())),
     ];
-    let mut samples = vec![0.0f32; 2 * 512];
+    let mut samples = vec![0.0f32; 2 * frames];
     let mut now = Duration::ZERO;
     let mut render = |buffers| {
         let calls = calls(|| {

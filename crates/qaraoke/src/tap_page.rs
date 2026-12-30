@@ -1,6 +1,9 @@
 //! The page for somebody who puts words on a MIDI file: it asks for the music, takes the words, and gives each piece
 //! its time from the keys while the music plays.
 
+mod correct;
+mod saving;
+
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use gpui::{
@@ -8,13 +11,15 @@ use gpui::{
     Size, Subscription, Task, Window, div, prelude::*, relative, size,
 };
 use qaraoke_engine::Speed;
-use qaraoke_song::{Music, SongError, SplitLine, SplitLyrics, TappedLyrics};
+use qaraoke_song::{Music, MusicFile, SongError, SplitLine, SplitLyrics, TappedLyrics};
 
 use crate::{
     countdown,
     host::{Host, HostEvent},
     picker::rows::{Look, Selection, hint, hints, row},
     player::{Player, Trouble},
+    reader,
+    search_box::SearchBox,
     settings_page::ask_for_file,
     stage::{self, Layout, Scene},
     theme,
@@ -22,7 +27,7 @@ use crate::{
 };
 
 /// The setting with the path of the file that somebody worked on last.
-const LAST: &str = "tapped";
+pub const LAST: &str = "tapped";
 
 /// More than any song has, in bytes. Someone can paste a whole book.
 const MOST_WORDS: usize = 32 * 1024;
@@ -37,12 +42,17 @@ pub enum Step {
     Song,
     Words,
     Taps,
+    /// Listen to it, and correct what is wrong.
+    Check,
+    Save,
 }
 
-const STEPS: [(Step, Text); 3] = [
+const STEPS: [(Step, Text); 5] = [
     (Step::Song, words::STEP_SONG),
     (Step::Words, words::STEP_WORDS),
     (Step::Taps, words::STEP_TAPS),
+    (Step::Check, words::STEP_CHECK),
+    (Step::Save, words::STEP_SAVE),
 ];
 
 /// A file with its music, once that is read.
@@ -51,11 +61,16 @@ struct Song {
     /// The setting with the words and the times for it.
     setting: String,
     music: Arc<Music>,
+    /// What the file says.
+    title: String,
+    artist: Option<String>,
 }
 
 pub struct TapPage {
     host: Entity<Host>,
     player: Entity<Player>,
+    /// Makes the fields, which take what is typed in its place.
+    search: Entity<SearchBox>,
     step: Step,
     song: Option<Song>,
     reading: Option<Task<()>>,
@@ -63,9 +78,15 @@ pub struct TapPage {
     /// The line whose splits can be changed, and which of its places for one.
     line: Selection,
     place: usize,
+    /// The piece that can be moved, as a line and its place in that.
+    piece: (usize, usize),
+    /// Somebody changes the words of the selected line.
+    line_field: Option<Entity<SearchBox>>,
+    /// The last step, while that is open.
+    form: Option<saving::Form>,
     speed: Speed,
-    /// What did not work just now.
-    trouble: Option<Text<String>>,
+    /// What came of the last key, and whether it did not work.
+    said_last: Option<(Text<String>, bool)>,
     /// Keeps the place for a split in sight, in a line that is wider than the window.
     pieces: ScrollHandle,
     /// The text size for all lines, with the room that it is for. Gone when the words change.
@@ -75,26 +96,40 @@ pub struct TapPage {
 
 impl TapPage {
     /// Goes on with the file from last time.
-    pub fn new(host: Entity<Host>, player: Entity<Player>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        host: Entity<Host>,
+        player: Entity<Player>,
+        search: Entity<SearchBox>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let last = host.read(cx).setting(LAST).map(PathBuf::from);
         let mut this = Self {
             _subscriptions: [
                 cx.observe(&player, |_, _, cx| cx.notify()),
                 // It can tell that nothing is saved.
-                cx.subscribe(&host, |_, _, _: &HostEvent, cx| cx.notify()),
+                cx.subscribe(&host, |this, _, event, cx| {
+                    if let HostEvent::SongSaved(saved) = event {
+                        this.saved(saved, cx);
+                    }
+                    cx.notify();
+                }),
             ],
             host,
             player,
+            search,
             step: Step::Song,
             song: None,
             reading: None,
             work: TappedLyrics::new(SplitLyrics::new("")),
             line: Selection::default(),
             place: 0,
+            piece: (0, 0),
+            line_field: None,
+            form: None,
             pieces: ScrollHandle::new(),
             lyric_size: None,
             speed: Speed::default(),
-            trouble: None,
+            said_last: None,
         };
         if let Some(last) = last {
             this.open(last, cx);
@@ -104,7 +139,9 @@ impl TapPage {
 
     fn open(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let file = path.clone();
-        let music = cx.background_spawn(async move { Music::open(&file) });
+        let encoding = self.host.read(cx).encoding_of(&path);
+        let music =
+            cx.background_spawn(async move { reader::read_music(&file, encoding.as_deref()) });
         self.reading = Some(cx.spawn(async move |this, cx| {
             let music = music.await;
             let _ = this.update(cx, |this, cx| this.opened(path, music, cx));
@@ -112,19 +149,24 @@ impl TapPage {
         cx.notify();
     }
 
-    fn opened(&mut self, path: PathBuf, music: Result<Music, SongError>, cx: &mut Context<Self>) {
+    fn opened(
+        &mut self,
+        path: PathBuf,
+        music: Result<MusicFile, SongError>,
+        cx: &mut Context<Self>,
+    ) {
         self.reading = None;
         cx.notify();
         let music = match music {
-            Ok(music) => Arc::new(music),
+            Ok(music) => music,
             Err(error) => {
-                self.trouble = Some(words::trouble(Trouble::Song(error.problem)));
+                self.said_last = Some((words::trouble(Trouble::Song(error.problem)), true));
                 return;
             }
         };
         // The work is kept under the path, so there has to be one that is text.
         let Some(name) = path.to_str() else {
-            self.trouble = Some(words::reason("name").into());
+            self.said_last = Some((words::reason("name").into(), true));
             return;
         };
         let setting = format!("{LAST}:{name}");
@@ -133,17 +175,31 @@ impl TapPage {
             host.setting(&setting).unwrap_or_default().to_owned()
         });
         self.end(cx);
-        self.trouble = None;
-        self.work = TappedLyrics::from_saved(&saved);
+        self.said_last = None;
+        // Work that is not in a file yet comes before the words of this one.
+        let is_from_file = saved.is_empty() && !music.lyrics.is_empty();
+        self.work = if is_from_file {
+            TappedLyrics::from_lines(&music.lyrics)
+        } else {
+            TappedLyrics::from_saved(&saved)
+        };
         self.lyric_size = None;
         self.line = Selection::default();
         self.place = 0;
-        let has_times = self.work.has_times();
-        self.step = if has_times { Step::Taps } else { Step::Words };
+        self.piece = (0, 0);
+        self.step = if !self.work.has_times() {
+            Step::Words
+        } else if self.work.is_done() {
+            Step::Check
+        } else {
+            Step::Taps
+        };
         self.song = Some(Song {
             path,
             setting,
-            music,
+            music: Arc::new(music.music),
+            title: music.title,
+            artist: music.artist,
         });
     }
 
@@ -160,28 +216,75 @@ impl TapPage {
 
     /// Goes a step on. While the music is there to be heard, it starts and pauses.
     pub fn go_on(&mut self, cx: &mut Context<Self>) {
-        self.trouble = None;
+        if let Some(field) = self.line_field.clone() {
+            return self.use_line(&field, cx);
+        }
+        self.said_last = None;
         match self.step {
             Step::Song if self.song.is_some() => self.step = Step::Words,
             Step::Song => self.choose_file(cx),
             Step::Words if self.has_words() => self.step = Step::Taps,
             Step::Words => {}
-            Step::Taps if self.is_playing(cx) => self.pause(cx),
-            Step::Taps => self.play(cx),
+            Step::Taps => self.play_or_pause(cx),
+            Step::Check => self.listen(cx),
+            Step::Save => self.save(cx),
         }
         cx.notify();
     }
 
+    fn play_or_pause(&mut self, cx: &mut Context<Self>) {
+        if self.is_playing(cx) {
+            self.pause(cx);
+        } else {
+            self.play(cx);
+        }
+    }
+
+    /// Goes a step on from one where Enter is for the music. Every piece has to have its time.
+    pub fn go_further(&mut self, cx: &mut Context<Self>) {
+        if !self.has_words() || !self.work.is_done() {
+            return;
+        }
+        match self.step {
+            Step::Taps => {
+                self.end(cx);
+                // Somebody who did a line again wants to hear that one.
+                self.piece = (self.work.next().map_or(0, |(line, _)| line), 0);
+                self.step = Step::Check;
+            }
+            Step::Check => {
+                self.end(cx);
+                self.open_form(cx);
+            }
+            _ => return,
+        }
+        self.said_last = None;
+        cx.notify();
+    }
+
+    /// The field that takes what is typed, while there is one.
+    pub fn field(&self) -> Option<&Entity<SearchBox>> {
+        self.line_field.as_ref().or_else(|| self.name_field())
+    }
+
     /// Goes a step back. Gives whether there was one.
     pub fn go_back(&mut self, cx: &mut Context<Self>) -> bool {
-        self.trouble = None;
-        self.end(cx);
+        self.said_last = None;
         cx.notify();
+        if self.line_field.take().is_some() {
+            return true;
+        }
+        self.end(cx);
         let before = match self.step {
             Step::Song => return false,
+            // The work is in its file, and there is nothing to go back to.
+            Step::Save if self.saved_song().is_some() => return false,
             Step::Words => Step::Song,
             Step::Taps => Step::Words,
+            Step::Check => Step::Taps,
+            Step::Save => Step::Check,
         };
+        self.form = None;
         self.step = before;
         true
     }
@@ -241,12 +344,18 @@ impl TapPage {
                 self.player.update(cx, go);
             }
             Step::Taps => {}
+            Step::Check => self.select_piece(by, cx),
+            Step::Save => self.select_folder(by),
         }
         cx.notify();
     }
 
     /// Goes some lines up or down. While the music plays, the taps say which line it is.
     pub fn move_line(&mut self, by: isize, cx: &mut Context<Self>) {
+        // What is in the field belongs to the line that it was opened for.
+        if self.line_field.is_some() {
+            return;
+        }
         match self.step {
             Step::Song => {}
             Step::Words => {
@@ -258,6 +367,8 @@ impl TapPage {
                 let line = self.line_on().saturating_add_signed(by);
                 self.work.go_to_line(line);
             }
+            Step::Check => self.select_line(by, cx),
+            Step::Save => self.select_row(by, cx),
         }
         cx.notify();
     }
@@ -265,7 +376,7 @@ impl TapPage {
     /// Splits or joins at the place, or gives the next piece its time: what is heard at this moment.
     pub fn press_space(&mut self, cx: &mut Context<Self>) {
         let has_changed = match self.step {
-            Step::Song => false,
+            Step::Song | Step::Check | Step::Save => false,
             Step::Words => {
                 let at = self.places().get(self.place).copied();
                 at.is_some_and(|at| self.work.toggle_split(self.line.place(), at))
@@ -298,14 +409,19 @@ impl TapPage {
     }
 
     pub fn undo(&mut self, cx: &mut Context<Self>) {
-        if self.step == Step::Song || !self.work.undo() {
+        if matches!(self.step, Step::Song | Step::Save) || !self.work.undo() {
             return;
         }
+        self.said_last = None;
         // It may have been the step that put these words in.
         self.lyric_size = None;
         if !self.has_words() {
             self.end(cx);
             self.step = Step::Words;
+        } else if self.step == Step::Check {
+            self.pause(cx);
+            self.piece = (0, 0);
+            self.tap_what_is_open(cx);
         } else if self.is_playing(cx) {
             self.play(cx);
         }
@@ -316,7 +432,7 @@ impl TapPage {
 
     /// Half the speed, and back.
     pub fn toggle_speed(&mut self, cx: &mut Context<Self>) {
-        if self.step == Step::Taps {
+        if matches!(self.step, Step::Taps | Step::Check) {
             self.speed = if self.is_slow() {
                 Speed::default()
             } else {
@@ -351,13 +467,13 @@ impl TapPage {
     }
 
     fn refuse(&mut self, why: Text, cx: &mut Context<Self>) {
-        self.trouble = Some(why.into());
+        self.said_last = Some((why.into(), true));
         cx.notify();
     }
 
     /// Takes all words away.
     pub fn remove_words(&mut self, cx: &mut Context<Self>) {
-        if self.step == Step::Words {
+        if self.step == Step::Words && self.line_field.is_none() {
             self.set_words(SplitLyrics::new(""), cx);
         }
     }
@@ -365,7 +481,7 @@ impl TapPage {
     fn set_words(&mut self, words: SplitLyrics, cx: &mut Context<Self>) {
         self.line = Selection::default();
         self.place = 0;
-        self.trouble = None;
+        self.said_last = None;
         let has_changed = self.work.set_words(words);
         self.lyric_size = None;
         self.changed(has_changed, cx);
@@ -402,13 +518,9 @@ impl TapPage {
         let back = (words::ESCAPE_KEY, words::BACK);
         let undo = (words::UNDO_KEY, words::UNDO);
         let paste = (words::PASTE_KEY, words::PASTE);
-        let line_back = (words::BACKSPACE_KEY, words::LINE_BACK);
-        let speed = if self.is_slow() {
-            words::FULL_SPEED
-        } else {
-            words::HALF_SPEED
-        };
-        let speed = (words::TAB_KEY, speed);
+        if self.line_field.is_some() {
+            return vec![(words::ENTER_KEY, words::USE_LINE), back];
+        }
         match self.step {
             Step::Song if self.song.is_some() => vec![
                 (words::ENTER_KEY, words::TO_WORDS),
@@ -421,45 +533,70 @@ impl TapPage {
                 (words::UP_DOWN_KEYS, words::LINE),
                 (words::ARROW_KEYS, words::PLACE),
                 (words::SPACE_KEY, words::SPLIT_OR_JOIN),
+                (words::CHANGE_LINE_KEY, words::CHANGE_LINE),
                 paste,
                 (words::REMOVE_KEY, words::REMOVE_WORDS),
                 undo,
                 back,
             ],
             Step::Words => vec![paste, undo, back],
-            Step::Taps if self.is_playing(cx) => {
-                let tap = (words::SPACE_KEY, words::TAP);
-                let tap = self.work.next().map(|_| tap);
-                let more = [
-                    (words::ENTER_KEY, words::PAUSE_MUSIC),
-                    line_back,
-                    (words::ARROW_KEYS, words::FIVE_SECONDS),
-                    speed,
-                    undo,
-                    back,
-                ];
-                tap.into_iter().chain(more).collect()
+            Step::Taps | Step::Check => {
+                let own = if self.step == Step::Taps {
+                    self.tap_hints(cx)
+                } else {
+                    self.check_hints(cx)
+                };
+                let last = [(words::TAB_KEY, self.other_speed()), undo, back];
+                own.into_iter().chain(last).collect()
             }
-            Step::Taps => vec![
+            Step::Save => self.form_hints(),
+        }
+    }
+
+    /// What Tab changes the speed to.
+    fn other_speed(&self) -> Text {
+        if self.is_slow() {
+            words::FULL_SPEED
+        } else {
+            words::HALF_SPEED
+        }
+    }
+
+    fn tap_hints(&self, cx: &App) -> Vec<(&'static str, Text)> {
+        let further = (words::SING_NOW_KEY, words::TO_CHECK);
+        let further = self.work.is_done().then_some(further);
+        let line_back = (words::BACKSPACE_KEY, words::LINE_BACK);
+        if !self.is_playing(cx) {
+            let more = [
                 (words::ENTER_KEY, words::PLAY_FROM_LINE),
                 (words::UP_DOWN_KEYS, words::LINE),
                 line_back,
-                speed,
-                undo,
-                back,
-            ],
+            ];
+            return further.into_iter().chain(more).collect();
         }
+        let tap = (words::SPACE_KEY, words::TAP);
+        let tap = self.work.next().map(|_| tap);
+        let more = [
+            (words::ENTER_KEY, words::PAUSE_MUSIC),
+            line_back,
+            (words::ARROW_KEYS, words::FIVE_SECONDS),
+        ];
+        tap.into_iter().chain(further).chain(more).collect()
     }
 
     /// The sentence over the keys, and whether it is about trouble.
     fn said(&self, cx: &App) -> Option<(Text<String>, bool)> {
         let speaker = self.player.read(cx).trouble();
-        let speaker = speaker.filter(|_| self.step == Step::Taps);
-        let trouble = self.trouble.clone();
+        let speaker = speaker.filter(|_| matches!(self.step, Step::Taps | Step::Check));
         let not_saved = (!self.host.read(cx).is_saved()).then(|| words::TAPS_NOT_SAVED.into());
-        let trouble = trouble.or(not_saved);
-        if let Some(trouble) = trouble.or_else(|| speaker.map(words::trouble)) {
-            return Some((trouble, true));
+        let trouble = not_saved.or_else(|| speaker.map(words::trouble));
+        let trouble = trouble.map(|trouble| (trouble, true));
+        let is_trouble = |said: &(_, bool)| said.1;
+        let last = self.said_last.clone();
+        // What did not work just now is what somebody looks for, and other trouble comes before the rest.
+        let said = last.clone().filter(is_trouble).or(trouble).or(last);
+        if said.is_some() {
+            return said;
         }
         let is_done = self.step == Step::Taps && self.work.is_done();
         is_done.then(|| (words::ALL_TAPPED.into(), false))
@@ -473,6 +610,7 @@ impl TapPage {
                 let name = song.path.file_stem().unwrap_or_default();
                 name.to_string_lossy().into_owned().into()
             }
+            (Some(_), Step::Save) => words::SONG_SAVED.into(),
             (None, _) => words::CHOOSE_MUSIC.into(),
             (Some(_), _) => words::PASTE_WORDS.into(),
         }
@@ -495,6 +633,20 @@ impl Render for TapPage {
             .text_size(text_size)
             .line_height(relative(theme::LINE_HEIGHT));
         let body = div().flex_1().min_h_0();
+        let in_middle = body.flex().items_center().justify_center().px(text_size);
+        let form = if let Some(field) = &self.line_field {
+            let field = div().w_full().p(text_size).child(field.clone());
+            Some(field.bg(theme::surface(cx)).into_any_element())
+        } else {
+            self.render_form(text_size, cx)
+        };
+        if let Some(form) = form {
+            return screen
+                .child(head)
+                .child(in_middle.child(form))
+                .child(self.render_foot(text_size, cx));
+        }
+        let body = div().flex_1().min_h_0();
         let body = match self.step {
             Step::Words if self.has_words() => {
                 let lines = self.work.words().lines().len();
@@ -505,7 +657,12 @@ impl Render for TapPage {
                     .child(self.line.render("line", lines, cx, row))
             }
             // It is drawn on the whole window, below the rest.
-            Step::Taps => {
+            Step::Taps | Step::Check => {
+                // The colour follows the music.
+                // untested: more frames than that show the same
+                if self.step == Step::Check && self.is_playing(cx) {
+                    window.request_animation_frame();
+                }
                 let scene = self.scene(viewport, window, cx);
                 let lyrics = div().absolute().inset_0().size_full();
                 return screen
@@ -514,18 +671,11 @@ impl Render for TapPage {
                     .child(body)
                     .child(self.render_foot(text_size, cx));
             }
-            _ => body
-                .flex()
-                .items_center()
-                .justify_center()
-                .px(text_size)
-                .text_center()
-                .text_size(text_size * 1.5)
-                .child(
-                    div()
-                        .debug_selector(|| "invitation".to_owned())
-                        .child(self.invitation().get(cx)),
-                ),
+            _ => in_middle.text_center().text_size(text_size * 1.5).child(
+                div()
+                    .debug_selector(|| "invitation".to_owned())
+                    .child(self.invitation().get(cx)),
+            ),
         };
         screen
             .child(head)
@@ -567,7 +717,8 @@ impl TapPage {
 
     /// The speed and the place of the music.
     fn music_text(&self, cx: &mut Context<Self>) -> Option<Text<String>> {
-        let song = self.song.as_ref().filter(|_| self.step == Step::Taps)?;
+        let has_music = matches!(self.step, Step::Taps | Step::Check);
+        let song = self.song.as_ref().filter(|_| has_music)?;
         let is_playing = self.is_playing(cx);
         let place = self.player.update(cx, |player, _| player.place().position);
         let place = words::place(place, song.music.duration(), is_playing);
@@ -591,21 +742,37 @@ impl TapPage {
         *text_size
     }
 
-    /// The line with the next piece, as on the stage.
-    fn scene(&mut self, window: Size<Pixels>, on: &Window, cx: &App) -> Scene {
+    /// The line on the stage, how many of its pieces are sung, and the piece that is marked.
+    pub fn on_stage(&self, cx: &mut Context<Self>) -> (usize, usize, Option<usize>) {
+        if self.step == Step::Taps {
+            let done = self.work.next().map_or(usize::MAX, |(_, piece)| piece);
+            return (self.line_on(), done, Some(done));
+        }
+        let (selected, piece) = self.piece;
+        if !self.is_playing(cx) {
+            return (selected, piece, Some(piece));
+        }
+        // The music starts some seconds before the selected line.
+        let heard = self.heard(cx).filter(|(line, _)| *line >= selected);
+        let (line, done) = heard.map_or((selected, 0), |(line, piece)| (line, piece + 1));
+        (line, done, (line == selected).then_some(piece))
+    }
+
+    /// The line on the stage and the one after it.
+    fn scene(&mut self, window: Size<Pixels>, on: &Window, cx: &mut Context<Self>) -> Scene {
         let room = size(window.width, window.height * ROOM);
         let font = theme::text_font(cx);
         let text_size = self.lyric_size(room, &font, on);
+        let (line, done, marked) = self.on_stage(cx);
         // Only the lines in sight, because there can be ten thousand and this is drawn a few times a second.
-        let lines = &self.work.words().lines()[self.line_on()..];
+        let lines = &self.work.words().lines()[line..];
         let texts = lines.iter().take(2).map(SplitLine::text);
         let layout = Layout::new(texts, room, text_size, font, on.text_system());
         let line = &lines[0];
-        let done = self.work.next().map_or(usize::MAX, |(_, piece)| piece);
-        let sung = line.pieces().take(done).map(str::len).sum();
-        let next = line.pieces().nth(done);
-        let next = next.map_or(0, |piece| piece.trim_end().len());
-        Scene::new(&layout, 0, sung).with_mark(sung..sung + next)
+        let start_of = |piece| line.pieces().take(piece).map(str::len).sum::<usize>();
+        let piece = marked.and_then(|piece| Some((start_of(piece), line.pieces().nth(piece)?)));
+        let mark = piece.map_or(0..0, |(at, piece)| at..at + piece.trim_end().len());
+        Scene::new(&layout, 0, start_of(done)).with_mark(mark)
     }
 
     /// The pieces of a line apart from each other, with the place for a split in the selected one.
@@ -700,6 +867,11 @@ impl TapPage {
 
     pub fn work(&self) -> &TappedLyrics {
         &self.work
+    }
+
+    /// The one that can be moved.
+    pub fn piece(&self) -> (usize, usize) {
+        self.piece
     }
 
     /// What it says in the middle, over the keys and next to the steps.

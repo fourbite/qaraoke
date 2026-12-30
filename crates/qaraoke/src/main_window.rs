@@ -491,7 +491,8 @@ impl MainWindow {
                     this.keep_sound_font(path, cx);
                 }
                 PlayerEvent::SpeakerOpened => {
-                    (this.system.log)(Event::SpeakerOpened);
+                    let frames = this.player.read(cx).buffer_size();
+                    (this.system.log)(Event::SpeakerOpened(frames));
                     this.name_speaker(cx);
                 }
                 // The host tells the other troubles. This one ends no song.
@@ -712,7 +713,10 @@ impl MainWindow {
             HostEvent::WordsChanged | HostEvent::SingerForgotten => self.set_stage(cx),
             // Nothing can be kept, and the line says what may have to do with it.
             HostEvent::LibraryNotOpened => self.offer_report(cx),
-            HostEvent::SongsChanged | HostEvent::News(_) | HostEvent::WordsNotRead => {}
+            HostEvent::SongsChanged
+            | HostEvent::News(_)
+            | HostEvent::SongSaved(_)
+            | HostEvent::WordsNotRead => {}
         }
         if self.host.read(cx).opening_title().is_none() {
             self.awaits_stage = None;
@@ -1207,9 +1211,35 @@ impl MainWindow {
 
     /// What is typed goes into this one. On other screens than the picker, that is always the search.
     fn typed_text(&self, cx: &App) -> Entity<SearchBox> {
-        let name = self.picker.read(cx).name_field();
-        let name = name.filter(|_| self.keys() == Keys::Picker);
-        name.unwrap_or(&self.search).clone()
+        let field = match self.keys() {
+            Keys::Picker => self.picker.read(cx).name_field(),
+            Keys::Taps => self.tap_field(cx),
+            _ => None,
+        };
+        field.unwrap_or(&self.search).clone()
+    }
+
+    /// The field on the page for the words of a MIDI file.
+    fn tap_field<'a>(&self, cx: &'a App) -> Option<&'a Entity<SearchBox>> {
+        self.taps.as_ref()?.read(cx).field()
+    }
+
+    /// The keys while somebody types into it. The other keys of that page would take letters away from it.
+    fn tap_field_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        let rows = |by| {
+            move |this: &mut Self, cx: &mut Context<Self>| {
+                on_open(&this.taps, |page, cx| page.move_line(by, cx), cx);
+            }
+        };
+        let screen = screen.key_context(NAME);
+        let screen = on_seen::<SelectPrevious>(screen, cx, rows(-1));
+        let screen = on_seen::<SelectNext>(screen, cx, rows(1));
+        let screen = on_press(screen, cx, is_enter, Self::go_on_with_taps);
+        let screen = on_seen::<LeavePicker>(screen, cx, Self::leave_taps);
+        let screen = on::<WriteNothing>(screen, cx, |_, _| {});
+        // The page can be in the other window, and then it does not take what is typed by itself.
+        let typing = self.tap_field(cx).map(take_typing);
+        self.text_keys(screen.children(typing), cx)
     }
 
     fn text_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
@@ -1455,7 +1485,8 @@ impl MainWindow {
         let is_naming = self.picker.read(cx).name_field().is_some();
         if keys == Keys::Picker && is_free && !is_naming {
             let (host, player) = (self.host.clone(), self.player.clone());
-            self.taps = Some(cx.new(|cx| TapPage::new(host, player, cx)));
+            let search = self.search.clone();
+            self.taps = Some(cx.new(|cx| TapPage::new(host, player, search, cx)));
             cx.notify();
         }
     }
@@ -1482,6 +1513,19 @@ impl MainWindow {
         on_open(&self.taps, TapPage::pause, cx);
     }
 
+    /// Enter also sings a song that was saved there.
+    fn go_on_with_taps(&mut self, cx: &mut Context<Self>) {
+        let taps = self.taps.as_ref();
+        let saved = taps.and_then(|taps| taps.read(cx).saved_song());
+        match saved {
+            Some(path) => {
+                self.host.update(cx, |host, cx| host.sing(&path, cx));
+                self.awaits_stage = Some(Chooser::Host);
+            }
+            None => on_open(&self.taps, TapPage::go_on, cx),
+        }
+    }
+
     fn leave_taps(&mut self, cx: &mut Context<Self>) {
         let taps = self.taps.clone();
         if taps.is_some_and(|taps| !taps.update(cx, TapPage::go_back)) {
@@ -1504,9 +1548,23 @@ impl MainWindow {
         let screen = on_seen::<ChooseMusic>(screen, cx, acts(TapPage::choose_file));
         let screen = on_seen::<Paste>(screen, cx, acts(TapPage::paste));
         let screen = on_seen::<LeaveTaps>(screen, cx, Self::leave_taps);
-        let screen = on_press(screen, cx, is_enter, acts(TapPage::go_on));
+        let screen = on_press(screen, cx, is_enter, Self::go_on_with_taps);
+        let screen = on_press(screen, cx, is_main("enter"), acts(TapPage::go_further));
+        let screen = on_press(screen, cx, is_main("e"), acts(TapPage::change_line));
         let screen = on_press(screen, cx, is_tab, acts(TapPage::toggle_speed));
-        // Held down, these would take the work of an hour away in a second.
+        // Held down, these would take the work of an hour away in a second, or start the music at each repeat.
+        let screen = on_press(
+            screen,
+            cx,
+            is_shifted("left"),
+            acts(|page, cx| page.move_piece(-1, cx)),
+        );
+        let screen = on_press(
+            screen,
+            cx,
+            is_shifted("right"),
+            acts(|page, cx| page.move_piece(1, cx)),
+        );
         let screen = on_press(screen, cx, is_backspace, acts(TapPage::take_line_back));
         let screen = on_press(screen, cx, is_undo_key, acts(TapPage::undo));
         let screen = on_space(screen, cx, acts(TapPage::press_space));
@@ -1684,6 +1742,15 @@ fn is_backspace(key: &Keystroke, _: &App) -> bool {
     key.key == "backspace" && !key.modifiers.modified()
 }
 
+/// A key with the main modifier of the system.
+fn is_main(name: &'static str) -> impl Fn(&Keystroke, &App) -> bool {
+    move |key, cx| key.key == name && key.modifiers == Modifiers::secondary_key(cx)
+}
+
+fn is_shifted(name: &'static str) -> impl Fn(&Keystroke, &App) -> bool {
+    move |key, _| key.key == name && key.modifiers == Modifiers::shift()
+}
+
 fn is_undo_key(key: &Keystroke, cx: &App) -> bool {
     key.key == "z" && key.modifiers == Modifiers::secondary_key(cx)
 }
@@ -1795,6 +1862,7 @@ impl MainWindow {
             Keys::Stage => self.stage_keys(screen.key_context(STAGE), cx),
             Keys::Song => self.song_keys(screen.key_context(SONG), cx),
             Keys::Summary => self.summary_keys(screen.key_context(SUMMARY), cx),
+            Keys::Taps if self.tap_field(cx).is_some() => return self.tap_field_keys(screen, cx),
             Keys::Settings | Keys::Report | Keys::Taps => self.page_keys(keys, screen, cx),
             Keys::Break | Keys::Score | Keys::Idle => self.silent_keys(keys, screen, cx),
         };

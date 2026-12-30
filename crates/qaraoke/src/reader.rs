@@ -8,7 +8,7 @@ use std::{
 use qaraoke_engine::guess_melody;
 use qaraoke_library::{ReadError, SongDetails, SongReader};
 use qaraoke_song::{
-    Channel, Encoding, MidiError, Part, Problem, Song, SongError, SongFiles, SongFinder,
+    Channel, Encoding, MidiError, MusicFile, Part, Problem, Song, SongError, SongFiles, SongFinder,
 };
 
 /// How much of the lyrics the search keeps for one song, in bytes. A long song in Thai has less than this. The
@@ -68,6 +68,11 @@ pub fn read_song(path: &Path, encoding: Option<&str>) -> Result<(Song, Melody), 
     let song = SongFiles::find(path)?.read(encoding.and_then(encoding_named))?;
     let melody = Melody::find(&song);
     Ok((song, melody))
+}
+
+/// Reads a file to put words on its music, or to correct them.
+pub fn read_music(path: &Path, encoding: Option<&str>) -> Result<MusicFile, SongError> {
+    MusicFile::open(path, encoding.and_then(encoding_named))
 }
 
 /// The channels that can be the guide melody of a song.
