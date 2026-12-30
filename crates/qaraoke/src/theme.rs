@@ -230,9 +230,9 @@ pub fn brightest_behind_text() -> f32 {
 /// read, and the texts of a look can be darker than those.
 pub fn veil(cx: &App) -> f32 {
     let look = cx.try_global::<OnTop>().and_then(|it| it.colors);
-    let limit = look.map_or(f32::INFINITY, |colors| colors.brightest_behind());
-    // A channel with half its value gives less than half its light, so this is never too little.
-    1. - (limit / brightest_behind_text()).clamp(0., 1.)
+    look.map_or(0., |colors| {
+        qaraoke_plugins::veil(colors.brightest_behind(), brightest_behind_text())
+    })
 }
 
 pub fn background(cx: &App) -> Rgba {

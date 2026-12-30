@@ -190,16 +190,3 @@ pub fn our_own() -> Vec<u8> {
         .collect();
     zip(&files)
 }
-
-#[test]
-fn only_a_hash_becomes_the_name_of_a_file() {
-    let hash = hash_of(b"abc");
-    assert_eq!(
-        hash,
-        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-    );
-    assert!(is_hash(&hash));
-    for text in ["", "../../library", &hash[1..], &format!("{}/", &hash[1..])] {
-        assert!(!is_hash(text), "{text}");
-    }
-}

@@ -321,23 +321,20 @@ struct Fonts<'a>(Option<&'a Typeface>);
 
 impl<'a> Fonts<'a> {
     fn runs<'t>(self, text: &'t str) -> Vec<(&'a str, &'t str)> {
-        let family = |letter| match self.0 {
-            Some(typeface) if typeface.has(letter) => typeface.family(),
-            _ => theme::FONT,
+        let Some(typeface) = self.0 else {
+            return vec![(theme::FONT, text)];
         };
-        let mut runs: Vec<(&str, &str)> = Vec::new();
-        let mut start = 0;
-        for (at, letter) in text.char_indices() {
-            let (family, end) = (family(letter), at + letter.len_utf8());
-            match runs.last_mut() {
-                Some((last, run)) if *last == family => *run = &text[start..end],
-                _ => {
-                    start = at;
-                    runs.push((family, &text[at..end]));
-                }
+        let family = |is_here| {
+            if is_here {
+                typeface.family()
+            } else {
+                theme::FONT
             }
-        }
-        runs
+        };
+        let pieces = typeface.pieces(text).into_iter();
+        pieces
+            .map(|(is_here, piece)| (family(is_here), piece))
+            .collect()
     }
 
     fn width(self, text: &str, size: f32, svg: &SvgRenderer) -> Option<f32> {

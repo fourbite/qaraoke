@@ -64,6 +64,13 @@ impl LookColors {
     }
 }
 
+/// How much of a picture the darkness on it takes, from 0 to 1. The picture may be as bright as `is` says, and the texts on
+/// it bear no more than `limit`.
+pub fn veil(limit: f32, is: f32) -> f32 {
+    // A channel with half its value gives less than half its light, so this is never too little.
+    1. - (limit / is).clamp(0., 1.)
+}
+
 fn channels(color: Color) -> Channels {
     color.map(|channel| f32::from(channel) / 255.)
 }
@@ -120,6 +127,13 @@ mod tests {
         assert!((of([255, 0, 0], [0; 3]) - 5.25).abs() < 0.01);
         assert!((of([0, 0, 255], [0; 3]) - 2.44).abs() < 0.01);
         assert!((of([10; 3], [0; 3]) - 1.0607).abs() < 0.001);
+    }
+
+    #[test]
+    fn a_picture_that_is_too_bright_is_darkened_to_the_limit() {
+        for (limit, expected) in [(0.25, 0.5), (0.5, 0.), (0.7, 0.), (0., 1.), (-1., 1.)] {
+            assert_eq!(veil(limit, 0.5), expected, "{limit}");
+        }
     }
 
     #[test]

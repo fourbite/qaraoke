@@ -16,9 +16,10 @@ use std::{
 
 use gpui::{App, Context, Entity, RenderImage, Subscription, Task, prelude::*, px};
 use qaraoke_engine::Clip;
-use qaraoke_plugins::{LookColors, Package, PackageAbout, Sounds, Token, Typeface, Unfit};
+use qaraoke_plugins::{
+    LookColors, Package, PackageAbout, Sounds, Token, Typeface, Unfit, hash_of, is_hash,
+};
 use qaraoke_song::{Catcher, catch};
-use sha2::{Digest, Sha256};
 
 use crate::{
     background,
@@ -315,16 +316,6 @@ impl Clips {
             countdown: clip(&sounds.countdown, "countdown")?,
         })
     }
-}
-
-fn hash_of(file: &[u8]) -> String {
-    let hash = Sha256::digest(file);
-    hash.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-/// It becomes the name of a file.
-fn is_hash(text: &str) -> bool {
-    text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn copy(folder: &Path, hash: &str) -> PathBuf {

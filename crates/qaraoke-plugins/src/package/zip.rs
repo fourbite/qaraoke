@@ -29,7 +29,7 @@ const DEFLATED: u16 = 8;
 const SIZES_AFTER: u16 = 1 << 3;
 /// How well it is packed, that the sizes come after it, and that its name is UTF-8. All others are for kinds of files that
 /// are not read here, such as one with a password.
-const KNOWN_FLAGS: u16 = 0b110 | SIZES_AFTER | 1 << 11;
+const KNOWN_FLAGS: u16 = 0b1000_0000_1110;
 
 pub fn unpack(zip: &[u8]) -> Result<Files, Unfit> {
     if zip.len() > MAX_FILE {

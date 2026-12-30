@@ -114,6 +114,20 @@ impl Typeface {
     pub fn has(&self, letter: char) -> bool {
         self.letters.contains_key(&letter)
     }
+
+    /// The text in pieces, each with whether its letters are from here.
+    pub fn pieces<'t>(&self, text: &'t str) -> Vec<(bool, &'t str)> {
+        let mut pieces = Vec::new();
+        let mut rest = text;
+        while let Some(first) = rest.chars().next() {
+            let is_here = self.has(first);
+            let end = rest.find(|letter| self.has(letter) != is_here);
+            let (piece, after) = rest.split_at(end.unwrap_or(rest.len()));
+            pieces.push((is_here, piece));
+            rest = after;
+        }
+        pieces
+    }
 }
 
 impl fmt::Debug for Typeface {
@@ -167,7 +181,7 @@ fn sound_letters(tables: &FontRef, font: &Font, end: Instant) -> Option<Letters>
     }
     let fits = |glyph: GlyphId| fitting.get(glyph.to_u32() as usize) == Some(&true);
     let mut letters = letters_of(font);
-    letters.retain(|_, glyph| glyph.to_u32() > 0 && fits(*glyph));
+    letters.retain(|_, glyph| fits(*glyph));
     Some(letters)
 }
 

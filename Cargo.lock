@@ -4707,6 +4707,7 @@ dependencies = [
  "fastrand",
  "flate2",
  "serde_json",
+ "sha2",
  "skrifa 0.50.0",
  "wasmi",
  "wat",

@@ -186,6 +186,39 @@ fn letters_of_another_size_are_left_to_ours() {
 }
 
 #[test]
+fn a_letter_that_takes_too_much_of_a_line_is_left_to_ours() {
+    let glyph = ours().1[&'z'].to_u32() as usize;
+    for (width, has) in [(1500_u16, true), (2000, true), (2001, false)] {
+        let font = with(OURS.to_vec(), b"hmtx", 4 * glyph, &width.to_be_bytes());
+        assert_eq!(read(&font, "wide").unwrap().has('z'), has, "{width}");
+    }
+}
+
+#[test]
+fn a_text_is_in_pieces_of_letters_from_here_and_from_ours() {
+    let typeface = read(&boxes(), "pieces").unwrap();
+    let pieces = [(true, "ab"), (false, "ที่"), (true, "c")];
+    assert_eq!(typeface.pieces("abที่c"), pieces);
+    assert_eq!(typeface.pieces("ที่"), [(false, "ที่")]);
+    assert_eq!(typeface.pieces(""), []);
+}
+
+/// The older list ends with a run for the last number of 16 bits, so a letter there is only in the newer one.
+#[test]
+fn the_older_list_has_one_end() {
+    let letters = |letters: &str| -> Letters {
+        let letters = letters.chars();
+        letters.map(|letter| (letter, GlyphId::new(7))).collect()
+    };
+    // Twice the number of runs, and what a program needs to look for one by halves.
+    for (text, expected) in [("a\u{ffff}", [4, 4, 1, 0]), ("acegik", [14, 8, 2, 6])] {
+        let cmap = written::cmap(&letters(text));
+        let word = |at| u16::from_be_bytes([cmap[at], cmap[at + 1]]);
+        assert_eq!([26, 28, 30, 32].map(word), expected, "{text:?}");
+    }
+}
+
+#[test]
 fn a_typeface_that_takes_too_long_is_refused() {
     assert!(Typeface::read_within(OURS, "slow", OURS, Duration::ZERO).is_none());
 }

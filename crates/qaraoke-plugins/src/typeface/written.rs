@@ -90,8 +90,7 @@ fn hhea(line: &Line, widths: &[u8]) -> Vec<u8> {
 }
 
 fn os_2(line: &Line, em: u16, letters: &Letters) -> Vec<u8> {
-    const REGULAR: u16 = 1 << 6;
-    const USES_THIS_LINE: u16 = 1 << 7;
+    const REGULAR_WITH_THIS_LINE: u16 = 0b1100_0000;
     let part = |part: f32| (f32::from(em) * part) as u16;
     // Letters that take more than 16 bits are only counted as the last one.
     let short =
@@ -116,7 +115,7 @@ fn os_2(line: &Line, em: u16, letters: &Letters) -> Vec<u8> {
     // The family it looks like, which letters it says that it has, and who made it: nothing is known.
     add(&[0; 5 + 8 + 2]);
     add(&[
-        REGULAR | USES_THIS_LINE,
+        REGULAR_WITH_THIS_LINE,
         short(letters.keys().next()),
         short(letters.keys().last()),
     ]);

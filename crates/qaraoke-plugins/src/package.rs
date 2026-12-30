@@ -5,6 +5,7 @@
 
 mod files;
 mod folder;
+mod hash;
 mod look;
 mod text;
 mod zip;
@@ -20,6 +21,7 @@ use serde_json::Value;
 
 use crate::api::API;
 use files::Files;
+pub use hash::{hash_of, is_hash};
 pub use look::{Color, Look, LookColors, Sounds};
 use text::line;
 pub use text::{Line, MOST_IN_WORDS};

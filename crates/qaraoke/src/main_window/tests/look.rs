@@ -1,5 +1,7 @@
 //! A look of somebody else on top of everything, and what is there again without it.
 
+use std::collections::HashSet;
+
 use gpui::{Rgba, TextRun, font, rgb};
 use serde_json::{Value, json};
 
@@ -106,14 +108,15 @@ impl Party {
 /// Sees the text or the accent of the look, its background, and nothing of the theme below.
 #[track_caller]
 fn check_colors(shown: &Picture, screen: &str) {
-    assert!(
-        shown.count(WHOLE, of_look(0)) > 0,
-        "no background on {screen}"
-    );
-    let bright = shown.count(WHOLE, of_look(2)) + shown.count(WHOLE, of_look(4));
-    assert!(bright > 0, "nothing bright on {screen}");
+    // Once over the picture, and most pixels are like the one before them.
+    let mut pixels = shown.image.pixels().to_vec();
+    pixels.dedup();
+    let colors: HashSet<_> = pixels.iter().map(|it| [it[0], it[1], it[2]]).collect();
+    assert!(colors.contains(&of_look(0)), "no background on {screen}");
+    let is_bright = [2, 4].iter().any(|place| colors.contains(&of_look(*place)));
+    assert!(is_bright, "nothing bright on {screen}");
     for ours in [ACCENT, DANGER, TEXT, MUTED, SURFACE, BACKGROUND] {
-        assert_eq!(shown.count(WHOLE, ours), 0, "{ours:x?} on {screen}");
+        assert!(!colors.contains(&ours), "{ours:x?} on {screen}");
     }
 }
 
@@ -565,6 +568,29 @@ fn no_word_is_cut_off_in_the_smallest_window() {
         }
         party.set_time("2027-01-01T00:00:02[Asia/Bangkok]".parse().unwrap());
         assert!(room(&mut party, "greeting").size.width <= px(960. * 0.9 + 1.));
+    }
+}
+
+#[test]
+fn a_short_sentence_is_as_large_as_ours() {
+    let (mut party, mut screen) = drawn_party_in(four_songs(), room_at(eve("22:00:00")));
+    party.put_on(&packed(
+        &json!({"words": {"idle": "Hi", "new_year": "Hi"}}),
+        &[],
+    ));
+    party.cx.advance_clock(Duration::from_secs(61));
+    assert!(party.is_idle());
+    let mut height = |party: &mut Party, name| {
+        picture(party, &mut screen);
+        party.place_of(name).size.height
+    };
+    assert!(height(&mut party, "invitation") < px(60.));
+    party.set_time("2027-01-01T00:00:02[Asia/Bangkok]".parse().unwrap());
+    // As high as the window allows, and then as wide as a narrow one does.
+    for (window, text) in [((960., 600.), 0.16 * 600.), ((480., 900.), 0.115 * 480.)] {
+        party.cx.simulate_resize(size(px(window.0), px(window.1)));
+        let greeting = height(&mut party, "greeting") / px(theme::LINE_HEIGHT);
+        assert!((text * 0.85..=text + 1.).contains(&greeting), "{greeting}");
     }
 }
 

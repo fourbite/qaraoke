@@ -21,9 +21,10 @@ mod typeface;
 
 pub use about::About;
 pub use api::Part;
-pub use colors::{SELECTED, Token, contrast, linear, luminance};
+pub use colors::{SELECTED, Token, contrast, linear, luminance, veil};
 pub use package::{
-    Color, Line, Look, LookColors, MOST_IN_WORDS, Package, PackageAbout, Sounds, Unfit,
+    Color, Line, Look, LookColors, MOST_IN_WORDS, Package, PackageAbout, Sounds, Unfit, hash_of,
+    is_hash,
 };
 pub use plugin::{Failure, Files, Plugin, Reading, Refusal};
 pub use typeface::{Typeface, Unreadable};
