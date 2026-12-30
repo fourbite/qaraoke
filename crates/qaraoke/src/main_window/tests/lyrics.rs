@@ -42,7 +42,7 @@ fn a_song_found_by_its_lyrics_comes_last_with_the_line() {
     let evening = [found("Evening", Some("ร้องเพลงด้วยกันที่ริมน้ำ"))];
     assert_eq!(party.look_for("ริมน้ำ"), evening);
     assert_eq!(party.look_for("malee"), [found("Evening", None)]);
-    assert_eq!(party.logged(), [Event::SpeakerOpened]);
+    assert_eq!(party.logged(), [Event::SpeakerOpened(Some(2048))]);
 }
 
 #[test]

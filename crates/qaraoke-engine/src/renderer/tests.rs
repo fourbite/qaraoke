@@ -187,6 +187,30 @@ fn the_clock_moves_with_buffers_of_a_single_frame() {
     assert_eq!(controls.position(device.now).as_millis(), 50);
 }
 
+/// The speaker of a Mac: 2,048 frames in a buffer, which is asked for 44 ms before it is heard.
+#[test]
+fn the_lyrics_move_smoothly_between_two_large_buffers() {
+    for speed in [50, 100, 150] {
+        let (mut device, mut controls) = Device::new(ms(44));
+        let song = [(0, &[0x90, 60, 1][..]), (60_000, &[0x80, 60, 0])];
+        controls.send(load(&song)).unwrap();
+        controls.send(Command::Speed(Speed::new(speed))).unwrap();
+        controls.send(Command::Play).unwrap();
+        let start = device.now + device.delay;
+        // A screen asks many times while one buffer lasts.
+        let mut now = device.now;
+        for _ in 0..200 {
+            device.play(2048);
+            while now < device.now {
+                let heard = now.saturating_sub(start).as_secs_f64() * f64::from(speed) / 100.0;
+                let shown = controls.position(now).as_secs_f64();
+                assert!((heard - shown).abs() < 0.0001, "{shown} at {heard}");
+                now += ms(1);
+            }
+        }
+    }
+}
+
 #[test]
 fn a_jump_shows_at_once_in_both_directions() {
     let (mut device, mut controls) = Device::new(ms(200));

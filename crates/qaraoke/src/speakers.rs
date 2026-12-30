@@ -15,6 +15,8 @@ pub trait Device: Send {
     fn now(&self) -> Duration;
     fn is_lost(&self) -> bool;
     fn about(&self) -> &OutputDevice;
+    /// The frames in one of its buffers, when that is known.
+    fn buffer_size(&self) -> Option<u32>;
 }
 
 impl Device for Output {
@@ -28,6 +30,11 @@ impl Device for Output {
 
     fn about(&self) -> &OutputDevice {
         self.device()
+    }
+
+    // untested: only a real speaker has buffers
+    fn buffer_size(&self) -> Option<u32> {
+        Output::buffer_size(self)
     }
 }
 

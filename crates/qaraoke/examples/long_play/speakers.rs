@@ -116,4 +116,8 @@ impl Device for RemovableDevice {
     fn about(&self) -> &OutputDevice {
         self.device.about()
     }
+
+    fn buffer_size(&self) -> Option<u32> {
+        self.device.buffer_size()
+    }
 }

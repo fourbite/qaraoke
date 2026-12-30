@@ -152,7 +152,7 @@ pub fn run(data_folder: PathBuf, sound_font: PathBuf) {
         updates: Err(NoUpdates::Built),
         system: System {
             log: Rc::new(move |event| {
-                if event == Event::SpeakerOpened && !hears.replace(true) {
+                if matches!(event, Event::SpeakerOpened(_)) && !hears.replace(true) {
                     say(SPEAKER);
                 }
             }),
