@@ -69,15 +69,16 @@ fn places(value: &Value) -> Option<Vec<Use>> {
 }
 
 /// Whether this is the name of a computer on the internet, such as `api.example.com`. An address in numbers says nothing
-/// to a person, and letters from elsewhere can look like others.
+/// to a person, and letters from elsewhere can look like others. What reads an address takes `1.0x7f` for one in numbers
+/// too, so the last part has to start with a letter, as all that exist do.
 fn is_place(name: &str) -> bool {
     let is_part = |part: &str| {
         let fits = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
         !part.is_empty() && part.bytes().all(fits) && !part.starts_with('-') && !part.ends_with('-')
     };
     let last = name.rsplit_once('.').map(|(_, last)| last);
-    let has_letter = |part: &str| part.bytes().any(|byte| byte.is_ascii_lowercase());
-    name.len() <= MOST_IN_PLACE && name.split('.').all(is_part) && last.is_some_and(has_letter)
+    let is_name = |part: &str| part.starts_with(|letter: char| letter.is_ascii_lowercase());
+    name.len() <= MOST_IN_PLACE && name.split('.').all(is_part) && last.is_some_and(is_name)
 }
 
 #[cfg(test)]
@@ -135,6 +136,9 @@ mod tests {
             "",
             "localhost",
             "192.168.1.1",
+            "127.0.0.0x1",
+            "0x7f.0x1",
+            "1.0x",
             "example.com.",
             ".example.com",
             "-a.com",

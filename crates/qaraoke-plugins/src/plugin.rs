@@ -178,6 +178,7 @@ impl Plugin {
                     cancelled,
                 };
                 let result = run.ask(files);
+                let result = result.map_err(|failure| run.blame(failure));
                 Reading {
                     result,
                     steps: steps - run.left(),
@@ -193,7 +194,7 @@ impl Plugin {
 
     /// Every file gets a store of its own, so nothing stays from the one before. It has no steps yet.
     fn start(&self) -> Result<(Store<Limits>, Instance), Error> {
-        let mut store = Store::new(self.module.engine(), Limits);
+        let mut store = Store::new(self.module.engine(), Limits::default());
         store.limiter(|limits| limits);
         let linker = Linker::new(self.module.engine());
         let instance = linker.instantiate_and_start(&mut store, &self.module)?;
@@ -262,6 +263,15 @@ impl Run<'_> {
         self.store
             .set_fuel(portion)
             .map_err(|error| failure(&error))
+    }
+
+    /// Without memory on the computer, no other failure says anything about the plugin.
+    fn blame(&self, failure: Failure) -> Failure {
+        match failure {
+            Failure::Cancelled => failure,
+            _ if self.store.data().is_computer_full => Failure::NoFreeMemory,
+            _ => failure,
+        }
     }
 
     fn left(&self) -> u64 {
@@ -395,6 +405,7 @@ fn read_answer(answer: &[u8]) -> Result<Files, Failure> {
 #[cfg(test)]
 mod memory_tests {
     use super::*;
+    use crate::test_plugins::{MEMORY, SPACE, WANTED, read_call, text_with, wasm};
 
     #[test]
     fn a_computer_without_free_memory_is_not_the_fault_of_a_plugin() {
@@ -405,5 +416,29 @@ mod memory_tests {
         ] {
             assert_eq!(failure(&Error::from(trap)), expected);
         }
+    }
+
+    #[test]
+    fn a_plugin_that_got_no_memory_and_ends_itself_is_not_blamed() {
+        use wasmi::{ResourceLimiter, errors::MemoryError};
+
+        let text = text_with(&[MEMORY, SPACE, &read_call("unreachable")]);
+        let plugin = Plugin::new(&wasm(&text)).unwrap();
+        let blamed = |error: &MemoryError, failure| {
+            let (mut store, instance) = plugin.start().unwrap();
+            store.data_mut().memory_grow_failed(error).unwrap();
+            let run = Run {
+                store,
+                instance,
+                waiting: 0,
+                cancelled: &WANTED,
+            };
+            run.blame(failure)
+        };
+        let full = MemoryError::OutOfSystemMemory;
+        assert_eq!(blamed(&full, Failure::Stopped), Failure::NoFreeMemory);
+        assert_eq!(blamed(&full, Failure::Cancelled), Failure::Cancelled);
+        let too_much = MemoryError::OutOfBoundsGrowth;
+        assert_eq!(blamed(&too_much, Failure::Stopped), Failure::Stopped);
     }
 }
