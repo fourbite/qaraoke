@@ -59,6 +59,51 @@ fn a_scan_does_not_hold_up_what_the_user_does() {
 }
 
 #[test]
+fn a_single_song_goes_before_the_rest_of_a_folder() {
+    let folder = TestFolder::new();
+    for (name, title) in [("1", "One"), ("2", "Two"), ("3", "Three"), ("4", "Four")] {
+        folder.write_song(name, title);
+    }
+    let (reader, turn) = TestReader::with_turns();
+    let mut library = TestLibrary::open(&folder, &reader);
+    library.library.add_folder(&folder.songs());
+    reader.wait_for_read();
+    // Somebody waits for the last one while the first one is read.
+    library.library.read_song(&folder.songs().join("4.song"));
+    library.library.flush();
+    turn.send(()).unwrap();
+    turn.send(()).unwrap();
+    library.wait_until(|library| library.search("").len() == 2);
+    assert_eq!(reader.take_reads(), ["1", "4"]);
+    assert_eq!(library.titles(""), ["Four", "One"]);
+    // It is no part of what the scan counts.
+    assert_eq!(library.library.scan_progress(), Some(progress(1, 1, 0)));
+    drop(turn);
+    library.wait_for_scan();
+    assert_eq!(library.titles(""), ["Four", "One", "Three", "Two"]);
+}
+
+#[test]
+fn a_single_song_is_read_after_the_last_file_too() {
+    let folder = TestFolder::new();
+    let one = folder.write_song("1", "One");
+    let (reader, turn) = TestReader::with_turns();
+    let mut library = TestLibrary::open(&folder, &reader);
+    library.library.add_folder(&folder.songs());
+    reader.wait_for_read();
+    library.library.read_song(&one);
+    library.library.flush();
+    drop(turn);
+    library.wait_for_scan();
+    library.library.wait_for_looks();
+    // Nothing changed since then, so the second look at it reads nothing.
+    assert_eq!(
+        (reader.scans(), reader.take_reads()),
+        (2, vec!["1".to_owned()])
+    );
+}
+
+#[test]
 fn the_reader_hears_when_a_scan_starts() {
     let folder = TestFolder::new();
     folder.write_song("a/1", "One");

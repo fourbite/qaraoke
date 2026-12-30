@@ -1,13 +1,13 @@
 //! Looks for songs in a folder, and at what changed since the last time.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     fmt::Write,
     fs::{self, DirEntry},
     io,
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     time::UNIX_EPOCH,
@@ -58,6 +58,26 @@ pub(crate) struct Task {
     /// Files that may still be written to. Their songs are left as they are.
     pub unsettled: HashSet<PathBuf>,
     pub stop: Arc<AtomicBool>,
+    pub between: Between,
+}
+
+/// Single songs that somebody waits for while a folder is scanned. They go between two of its files.
+#[derive(Clone, Default)]
+pub(crate) struct Between(Arc<Mutex<VecDeque<Task>>>);
+
+impl Between {
+    pub fn add(&self, task: Task) {
+        self.lock().push_back(task);
+    }
+
+    pub fn take(&self) -> Option<Task> {
+        self.lock().pop_front()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, VecDeque<Task>> {
+        // Nothing is left half done where it is locked.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl Task {
@@ -95,25 +115,39 @@ pub(crate) enum Finding {
     Unavailable(PathBuf),
     /// No longer there.
     Gone(Vec<PathBuf>),
+    /// About a single song that went between the files of a folder.
+    Single(Box<Finding>),
     /// The scan ended. Always the last one.
     Done,
 }
 
 /// Tells what it finds, one file at a time.
 pub(crate) fn scan(task: &Task, reader: &dyn SongReader, tell: &mut dyn FnMut(Finding)) {
+    start(reader);
+    match &task.target {
+        Target::Song(path) => check(path, task, reader).into_iter().for_each(&mut *tell),
+        Target::Folder(folder) | Target::Changes(folder) => scan_folder(folder, task, reader, tell),
+    }
+    tell(Finding::Done);
+}
+
+fn start(reader: &dyn SongReader) {
     let _ = ask(|| {
         reader.scan_starts();
         Ok(())
     });
-    match &task.target {
-        Target::Song(path) => {
-            if let Some(finding) = check(path, task, reader) {
-                tell(finding);
-            }
+}
+
+fn scan_between(task: &Task, reader: &dyn SongReader, tell: &mut dyn FnMut(Finding)) {
+    while let Some(single) = task.between.take() {
+        // What the reader remembers about the folders may be older than this song.
+        start(reader);
+        if let Target::Song(path) = &single.target
+            && let Some(finding) = check(path, &single, reader)
+        {
+            tell(Finding::Single(Box::new(finding)));
         }
-        Target::Folder(folder) | Target::Changes(folder) => scan_folder(folder, task, reader, tell),
     }
-    tell(Finding::Done);
 }
 
 fn scan_folder(folder: &Path, task: &Task, reader: &dyn SongReader, tell: &mut dyn FnMut(Finding)) {
@@ -127,6 +161,7 @@ fn scan_folder(folder: &Path, task: &Task, reader: &dyn SongReader, tell: &mut d
             continue;
         };
         for (path, is_folder, ()) in entries {
+            scan_between(task, reader, tell);
             if task.stop.load(Ordering::Relaxed) {
                 return;
             }
@@ -370,6 +405,7 @@ mod tests {
             encodings: HashMap::new(),
             unsettled: HashSet::new(),
             stop: Arc::default(),
+            between: Between::default(),
         };
         let mut findings = Vec::new();
         scan(&task, &AnyPath, &mut |finding| findings.push(finding));
@@ -408,6 +444,7 @@ mod tests {
             encodings: HashMap::new(),
             unsettled: HashSet::new(),
             stop: Arc::default(),
+            between: Between::default(),
         };
         let mut findings = Vec::new();
         scan(&task, &LostFile, &mut |finding| findings.push(finding));
@@ -467,6 +504,7 @@ mod tests {
             encodings: HashMap::new(),
             unsettled: HashSet::new(),
             stop: Arc::default(),
+            between: Between::default(),
         };
         let reader = LooseDrive {
             folder: folder.clone(),
