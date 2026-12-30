@@ -21,6 +21,8 @@ async-channel = { version = "2.5", default-features = false }
 # The songs in a backup, which is a text file. GPUI uses it too.
 base64 = "0.23"
 cpal = "0.18.2"
+# Ctrl + C in the examples that open a real speaker, which have to let go of it. The app does not have it.
+ctrlc = { version = "3.5", features = ["termination"] }
 # The icon in the program on Windows. GPUI uses it too.
 embed-resource = "3.0"
 encoding_rs = "0.8.35"

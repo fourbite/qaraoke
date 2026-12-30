@@ -29,6 +29,16 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+Some things only a real speaker shows, and those tests are done by hand. **A program that opens the speaker, also a small
+one for measuring, has to close its stream before it ends.** Drop the `Output`, or whatever else holds the stream. Do not call
+`std::process::exit` while it is open, and do not kill the program: ask it to end, and let Ctrl + C only ask too, as the example
+`play` does. Otherwise macOS can keep the session of the program, and its sound service `coreaudiod` stays busy with it until it is
+started again. This gives the same number before and after:
+
+```sh
+pmset -g assertions | grep -c BuiltInSpeakerDevice.context
+```
+
 CI also looks at tests, complexity and duplicates of the code you changed. The [quality gate](.quality/README.md) says what it wants.
 
 ## Pull requests
