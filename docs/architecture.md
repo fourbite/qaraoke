@@ -203,7 +203,8 @@ nothing that happens to a microphone can stop a song.
   sign goes after the device is closed. `with_window_keys` draws it over every screen, so a new page cannot hide it.
 - **The one that was chosen, or none.** Nobody chose another one, so there is no default. A speaker is refused, because
   the audio library would record what it plays.
-- **Away:** the signs of a lost device are the ones of the speaker. The app tries again every 2 seconds.
+- **Away:** the signs of a lost device are the ones of the speaker, also the look twice a second on Linux, where the sound
+  server would move the recording to a microphone that nobody chose. The app tries the chosen one again every 2 seconds.
 - **Without a speaker** it goes on for 5 seconds. The microphone of a wireless headset turns the speaker of that headset into
   another one, so the speaker is lost for a moment. Closing the microphone then would turn it back, and so on.
 - **Permission:** on macOS, `AVCaptureDevice` says what the user allowed. Only a choice in the settings asks. A later
@@ -890,7 +891,7 @@ The font is inside the program, and on Windows the icon and the C runtime are to
   ![On Windows 11: the first start, a lost speaker, a search in Thai and the settings](images/windows.png)
 - **Tried on Ubuntu and Fedora:** `packaging/linux/try.sh` runs in clean containers of both in CI. It first gives them only
   what every desktop has and looks for missing libraries. Then it opens the AppImage on X11 and on Wayland, presses keys
-  with a Thai layout, and takes the speaker of a real PipeWire away three times. On X11 it also plays through ALSA with no
+  with a Thai layout, and takes the speaker of a real PipeWire away three times, and once the chosen microphone while another one is there. On X11 it also plays through ALSA with no
   sound server in sight. The display is a virtual one, there is no sound card, and Weston stands in for GNOME, so a person
   tries a real desktop.
   ![On Fedora: the first start, the stage, a search in Thai and the settings](images/linux.png)

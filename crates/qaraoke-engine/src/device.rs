@@ -57,6 +57,13 @@ fn is_gone(error: &cpal::Error) -> bool {
     error.kind() == ErrorKind::StreamInvalidated
 }
 
+/// Whether this device is connected now, for [`SoundDevice::watch`].
+// untested: the computers of the tests may have none
+pub(crate) fn is_there(id: &str) -> bool {
+    let id = id.parse().ok();
+    id.is_some_and(|id| host().device_by_id(&id).is_some())
+}
+
 /// A connection, with the devices that were there when it was opened.
 struct Kept<T>(Mutex<Option<(Arc<T>, BTreeSet<String>)>>);
 

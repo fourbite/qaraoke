@@ -298,8 +298,8 @@ is ALSA.
   hears that one is gone.
 - **The own library of PipeWire** would have to be on the computer, or the app would not start at all.
 - **25 milliseconds, twice.** The server keeps two seconds when nobody asks for less.
-- **The app looks for its speaker** every half second. The server moves the sound of one that went to another, or to a
-  speaker that is none, and says nothing.
+- **The app looks for its speaker and its microphone** every half second. The server moves the sound of one that went to
+  another, or to a speaker that is none, and says nothing.
 - **One connection for the whole app.** The server has 64 for all programs, and the client in `cpal` does not end its own when
   nobody needs it any more. So the speaker, the microphone, the looks and the lists share one. It is opened again when
   the server has ended it, and when the devices are not the same any more: PipeWire 1.0, which Ubuntu 24.04 has, does not tell an
