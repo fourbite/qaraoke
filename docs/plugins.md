@@ -7,8 +7,8 @@ A plugin adds something to Qaraoke: a stage, a game, a look, or another kind of 
 app can do, a plugin can do too, as long as singing goes on, and only after a yes for the network, the phones of guests and
 the microphone.
 
-**This is the plan for 0.5.** The app can read songs through [a reader](#a-reader) and show [a look](#a-look) already. Both wait for
-the settings, where somebody can add one.
+**This is the plan for 0.5.** The app can read songs through [a reader](#a-reader) and show [a look](#a-look) already, and [the settings](#in-the-app) add them.
+Scripts come next.
 Where the app turns out different, the same pull request changes this page.
 
 ## What it can be
@@ -40,6 +40,23 @@ A look, a script or both are a package: a file that ends in `.qaraoke`. It is a 
 
 Every text is plain and on one line. Marks that nobody sees, or that turn the direction of a text, are refused. `plugin.json` and
 the file of the look have up to 64 KB each.
+
+**A question in `settings`** has an `id` (up to 40 small letters, digits and hyphens), a `name` (up to 40 characters, one text or one
+for each language), a `kind`, and `start`, the answer until somebody gives another one:
+
+| `kind` | `start` | Also |
+|---|---|---|
+| `text` | Up to 40 characters, or `""` | |
+| `number` | A whole number | `from` and `to`, up to a million, and `step`, which is 1 without it |
+| `choice` | The `id` of a choice | `choices`: 2 to 20, each with an `id` and a `name` |
+| `switch` | `true` or `false` | |
+
+```json
+"settings": [
+  {"id": "left", "name": {"th": "ทีมซ้าย", "en": "Left team"}, "kind": "text", "start": "Red"},
+  {"id": "lamps", "name": "Lamps", "kind": "number", "from": 0, "to": 10, "start": 5}
+]
+```
 
 **The zip** has its files stored or deflated, without a password and without ZIP64. Links are refused, and so are the same name
 twice, a name with `..`, `\`, `:` or a `/` at its start, files that share their bytes, and sizes that are not so. A zip that was
@@ -122,6 +139,14 @@ before the first use, for this plugin alone:
 | `phones` | Guests get up to 6 buttons and a line to write in on their [phones](remote.md) |
 | `microphone` | It hears how loud and how high somebody sings, and never the sound |
 
+```json
+"uses": {"network": ["api.example.com"], "home": true, "phones": true, "microphone": true}
+```
+
+`network` names 1 to 5 places, each up to 80 characters: small Latin letters, digits, hyphens and dots, without `https://`, a port or
+an address in numbers. A name that is not in the table is refused, because the app could not say what it means. The yes is for this
+very file. The next version asks again, with what is new in it marked, and a yes that somebody took back stays taken back.
+
 No plugin gets another file of the computer, another program, or the sound itself. When a new version wants more than the one
 before, the app asks again.
 
@@ -164,12 +189,13 @@ name. It has
   | Field | |
   |---|---|
   | `api` | `1` |
-  | `name`, `version`, `by` | What it is called, and who makes it |
-  | `page` | Where to read more. The app shows it as text |
+  | `name`, `version`, `by` | What it is called, and who makes it, up to 40, 20 and 40 characters |
+  | `page` | Where to read more, up to 200 characters, or `""`. The app shows it as text |
   | `opens` | The endings it reads, such as `["lrc"]` |
   | `with` | The endings of files with the same name that it needs too, such as `["mid"]`, or `[]`. It gets those that lie next to the file, so it has to say itself when one is missing |
 
-  Every field has to be there. An ending has up to 16 small letters and digits, without a dot.
+  Every field has to be there. Every text is plain and on one line, as in [a package](#a-package). Another file with the same `name` and
+  `by` is another version of it. An ending has up to 16 small letters and digits, without a dot.
 
 - **`memory`**, exported
 - **`qaraoke_space(length: i32) -> i32`:** a free place for so many bytes
@@ -247,6 +273,8 @@ Tried on 2026-12-29 with a small reader in each language:
 - **Settings, Plugins** adds one from a file, turns it on and off, and removes it. Before that it shows the name, the version,
   who makes it, what it does and may use, and that Qaraoke neither made nor checked it.
 - **Cmd + Shift + X** turns all of them off at once, on every screen, and on again.
+- **A reader that reaches a limit on 5 files in a row** is not asked by the scan any more, until somebody turns it off and on. So it
+  does not hold up the library. A song that somebody sings is still tried.
 - **After an end that was not normal,** the app starts without plugins once, and says so.
 - **An ending belongs to one plugin.** When a second one opens it too, the one that was turned on last does, and the settings
   say so.

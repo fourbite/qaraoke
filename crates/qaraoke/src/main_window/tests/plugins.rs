@@ -27,7 +27,7 @@ impl Party {
         let window = self.window.clone();
         let added = self.cx.update(|_, cx| {
             let host = window.read(cx).host.clone();
-            host.update(cx, |host, cx| host.turn_on_plugin(file, cx))
+            host.update(cx, |host, cx| host.turn_on_plugin(file, Vec::new(), cx))
         });
         let done = Rc::new(std::cell::RefCell::new(None));
         let result = done.clone();
@@ -46,7 +46,7 @@ impl Party {
         let window = self.window.clone();
         self.cx.update(|_, cx| {
             let host = window.read(cx).host.clone();
-            host.update(cx, |host, cx| host.turn_off_plugin(hash, cx));
+            host.update(cx, |host, cx| host.set_reader(hash, false, cx));
         });
     }
 
@@ -212,7 +212,7 @@ fn a_backup_leaves_the_plugins_as_they_are() {
             let backup = host.back_up().unwrap().wait(|_| true).unwrap();
             assert!(host.bring_back(backup, cx));
             // It is closed just now.
-            host.turn_off_plugin(&hash, cx);
+            host.set_reader(&hash, false, cx);
         });
     });
     party.wait_until(Party::has_library);

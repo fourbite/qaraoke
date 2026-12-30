@@ -20,7 +20,7 @@ pub const HELP: &str = "https://github.com/fourbite/qaraoke/blob/main/SUPPORT.md
 /// The form for a problem, whose fields are in `.github/ISSUE_TEMPLATE/problem.yml`.
 const FORM: &str = "https://github.com/fourbite/qaraoke/issues/new?template=problem.yml";
 
-/// Three things, and nothing else about the computer or the person.
+/// Four things, and nothing else about the computer or the person.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Report {
     /// The version of the app that had the problem.
@@ -29,6 +29,8 @@ pub struct Report {
     pub system: String,
     /// The code of the problem, when it has one.
     pub code: Option<String>,
+    /// How many plugins were on. Which ones is for the person to say.
+    pub plugins: usize,
 }
 
 /// About the app as it is now, without a problem that is known.
@@ -38,6 +40,7 @@ impl Default for Report {
             version: VERSION.to_owned(),
             system: system::name(),
             code: None,
+            plugins: 0,
         }
     }
 }
@@ -53,9 +56,14 @@ impl Report {
 
     /// All that is sent, below the subject.
     pub fn text(&self, language: Language) -> String {
-        words::report(&self.version, &self.system, self.code.as_deref())
-            .of(language)
-            .clone()
+        words::report(
+            &self.version,
+            &self.system,
+            self.code.as_deref(),
+            self.plugins,
+        )
+        .of(language)
+        .clone()
     }
 
     /// A link that opens a new email with the report in it.
@@ -68,6 +76,10 @@ impl Report {
     pub fn form(&self) -> String {
         let (version, system) = (encode(&self.version), encode(&self.system));
         let link = format!("{FORM}&version={version}&system={system}");
+        let link = match self.plugins {
+            0 => link,
+            plugins => format!("{link}&plugins={plugins}"),
+        };
         match &self.code {
             Some(code) => format!("{link}&code={}", encode(code)),
             None => link,
@@ -102,6 +114,7 @@ mod tests {
             version: "0.2.0".to_owned(),
             system: "macos Version 27.2 (Build 26C5035a) aarch64".to_owned(),
             code: code.map(str::to_owned),
+            plugins: 0,
         }
     }
 

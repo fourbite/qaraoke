@@ -1,0 +1,109 @@
+//! What a person allowed a package and answered to its questions. It is about one file: another one with the same name gets
+//! nothing of it without a question.
+
+use std::collections::BTreeMap;
+
+use qaraoke_plugins::{PackageAbout, Question, Use};
+use serde_json::{Value, json};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Consent {
+    /// The SHA-256 of the file that somebody said yes to.
+    pub hash: String,
+    /// The codes of what it may use.
+    yes: Vec<String>,
+    /// The codes of what was asked, and taken back since then.
+    no: Vec<String>,
+    /// By the id of each question.
+    answers: BTreeMap<String, String>,
+}
+
+/// The setting with it. It has the name that all versions of a package share.
+pub fn setting_of(about: &PackageAbout) -> String {
+    format!("plugin:{}", about.id)
+}
+
+impl Consent {
+    /// Whatever cannot be read allows nothing.
+    pub fn read(text: Option<&str>) -> Self {
+        let value: Value = text
+            .and_then(|text| serde_json::from_str(text).ok())
+            .unwrap_or_default();
+        let list = |name: &str| {
+            let list = value[name].as_array().into_iter().flatten();
+            let list = list.filter_map(Value::as_str);
+            list.map(str::to_owned).collect()
+        };
+        let answers = value["answers"].as_object().into_iter().flatten();
+        let answers =
+            answers.filter_map(|(id, answer)| Some((id.clone(), answer.as_str()?.into())));
+        Self {
+            hash: value["hash"].as_str().unwrap_or_default().to_owned(),
+            yes: list("yes"),
+            no: list("no"),
+            answers: answers.collect(),
+        }
+    }
+
+    pub fn write(&self) -> String {
+        let Self {
+            hash,
+            yes,
+            no,
+            answers,
+        } = self;
+        json!({"hash": hash, "yes": yes, "no": no, "answers": answers}).to_string()
+    }
+
+    /// The one for this file, after a yes to all that was shown. What somebody took back before stays that way.
+    pub fn for_file(&self, hash: &str, about: &PackageAbout) -> Self {
+        let codes = about.uses.iter().map(Use::code);
+        let (no, yes) = codes.partition(|code| self.no.contains(code));
+        let of_question = |question: &Question| {
+            let answer = self.answers.get(&question.id)?;
+            Some((question.id.clone(), answer.clone()))
+        };
+        Self {
+            hash: hash.to_owned(),
+            yes,
+            no,
+            answers: about.questions.iter().filter_map(of_question).collect(),
+        }
+    }
+
+    pub fn allows(&self, wanted: &Use) -> bool {
+        self.yes.contains(&wanted.code())
+    }
+
+    /// Whether nobody was asked about this yet.
+    pub fn is_new(&self, wanted: &Use) -> bool {
+        !self.allows(wanted) && !self.is_taken_back(wanted)
+    }
+
+    pub fn is_taken_back(&self, wanted: &Use) -> bool {
+        self.no.contains(&wanted.code())
+    }
+
+    pub fn allow(&mut self, wanted: &Use, is_allowed: bool) {
+        let code = wanted.code();
+        self.yes.retain(|one| *one != code);
+        self.no.retain(|one| *one != code);
+        let list = if is_allowed {
+            &mut self.yes
+        } else {
+            &mut self.no
+        };
+        list.push(code);
+    }
+
+    /// The answer that was given, when it still fits, or the one that the package starts with.
+    pub fn answer<'a>(&'a self, question: &'a Question) -> &'a str {
+        let answer = self.answers.get(&question.id);
+        let answer = answer.filter(|answer| question.fits(answer));
+        answer.unwrap_or(&question.start)
+    }
+
+    pub fn set_answer(&mut self, question: &Question, answer: String) {
+        self.answers.insert(question.id.clone(), answer);
+    }
+}

@@ -193,7 +193,7 @@ people who want to mix: other players already serve musicians well.
 | D-3 | The next start notices that the last run did not end normally, also when the system, the graphics driver or a power cut ended it, and writes that in the log |
 | D-4 | The log and the problem files never hold a song title, an artist, lyrics, a singer's name, or the name of a file or folder. A song is written as its number in the library |
 | D-5 | When the log cannot be written, singing goes on |
-| D-6 | A person can report a problem. They see the whole report first, and send it themselves: by email, with the form on GitHub, or as text that they copy. It has the version, the system and the problem code, and nothing else. The app sends nothing |
+| D-6 | A person can report a problem. They see the whole report first, and send it themselves: by email, with the form on GitHub, or as text that they copy. It has the version, the system and the problem code, how many plugins were on but not which, and nothing else. The app sends nothing |
 | D-7 | A QR code opens the same email on a phone, for a computer without a network |
 | D-8 | After a run that did not end normally, one line at the start says so and names the key for the report. It never shows during a song, and never twice for the same crash |
 

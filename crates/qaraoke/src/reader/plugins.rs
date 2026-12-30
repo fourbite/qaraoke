@@ -98,10 +98,12 @@ impl Plugins {
     }
 
     /// From now on exactly these are on, in this order. `new` has the ones that are not on yet, and one that is in neither is
-    /// left out. What goes on being on goes on reading.
-    pub fn set(&self, wanted: &[String], mut new: HashMap<String, Plugin>) {
+    /// left out. What goes on being on goes on reading. Gives whether anything is different now.
+    pub fn set(&self, wanted: &[String], mut new: HashMap<String, Plugin>) -> bool {
         let mut on = lock(&self.on);
+        let hashes = |on: &[Arc<On>]| on.iter().map(|one| one.hash.clone()).collect::<Vec<_>>();
         let mut before = std::mem::take(&mut *on);
+        let was = hashes(&before);
         for hash in wanted {
             let same = before.iter().position(|one| one.hash == *hash);
             let one = match same {
@@ -113,6 +115,7 @@ impl Plugins {
             on.extend(one);
         }
         before.iter().for_each(|one| one.stop());
+        hashes(&on) != was
     }
 
     pub fn is_on(&self, hash: &str) -> bool {

@@ -332,6 +332,7 @@ fn keep_problem(place: &Location) {
         version: VERSION.to_owned(),
         system: log.system.clone(),
         code: Some(code.clone()),
+        plugins: 0,
     };
     let text = problem_text(&report, time(now), place);
     let _ = log.files.write_problem(now, &code, &text);

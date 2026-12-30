@@ -406,6 +406,6 @@ fn a_new_list_keeps_what_was_on_and_stops_what_is_not_in_it() {
     assert!(plugins.is_on("c") && !plugins.is_on("a") && !plugins.is_on("lost"));
     assert!(Arc::ptr_eq(&plugins.reader_of(song).unwrap(), &a));
     assert!(lock(&b.reads).is_none() && lock(&a.reads).is_some());
-    plugins.set(&[], HashMap::new());
+    assert!(plugins.set(&[], HashMap::new()));
     assert_eq!(plugins.hash_of_reader(song), None);
 }

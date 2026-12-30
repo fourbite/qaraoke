@@ -98,7 +98,7 @@ impl Party {
         let host = cx.new(|cx| {
             let clock = || jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC);
             let clock = Rc::new(clock);
-            Host::new(setup.data_folder.clone(), player.clone(), clock, cx)
+            Host::new(setup.data_folder.clone(), player.clone(), clock, false, cx)
         });
         let microphone = cx
             .new(|cx| Microphone::new(setup.microphones.clone(), host.clone(), player.clone(), cx));

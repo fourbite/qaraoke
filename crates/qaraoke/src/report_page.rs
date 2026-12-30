@@ -48,9 +48,10 @@ const CHOICES: [Choice; 5] = [
 ];
 
 impl ReportPage {
-    pub fn new(find_report: FindReport, cx: &mut Context<Self>) -> Self {
+    pub fn new(find_report: FindReport, plugins: usize, cx: &mut Context<Self>) -> Self {
         let look = cx.spawn(async move |this, cx| {
-            let report = cx.background_spawn(async move { find_report() }).await;
+            let mut report = cx.background_spawn(async move { find_report() }).await;
+            report.plugins = plugins;
             let _ = this.update(cx, |this, cx| {
                 this.report = Some(report);
                 cx.notify();

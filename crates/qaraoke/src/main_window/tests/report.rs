@@ -13,6 +13,7 @@ fn crash() -> Report {
         version: "0.2.0".to_owned(),
         system: "macos Version 27.2 (Build 26C5035a) aarch64".to_owned(),
         code: Some("QK-7F3A".to_owned()),
+        plugins: 0,
     }
 }
 

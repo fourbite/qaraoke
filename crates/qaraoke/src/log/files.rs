@@ -119,6 +119,8 @@ pub fn problem_text(report: &Report, time: impl Display, place: impl Display) ->
         version,
         system,
         code,
+        // Only the app that runs knows it.
+        plugins: _,
     } = report;
     let code = code.as_deref().unwrap_or_default();
     format!("Qaraoke {version}\nSystem: {system}\nTime: {time}\nPlace: {place}\nCode: {code}\n")
@@ -138,6 +140,7 @@ fn read_problem(text: &str) -> Option<Report> {
         version: value("Qaraoke ")?,
         system: value("System: ")?,
         code: Some(code),
+        plugins: 0,
     })
 }
 
@@ -313,6 +316,7 @@ mod tests {
             version: version.to_owned(),
             system: "macos Version 27.2 (Build 26C5035a) aarch64".to_owned(),
             code: Some("QK-7F3A".to_owned()),
+            plugins: 0,
         }
     }
 

@@ -27,7 +27,10 @@ use crate::{
         rows::{Look, Selection, hint, hints, narrow, row, wide},
     },
     player::{Player, PlayerEvent, Trouble},
+    plugins::Plugins,
+    plugins_page::PluginsPage,
     score::{SCORE, Score},
+    search_box::SearchBox,
     system::{self, DeleteLog},
     theme::{self, Theme},
     title_bar,
@@ -89,6 +92,9 @@ pub struct Parts {
     pub displays: Entity<Displays>,
     pub background: Entity<Background>,
     pub phones: Entity<Phones>,
+    pub plugins: Entity<Plugins>,
+    /// For the fields in the settings, which write like it.
+    pub search: Entity<SearchBox>,
 }
 
 /// Somebody wants to report a problem.
@@ -105,6 +111,10 @@ pub struct SettingsPage {
     displays: Entity<Displays>,
     background: Entity<Background>,
     phones: Entity<Phones>,
+    plugins: Entity<Plugins>,
+    search: Entity<SearchBox>,
+    /// In the place of the rows while it is open.
+    plugins_page: Option<Entity<PluginsPage>>,
     backups: Entity<Backups>,
     about: AboutApp,
     selected: Selection,
@@ -127,7 +137,7 @@ pub struct SettingsPage {
     is_log_gone: Option<bool>,
     _looks: Task<()>,
     _levels: Task<()>,
-    _subscriptions: [Subscription; 11],
+    _subscriptions: [Subscription; 12],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -148,6 +158,7 @@ enum Choice {
     TryCountdown,
     Guess,
     Phones,
+    Plugins,
     ClearHistory,
     SaveBackup,
     BringBack,
@@ -197,6 +208,8 @@ impl SettingsPage {
             displays,
             background,
             phones,
+            plugins,
+            search,
         } = parts;
         let backups = cx.new(|cx| Backups::new(host.clone(), cx));
         let subscriptions = [
@@ -208,6 +221,7 @@ impl SettingsPage {
             cx.observe(&displays, |_, _, cx| cx.notify()),
             cx.observe(&background, |_, _, cx| cx.notify()),
             cx.observe(&phones, |this, _, cx| this.follow_phones(cx)),
+            cx.observe(&plugins, |_, _, cx| cx.notify()),
             cx.observe(&about.updater, |_, _, cx| cx.notify()),
             cx.subscribe(&player, |this, _, event, cx| {
                 if let PlayerEvent::SoundFontRefused = event {
@@ -252,6 +266,9 @@ impl SettingsPage {
             displays,
             background,
             phones,
+            plugins,
+            search,
+            plugins_page: None,
             backups,
             about,
             selected: Selection::default(),
@@ -345,6 +362,7 @@ impl SettingsPage {
             Choice::TryCountdown,
             Choice::Guess,
             Choice::Phones,
+            Choice::Plugins,
             Choice::ClearHistory,
             Choice::SaveBackup,
             Choice::BringBack,
@@ -368,6 +386,9 @@ impl SettingsPage {
 
     /// Moves the selection by some places, down when positive, and stops at both ends.
     pub fn move_selection(&mut self, by: isize, cx: &mut Context<Self>) {
+        if let Some(page) = &self.plugins_page {
+            return page.update(cx, |page, cx| page.move_selection(by, cx));
+        }
         self.go_on_with(None, cx);
         self.selected.move_by(by, self.choices(cx).len());
         cx.notify();
@@ -391,6 +412,9 @@ impl SettingsPage {
 
     /// Does what the selected row is for.
     pub fn choose(&mut self, cx: &mut Context<Self>) {
+        if let Some(page) = &self.plugins_page {
+            return page.update(cx, PluginsPage::choose);
+        }
         let choice = self.selected_choice(cx);
         let was_asked = self.asks.is_some() && self.asks == choice;
         self.has_failed = false;
@@ -417,11 +441,47 @@ impl SettingsPage {
             Some(Choice::Phones) => self.toggle_phones(was_asked, cx),
             Some(Choice::TryCountdown) => self.countdown.update(cx, Countdown::toggle_try),
             Some(Choice::SaveBackup | Choice::BringBack) => self.use_backup(choice.as_ref(), cx),
+            Some(Choice::Plugins) => self.open_plugins(cx),
             Some(Choice::ClearHistory) => self.clear_history(was_asked, cx),
             Some(Choice::Volume | Choice::LyricsDisplay | Choice::Theme | Choice::Language)
             | None => {}
         }
         cx.notify();
+    }
+
+    /// Shows the plugins in the place of the rows.
+    pub fn open_plugins(&mut self, cx: &mut Context<Self>) {
+        if self.plugins_page.is_none() {
+            let (plugins, host) = (self.plugins.clone(), self.host.clone());
+            let search = self.search.clone();
+            let page = cx.new(|cx| PluginsPage::new(plugins, host, search, cx));
+            // Other keys work while somebody writes there.
+            cx.observe(&page, |_, _, cx| cx.notify()).detach();
+            self.plugins_page = Some(page);
+            cx.notify();
+        }
+    }
+
+    pub fn has_plugins_page(&self) -> bool {
+        self.plugins_page.is_some()
+    }
+
+    /// Goes back from what is open in the settings. Gives `false` when that is nothing.
+    pub fn go_back(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(page) = &self.plugins_page else {
+            return false;
+        };
+        if !page.update(cx, PluginsPage::go_back) {
+            self.plugins.update(cx, Plugins::go_on);
+            self.plugins_page = None;
+            cx.notify();
+        }
+        true
+    }
+
+    /// Where somebody writes something in the settings now.
+    pub fn field<'a>(&self, cx: &'a App) -> Option<&'a Entity<SearchBox>> {
+        self.plugins_page.as_ref()?.read(cx).field()
     }
 
     fn use_backup(&mut self, choice: Option<&Choice>, cx: &mut Context<Self>) {
@@ -445,6 +505,9 @@ impl SettingsPage {
 
     /// Makes the value of the selected row bigger, or smaller when negative, by some steps.
     pub fn change(&mut self, steps: i8, cx: &mut Context<Self>) {
+        if let Some(page) = &self.plugins_page {
+            return page.update(cx, |page, cx| page.change(steps, cx));
+        }
         let choice = self.selected_choice(cx);
         if choice == Some(Choice::LyricsDisplay) {
             let displays = self.displays.clone();
@@ -483,7 +546,9 @@ impl SettingsPage {
     }
 
     fn can_remove(&self, cx: &App) -> bool {
-        self.selected_choice(cx) == Some(Choice::Background) && Background::has_picture(cx)
+        self.plugins_page.is_none()
+            && self.selected_choice(cx) == Some(Choice::Background)
+            && Background::has_picture(cx)
     }
 
     fn use_device(&self, kind: Kind, id: Option<String>, cx: &mut Context<Self>) {
@@ -676,6 +741,11 @@ impl SettingsPage {
             Choice::SaveBackup | Choice::BringBack => self.describe_backup(choice, cx),
             Choice::Countdown | Choice::Guess | Choice::Score => self.describe_switch(choice, cx),
             Choice::Phones => self.describe_phones(cx),
+            Choice::Plugins => {
+                let plugins = self.plugins.read(cx);
+                let text = words::plugins(plugins.count(cx), plugins.added().len());
+                line(words::PLUGINS, text.get(cx), words::OPEN.get(cx))
+            }
             Choice::Updates => {
                 let text = words::updates(self.about.updater.read(cx).is_on());
                 line(words::UPDATES, text.get(cx).to_owned(), "")
@@ -888,6 +958,15 @@ pub(crate) fn ask_for_file<V: 'static>(
 
 impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match &self.plugins_page {
+            Some(page) => page.clone().into_any_element(),
+            None => self.render_rows(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl SettingsPage {
+    fn render_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         let text_size = theme::text_size(title_bar::room(window));
         let corner = countdown::corner(title_bar::room(window));
         let beat = self.player.update(cx, |player, _| player.beat_place());
@@ -1158,6 +1237,10 @@ impl SettingsPage {
 
     pub fn about_selected(&self, cx: &App) -> Option<String> {
         self.about_choice(cx)
+    }
+
+    pub fn plugins_page(&self) -> Option<Entity<PluginsPage>> {
+        self.plugins_page.clone()
     }
 
     pub fn backups(&self) -> Entity<Backups> {

@@ -1,7 +1,7 @@
 //! The host of the party: has the songs and the queue, and knows which song is on.
 
 mod own_songs;
-mod plugins;
+pub(crate) mod plugins;
 mod sound;
 
 use std::{
@@ -61,6 +61,7 @@ pub struct Host {
     player: Entity<Player>,
     /// The plugins that read other kinds of files. The library may close and open again, they stay.
     plugins: Plugins,
+    run: plugins::Run,
     /// The one with the library.
     data_folder: PathBuf,
     /// The folder for the song that comes with the app.
@@ -140,11 +141,13 @@ pub enum HostEvent {
 impl EventEmitter<HostEvent> for Host {}
 
 impl Host {
-    /// Opens the library in `data_folder`, in the background.
+    /// Opens the library in `data_folder`, in the background. After an end that was not normal, `is_careful` leaves all
+    /// plugins off until somebody turns them on, or until the next start.
     pub fn new(
         data_folder: PathBuf,
         player: Entity<Player>,
         clock: Rc<dyn Fn() -> ZonedDateTime>,
+        is_careful: bool,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = [
@@ -174,7 +177,8 @@ impl Host {
             opening: None,
             tried: Vec::new(),
             reading_words: None,
-            _library_news: Self::open_library(data_folder, &plugins, || None, cx),
+            _library_news: Self::open_library(data_folder, &plugins, is_careful, || None, cx),
+            run: plugins::Run::new(is_careful),
             plugins,
             _looks: Self::keep_looking(cx),
             _subscriptions: subscriptions,
@@ -185,6 +189,7 @@ impl Host {
     fn open_library(
         data_folder: PathBuf,
         plugins: &Plugins,
+        is_careful: bool,
         before: impl FnOnce() -> Option<Result<(), BackupError>> + Send + 'static,
         cx: &Context<Self>,
     ) -> Task<()> {
@@ -199,6 +204,7 @@ impl Host {
             });
             // Before the first scan, or it would find their songs out of reach. After a backup they are on already.
             if brought_back.is_none()
+                && !is_careful
                 && let Ok(library) = &library
             {
                 plugins::restore(&plugins, &data_folder, library);
@@ -317,7 +323,8 @@ impl Host {
             drop(library);
             Some(backup.bring_back(&data, &songs, goes_along))
         };
-        self._library_news = Self::open_library(self.data_folder.clone(), &self.plugins, merge, cx);
+        self._library_news =
+            Self::open_library(self.data_folder.clone(), &self.plugins, false, merge, cx);
         cx.notify();
         true
     }
