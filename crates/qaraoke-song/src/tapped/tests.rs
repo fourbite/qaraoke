@@ -1,7 +1,7 @@
 use fastrand::Rng;
 
 use super::*;
-use crate::LyricLine;
+use crate::{LyricLine, Music, NewKar, kar, test_files};
 
 fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
@@ -289,8 +289,9 @@ fn a_damaged_text_gives_only_times_that_fit() {
     for (times, expected) in [
         ("", "_ _ _ / _ _"),
         ("1000", "1000 _ _ / _ _"),
-        ("1,x,-5\n7,8,9,10\n11", "_ _ _ / _ 8"),
-        ("1000,1049,1050\n1100,1150", "1000 _ 1050 / 1100 1150"),
+        ("1,x,-5\n7,8,9,10\n11", "1 _ _ / 7 8"),
+        ("1000,1049,1050\n1100,1150", "1000 1049 1050 / 1100 1150"),
+        ("1000,1000,1050\n1050,1150", "_ 1000 _ / 1050 1150"),
         ("2000,1000,3000\n,", "_ 1000 3000 / _ _"),
         (
             "1000-1299,2000-2300,3000-4000\n4000,",
@@ -368,4 +369,360 @@ fn check(song: &TappedLyrics, case: u64) {
     }
     let again = TappedLyrics::from_saved(&song.to_saved());
     assert_eq!(shown(&again), shown(song), "case {case}");
+}
+
+#[test]
+fn a_piece_moves_by_a_twentieth_of_a_second() {
+    let all = tapped(&[1000, 1500, 2000, 3000, 3500]);
+    for (place, steps, expected) in [
+        ((0, 1), 1, "1000 1550 2000 / 3000 3500"),
+        ((0, 1), -2, "1000 1400 2000 / 3000 3500"),
+        ((1, 0), -1, "1000 1500 2000 / 2950 3500"),
+        ((1, 1), 9, "1000 1500 2000 / 3000 3950"),
+        // As far as there is room, also from one line to the next.
+        ((0, 1), 99, "1000 1950 2000 / 3000 3500"),
+        ((0, 1), -99, "1000 1050 2000 / 3000 3500"),
+        ((0, 2), 99, "1000 1500 2950 / 3000 3500"),
+        ((0, 0), -99, "0 1500 2000 / 3000 3500"),
+    ] {
+        let mut song = all.clone();
+        song.go_to_line(1);
+        assert!(song.move_piece(place, steps));
+        assert_eq!(shown(&song), expected);
+        assert_eq!(song.next(), Some((1, 0)), "it stays where it is");
+        assert!(song.undo());
+        assert_eq!(shown(&song), shown(&all));
+    }
+    let mut song = tapped(&[0, 50, 100]);
+    for place in [(0, 0), (0, 1), (1, 0), (0, 3), (2, 0)] {
+        assert!(!song.move_piece(place, -1), "{place:?}");
+    }
+}
+
+/// They can be as near to each other as in the file they come from, and then none of them jumps.
+#[test]
+fn pieces_that_are_near_to_each_other_move_only_apart() {
+    let near = TappedLyrics::from_lines(&lines_of(&[&[(1000, "a"), (1020, "b"), (1040, "c")]]));
+    for (piece, steps, expected) in [
+        (0, 1, None),
+        (1, 1, None),
+        (1, -1, None),
+        (2, -1, None),
+        (0, -1, Some("950 1020 1040")),
+        (2, 1, Some("1000 1020 1090")),
+    ] {
+        let mut song = near.clone();
+        assert_eq!(song.move_piece((0, piece), steps), expected.is_some());
+        assert_eq!(shown(&song), expected.unwrap_or("1000 1020 1040"));
+    }
+}
+
+#[test]
+fn a_piece_that_moves_is_held_as_long_as_it_can_be() {
+    let mut song = tapped(&[1000]);
+    song.let_go(ms(1400));
+    song.tap(ms(1500));
+    song.let_go(ms(1850));
+    song.tap(ms(2000));
+    // The one before it ends earlier, and this one goes on to its own end.
+    song.move_piece((0, 1), -1);
+    assert_eq!(shown(&song), "1000-1400 1450-1850 2000 / _ _");
+    song.move_piece((0, 1), -1);
+    assert_eq!(shown(&song), "1000 1400-1850 2000 / _ _");
+    song.move_piece((0, 1), 3);
+    assert_eq!(shown(&song), "1000 1550-1850 2000 / _ _");
+    song.move_piece((0, 1), 1);
+    assert_eq!(shown(&song), "1000 1600 2000 / _ _");
+}
+
+#[test]
+fn it_knows_which_piece_is_sung() {
+    let mut song = tapped(&[1000, 1500, 2000, 3000]);
+    for (at, place) in [
+        (999, None),
+        (1000, Some((0, 0))),
+        (1999, Some((0, 1))),
+        (2999, Some((0, 2))),
+        (9000, Some((1, 0))),
+    ] {
+        assert_eq!(song.piece_at(ms(at)), place, "{at}");
+    }
+    song.go_to_line(0);
+    song.go_back();
+    assert_eq!(song.piece_at(ms(2000)), None);
+}
+
+/// The pieces of the first line with `|` between them, and all times.
+fn line_and_times(song: &TappedLyrics) -> (String, String) {
+    (pieces(song, 0).join("|"), shown(song))
+}
+
+#[test]
+fn a_word_that_is_changed_leaves_the_others_as_they_are() {
+    for (words, times, text, line, expected) in [
+        // A wrong letter, at each end and in the middle.
+        (
+            "one two three",
+            3,
+            "ona two three",
+            "ona |two |three",
+            "1000 2000 3000",
+        ),
+        (
+            "one two three",
+            3,
+            "one too three",
+            "one |too |three",
+            "1000 2000 3000",
+        ),
+        (
+            "one two three",
+            3,
+            "one two tree",
+            "one |two |tree",
+            "1000 2000 3000",
+        ),
+        // A word more.
+        ("one two", 2, "oh one two", "oh |one |two", "_ 1000 2000"),
+        ("one two", 2, "one oh two", "one |oh |two", "1000 _ 2000"),
+        ("one two", 2, "one two oh", "one |two |oh", "1000 2000 _"),
+        ("la la", 2, "la la la", "la |la |la", "1000 2000 _"),
+        // A word less.
+        ("one two three", 3, "two three", "two |three", "2000 3000"),
+        ("one two three", 3, "one three", "one |three", "1000 3000"),
+        ("one two three", 3, "one two", "one |two", "1000 2000"),
+        ("la la", 2, "la", "la", "1000"),
+        // Another number of pieces: the first one is still where it was.
+        (
+            "one two three",
+            3,
+            "one kara-oke three",
+            "one |kara|oke |three",
+            "1000 2000 _ 3000",
+        ),
+        ("one two three", 3, "four", "four", "1000"),
+        // Thai has no spaces, and a letter can be the start of a longer syllable.
+        ("ขนมใน", 3, "ขนมไทย", "ข|นม|ไทย", "1000 2000 3000"),
+        ("ขนมใน", 3, "ขนม", "ข|นม", "1000 2000"),
+        ("ก/ขา", 2, "กางขา", "กาง|ขา", "1000 2000"),
+        ("ก/ขา", 2, "กิขา", "กิ|ขา", "1000 2000"),
+        // A sign that is shown stays, although typing it again would split there.
+        (
+            "uh--huh two",
+            3,
+            "uh-huh too",
+            "uh-|huh |too",
+            "1000 2000 3000",
+        ),
+    ] {
+        let mut song = TappedLyrics::new(SplitLyrics::new(words));
+        for number in 1..=times {
+            assert!(song.tap(ms(number * 1000)));
+        }
+        let before = line_and_times(&song);
+        assert!(song.change_line(0, text), "{text}");
+        assert_eq!(line_and_times(&song), (line.into(), expected.into()));
+        assert!(song.undo());
+        assert_eq!(line_and_times(&song), before);
+    }
+}
+
+#[test]
+fn a_changed_line_keeps_the_splits_that_somebody_made() {
+    let mut song = tapped(&[1000, 1500, 2000, 3000, 3500]);
+    song.toggle_split(1, 1);
+    song.tap(ms(3200));
+    assert_eq!(shown(&song), "1000 1500 2000 / 3000 3200 3500");
+    assert!(song.change_line(1, "la lo"));
+    assert_eq!(pieces(&song, 1), ["l", "a ", "lo"]);
+    assert_eq!(shown(&song), "1000 1500 2000 / 3000 3200 3500");
+    assert!(song.is_done());
+
+    assert!(song.change_line(1, "la la lo"));
+    assert_eq!(
+        song.next(),
+        Some((1, 2)),
+        "the new piece waits for its time"
+    );
+    for (line, text) in [
+        (1, "la la lo"),
+        (1, " la la\u{200B} lo "),
+        (1, " \n"),
+        (2, "la"),
+    ] {
+        assert!(!song.change_line(line, text), "{text:?}");
+    }
+    // It is one line, whatever is in the text.
+    assert!(song.change_line(1, "oh\nno"));
+    assert_eq!(pieces(&song, 1), ["oh ", "no"]);
+}
+
+#[test]
+fn other_words_keep_the_times_of_the_lines_that_are_the_same() {
+    let all = "1000 1500 2000 / 3000 3500";
+    for (words, expected) in [
+        ("ขนมใน\nla la", all),
+        ("ขนมใน\noh\nla la", "1000 1500 2000 / _ / 3000 3500"),
+        ("oh\nขนมใน\nla la", "_ / 1000 1500 2000 / 3000 3500"),
+        ("ขนมใน\nla la\nla la", "1000 1500 2000 / 3000 3500 / _ _"),
+        ("la la", "3000 3500"),
+        ("ขนมใน", "1000 1500 2000"),
+        ("ขนมใน\nla lo", "1000 1500 2000 / _ _"),
+        ("oh\nno", "_ / _"),
+    ] {
+        let mut song = tapped(&[1000, 1500, 2000, 3000, 3500]);
+        assert_eq!(song.set_words(SplitLyrics::new(words)), expected != all);
+        assert_eq!(shown(&song), expected, "{words}");
+    }
+    // Splits of somebody are part of a line.
+    let mut song = tapped(&[1000, 1500, 2000]);
+    song.toggle_split(0, "ข".len());
+    song.set_words(SplitLyrics::new("ขนมใน\noh"));
+    assert_eq!(pieces(&song, 0), ["ขนม", "ใน"]);
+    assert_eq!(shown(&song), "1000 2000 / _");
+}
+
+/// The lines of a song file, from the pieces of each with their milliseconds.
+fn lines_of(lines: &[&[(u64, &str)]]) -> Vec<LyricLine> {
+    let line = |line: &&[(u64, &str)]| {
+        LyricLine::new(line.iter().map(|(at, text)| (ms(*at), *text))).unwrap()
+    };
+    lines.iter().map(line).collect()
+}
+
+fn read_back(lines: &[&[(u64, &str)]]) -> (Vec<String>, String) {
+    let song = TappedLyrics::from_lines(&lines_of(lines));
+    let texts = 0..song.words().lines().len();
+    let texts = texts.map(|line| pieces(&song, line).join("|"));
+    (texts.collect(), shown(&song))
+}
+
+#[test]
+fn words_with_times_are_the_lines_of_a_song() {
+    let mut song = tapped(&[1000, 1500, 2000]);
+    assert_eq!(song.to_lines(), None, "some have no time");
+    song.tap(ms(3000));
+    song.let_go(ms(3400));
+    song.tap(ms(3500));
+    song.let_go(ms(4000));
+    // The end of a piece is where the space after it is. Without one, there is no place for it.
+    let expected = lines_of(&[
+        &[(1000, "ข"), (1500, "นม"), (2000, "ใน")],
+        &[(3000, "la"), (3400, " "), (3500, "la")],
+    ]);
+    assert_eq!(song.to_lines(), Some(expected.clone()));
+    let again = TappedLyrics::from_lines(&expected);
+    assert_eq!(again.words().lines(), song.words().lines());
+    assert_eq!(shown(&again), "1000 1500 2000 / 3000-3400 3500");
+    assert!(again.is_done());
+    assert_eq!(TappedLyrics::new(SplitLyrics::new("")).to_lines(), None);
+}
+
+#[test]
+fn the_lines_of_any_song_can_be_corrected() {
+    // Spaces in front of a syllable, as some files have them, and signs that no piece can start with.
+    let (texts, times) = read_back(&[&[(1000, "one"), (1500, " two"), (2000, " /x"), (2100, "/")]]);
+    assert_eq!(
+        (&texts[0][..], &times[..]),
+        ("one |two /|x/", "1000 1500 2000")
+    );
+    let (texts, times) = read_back(&[&[(1000, "@one")], &[(1500, "/")]]);
+    assert_eq!(
+        (texts, &times[..]),
+        (vec!["@one".to_owned(), "/".to_owned()], "1000 / 1500")
+    );
+    // Near times stay as they are. In one line, two with the same time are one piece, and a line gets its own.
+    let (texts, times) = read_back(&[
+        &[(1000, "a"), (1000, "b"), (1001, "c"), (1030, "d")],
+        &[(1030, "e"), (1031, "f"), (1032, "g")],
+    ]);
+    assert_eq!(texts, ["ab|c|d", "ef|g"]);
+    assert_eq!(times, "1000 1001 1030 / 1031 1032");
+    // A pause between two words is no piece that is held.
+    let (_, times) = read_back(&[&[(1000, "la"), (1299, " "), (2000, "la")]]);
+    assert_eq!(times, "1000 2000");
+    // What nobody can see is no piece, and a line of it is no line.
+    let (texts, times) = read_back(&[&[(1000, "\u{200B}")], &[(2000, "\u{200B}"), (3000, "la")]]);
+    assert_eq!((texts, &times[..]), (vec!["la".to_owned()], "3000"));
+    assert!(!TappedLyrics::from_lines(&[]).has_times());
+}
+
+/// The times of a file are not whole milliseconds, and saving must not move the words a little each time.
+#[test]
+fn times_are_rounded_to_the_nearest_millisecond() {
+    let line = LyricLine::new([
+        (Duration::from_micros(999_600), "la "),
+        (Duration::from_micros(1_500_400), "la"),
+    ]);
+    assert_eq!(
+        shown(&TappedLyrics::from_lines(&[line.unwrap()])),
+        "1000 1500"
+    );
+}
+
+/// One tick is no whole number of milliseconds here, and in the second tempo it is longer than one.
+#[test]
+fn a_song_that_is_saved_again_has_the_same_times() {
+    let tempo = |micros: u32| [&[0xFF, 0x51, 3], &micros.to_be_bytes()[1..]].concat();
+    for division in [96, 480, 960] {
+        let (first, second) = (tempo(500_000), tempo(731_000));
+        let end = [0xFF, 0x2F, 0];
+        let track: [(u32, &[u8]); 5] = [
+            (0, &first),
+            (0, &[0x90, 60, 100]),
+            (1000, &second),
+            (9000, &[0x80, 60, 0]),
+            (0, &end),
+        ];
+        let midi = test_files::file(1, division, &[&track]);
+        let music = Music::from_midi(&midi).unwrap();
+        for case in 0..50 {
+            let mut random = Rng::with_seed(case);
+            let mut song = TappedLyrics::new(SplitLyrics::new("ขนม-ใน\nla la la\nขนมใน la"));
+            let mut at = 0;
+            while song.next().is_some() {
+                at += random.u64(50..700);
+                song.tap(ms(at));
+                song.let_go(ms(at + random.u64(..600)));
+            }
+            let save = |song: &TappedLyrics| {
+                let lyrics = song.to_lines().unwrap();
+                let new = NewKar {
+                    music: std::path::Path::new(""),
+                    title: "a",
+                    artist: None,
+                    language: None,
+                    lyrics: &lyrics,
+                };
+                new.bytes(&midi, &music, "a").unwrap()
+            };
+            let open = |bytes: &[u8]| {
+                TappedLyrics::from_lines(&kar::read(bytes, None, "a").unwrap().lyrics)
+            };
+            let bytes = save(&song);
+            let again = open(&bytes);
+            assert_eq!(
+                again.words().lines(),
+                song.words().lines(),
+                "{division} {case}"
+            );
+            assert!(again.is_done());
+            // The end of a piece that was held just long enough can go, because it moved by a part of a tick.
+            let starts = |song: &TappedLyrics| -> Vec<_> {
+                let taps = song.now.taps();
+                taps.map(|(_, tap)| tap.start).collect()
+            };
+            assert_eq!(starts(&open(&save(&again))), starts(&again));
+            assert!(
+                starts(&song)
+                    .iter()
+                    .zip(starts(&again))
+                    .all(|(old, new)| { old.abs_diff(new) <= ms(5) })
+            );
+            assert_eq!(
+                shown(&TappedLyrics::from_saved(&again.to_saved())),
+                shown(&again)
+            );
+        }
+    }
 }

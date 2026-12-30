@@ -373,3 +373,33 @@ fn a_song_that_would_not_open_is_not_saved() {
         assert!(!path.exists());
     }
 }
+
+#[test]
+fn the_name_of_a_file_works_on_every_system() {
+    for (title, artist, expected) in [
+        ("เพลง", None, "เพลง.kar"),
+        ("เพลง", Some("นักร้อง"), "นักร้อง - เพลง.kar"),
+        ("a/b\\c:d*e?f\"g<h>i|j", None, "a_b_c_d_e_f_g_h_i_j.kar"),
+        ("../..", Some(" "), "_.kar"),
+        (" .hidden. ", None, "hidden.kar"),
+        ("con", None, "_con.kar"),
+        ("Lpt1.x", None, "_Lpt1.x.kar"),
+        ("Con", Some("Nul"), "Nul - Con.kar"),
+        ("Control", None, "Control.kar"),
+        ("...", None, "_.kar"),
+        ("", None, "_.kar"),
+    ] {
+        assert_eq!(file_name(title, artist), expected, "{title}");
+    }
+    // It is cut at a whole character: this one has 9 bytes.
+    assert_eq!(
+        file_name(&"ที่".repeat(60), None),
+        format!("{}.kar", "ที่".repeat(22))
+    );
+}
+
+#[test]
+fn only_thai_is_known_by_its_letters() {
+    assert_eq!(Language::of("la la รัก"), Some(Language::Thai));
+    assert_eq!(Language::of("la la 24/7"), None);
+}

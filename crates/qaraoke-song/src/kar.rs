@@ -1,7 +1,7 @@
 //! Reads `.kar` files: MIDI files with the lyrics in text events.
 
 use crate::{
-    Encoding, LyricLine, Part, Problem, Song,
+    Encoding, LyricLine, MidiError, MusicFile, Part, Problem, Song,
     music::{MidiFile, Text, TextKind, TextTrack},
     song::MAX_LYRIC_BYTES,
     text::name,
@@ -23,17 +23,9 @@ pub(crate) fn read(
         return Err(Problem::TooLarge);
     }
 
-    let titles: Vec<_> = texts
-        .iter()
-        .flat_map(|track| &track.texts)
-        .filter_map(|text| text.bytes.strip_prefix(b"@T"))
-        .collect();
+    let titles = titles(&texts);
     let encoding = encoding.unwrap_or_else(|| detect(&syllables, &titles));
-    let mut names = titles
-        .iter()
-        .filter_map(|title| name(&encoding.decode(title)));
-    let title = names.next().unwrap_or_else(|| file_name.to_owned());
-    let artist = names.next();
+    let (title, artist) = names(&titles, encoding, file_name);
 
     let lyrics: Vec<_> = split_lines(&words.syllables)
         .into_iter()
@@ -58,6 +50,48 @@ pub(crate) fn read(
         music,
         encoding,
     })
+}
+
+/// Reads the bytes of any file with music. Words that cannot be read are left out.
+pub(crate) fn read_any(
+    bytes: &[u8],
+    encoding: Option<Encoding>,
+    file_name: &str,
+) -> Result<MusicFile, MidiError> {
+    if let Ok(song) = read(bytes, encoding, file_name) {
+        return Ok(MusicFile {
+            music: song.music,
+            title: song.title,
+            artist: song.artist,
+            lyrics: song.lyrics,
+        });
+    }
+    let MidiFile { music, texts } = MidiFile::read(bytes)?;
+    let titles = titles(&texts);
+    let encoding = encoding.unwrap_or_else(|| detect(&[], &titles));
+    let (title, artist) = names(&titles, encoding, file_name);
+    Ok(MusicFile {
+        music,
+        title,
+        artist,
+        lyrics: Vec::new(),
+    })
+}
+
+fn titles<'a>(tracks: &[TextTrack<'a>]) -> Vec<&'a [u8]> {
+    let texts = tracks.iter().flat_map(|track| &track.texts);
+    texts
+        .filter_map(|text| text.bytes.strip_prefix(b"@T"))
+        .collect()
+}
+
+/// The title and the artist.
+fn names(titles: &[&[u8]], encoding: Encoding, file_name: &str) -> (String, Option<String>) {
+    let mut names = titles
+        .iter()
+        .filter_map(|title| name(&encoding.decode(title)));
+    let title = names.next().unwrap_or_else(|| file_name.to_owned());
+    (title, names.next())
 }
 
 /// The words say more than the titles, which some editors cut in the middle of a letter.

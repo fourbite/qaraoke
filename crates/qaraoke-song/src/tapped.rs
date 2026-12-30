@@ -4,9 +4,13 @@ use std::{rc::Rc, time::Duration};
 
 use crate::SplitLyrics;
 
-/// Two pieces are at least this far from each other. With the same tick they would be one in a `.kar` file, and
+mod lines;
+
+/// Two pieces are tapped at least this far from each other. With the same tick they would be one in a `.kar` file, and
 /// hardly any file has ticks that are longer than this.
 const APART: Duration = Duration::from_millis(50);
+/// How far a piece moves in one step.
+const STEP: Duration = Duration::from_millis(50);
 /// A key that was down for less was only tapped, and says nothing about how long the piece is held.
 const HELD: Duration = Duration::from_millis(300);
 /// How much of the song is heard before the next piece, so that somebody can find their way in.
@@ -28,7 +32,8 @@ type Place = (usize, usize);
 
 /// Lyrics in pieces, and the times that somebody has tapped for them so far.
 ///
-/// The times always grow from one piece to the next, whatever is tapped. Every change can be undone.
+/// The times always grow from one piece to the next, whatever is tapped, and by 50 ms at least unless they come from
+/// a file. Every change can be undone.
 #[derive(Clone, Debug)]
 pub struct TappedLyrics {
     now: State,
@@ -91,13 +96,26 @@ impl TappedLyrics {
         self.now.start()
     }
 
-    /// Takes other words, without any times. The same words change nothing.
+    /// The last piece that starts at this time or before.
+    pub fn piece_at(&self, at: Duration) -> Option<(usize, usize)> {
+        let taps = self.now.taps().take_while(|(_, tap)| tap.start <= at);
+        taps.last().map(|(place, _)| place)
+    }
+
+    /// Takes other words. The lines at the start and at the end that are the same keep their splits and times.
     pub fn set_words(&mut self, words: SplitLyrics) -> bool {
-        self.change(|state| {
-            if state.words.lines() != words.lines() {
-                *state = State::new(words);
-            }
-        })
+        self.change(|state| state.set_words(words))
+    }
+
+    /// Changes the words of a line. The pieces that stay keep their splits and times, and a new one has none. When as
+    /// many come as go, or only the first of them is left, it has the time of the one before.
+    pub fn change_line(&mut self, line: usize, text: &str) -> bool {
+        self.change(|state| state.change_line(line, text))
+    }
+
+    /// Moves the start of a piece by steps of 0.05 seconds, later when positive, as far as the pieces next to it let it.
+    pub fn move_piece(&mut self, place: (usize, usize), steps: i32) -> bool {
+        self.change(|state| state.move_piece(place, steps))
     }
 
     /// Splits a line at one of its [`places`](crate::SplitLine::places), or joins the two pieces there. The other
@@ -199,7 +217,7 @@ impl TappedLyrics {
         for (times, mut line) in state.times.iter_mut().zip(lines).rev() {
             line.resize(times.len(), None);
             for tap in line.iter_mut().rev() {
-                *tap = tap.filter(|tap| tap.start.saturating_add(APART) <= next);
+                *tap = tap.filter(|tap| tap.start < next);
                 if let Some(tap) = tap {
                     tap.end = tap.end.filter(|end| tap.is_held_until(*end, next));
                     next = tap.start;
@@ -277,14 +295,21 @@ impl State {
 
     /// The first piece with a time from this place on.
     fn first_from(&self, (line, piece): Place) -> Option<(Place, Tap)> {
+        let mut taps = self.taps_from(line);
+        taps.find(|(place, _)| *place >= (line, piece))
+    }
+
+    /// Every piece with a time.
+    fn taps(&self) -> impl Iterator<Item = (Place, Tap)> {
+        self.taps_from(0)
+    }
+
+    fn taps_from(&self, line: usize) -> impl Iterator<Item = (Place, Tap)> {
         let lines = self.times.iter().enumerate().skip(line);
-        let places = lines.flat_map(|(number, times)| {
+        lines.flat_map(|(number, times)| {
             let taps = times.iter().enumerate();
-            taps.map(move |(piece, tap)| ((number, piece), *tap))
-        });
-        places
-            .skip(piece)
-            .find_map(|(place, tap)| Some((place, tap?)))
+            taps.filter_map(move |(piece, tap)| Some(((number, piece), (*tap)?)))
+        })
     }
 
     fn set(&mut self, (line, piece): Place, tap: Option<Tap>) {
@@ -304,8 +329,7 @@ impl State {
                 return;
             }
             start = at.max(before.start + APART);
-            let end = before.end.filter(|end| *end < start);
-            self.set(last, Some(Tap { end, ..before }));
+            self.end_before(place, start);
         }
         self.set(place, Some(Tap { start, end: None }));
         self.next = self.after(place);
@@ -314,6 +338,66 @@ impl State {
             && tap.start < start + APART
         {
             self.set(late, None);
+        }
+    }
+
+    /// The piece before this place cannot be held for longer than until this time.
+    fn end_before(&mut self, place: Place, start: Duration) {
+        if let Some(last) = self.last_before(place)
+            && let Some(before) = self.times[last.0][last.1]
+        {
+            let end = before.end.filter(|end| *end < start);
+            self.set(last, Some(Tap { end, ..before }));
+        }
+    }
+
+    fn move_piece(&mut self, place: Place, steps: i32) {
+        let line = self.times.get(place.0);
+        let Some(tap) = line.and_then(|line| *line.get(place.1)?) else {
+            return;
+        };
+        // In a file, some are nearer to each other than that. They do not move the other way for it.
+        let before = self.tap_before(place);
+        let earliest = before.map_or(Duration::ZERO, |tap| tap.start + APART);
+        let earliest = earliest.min(tap.start);
+        let next = self.first_from(self.after(place));
+        let next = next.map_or(Duration::MAX, |(_, tap)| tap.start);
+        let latest = next.saturating_sub(APART).max(tap.start);
+        let way = STEP * steps.unsigned_abs();
+        let start = if steps < 0 {
+            tap.start.saturating_sub(way)
+        } else {
+            tap.start.saturating_add(way)
+        };
+        let start = start.clamp(earliest, latest);
+        let moved = Tap { start, end: None };
+        let end = tap.end.filter(|end| moved.is_held_until(*end, next));
+        self.end_before(place, start);
+        self.set(place, Some(Tap { end, ..moved }));
+    }
+
+    fn set_words(&mut self, mut words: SplitLyrics) {
+        let (first, last) = words.keep_lines(&self.words);
+        let new = State::new(words);
+        let mut times = new.times.clone();
+        let (old, all) = (self.times.len(), times.len());
+        times[..first].clone_from_slice(&self.times[..first]);
+        times[all - last..].clone_from_slice(&self.times[old - last..]);
+        if new.words.lines() != self.words.lines() {
+            *self = State { times, ..new };
+            self.next = self.first_open();
+        }
+    }
+
+    fn change_line(&mut self, line: usize, text: &str) {
+        let mut words = SplitLyrics::clone(&self.words);
+        if let Some(from) = words.change_line(line, text) {
+            let old = &self.times[line];
+            let times = from.into_iter().map(|piece| old[piece?]);
+            self.times[line] = Rc::new(times.collect());
+            self.words = Rc::new(words);
+            self.next = self.first_open();
+            self.is_chosen = false;
         }
     }
 
