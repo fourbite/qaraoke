@@ -30,7 +30,6 @@ use skrifa::{
 };
 
 use crate::patience::{End, PATIENCE};
-use shapes::Shape;
 
 /// The typeface cannot be used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,19 +79,12 @@ impl Typeface {
         let family = format!("Qaraoke-{name}");
         // What is checked is what the system gets. Another program may read other tables of the file that came.
         let mut reduced = reduced(file, &family, beside)?;
-        let found = shapes::read(&reduced, end)?;
-        if !found.iter().all(Shape::fits) {
-            shapes::empty(&mut reduced, &found)?;
-            // Glyphs can be made of others, and a damaged font can have two in one place.
-            if !shapes::read(&reduced, end)?.iter().all(Shape::fits) {
-                return None;
-            }
-        }
+        let found = shapes::make_fit(&mut reduced, end)?;
         let tables = FontRef::new(&reduced).ok()?;
         let mut letters = letters_of(&Font::new(reduced.clone(), 0)?);
         letters.retain(|letter, glyph| {
             let shape = found.get(glyph.to_u32() as usize);
-            shape.is_some_and(|shape| shape.fits() && (shape.has_lines || letter.is_whitespace()))
+            shape.is_some_and(|shape| shape.is_for(*letter))
         });
         if !has_thai(&tables, &letters) {
             letters.retain(|letter, _| !THAI.contains(letter));

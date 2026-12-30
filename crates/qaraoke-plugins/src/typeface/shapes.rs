@@ -37,18 +37,35 @@ const FARTHEST: f32 = 16_000.;
 pub struct Shape {
     outline_fits: bool,
     width_fits: bool,
-    pub has_lines: bool,
+    has_lines: bool,
 }
 
 impl Shape {
-    pub fn fits(&self) -> bool {
+    fn fits(&self) -> bool {
         self.outline_fits && self.width_fits
     }
+
+    /// Whether a text can have it for this letter. One that nobody sees is only right for a space.
+    pub fn is_for(&self, letter: char) -> bool {
+        self.fits() && (self.has_lines || letter.is_whitespace())
+    }
+}
+
+/// Makes each glyph empty that does not fit, and says how all of them were before. `None` when the font is broken, or
+/// breaks by that: glyphs can be made of others, and a damaged font can have two in one place.
+pub fn make_fit(file: &mut [u8], end: End) -> Option<Vec<Shape>> {
+    let found = read(file, end)?;
+    if found.iter().all(Shape::fits) {
+        return Some(found);
+    }
+    empty(file, &found)?;
+    let is_sound = read(file, end)?.iter().all(Shape::fits);
+    is_sound.then_some(found)
 }
 
 /// Every glyph of the font, also one that no letter has, because letters can turn into others when they stand together.
 /// `None` when one is broken.
-pub fn read(file: &[u8], end: End) -> Option<Vec<Shape>> {
+fn read(file: &[u8], end: End) -> Option<Vec<Shape>> {
     let tables = FontRef::new(file).ok()?;
     let outlines = ScalerFont::unhinted(Font::new(file.to_vec(), 0)?, None);
     if !is_as_large_as_it_says(&tables, outlines.font().units_per_em(), end) {
@@ -69,13 +86,21 @@ fn is_as_large_as_it_says(tables: &FontRef, em: u16, end: End) -> bool {
 
 fn has_plain_matrices(curves: &[u8], em: u16, end: End) -> Option<bool> {
     let font = CffFontRef::new_cff(curves, 0, Some(em.into())).ok()?;
-    let is_plain = |part| {
-        let part = font.subfont(part, &[]).ok()?;
-        let size = font.transform(&part, None);
-        // One is 64 here. Some fonts round a little.
-        let scale = size.scale.map_or(64., |scale| scale.to_f64());
-        Some(size.matrix == FontMatrix::default() && (scale - 64.).abs() < 0.64)
-    };
+    let mut lists = lists_of(curves)?;
+    let is_read = lists.all(|list| !end.is_over() && reads_matrices(list));
+    let is_plain = |part| !end.is_over() && is_plain(&font, part) == Some(true);
+    Some(is_read && (0..font.num_subfonts()).all(is_plain))
+}
+
+fn is_plain(font: &CffFontRef, part: u16) -> Option<bool> {
+    let size = font.transform(&font.subfont(part, &[]).ok()?, None);
+    // One is 64 here. Some fonts round a little.
+    let scale = size.scale.map_or(64., |scale| scale.to_f64());
+    Some(size.matrix == FontMatrix::default() && (scale - 64.).abs() < 0.64)
+}
+
+/// Where matrices can be: what the font says about itself, and about each of its parts.
+fn lists_of(curves: &[u8]) -> Option<impl Iterator<Item = &[u8]>> {
     let top = Cff::read(curves.into()).ok()?.top_dicts().get(0)?;
     let parts = dict::entries(top, None).find_map(|entry| match entry {
         Ok(Entry::FdArrayOffset(start)) => Some(start),
@@ -84,12 +109,8 @@ fn has_plain_matrices(curves: &[u8], em: u16, end: End) -> Option<bool> {
     let parts = parts.map_or(Some(Index::Empty), |start| {
         Index::new(curves.get(start..)?, false).ok()
     })?;
-    let mut all = (0..parts.count()).map_while(|part| parts.get(part as usize));
-    let is_read = reads_matrices(top) && all.all(|part| !end.is_over() && reads_matrices(part));
-    Some(
-        is_read
-            && (0..font.num_subfonts()).all(|part| !end.is_over() && is_plain(part) == Some(true)),
-    )
+    let parts = (0..parts.count()).map_while(move |part| parts.get(part as usize));
+    Some(std::iter::once(top).chain(parts))
 }
 
 /// A matrix that cannot be read is skipped here without a word, and other programs could still use it.
@@ -152,20 +173,18 @@ fn glyph_of<'a>(font: &FontRef<'a>, glyph: GlyphId) -> Option<Glyph<'a>> {
 
 /// Takes the lines and the width away from each glyph where they do not fit. No letter has such a glyph, but `GSUB` can
 /// still put it in the place of one.
-pub fn empty(file: &mut [u8], shapes: &[Shape]) -> Option<()> {
+fn empty(file: &mut [u8], shapes: &[Shape]) -> Option<()> {
     let font = FontRef::new(file).ok()?;
-    let mut changes = Vec::new();
-    for (glyph, shape) in (0..).map(GlyphId::new).zip(shapes) {
-        if !shape.outline_fits {
-            changes.push(lines_of(&font, glyph)?);
-        }
-        if !shape.width_fits {
-            changes.push((width_of(&font, glyph)?, &[0; 2]));
-        }
-    }
-    let place =
-        |(bytes, new): (&[u8], &'static [u8])| Some((file.element_offset(bytes.first()?)?, new));
-    let changes: Vec<_> = changes.into_iter().map(place).collect::<Option<_>>()?;
+    let glyphs = (0..).map(GlyphId::new).zip(shapes);
+    let lines = glyphs.clone().filter(|(_, shape)| !shape.outline_fits);
+    let lines = lines.map(|(glyph, _)| lines_of(&font, glyph));
+    let widths = glyphs.filter(|(_, shape)| !shape.width_fits);
+    let widths = widths.map(|(glyph, _)| Some((width_of(&font, glyph)?, &[0; 2][..])));
+    let place = |change: Option<(&[u8], &'static [u8])>| {
+        let (bytes, new) = change?;
+        Some((file.element_offset(bytes.first()?)?, new))
+    };
+    let changes: Vec<_> = lines.chain(widths).map(place).collect::<Option<_>>()?;
     for (at, new) in changes {
         file.get_mut(at..at + new.len())?.copy_from_slice(new);
     }

@@ -172,10 +172,11 @@ impl<'a> Entry<'a> {
         }
     }
 
-    /// Whether it is packed far larger than it is. No program does that, because it can store a file as it is. Parts with
+    /// Without anything that is not read here, and not packed far larger than it is. No program does that, because it can store a file as it is. Parts with
     /// nothing in them take long to unpack, and nobody would see them.
-    fn is_blown_up(&self) -> bool {
-        self.packed > self.size + self.size / 8 + 64
+    fn is_usual(&self) -> bool {
+        let most = self.size + self.size / 8 + 64;
+        self.flags & !KNOWN_FLAGS == 0 && self.packed <= most
     }
 
     /// Gives the whole file or nothing. It never takes more memory than there is `room`, whatever the zip says.
@@ -183,7 +184,7 @@ impl<'a> Entry<'a> {
         if self.size > room {
             return Err(Unfit::TooLarge);
         }
-        if self.flags & !KNOWN_FLAGS != 0 || self.is_blown_up() {
+        if !self.is_usual() {
             return Err(Unfit::BrokenZip);
         }
         let content = match self.method {
