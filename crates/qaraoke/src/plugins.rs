@@ -136,7 +136,7 @@ impl Plugins {
         let add = move || {
             let file = Package::read_file(&file)?;
             let ready = Ready::new(&file)?;
-            keep(&file, &folder, &ready.hash).map_err(|_| Refusal::NotSaved)?;
+            keep(&file, &copy(&folder, &ready.hash)).map_err(|_| Refusal::NotSaved)?;
             Ok(ready)
         };
         self.begin(add, cx);
@@ -322,10 +322,11 @@ fn copy(folder: &Path, hash: &str) -> PathBuf {
     folder.join(hash).with_extension("qaraoke")
 }
 
-/// It gets its name last, so that one with a name is whole. The same file again changes nothing.
-fn keep(file: &[u8], folder: &Path, hash: &str) -> io::Result<()> {
-    fs::create_dir_all(folder)?;
-    let (copy, unfinished) = (copy(folder, hash), folder.join(hash).with_extension("new"));
+/// Writes our copy of a file, in a folder that may not be there yet. It gets its name last, so that one with a name is whole.
+/// The same file again changes nothing.
+pub(crate) fn keep(file: &[u8], copy: &Path) -> io::Result<()> {
+    copy.parent().map_or(Ok(()), fs::create_dir_all)?;
+    let unfinished = copy.with_extension("new");
     fs::write(&unfinished, file)?;
     fs::rename(unfinished, copy)
 }

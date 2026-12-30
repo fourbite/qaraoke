@@ -148,7 +148,8 @@ new way to break the player. It can be made in every language that becomes WebAs
 | Its answer | The [limits](formats.md#limits) of the files it gives back, or up to 200 characters that say why it cannot read this one |
 
 It runs in the background, where songs are read, and never where the sound is made. A file on which it stops or takes too
-much is skipped with a reason, like every broken file. When the plugin gives a reason, the list shows that as plain text on one line. Singing goes on. The app can stop it at any time, such as when the
+much is skipped with a reason, like every broken file. When the plugin gives a reason, the list shows that as plain text on one line. When it gives back a
+broken song, the list says that this came from the plugin. Singing goes on. The app can stop it at any time, such as when the
 plugin is turned off or the app ends.
 
 ![The skipped files in Thai and in English, with a reason for each](images/skipped-by-plugin.png)

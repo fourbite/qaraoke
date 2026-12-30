@@ -139,10 +139,16 @@ struct NotRead {
     said: String,
 }
 
+impl From<Unread> for NotRead {
+    fn from(why: Unread) -> Self {
+        let said = String::new();
+        Self { why, said }
+    }
+}
+
 impl From<Problem> for NotRead {
     fn from(problem: Problem) -> Self {
-        let (why, said) = (Unread::File(problem), String::new());
-        Self { why, said }
+        Unread::File(problem).into()
     }
 }
 
@@ -277,6 +283,7 @@ pub fn reason(why: Unread) -> &'static str {
             Fault::TooMuchMemory => "plugin-memory",
             Fault::Stopped => "plugin-stopped",
             Fault::BadAnswer => "plugin-answer",
+            Fault::BadSong => "plugin-song",
             Fault::Refused => "plugin-refused",
         },
     }

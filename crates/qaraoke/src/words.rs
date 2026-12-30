@@ -1328,7 +1328,14 @@ const REASONS: &[(&str, Text)] = &[
     ),
     (
         "plugin-answer",
-        text("ปลั๊กอินส่งเพลงกลับมาผิดแบบ", "The plugin gave back no song"),
+        text("ปลั๊กอินไม่ได้ส่งเพลงกลับมา", "The plugin gave back no song"),
+    ),
+    (
+        "plugin-song",
+        text(
+            "เพลงที่ปลั๊กอินส่งมาเสียหาย",
+            "The plugin gave back a damaged song",
+        ),
     ),
     (
         "plugin-refused",

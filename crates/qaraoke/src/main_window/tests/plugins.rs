@@ -218,5 +218,11 @@ fn a_backup_leaves_the_plugins_as_they_are() {
     party.wait_until(Party::has_library);
     party.wait_for_song(&moon, false);
     let mut party = again(party);
-    party.wait_for_song(&moon, false);
+    party.wait_until(Party::has_library);
+    // The song says nothing yet: it was out of reach when the app ended.
+    let window = party.window.clone();
+    party.cx.read(|cx| {
+        let on = window.read(cx).host.read(cx).setting("readers");
+        assert_eq!(on, Some(""));
+    });
 }

@@ -37,8 +37,7 @@ use qaraoke::{
 };
 use qaraoke_engine::{OutputError, SoundDevice, SoundFont};
 use qaraoke_library::{Library, News, Now, SongList};
-use qaraoke_plugins::Plugin;
-use sha2::{Digest, Sha256};
+use qaraoke_plugins::{Plugin, hash_of};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let count = std::env::args().nth(1).map_or(Ok(10_000), |n| n.parse())?;
@@ -250,8 +249,7 @@ fn show(folder: &Path, count: usize, with_plugin: bool) -> Result<(), Box<dyn Er
         give_to_plugin(&songs)?;
         // As the app keeps it.
         let file = made::plugin("1", "abc", &[]);
-        let hash = Sha256::digest(&file);
-        let hash: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+        let hash = hash_of(&file);
         fs::create_dir_all(data.join("plugins"))?;
         fs::write(
             data.join("plugins").join(&hash).with_extension("wasm"),

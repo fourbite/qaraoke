@@ -97,7 +97,12 @@ impl Event {
             Self::LibraryReplaced => "the library was damaged, a new one is in use",
             Self::LibraryNotSaved => "changes in the library are not saved",
             Self::UpdateReady => "a newer version is ready",
-            _ => return None, // untested: `fmt` asks only for the ones above
+            // Each one is named, so that a new event does not compile without a text.
+            Self::Trouble(_)
+            | Self::Plugin(_)
+            | Self::SpeakerOpened(_)
+            | Self::LibraryFolder(_)
+            | Self::NoUpdate(_) => return None, // untested: `fmt` has these itself
         })
     }
 }

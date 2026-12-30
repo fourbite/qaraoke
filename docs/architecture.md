@@ -440,7 +440,7 @@ what somebody chose. So without it everything is as before, whatever happened in
   is read by our own code, because no reader for it was in `Cargo.lock`, and because the two places in which a zip names its files
   have to say the same here. `flate2`, which was there, unpacks. Files that share their bytes, or that are packed far larger than
   they are, are refused before that, and all of them together have ten seconds.
-- **`Plugins`** in the app owns what is on. It reads and checks every part in the background, and only then changes anything.
+- **`Plugins`** in `plugins.rs` of the app owns what is on. It reads and checks every part in the background, and only then changes anything.
   Its copies are `plugins/<SHA-256>.qaraoke` in the application data folder, and the setting `look` has the SHA-256 of the one that
   is on. That is all that is kept. A copy with other content is not turned on.
 - **Colours:** `Theme::current` stays the theme that somebody chose, and `theme::colors` is what shows. `LookColors::check` in
@@ -525,7 +525,7 @@ songs on the screen.
 
 ### Songs that a plugin reads
 
-`reader.rs` is the only way into a song, for the scan and for the player. It asks `Plugins`, a list that both share with the
+`reader.rs` is the only way into a song, for the scan and for the player. It asks its own `Plugins`, a list that both share with the
 interface, who reads the ending of a file. The one that was turned on last goes first. It gets the file and the ones of
 `with` that lie next to it, 4 MB for one and 5 MB for all of them. What it gives back goes into `SongBytes::read`, which also reads
 our own files, so there is one set of checks.
@@ -535,7 +535,8 @@ our own files, so there is one set of checks.
   fingerprint as before.
 - **Turning one on or off** changes the list, and `Library::reader_changed` asks for a look at every folder that says nothing.
 - **A song that nobody reads now is out of reach**, not gone. The library sees the `by ` in its fingerprint. A database step that empties
-  fingerprints has to leave that there. A skipped file of a plugin that is off leaves the list.
+  fingerprints has to leave that there. A file that the plugin could not read is out of reach too, and in no list of skipped files
+  until it is back. So the same plugin never reads it twice: these files can take the longest.
 - **The scan names the plugin** that it wrote into the fingerprint when it asks for the song. When another one has taken
   over in that moment, the reader gives `Cancelled`, the song stays as it is, and the look that comes next reads it.
 - **Every read has a flag that ends it.** The plugin keeps those of its reads and sets them when it is turned off, and when the app
@@ -548,7 +549,8 @@ our own files, so there is one set of checks.
   on, in their order. They are turned on after the library opens and before its first scan. A copy that is gone or has other content is
   not turned on, and stays in the setting. The setting is not in a backup.
 - **What a plugin says** about a file is kept as the reason `plugin-says:` with the text, on one line and without what nobody sees or
-  what turns the direction of the text. The log gets only the kind of the failure, once for each kind while the plugin is on.
+  what turns the direction of the text. A song that our own readers refuse is the fault of the plugin and not of the file, and the
+  reason says so. The log gets only the kind of the failure, once for each kind while the plugin is on.
 
 ### Favourites and history
 

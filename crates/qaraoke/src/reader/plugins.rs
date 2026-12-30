@@ -11,10 +11,10 @@ use std::{
     },
 };
 
-use qaraoke_plugins::{Failure, Files, Part, Plugin};
+use qaraoke_plugins::{Failure, Files, Part, Plugin, is_hidden};
 use qaraoke_song::{Catcher, Encoding, Song, SongBytes, SongFinder, catch, read_part};
 
-use super::NotRead;
+use super::{NotRead, Unread};
 use crate::log::{self, Event};
 
 /// All files of one song together. A `.kar` has up to 4 MB, and a little more has room beside it.
@@ -34,6 +34,8 @@ pub enum Fault {
     Stopped,
     /// Its answer is none.
     BadAnswer,
+    /// Its answer is a song, and our own reader refuses that.
+    BadSong,
     /// It says that it cannot read the file.
     Refused,
 }
@@ -194,7 +196,11 @@ impl On {
             Files::Kar(bytes) => SongBytes::Kar(bytes),
             Files::Ncn { mid, lyr, cur } => SongBytes::Ncn { mid, lyr, cur },
         };
-        Ok(song.read(encoding, path)?)
+        song.read(encoding, path).map_err(|_| {
+            // Whoever sees this has a good file. What is broken came from the plugin.
+            self.tell(Fault::BadSong);
+            Unread::Plugin(Fault::BadSong).into()
+        })
     }
 
     fn ask(&self, parts: &[Part], cancelled: &Arc<AtomicBool>) -> Result<Files, Failure> {
@@ -230,13 +236,6 @@ pub(super) fn plain(text: &str) -> String {
     let words = words.map(|word| word.replace(is_hidden, ""));
     let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
     words.join(" ")
-}
-
-fn is_hidden(letter: char) -> bool {
-    matches!(letter,
-        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}'
-        | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}'
-        | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 #[cfg(test)]

@@ -1,19 +1,19 @@
 //! Which plugins read songs, now and at the next start.
 
 use std::{
-    fs, io,
+    io,
     path::{Path, PathBuf},
 };
 
 use gpui::{AppContext, Context, Task};
 use qaraoke_library::Library;
-use qaraoke_plugins::{Plugin, Refusal};
+use qaraoke_plugins::{Plugin, Refusal, hash_of, is_hash};
 use qaraoke_song::{Catcher, catch};
-use sha2::{Digest, Sha256};
 
 use super::Host;
 use crate::{
     log::{self, Event},
+    plugins::keep,
     reader::Plugins,
 };
 
@@ -43,7 +43,7 @@ impl Host {
         let added = cx.background_spawn(async move {
             let plugin = load(&file).map_err(NotOn::Refused)?;
             let hash = hash_of(&file);
-            keep(&file, &folder, &hash).map_err(|error| NotOn::NotSaved(error.kind()))?;
+            keep(&file, &copy(&folder, &hash)).map_err(|error| NotOn::NotSaved(error.kind()))?;
             Ok((hash, plugin))
         });
         cx.spawn(async move |this, cx| {
@@ -94,10 +94,8 @@ pub(super) fn restore(plugins: &Plugins, data_folder: &Path, library: &Library) 
 /// Gives `None` when our copy is gone, or is not what it was.
 fn read_copy(folder: &Path, hash: &str) -> Option<Plugin> {
     // It becomes a part of a path.
-    let is_hash = hash.bytes().all(|letter| letter.is_ascii_hexdigit());
-    let file = is_hash
-        .then(|| fs::read(copy(folder, hash)).ok())
-        .flatten()?;
+    let copy = is_hash(hash).then(|| copy(folder, hash))?;
+    let file = Plugin::read_file(&copy).ok()?;
     (hash_of(&file) == hash).then(|| load(&file).ok()).flatten()
 }
 
@@ -106,23 +104,10 @@ fn load(file: &[u8]) -> Result<Plugin, Refusal> {
     catch(Catcher::Background, || Plugin::new(file)).unwrap_or(Err(Refusal::Unsupported))
 }
 
-fn hash_of(file: &[u8]) -> String {
-    let hash = Sha256::digest(file);
-    hash.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 fn folder(data_folder: &Path) -> PathBuf {
     data_folder.join("plugins")
 }
 
 fn copy(folder: &Path, hash: &str) -> PathBuf {
     folder.join(hash).with_extension("wasm")
-}
-
-/// It gets its name last, so that one with a name is whole. The same file again changes nothing.
-fn keep(file: &[u8], folder: &Path, hash: &str) -> io::Result<()> {
-    fs::create_dir_all(folder)?;
-    let unfinished = folder.join(hash).with_extension("new");
-    fs::write(&unfinished, file)?;
-    fs::rename(unfinished, copy(folder, hash))
 }

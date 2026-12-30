@@ -160,16 +160,19 @@ fn an_answer_goes_through_our_own_readers() {
     };
     let song = folder.add("1.abc", "n", &ncn(&[0, 0, 24, 0, 48, 0, 0xFF]));
     assert_eq!(sing(&song, &plugins).unwrap(), "Star");
-    for (kind, rest, problem) in [
-        ("n", ncn(b""), "times-cut-off"),
-        ("k", b"no music".to_vec(), "not-midi"),
-        ("k", vec![0; 4 * 1024 * 1024 - 1], "not-midi"),
+    // The file is not to blame for these.
+    let bad = Unread::Plugin(Fault::BadSong);
+    for (kind, rest) in [
+        ("n", ncn(b"")),
+        ("k", b"no music".to_vec()),
+        ("k", vec![0; 4 * 1024 * 1024 - 1]),
     ] {
         let song = folder.add("1.abc", kind, &rest);
-        let broken = Err(ReadError::Broken(problem.to_owned()));
+        let broken = Err(ReadError::Broken("plugin-song".to_owned()));
         assert_eq!(scan(&song, &plugins), Some(broken));
-        assert!(matches!(sing(&song, &plugins), Err(Unread::File(_))));
+        assert_eq!(sing(&song, &plugins), Err(bad));
     }
+    assert_eq!(LOGGED.take(), [Event::Plugin(Fault::BadSong)]);
     // It never gets more than this.
     let large = folder.add("1.abc", "k", &vec![0; 4 * 1024 * 1024]);
     assert_eq!(sing(&large, &plugins), Err(Problem::TooLarge.into()));
@@ -195,6 +198,7 @@ fn every_failure_has_its_reason_and_one_line_in_the_log() {
         ("m", Fault::TooMuchMemory),
         ("x", Fault::Stopped),
         ("b", Fault::BadAnswer),
+        ("k", Fault::BadSong),
         ("e", Fault::Refused),
     ] {
         let song = folder.add("Malee.abc", kind, b"");
@@ -214,7 +218,7 @@ fn every_failure_has_its_reason_and_one_line_in_the_log() {
         let mut texts: Vec<_> = reasons.iter().map(|text| text.of(language)).collect();
         texts.sort();
         texts.dedup();
-        assert_eq!(texts.len(), 7);
+        assert_eq!(texts.len(), 8);
     }
 }
 
