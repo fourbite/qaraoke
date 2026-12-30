@@ -60,7 +60,7 @@ gets the bytes from it instead, and the app reads those back.
 - A space can have a later time than the word before it. That is when a held word ends, because the colour reaches the space
   unseen. Reading the song to correct it takes the end from there.
 - A time becomes the nearest tick. One that was read from a file gives exactly the same time again.
-- The other tracks keep their events and their ticks. One without old words is copied as it is. What a player could take for the old words is left out:
+- The other tracks keep their events and their ticks. One that has its end mark and no old words is copied as it is. What a player could take for the old words is left out:
   every lyric event, every text after the first tick, those that start with `@`, and all texts of a track
   called `Words`. That track goes too when nothing else is in it. A comment on the first tick stays.
 - The file always has format 1, because the words are a second track. Parts of the file that are not tracks are

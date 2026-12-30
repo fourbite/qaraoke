@@ -248,6 +248,9 @@ Tried on 2026-12-29 with a small reader in each language:
 `.kar` from music and words with times. It is under Apache-2.0, and your plugin can have any license. For another language, see
 [Without Rust](#without-rust).
 
+**Which kit goes with which Qaraoke:** until 0.5 is out, this page and the kit follow `main`. A plugin made with the kit of today is for
+API 1, which 0.5 and every later version reads. From 0.5 on, the page names the kit of a version by its tag.
+
 This makes a reader for `.lrc`, a text with a time in front of each line. The music comes from a `.mid` with the same name. You need
 Git and [Rust](https://rustup.rs) 1.100 or later. Our tests run exactly these commands.
 
