@@ -42,8 +42,9 @@ Every text is plain and on one line. Marks that nobody sees, or that turn the di
 the file of the look have up to 64 KB each.
 
 **The zip** has its files stored or deflated, without a password and without ZIP64. Links are refused, and so are the same name
-twice, a name with `..`, `\`, `:` or a `/` at its start, files that share their bytes, and sizes that are not so. `plugin.json` is at its top, not in a folder. The
-app unpacks it into memory and never onto the disk.
+twice, a name with `..`, `\`, `:` or a `/` at its start, files that share their bytes, and sizes that are not so. A zip that was
+written into a pipe, as with `zip -r - .`, does not say its sizes in front of each file and is refused too: let `zip` write into a
+file. `plugin.json` is at its top, not in a folder. The app unpacks it into memory and never onto the disk.
 
 ### A look
 
@@ -70,6 +71,9 @@ app says which two colours are too close.
   letters that fit, so a typeface can still put them on each other or on the lines next to them.
 - **A typeface has 16 to 16,384 units** for the size of a text. The outlines of an `.otf` are in the same units.
 - **A typeface has at least** the Latin letters without marks, the digits and a space. A file with a broken outline is refused.
+- **The tables `GSUB` and `GPOS` have up to 500,000 names each:** what is on for each language, and the lookups with their parts and
+  rules, also when many names are for the same place. When a rule names a lookup, all of that counts again, and ten may name each
+  other in a row. Large fonts for programming have about 120,000.
 - **A sound** has one or two channels, with 8 to 32 bits or numbers with a point, and 8,000 to 192,000 frames in a second. The app
   makes it quiet enough to stay under a song. A song that is skipped has no sound at its end.
 

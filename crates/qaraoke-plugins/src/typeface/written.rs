@@ -35,7 +35,13 @@ pub fn write(font: &FontRef, name: &str, letters: &Letters, beside: &[u8]) -> Op
 /// The tables that stay, and how a file with them starts.
 fn kept(font: &FontRef) -> Option<(&'static [u8; 4], Tables)> {
     let table = |tag: &[u8; 4]| Some((*tag, font.table_data(Tag::new(tag))?.as_bytes().to_vec()));
-    let tables: Tables = KEPT.into_iter().filter_map(table).collect();
+    let mut tables: Tables = KEPT.into_iter().filter_map(table).collect();
+    for (tag, table) in &mut tables {
+        if [*b"GPOS", *b"GSUB"].contains(tag) {
+            // The first version. The next one can put other features in the place of these, for weights that are not kept.
+            table.get_mut(2..4)?.fill(0);
+        }
+    }
     // Tables that share their bytes are how a small font becomes a huge one.
     let size: usize = tables.iter().map(|(_, table)| table.len()).sum();
     if size > font.data().len() {

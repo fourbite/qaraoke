@@ -443,7 +443,9 @@ what somebody chose. So without it everything is as before, whatever happened in
 - **A typeface** goes to the font code of the system, which is not ours. So `Typeface` in `qaraoke-plugins` writes a new file with only the tables that are needed, no programs and no pictures, and draws each outline of that
   once, for at most ten seconds. Tables that share their bytes are refused. A glyph that does not fit gets empty in the new file,
   because `GSUB` can put one that no letter has in the place of another, and GPUI makes a picture as large as the glyph before it
-  asks whether that is too large. The box in front of an outline counts too: Core Text believes that one. The typeface has a name of its own, so
+  asks whether that is too large. The box in front of an outline counts too: Core Text believes that one. `typeface/rules.rs`
+  counts what `GSUB` and `GPOS` name before any of that, because the system goes through all of it for each new text, and a few KB
+  can name billions of rules. The typeface has a name of its own, so
   that it never takes the place of another font, the line height of ours, and only the letters that fit. GPUI takes ours for the
   rest. In the drawing of the summary, each piece of text names its font, because a drawing would take any font of the system.
 - **Sounds** are read into a `Clip` when the look is turned on. `Command::Sound` hands it to the callback, which only mixes it, at the

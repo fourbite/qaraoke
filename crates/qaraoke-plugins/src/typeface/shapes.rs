@@ -30,7 +30,8 @@ use crate::patience::End;
 const REACH: [f32; 4] = [-1., -0.75, 3., 1.5];
 const WIDEST: f32 = 2.;
 /// The same in units of the font. Numbers have 16 bits here and more in other programs, so a point that is far out could come
-/// back from the other side for us only. No step is long enough for that from inside of this.
+/// back from the other side for us only. What is drawn never takes a step that is long enough for that. A longer one can be
+/// between two outlines, where nothing is drawn: it is not seen here, and does nothing in Core Text.
 const FARTHEST: f32 = 16_000.;
 
 /// What was found out about a glyph.
@@ -58,7 +59,7 @@ pub fn make_fit(file: &mut [u8], end: End) -> Option<Vec<Shape>> {
     if found.iter().all(Shape::fits) {
         return Some(found);
     }
-    empty(file, &found)?;
+    empty(file, &found, end)?;
     let is_sound = read(file, end)?.iter().all(Shape::fits);
     is_sound.then_some(found)
 }
@@ -68,13 +69,26 @@ pub fn make_fit(file: &mut [u8], end: End) -> Option<Vec<Shape>> {
 fn read(file: &[u8], end: End) -> Option<Vec<Shape>> {
     let tables = FontRef::new(file).ok()?;
     let outlines = ScalerFont::unhinted(Font::new(file.to_vec(), 0)?, None);
-    if !is_as_large_as_it_says(&tables, outlines.font().units_per_em(), end) {
+    let count = outlines.font().num_glyphs();
+    if !has_so_many(&tables, count)
+        || !is_as_large_as_it_says(&tables, outlines.font().units_per_em(), end)
+    {
         return None;
     }
-    let glyphs = (0..outlines.font().num_glyphs()).map(GlyphId::new);
+    let glyphs = (0..count).map(GlyphId::new);
     glyphs
         .map(|glyph| (!end.is_over()).then(|| shape(&tables, &outlines, glyph))?)
         .collect()
+}
+
+/// Outlines of the other kind have a number of their own. The system also draws the ones after the last glyph of the font,
+/// which nobody looks at here.
+fn has_so_many(tables: &FontRef, count: u32) -> bool {
+    let curves = tables.table_data(Tag::new(b"CFF "));
+    curves.is_none_or(|curves| {
+        let font = CffFontRef::new_cff(curves.as_bytes(), 0, None);
+        font.is_ok_and(|font| font.charstrings().count() == count)
+    })
 }
 
 /// Outlines of the other kind can have a matrix, so that they are as large as they like, whatever the units of the font are.
@@ -174,15 +188,18 @@ fn glyph_of<'a>(font: &FontRef<'a>, glyph: GlyphId) -> Option<Glyph<'a>> {
 
 /// Takes the lines and the width away from each glyph where they do not fit. No letter has such a glyph, but `GSUB` can
 /// still put it in the place of one.
-fn empty(file: &mut [u8], shapes: &[Shape]) -> Option<()> {
+fn empty(file: &mut [u8], shapes: &[Shape], end: End) -> Option<()> {
     let font = FontRef::new(file).ok()?;
+    // Opened once, because that takes long when it says much about itself.
+    let curves = font.table_data(Tag::new(b"CFF "));
+    let curves = curves.and_then(|curves| CffFontRef::new_cff(curves.as_bytes(), 0, None).ok());
     let glyphs = (0..).map(GlyphId::new).zip(shapes);
     let lines = glyphs.clone().filter(|(_, shape)| !shape.outline_fits);
-    let lines = lines.map(|(glyph, _)| lines_of(&font, glyph));
+    let lines = lines.map(|(glyph, _)| lines_of(&font, curves.as_ref(), glyph));
     let widths = glyphs.filter(|(_, shape)| !shape.width_fits);
     let widths = widths.map(|(glyph, _)| Some((width_of(&font, glyph)?, &[0; 2][..])));
     let place = |change: Option<(&[u8], &'static [u8])>| {
-        let (bytes, new) = change?;
+        let (bytes, new) = change.filter(|_| !end.is_over())?;
         Some((file.element_offset(bytes.first()?)?, new))
     };
     let changes: Vec<_> = lines.chain(widths).map(place).collect::<Option<_>>()?;
@@ -193,13 +210,16 @@ fn empty(file: &mut [u8], shapes: &[Shape]) -> Option<()> {
 }
 
 /// The start of an outline, and what makes it one without lines: no contours in a box of no size, or an end at once.
-fn lines_of<'a>(font: &FontRef<'a>, glyph: GlyphId) -> Option<(&'a [u8], &'static [u8])> {
+fn lines_of<'a>(
+    font: &FontRef<'a>,
+    curves: Option<&CffFontRef<'a>>,
+    glyph: GlyphId,
+) -> Option<(&'a [u8], &'static [u8])> {
     if let Some(glyph) = glyph_of(font, glyph) {
         return Some((glyph.offset_data().as_bytes(), &[0; 10]));
     }
-    let curves = font.table_data(Tag::new(b"CFF "))?.as_bytes();
-    let curves = CffFontRef::new_cff(curves, 0, None).ok()?;
-    Some((curves.charstrings().get(glyph.to_u32() as usize)?, &[14]))
+    let outlines = curves?.charstrings();
+    Some((outlines.get(glyph.to_u32() as usize)?, &[14]))
 }
 
 /// The bytes with the width. The last ones are for all glyphs after them too.

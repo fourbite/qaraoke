@@ -1,7 +1,7 @@
 use super::*;
 use crate::typeface::{
     Typeface,
-    made::{OURS, curves, ours},
+    made::{OURS, curves, curves_with, ours},
     tests::{place_of, read as read_typeface, with},
 };
 
@@ -239,8 +239,39 @@ fn a_glyph_of_the_other_kind_gets_empty_too() {
         read(font, end).unwrap()[2].has_lines
     };
     assert!(has_lines(&font));
-    empty(&mut font, &shapes).unwrap();
+    empty(
+        &mut font,
+        &shapes,
+        End::after(std::time::Duration::from_secs(60)),
+    )
+    .unwrap();
     assert!(!has_lines(&font));
+}
+
+/// So far to the right that it does not fit: a step to the start, one line, and the end.
+const LONG: &[u8] = &[139, 139, 21, 28, 0x4E, 0x20, 6, 14];
+
+/// `GSUB` can name an outline after the last glyph, and the system draws it.
+#[test]
+fn a_font_with_more_or_fewer_outlines_than_glyphs_is_refused() {
+    for (outlines, glyphs, is_taken) in [(1, 1, true), (1, 0, false), (1, 2, false), (0, 0, true)] {
+        let font = curves_with(&[], &[LONG].repeat(outlines), glyphs);
+        let result = read_typeface(&font, "count");
+        assert_eq!(result.is_ok(), is_taken, "{outlines} {glyphs}");
+    }
+}
+
+/// To open the outlines again for each glyph would take minutes here.
+#[test]
+fn many_large_glyphs_get_empty_in_no_time() {
+    // The ends of the font, again and again.
+    let says = [139, 139, 139, 139, 5].repeat(12_000);
+    let count = 30_000;
+    let font = curves_with(&says, &[LONG].repeat(count.into()), count);
+    let mut file = font.clone();
+    let found = make_fit(&mut file, End::after(crate::patience::PATIENCE)).unwrap();
+    assert_eq!(found.iter().filter(|shape| !shape.fits()).count(), 30_000);
+    assert!(empty(&mut file, &found, End::after(std::time::Duration::ZERO)).is_none());
 }
 
 /// Here a small one hangs on a point of a large one, which is gone then.

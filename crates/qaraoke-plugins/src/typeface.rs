@@ -4,6 +4,7 @@
 //! its own, so that it takes the place of no other font, with the line height of ours, and without the letters that are
 //! better left to ours.
 
+mod rules;
 mod shapes;
 mod written;
 
@@ -79,6 +80,9 @@ impl Typeface {
         let family = format!("Qaraoke-{name}");
         // What is checked is what the system gets. Another program may read other tables of the file that came.
         let mut reduced = reduced(file, &family, beside)?;
+        if !rules::are_few(&FontRef::new(&reduced).ok()?) {
+            return None;
+        }
         let found = shapes::make_fit(&mut reduced, end)?;
         let tables = FontRef::new(&reduced).ok()?;
         let mut letters = letters_of(&Font::new(reduced.clone(), 0)?);
