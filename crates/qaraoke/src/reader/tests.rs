@@ -4,6 +4,7 @@
 use std::{fs, io, sync::mpsc, time::Duration};
 
 use qaraoke_library::{Library, News};
+use qaraoke_song::{MidiError, Part};
 
 use super::*;
 use crate::{language::Language, words};
