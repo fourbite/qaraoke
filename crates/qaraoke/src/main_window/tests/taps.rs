@@ -317,7 +317,7 @@ fn it_says_so_for_as_long_as_the_work_is_not_kept() {
         assert_eq!(party.said().as_deref(), not_saved);
         party.press(&command("k"));
         party.open_taps();
-        party.wait_until(|party| party.step() == Some(Step::Taps));
+        party.wait_until(|party| party.step() == Some(Step::Check));
         assert_eq!(party.said().as_deref(), not_saved, "the trouble is older");
 
         // Somebody makes room, and touches nothing here.
@@ -326,12 +326,12 @@ fn it_says_so_for_as_long_as_the_work_is_not_kept() {
             let host = window.read(cx).host.clone();
             host.update(cx, |host, _| host.set_setting("room", "yes"));
         });
-        party.wait_until(|party| party.said().as_deref() == Some(words::ALL_TAPPED.thai));
+        party.wait_until(|party| party.said().is_none());
         let times = party.tapped_times();
         drop_party(party, |folder| {
             let mut party = Party::start(folder, None, Arc::default());
             party.open_taps();
-            party.wait_until(|party| party.step() == Some(Step::Taps));
+            party.wait_until(|party| party.step() == Some(Step::Check));
             assert_eq!(party.tapped_times(), times);
         });
     });
