@@ -37,6 +37,7 @@ use crate::{
     phones::{Network, Phones},
     picker::{NameFieldChanged, Picker, SongChosen, rows::listening},
     player::{Place, Player, PlayerEvent, Trouble},
+    plugins::Plugins,
     report_page::ReportPage,
     score::Score,
     score_page::{self, ScorePage},
@@ -392,6 +393,7 @@ pub struct MainWindow {
     countdown: Entity<Countdown>,
     updater: Entity<Updater>,
     phones: Entity<Phones>,
+    plugins: Entity<Plugins>,
     system: System,
     licenses: Option<PathBuf>,
     logs: Option<PathBuf>,
@@ -464,6 +466,10 @@ impl MainWindow {
         let displays = cx.new(|cx| Displays::new(host.clone(), system.about_display, display, cx));
         let clock = system.clock.clone();
         let countdown = cx.new(|cx| Countdown::new(move || clock(), cx));
+        let plugins = {
+            let (host, player) = (host.clone(), player.clone());
+            cx.new(|cx| Plugins::new(&data_folder, host, player, &countdown, cx))
+        };
         let updater = cx.new(|cx| Updater::new(start.updates, system.log.clone(), cx));
 
         let (chosen, bundled) = (start.sound_font, start.bundled_sound_font);
@@ -577,6 +583,7 @@ impl MainWindow {
             countdown,
             updater,
             phones,
+            plugins,
             system,
             licenses: start.licenses,
             logs: start.logs,
@@ -738,6 +745,7 @@ impl MainWindow {
             theme.show(cx);
         }
         self.restore_background(cx);
+        self.plugins.update(cx, Plugins::restore);
         if self.host.read(cx).setting(COUNTDOWN) == Some(OFF) {
             self.countdown
                 .update(cx, |countdown, cx| countdown.set_on(false, cx));

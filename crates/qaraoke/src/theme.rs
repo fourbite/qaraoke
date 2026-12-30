@@ -1,8 +1,14 @@
 //! Colour tokens and type from `docs/design.md`.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, sync::Arc};
 
-use gpui::{App, Global, Pixels, Rgba, Size, px, rgb};
+use gpui::{
+    App, Font, FontFallbacks, Global, Pixels, Rgba, Size, TextRun, Window, font, px, rgb,
+    transparent_black,
+};
+
+use qaraoke_plugins::{Color, LookColors, Typeface};
+pub use qaraoke_plugins::{SELECTED, linear, luminance};
 
 /// The family name inside the bundled font file.
 pub const FONT: &str = "Noto Sans Thai";
@@ -38,7 +44,83 @@ pub struct Colors {
     pub fireworks: [Rgba; 4],
 }
 
-/// The one that the app has now is a global of GPUI, so that every view can ask for it.
+impl From<LookColors> for Colors {
+    fn from(look: LookColors) -> Self {
+        let color = |[red, green, blue]: Color| rgb(u32::from_be_bytes([0, red, green, blue]));
+        Self {
+            background: color(look.background),
+            surface: color(look.surface),
+            text: color(look.text),
+            muted: color(look.muted),
+            accent: color(look.accent),
+            danger: color(look.danger),
+            fireworks: look.fireworks.map(color),
+        }
+    }
+}
+
+/// What a look has on top of the theme. The theme below stays the one that somebody chose, and shows again when this is
+/// gone.
+#[derive(Clone, Default)]
+pub struct OnTop {
+    pub colors: Option<LookColors>,
+    pub typeface: Option<Arc<Typeface>>,
+}
+
+impl Global for OnTop {}
+
+/// The colours that everything has now.
+pub fn colors(cx: &App) -> Colors {
+    let on_top = cx.try_global::<OnTop>().and_then(|it| it.colors);
+    on_top.unwrap_or_else(|| Theme::current(cx).tokens()).into()
+}
+
+/// The typeface of the look that is on.
+pub fn typeface(cx: &App) -> Option<Arc<Typeface>> {
+    cx.try_global::<OnTop>()?.typeface.clone()
+}
+
+/// The font for every text. Ours has the letters that the one of a look does not have.
+pub fn text_font(cx: &App) -> Font {
+    typeface(cx).map_or_else(|| font(FONT), |typeface| font_of(&typeface))
+}
+
+/// The size at which a sentence of a look is as wide as `room` at most, from the usual one down to the smallest that can be
+/// read. It takes more lines when that is still too wide.
+pub fn fitting(
+    text: &str,
+    usual: Pixels,
+    smallest: Pixels,
+    room: Pixels,
+    window: &Window,
+    cx: &App,
+) -> Pixels {
+    let run = TextRun {
+        len: text.len(),
+        font: text_font(cx),
+        color: transparent_black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let system = window.text_system();
+    let line = system.shape_line(text.to_owned().into(), usual, &[run], None);
+    if line.width() <= room {
+        usual
+    } else {
+        // Whole pixels, so that rounding does not make it a little too wide.
+        (usual * (room / line.width())).floor().max(smallest)
+    }
+}
+
+pub fn font_of(typeface: &Typeface) -> Font {
+    Font {
+        fallbacks: Some(FontFallbacks::from_fonts(vec![FONT.to_owned()])),
+        ..font(typeface.family().to_owned())
+    }
+}
+
+/// The one of ours that somebody chose, which a look can be on top of. It is a global of GPUI, so that every view can ask for it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Theme {
     #[default]
@@ -83,8 +165,12 @@ impl Theme {
         Self::ALL[place.rem_euclid(Self::ALL.len() as isize) as usize]
     }
 
-    /// Each is checked by a test against the design and for its contrast.
     pub fn colors(self) -> Colors {
+        self.tokens().into()
+    }
+
+    /// Each is checked by a test against the design and for its contrast.
+    fn tokens(self) -> LookColors {
         let [
             background,
             surface,
@@ -108,8 +194,11 @@ impl Theme {
                 0x180A12, 0x28141F, 0xFFF2F6, 0xBFA0AE, 0xFF8FB4, 0xFFA24A, 0xC79BFF, 0x6FCBFF,
             ],
         }
-        .map(rgb);
-        Colors {
+        .map(|color: u32| {
+            let [_, color @ ..] = color.to_be_bytes();
+            color
+        });
+        LookColors {
             background,
             surface,
             text,
@@ -118,18 +207,6 @@ impl Theme {
             danger,
             fireworks: [accent, danger, third, fourth],
         }
-    }
-}
-
-/// How much brighter text is at least than what is behind it, or the other way round.
-const CONTRAST: f32 = 4.5;
-
-/// From a channel of a colour, 0 to 1, to the light it gives.
-pub fn linear(channel: f32) -> f32 {
-    if channel <= 0.04045 {
-        channel / 12.92
-    } else {
-        ((channel + 0.055) / 1.055).powf(2.4)
     }
 }
 
@@ -142,73 +219,60 @@ pub fn from_linear(light: f32) -> f32 {
     }
 }
 
-/// How bright red, green and blue light look together, as in WCAG 2.
-pub fn luminance([red, green, blue]: [f32; 3]) -> f32 {
-    0.2126 * red + 0.7152 * green + 0.0722 * blue
-}
-
-fn luminance_of(color: Rgba) -> f32 {
-    luminance([color.r, color.g, color.b].map(linear))
-}
-
 /// The luminance that a picture may have behind the text of any theme. It is the same for all of them, so that
 /// a picture that was made dark enough stays so with another one.
 pub fn brightest_behind_text() -> f32 {
-    let texts = Theme::ALL.into_iter().flat_map(|theme| {
-        let colors = theme.colors();
-        [colors.text, colors.muted, colors.accent, colors.danger]
-    });
-    let darkest = texts.map(luminance_of).fold(1., f32::min);
-    (darkest + 0.05) / CONTRAST - 0.05
+    let limits = Theme::ALL.map(|theme| theme.tokens().brightest_behind());
+    limits.into_iter().fold(1., f32::min)
+}
+
+/// How much of a picture the darkness on it takes, from 0 to 1. A picture is dark enough for our own themes when it is
+/// read, and the texts of a look can be darker than those.
+pub fn veil(cx: &App) -> f32 {
+    let look = cx.try_global::<OnTop>().and_then(|it| it.colors);
+    look.map_or(0., |colors| {
+        qaraoke_plugins::veil(colors.brightest_behind(), brightest_behind_text())
+    })
 }
 
 pub fn background(cx: &App) -> Rgba {
-    Theme::current(cx).colors().background
+    colors(cx).background
 }
 
 pub fn surface(cx: &App) -> Rgba {
-    Theme::current(cx).colors().surface
+    colors(cx).surface
 }
 
 pub fn text(cx: &App) -> Rgba {
-    Theme::current(cx).colors().text
+    colors(cx).text
 }
 
 pub fn muted(cx: &App) -> Rgba {
-    Theme::current(cx).colors().muted
+    colors(cx).muted
 }
 
 pub fn accent(cx: &App) -> Rgba {
-    Theme::current(cx).colors().accent
+    colors(cx).accent
 }
 
 pub fn danger(cx: &App) -> Rgba {
-    Theme::current(cx).colors().danger
+    colors(cx).danger
 }
 
 pub fn fireworks(cx: &App) -> [Rgba; 4] {
-    Theme::current(cx).colors().fireworks
+    colors(cx).fireworks
 }
 
 #[cfg(test)]
 pub fn contrast(one: Rgba, other: Rgba) -> f32 {
-    let [one, other] = [one, other].map(|color| luminance_of(color) + 0.05);
-    one.max(other) / one.min(other)
+    let [one, other] = [one, other].map(|color| [color.r, color.g, color.b]);
+    let contrast = qaraoke_plugins::contrast(one, other);
+    contrast.max(1. / contrast)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn mixed(front: Rgba, part: f32, behind: Rgba) -> Rgba {
-        let mix = |front: f32, behind: f32| front * part + behind * (1. - part);
-        Rgba {
-            r: mix(front.r, behind.r),
-            g: mix(front.g, behind.g),
-            b: mix(front.b, behind.b),
-            a: 1.,
-        }
-    }
 
     #[test]
     fn the_contrast_is_the_one_of_wcag() {
@@ -219,32 +283,7 @@ mod tests {
     #[test]
     fn every_text_of_every_theme_can_be_read() {
         for theme in Theme::ALL {
-            let it = theme.colors();
-            let mut pairs = Vec::new();
-            for text in [it.text, it.muted, it.accent, it.danger] {
-                pairs.extend([(text, it.background), (text, it.surface)]);
-            }
-            // The selected row, and what is selected in the search.
-            pairs.push((it.background, it.accent));
-            pairs.push((it.text, mixed(it.accent, 0.35, it.surface)));
-            for (text, behind) in pairs {
-                let contrast = contrast(text, behind);
-                assert!(
-                    contrast >= CONTRAST,
-                    "{theme:?}: {text:?} on {behind:?}: {contrast}"
-                );
-            }
-        }
-    }
-
-    /// Somebody who does not see the hue still sees how far the line is sung.
-    #[test]
-    fn sung_and_not_sung_differ_in_brightness() {
-        for theme in Theme::ALL {
-            let it = theme.colors();
-            let difference = contrast(it.text, it.accent);
-            assert!(difference >= 1.5, "{theme:?}: {difference}");
-            assert!(luminance_of(it.text) > luminance_of(it.accent));
+            assert_eq!(theme.tokens().check(), Ok(()), "{theme:?}");
         }
     }
 

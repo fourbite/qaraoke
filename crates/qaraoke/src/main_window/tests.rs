@@ -11,6 +11,7 @@ mod first_run;
 mod folders;
 mod guess;
 mod language;
+mod look;
 mod lyrics;
 #[cfg(target_os = "macos")]
 mod menu;

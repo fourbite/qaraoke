@@ -10,8 +10,8 @@ use std::{
 use async_channel::{Receiver, Sender};
 use gpui::{AppContext, BackgroundExecutor, Context, EventEmitter, Task};
 use qaraoke_engine::{
-    Command, Controls, Heard, Key, OutputError, SoundDevice, SoundFont, Speed, State, Strengths,
-    Volume,
+    Clip, Command, Controls, Heard, Key, OutputError, SoundDevice, SoundFont, Speed, State,
+    Strengths, Volume,
 };
 use qaraoke_library::SongSettings;
 use qaraoke_song::{Channel, LyricLine, Music, Song, follow_melody};
@@ -650,6 +650,18 @@ impl Player {
             self.set_aside();
             self.is_testing = true;
             self.hand_over(cx);
+        }
+    }
+
+    /// Plays a short sound over whatever is on, or lets the one that is on fade. Without a speaker, or during the test of
+    /// the lyric timing, there is none.
+    pub fn play_sound(&mut self, sound: Option<Arc<Clip>>) {
+        let is_free = !self.is_testing || sound.is_none();
+        if let Sound::Ready(speaker) = &mut self.sound
+            && is_free
+        {
+            // One that is lost is noticed soon, and nobody misses the sound.
+            let _ = speaker.controls.send(Command::Sound(sound));
         }
     }
 

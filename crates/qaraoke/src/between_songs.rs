@@ -154,8 +154,11 @@ impl Render for Break {
                 .child(words::OPENING.get(cx)),
             (None, None) if singer.is_some() => div(),
             (None, None) => div()
+                .debug_selector(|| "next song".to_owned())
+                .max_w_full()
+                .text_center()
                 .text_color(theme::muted(cx))
-                .child(words::NEXT_SONG.get(cx)),
+                .child(words::said(words::NEXT_SONG, cx)),
         };
         background::behind(cx)
             .flex()
@@ -163,7 +166,7 @@ impl Render for Break {
             .items_center()
             .justify_center()
             .px(corner(viewport))
-            .font_family(theme::FONT)
+            .font(theme::text_font(cx))
             .text_size(text_size)
             .line_height(relative(theme::LINE_HEIGHT))
             .text_color(theme::text(cx))

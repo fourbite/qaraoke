@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 qaraoke-engine = { path = "crates/qaraoke-engine" }
+qaraoke-plugins = { path = "crates/qaraoke-plugins" }
 qaraoke-library = { path = "crates/qaraoke-library" }
 qaraoke-plugins = { path = "crates/qaraoke-plugins" }
 qaraoke-remote = { path = "crates/qaraoke-remote" }
@@ -27,6 +28,8 @@ ctrlc = { version = "3.5", features = ["termination"] }
 embed-resource = "3.0"
 encoding_rs = "0.8.35"
 fastrand = "2.5"
+# Unpacks the files of a package. Reading pictures uses it too.
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 # Random bytes from the system, for the code of the remote.
 getrandom = "0.4.4"
 # Reads the head of a request to the remote. What loads an update uses it too.
@@ -90,6 +93,8 @@ unused_dependencies = "allow"
 # The tests run plugins until their limit, which takes far too long without this.
 [profile.dev.package.wasmi]
 opt-level = 3
+# It has a check of its own that a damaged plugin can fail, and that a release does not have. Such a file is refused anyway.
+debug-assertions = false
 
 [profile.dev.package.wasmi_core]
 opt-level = 3

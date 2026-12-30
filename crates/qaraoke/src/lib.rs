@@ -23,6 +23,7 @@ mod off_screen;
 pub mod phones;
 pub mod picker;
 pub mod player;
+pub mod plugins;
 mod qr;
 pub mod reader;
 pub mod report;

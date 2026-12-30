@@ -10,7 +10,7 @@ user of it appears.
 | `qaraoke-song` | The song model, readers for `.kar` and NCN, a writer for `.kar`, text decoding, lyric lines | nothing of ours |
 | `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output, the microphone, the note of a voice, the score | `qaraoke-song` |
 | `qaraoke-library` | Folder scan, search, favourites, history, queue, singers, per-song settings, storage | `qaraoke-song` |
-| `qaraoke-plugins` | Runs plugins that read other kinds of song files, in a closed box | nothing of ours |
+| `qaraoke-plugins` | Reads packages with a look and their typeface, and runs plugins that read other kinds of song files in a closed box | nothing of ours |
 | `qaraoke-remote` | The server for phones on the home network: who may ask, for what, and how much | nothing of ours |
 | `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above |
 
@@ -430,6 +430,35 @@ three an empty screen with it, in both windows.
 
 `cargo run --release -p qaraoke --example stage -- --picture` prints the frame times with one, and `--moving` with the
 one that moves.
+
+## Looks
+
+A [look](plugins.md#a-look) is a layer. It lies on top of the theme, the picture and the words, and nothing of it is ever written into
+what somebody chose. So without it everything is as before, whatever happened in between.
+
+- **`Package`** in `qaraoke-plugins` reads the file. It unpacks into memory, counts what comes out, and believes no size. The zip
+  is read by our own code, because no reader for it was in `Cargo.lock`, and because the two places in which a zip names its files
+  have to say the same here. `flate2`, which was there, unpacks. Files that share their bytes, or that are packed far larger than
+  they are, are refused before that, and all of them together have ten seconds.
+- **`Plugins`** in the app owns what is on. It reads and checks every part in the background, and only then changes anything.
+  Its copies are `plugins/<SHA-256>.qaraoke` in the application data folder, and the setting `look` has the SHA-256 of the one that
+  is on. That is all that is kept. A copy with other content is not turned on.
+- **Colours:** `Theme::current` stays the theme that somebody chose, and `theme::colors` is what shows. `LookColors::check` in
+  `qaraoke-plugins` has the rules, for our themes in the tests and for a look when it is added.
+- **The background** goes through `picture.rs`. It has its own place in `background.rs`, above the own picture and the one that
+  moves. When the darkest text of the look is darker than ours, a black layer lies on every picture.
+- **A typeface** goes to the font code of the system, which is not ours. So `Typeface` in `qaraoke-plugins` writes a new file with only the tables that are needed, no programs and no pictures, and draws each outline of that
+  once, for at most ten seconds. Tables that share their bytes are refused. A glyph that does not fit gets empty in the new file,
+  because `GSUB` can put one that no letter has in the place of another, and GPUI makes a picture as large as the glyph before it
+  asks whether that is too large. The box in front of an outline counts too: Core Text believes that one. `typeface/rules.rs`
+  counts what `GSUB` and `GPOS` name before any of that, because the system goes through all of it for each new text, and a few KB
+  can name billions of rules. The typeface has a name of its own, so
+  that it never takes the place of another font, the line height of ours, and only the letters that fit. GPUI takes ours for the
+  rest. In the drawing of the summary, each piece of text names its font, because a drawing would take any font of the system.
+- **Sounds** are read into a `Clip` when the look is turned on. `Command::Sound` hands it to the callback, which only mixes it, at the
+  rate of the speaker and before the volume. The one before goes back to be freed. Its loudest twentieth of a second has a strength of
+  0.02 at most. With the instruments of the app, the demo song has 0.038 in the middle and 0.077 at its loudest.
+- **Words:** `CHANGEABLE` in `words.rs` has the sentences. `words::said` gives each as it is now.
 
 ## Library
 

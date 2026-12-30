@@ -3,7 +3,7 @@
 
 use std::{
     fs::{self, File},
-    io::{self, BufReader},
+    io::{self, BufRead, BufReader, Cursor, Seek},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -46,8 +46,21 @@ const DECIDES: f32 = 0.95;
 
 /// Reads a picture for behind the lyrics. One that was kept comes out as it is.
 pub fn read(file: &Path) -> Result<RgbaImage, Refusal> {
+    prepared(|| decode(open(file)?))
+}
+
+/// The same for one that is in memory.
+pub fn read_bytes(picture: &[u8]) -> Result<RgbaImage, Refusal> {
+    prepared(|| {
+        decode(known(
+            ImageReader::new(Cursor::new(picture)).with_guessed_format(),
+        )?)
+    })
+}
+
+fn prepared(decode: impl FnOnce() -> Result<DynamicImage, Refusal>) -> Result<RgbaImage, Refusal> {
     let read = || {
-        let picture = decode(file)?;
+        let picture = decode()?;
         let mut picture = on_black(picture);
         darken(&mut picture, theme::brightest_behind_text());
         Ok(picture)
@@ -61,7 +74,10 @@ fn open(file: &Path) -> Result<ImageReader<BufReader<File>>, Refusal> {
     if about.len() > MOST_IN_FILE {
         return Err(Refusal::TooLarge);
     }
-    let reader = ImageReader::open(file).and_then(ImageReader::with_guessed_format);
+    known(ImageReader::open(file).and_then(ImageReader::with_guessed_format))
+}
+
+fn known<R: BufRead + Seek>(reader: io::Result<ImageReader<R>>) -> Result<ImageReader<R>, Refusal> {
     let reader = reader.map_err(|_| Refusal::Broken)?;
     // GPUI turns on readers for more kinds, and each is more code that a file can break.
     let is_known = matches!(
@@ -75,8 +91,8 @@ fn open(file: &Path) -> Result<ImageReader<BufReader<File>>, Refusal> {
     }
 }
 
-fn decode(file: &Path) -> Result<DynamicImage, Refusal> {
-    let mut decoder = open(file)?.into_decoder().map_err(refusal)?;
+fn decode<R: BufRead + Seek>(reader: ImageReader<R>) -> Result<DynamicImage, Refusal> {
+    let mut decoder = reader.into_decoder().map_err(refusal)?;
     let (width, height) = decoder.dimensions();
     let pixels = u64::from(width) * u64::from(height);
     if pixels > MOST_PIXELS || decoder.total_bytes() > MOST_IN_MEMORY {

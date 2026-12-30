@@ -2,11 +2,12 @@
 //!
 //! Titles, artists, lyrics and the names of speakers and files are not in here: they are shown as they are.
 
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
-use gpui::App;
+use gpui::{App, Global};
 use jiff::civil::Date;
 use qaraoke_library::{BackupContents, News, OpenError, ScanProgress};
+use qaraoke_plugins::{Line, shown};
 use qaraoke_song::Channel;
 
 use crate::{
@@ -75,6 +76,44 @@ pub const NEW: (&str, Text) = (
 
 /// The greeting at midnight, above the year.
 pub const HAPPY_NEW_YEAR: Text = text("สวัสดีปีใหม่", "Happy New Year");
+
+/// The sentences that a look can change, with the names it has for them. docs/plugins.md has them too. Each of them has room
+/// for 60 letters where it stands, and none says what a key does.
+pub const CHANGEABLE: [(&str, Text); 4] = [
+    ("next_song", NEXT_SONG),
+    ("idle", INVITATION),
+    ("summary", SUMMARY),
+    ("new_year", HAPPY_NEW_YEAR),
+];
+
+/// What the look that is on says in the place of some of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Changed(Vec<(Text, Text<String>)>);
+
+impl Global for Changed {}
+
+impl Changed {
+    /// Takes each sentence with its name. Gives back the name that is none.
+    pub fn new(words: &BTreeMap<String, Line>) -> Result<Self, String> {
+        let change = |(name, line): (&String, &Line)| {
+            let ours = CHANGEABLE.iter().find(|(known, _)| known == name);
+            let (_, ours) = ours.ok_or_else(|| shown(name))?;
+            let new = Text {
+                thai: line.thai.clone(),
+                english: line.english.clone(),
+            };
+            Ok((*ours, new))
+        };
+        words.iter().map(change).collect::<Result<_, _>>().map(Self)
+    }
+}
+
+/// One of [`CHANGEABLE`], as it is now.
+pub fn said(text: Text, cx: &App) -> String {
+    let changed = cx.try_global::<Changed>();
+    let changed = changed.and_then(|it| it.0.iter().find(|(ours, _)| *ours == text));
+    changed.map_or_else(|| text.get(cx).to_owned(), |(_, new)| new.get(cx))
+}
 
 pub const SEARCH: Text = text(
     "พิมพ์ชื่อเพลง นักร้อง เนื้อเพลง หรือรหัสเพลง",
@@ -1472,6 +1511,22 @@ mod tests {
         let texts: Vec<_> = texts.map(|text| text.replace("Ctrl", "Cmd")).collect();
         let in_table: Vec<_> = table.split('`').skip(1).step_by(2).collect();
         assert_eq!(in_table, texts);
+    }
+
+    /// People who make a look read the names there.
+    #[test]
+    fn the_page_about_plugins_has_the_sentences_that_can_be_changed() {
+        let page = include_str!("../../../docs/plugins.md");
+        let (_, table) = page
+            .split_once("| Name | Where it stands | As it is |")
+            .unwrap();
+        // Git may end the lines in another way on Windows.
+        let rows = table.lines().skip(2).take_while(|row| row.starts_with('|'));
+        let rows: Vec<Vec<_>> = rows
+            .map(|row| row.split('`').skip(1).step_by(2).collect())
+            .collect();
+        let expected = CHANGEABLE.map(|(name, text)| vec![name, text.thai, text.english]);
+        assert_eq!(rows, expected);
     }
 
     #[test]

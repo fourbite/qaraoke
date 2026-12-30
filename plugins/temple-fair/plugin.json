@@ -1,0 +1,14 @@
+{
+  "api": 1,
+  "id": "temple-fair",
+  "name": { "th": "งานวัด", "en": "Temple fair" },
+  "about": {
+    "th": "ชิงช้าสวรรค์ ไฟราว และเสียงระนาด สำหรับคืนที่อยากให้บ้านเป็นงานวัด",
+    "en": "A big wheel, strings of lamps and a wooden xylophone, for a night like a fair at the temple"
+  },
+  "version": "1.0",
+  "by": "Qaraoke",
+  "license": "Apache-2.0",
+  "page": "https://github.com/fourbite/qaraoke/tree/main/plugins",
+  "look": "look.json"
+}

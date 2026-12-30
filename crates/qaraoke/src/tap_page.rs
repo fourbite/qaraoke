@@ -7,8 +7,8 @@ mod saving;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use gpui::{
-    App, ClipboardKind, Context, Div, Entity, FontWeight, Pixels, Render, Rgba, ScrollHandle, Size,
-    Subscription, Task, Window, div, prelude::*, relative, size,
+    App, ClipboardKind, Context, Div, Entity, Font, FontWeight, Pixels, Render, Rgba, ScrollHandle,
+    Size, Subscription, Task, Window, div, prelude::*, relative, size,
 };
 use qaraoke_engine::Speed;
 use qaraoke_song::{Music, MusicFile, SongError, SplitLine, SplitLyrics, TappedLyrics};
@@ -90,7 +90,7 @@ pub struct TapPage {
     /// Keeps the place for a split in sight, in a line that is wider than the window.
     pieces: ScrollHandle,
     /// The text size for all lines, with the room that it is for. Gone when the words change.
-    lyric_size: Option<(Size<Pixels>, Pixels)>,
+    lyric_size: Option<(Size<Pixels>, Font, Pixels)>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -629,7 +629,7 @@ impl Render for TapPage {
             .flex_col()
             .bg(theme::background(cx))
             .text_color(theme::text(cx))
-            .font_family(theme::FONT)
+            .font(theme::text_font(cx))
             .text_size(text_size)
             .line_height(relative(theme::LINE_HEIGHT));
         let body = div().flex_1().min_h_0();
@@ -730,14 +730,16 @@ impl TapPage {
     }
 
     /// The size of all lines, so that it stays the same from one line to the next.
-    fn lyric_size(&mut self, room: Size<Pixels>, on: &Window) -> Pixels {
-        let known = self.lyric_size.filter(|(of, _)| *of == room);
-        let (_, text_size) = known.unwrap_or_else(|| {
+    fn lyric_size(&mut self, room: Size<Pixels>, font: &Font, on: &Window) -> Pixels {
+        let known = self.lyric_size.take();
+        // untested: without this, the size is only worked out once more
+        let known = known.filter(|(of, with, _)| *of == room && with == font);
+        let (_, _, text_size) = self.lyric_size.insert(known.unwrap_or_else(|| {
             let texts = self.work.words().lines().iter().map(SplitLine::text);
-            (room, stage::text_size(texts, room, on.text_system()))
-        });
-        self.lyric_size = Some((room, text_size));
-        text_size
+            let text_size = stage::text_size(texts, room, font, on.text_system());
+            (room, font.clone(), text_size)
+        }));
+        *text_size
     }
 
     /// The line on the stage, how many of its pieces are sung, and the piece that is marked.
@@ -759,12 +761,13 @@ impl TapPage {
     /// The line on the stage and the one after it.
     fn scene(&mut self, window: Size<Pixels>, on: &Window, cx: &mut Context<Self>) -> Scene {
         let room = size(window.width, window.height * ROOM);
-        let text_size = self.lyric_size(room, on);
+        let font = theme::text_font(cx);
+        let text_size = self.lyric_size(room, &font, on);
         let (line, done, marked) = self.on_stage(cx);
         // Only the lines in sight, because there can be ten thousand and this is drawn a few times a second.
         let lines = &self.work.words().lines()[line..];
         let texts = lines.iter().take(2).map(SplitLine::text);
-        let layout = Layout::new(texts, room, text_size, on.text_system());
+        let layout = Layout::new(texts, room, text_size, font, on.text_system());
         let line = &lines[0];
         let start_of = |piece| line.pieces().take(piece).map(str::len).sum::<usize>();
         let piece = marked.and_then(|piece| Some((start_of(piece), line.pieces().nth(piece)?)));
