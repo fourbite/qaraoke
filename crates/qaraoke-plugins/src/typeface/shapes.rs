@@ -96,6 +96,7 @@ fn is_plain(font: &CffFontRef, part: u16) -> Option<bool> {
     let size = font.transform(&font.subfont(part, &[]).ok()?, None);
     // One is 64 here. Some fonts round a little.
     let scale = size.scale.map_or(64., |scale| scale.to_f64());
+    // untested: no scale is just as far from 64, because it is counted in parts of 65,536
     Some(size.matrix == FontMatrix::default() && (scale - 64.).abs() < 0.64)
 }
 
