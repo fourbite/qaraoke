@@ -177,7 +177,7 @@ fn what_is_no_plugin_changes_nothing() {
 }
 
 #[test]
-fn a_damaged_copy_is_not_turned_on_and_its_songs_wait() {
+fn a_plugin_without_its_right_copy_is_not_turned_on_and_its_songs_wait() {
     let folder = two_songs();
     let moon = give_to_plugin(&folder, "Moon");
     let mut party = Party::new(folder);
@@ -187,6 +187,9 @@ fn a_damaged_copy_is_not_turned_on_and_its_songs_wait() {
     let copy = copy.with_extension("wasm");
     let good = fs::read(&copy).unwrap();
     fs::write(&copy, plugin("2")).unwrap();
+    let mut party = again(party);
+    party.wait_for_song(&moon, false);
+    fs::remove_file(&copy).unwrap();
     let mut party = again(party);
     party.wait_for_song(&moon, false);
     // The right one is back.
