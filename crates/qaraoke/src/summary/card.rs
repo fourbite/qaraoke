@@ -7,13 +7,13 @@ use gpui::{App, DevicePixels, RenderImage, Rgba, SvgRenderer, SvgSize, SvgTextFo
 use image::{ImageFormat, RgbaImage};
 use jiff::civil::Date;
 use qaraoke_library::Night;
+use qaraoke_plugins::Typeface;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::{
     host::Host,
     language::Language,
     theme::{self, Colors},
-    typeface::Typeface,
     words,
 };
 
@@ -50,8 +50,7 @@ const MOST_LETTERS: usize = 200;
 const GAP: f32 = 32.;
 
 /// What is known about a night.
-#[derive(Clone, PartialEq)]
-#[cfg_attr(test, derive(Debug))]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Card {
     colors: Colors,
     typeface: Option<Arc<Typeface>>,
@@ -411,7 +410,10 @@ impl Drawing {
 mod tests {
     use super::*;
     use crate::off_screen::OffScreenApp;
-    use crate::{theme::Theme, typeface::tests::boxes};
+    use crate::{
+        plugins::tests::fonts::{boxes, read},
+        theme::Theme,
+    };
 
     fn renderer(app: &mut OffScreenApp) -> SvgRenderer {
         app.update(|cx| {
@@ -612,7 +614,7 @@ mod tests {
     fn a_long_heading_gets_smaller_and_each_letter_has_its_font() {
         let mut app = OffScreenApp::new();
         let svg = renderer(&mut app);
-        let typeface = Arc::new(Typeface::read(&boxes(), "card").unwrap());
+        let typeface = Arc::new(read(&boxes(), "card"));
         app.update(|cx| {
             let file = typeface.file().to_vec();
             cx.text_system().add_fonts(vec![file.into()]).unwrap();

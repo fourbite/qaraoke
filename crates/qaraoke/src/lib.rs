@@ -38,6 +38,5 @@ pub mod system;
 pub mod tap_page;
 pub mod theme;
 mod title_bar;
-pub mod typeface;
 pub mod updates;
 pub mod words;

@@ -15,10 +15,13 @@ use crate::{
     microphones::Permission,
     plugins::{
         Refusal,
-        tests::{COLORS, colors_json, our_own, packed, png, wav},
+        tests::{
+            COLORS, colors_json,
+            fonts::{boxes, curves},
+            our_own, packed, png, wav,
+        },
     },
     settings_page,
-    typeface::tests::{boxes, curves},
 };
 
 const WHOLE: Bounds<Pixels> = Bounds {

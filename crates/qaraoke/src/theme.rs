@@ -7,7 +7,7 @@ use gpui::{
     transparent_black,
 };
 
-use crate::typeface::Typeface;
+use qaraoke_plugins::Typeface;
 
 /// The family name inside the bundled font file.
 pub const FONT: &str = "Noto Sans Thai";
@@ -68,6 +68,7 @@ impl Colors {
         for (text, color) in texts {
             for (behind, dark) in [(Background, self.background), (Surface, self.surface)] {
                 // The selected row has it the other way round, with the same contrast.
+                // untested: no two colours with whole numbers have exactly this contrast
                 if brighter(color, dark) < CONTRAST {
                     return Err([text, behind]);
                 }
@@ -76,7 +77,9 @@ impl Colors {
         // What is selected in the search.
         let selected = mixed(self.accent, SELECTED, self.surface);
         // Somebody who does not see the hue still sees how far the line is sung.
+        // untested: the same, for exactly this contrast
         let is_sung_seen = brighter(self.text, self.accent) >= SUNG_CONTRAST;
+        // untested: the same, for exactly this contrast
         if brighter(self.text, selected) < CONTRAST || !is_sung_seen {
             return Err([Text, Accent]);
         }

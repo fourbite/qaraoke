@@ -1,5 +1,7 @@
 //! Packages for the tests. What a look does to the app is in the tests of the window.
 
+pub mod fonts;
+
 use std::path::PathBuf;
 
 use qaraoke_plugins::Package;

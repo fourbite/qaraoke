@@ -4,7 +4,6 @@
 use skrifa::{Font, GlyphId, Tag, raw::FontRef};
 
 use super::Letters;
-use crate::theme;
 
 /// The outlines, with what they need, and how letters change and move next to each other. Everything else stays behind:
 /// programs for small sizes, pictures in letters, other weights.
@@ -14,11 +13,12 @@ const KEPT: [&[u8; 4]; 9] = [
 
 type Tables = Vec<([u8; 4], Vec<u8>)>;
 
-pub fn write(font: &FontRef, name: &str, letters: &Letters) -> Option<Vec<u8>> {
+/// The line gets the height that it has with the font `beside` it.
+pub fn write(font: &FontRef, name: &str, letters: &Letters, beside: &[u8]) -> Option<Vec<u8>> {
     let (kind, mut tables) = kept(font)?;
     let (_, head) = tables.iter_mut().find(|(tag, _)| tag == b"head")?;
     let em = make_regular(head)?;
-    let line = Line::of_ours(em)?;
+    let line = Line::beside(beside, em)?;
     let widths = font.table_data(Tag::new(b"hhea"))?;
     let widths = widths.as_bytes().get(34..36)?;
     tables.extend([
@@ -58,7 +58,7 @@ fn make_regular(head: &mut [u8]) -> Option<u16> {
     Some(em)
 }
 
-/// How far a line reaches above and below the foot of its letters, as with ours. So a text of both stays in place, and a
+/// How far a line reaches above and below the foot of its letters, as with the font beside it. So a text of both stays in place, and a
 /// font that says something else does not push it out of sight.
 struct Line {
     above: i16,
@@ -66,8 +66,8 @@ struct Line {
 }
 
 impl Line {
-    fn of_ours(em: u16) -> Option<Self> {
-        let ours = Font::new(theme::FONT_FILE, 0)?;
+    fn beside(font: &[u8], em: u16) -> Option<Self> {
+        let ours = Font::new(font.to_vec(), 0)?;
         let part = f32::from(em) / f32::from(ours.units_per_em());
         let scaled = |units: f32| (units * part).round() as i16;
         let line = ours.metrics().hhea_line?;

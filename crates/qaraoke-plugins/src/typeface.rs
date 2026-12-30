@@ -7,14 +7,16 @@
 mod written;
 
 #[cfg(test)]
-pub(crate) mod tests;
+mod made;
+#[cfg(test)]
+mod tests;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fmt,
     time::{Duration, Instant},
 };
 
-use qaraoke_song::{Catcher, catch};
 use skrifa::{
     DrawMemory, Font, GlyphId, PathSink, ScalerFont, Tag,
     raw::{
@@ -35,7 +37,7 @@ pub struct Unreadable;
 /// Each letter with its place in the font.
 type Letters = BTreeMap<char, GlyphId>;
 
-/// Our own font takes a tenth of a second in a debug build. One that is made to be slow has to end too.
+/// The font of the app takes a tenth of a second in a debug build. One that is made to be slow has to end too.
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// How far a letter may reach, for one unit of text size: to the left, below, to the right and above. A larger one would
@@ -71,17 +73,17 @@ pub struct Typeface {
 }
 
 impl Typeface {
-    /// `name` has to be another one for each file. It has letters, digits and hyphens, at most 40.
-    pub fn read(file: &[u8], name: &str) -> Result<Self, Unreadable> {
-        let read = || Self::read_within(file, name, PATIENCE);
-        catch(Catcher::Background, read).flatten().ok_or(Unreadable)
+    /// `name` has to be another one for each file. It has letters, digits and hyphens, at most 40. `beside` is the font that
+    /// has the letters which this one leaves out. Both get the same line height.
+    pub fn read(file: &[u8], name: &str, beside: &[u8]) -> Result<Self, Unreadable> {
+        Self::read_within(file, name, beside, PATIENCE).ok_or(Unreadable)
     }
 
-    fn read_within(file: &[u8], name: &str, patience: Duration) -> Option<Self> {
+    fn read_within(file: &[u8], name: &str, beside: &[u8], patience: Duration) -> Option<Self> {
         let start = Instant::now();
         let family = format!("Qaraoke-{name}");
         // What is checked is what the system gets. Another program may read other tables of the file that came.
-        let reduced = reduced(file, &family)?;
+        let reduced = reduced(file, &family, beside)?;
         let tables = FontRef::new(&reduced).ok()?;
         let mut letters =
             sound_letters(&tables, &Font::new(reduced.clone(), 0)?, start + patience)?;
@@ -92,7 +94,7 @@ impl Typeface {
             return None;
         }
         // Only the list of the letters is another one now.
-        let file = written::write(&tables, &family, &letters)?;
+        let file = written::write(&tables, &family, &letters, beside)?;
         Some(Self {
             family,
             file,
@@ -114,6 +116,12 @@ impl Typeface {
     }
 }
 
+impl fmt::Debug for Typeface {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.family)
+    }
+}
+
 /// Two with the same name are from the same file.
 impl PartialEq for Typeface {
     fn eq(&self, other: &Self) -> bool {
@@ -122,10 +130,10 @@ impl PartialEq for Typeface {
 }
 
 /// The file with only what is needed, and all of its letters.
-fn reduced(file: &[u8], family: &str) -> Option<Vec<u8>> {
+fn reduced(file: &[u8], family: &str, beside: &[u8]) -> Option<Vec<u8>> {
     let given = FontRef::new(file).ok()?;
     let all = letters_of(&Font::new(file.to_vec(), 0)?);
-    written::write(&given, family, &all)
+    written::write(&given, family, &all, beside)
 }
 
 /// GPUI takes a font of the system without a word when there is no `m`, and measures with the space. A look without digits

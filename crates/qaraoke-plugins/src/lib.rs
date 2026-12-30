@@ -16,6 +16,7 @@ mod random_tests;
 mod test_plugins;
 #[cfg(test)]
 mod tests;
+mod typeface;
 
 pub use about::About;
 pub use api::Part;
@@ -23,3 +24,4 @@ pub use package::{
     Color, Line, Look, LookColors, MOST_IN_WORDS, Package, PackageAbout, Sounds, Unfit,
 };
 pub use plugin::{Failure, Files, Plugin, Reading, Refusal};
+pub use typeface::{Typeface, Unreadable};

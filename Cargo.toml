@@ -90,6 +90,8 @@ unused_dependencies = "allow"
 # The tests run plugins until their limit, which takes far too long without this.
 [profile.dev.package.wasmi]
 opt-level = 3
+# It has a check of its own that a damaged plugin can fail, and that a release does not have. Such a file is refused anyway.
+debug-assertions = false
 
 [profile.dev.package.wasmi_core]
 opt-level = 3

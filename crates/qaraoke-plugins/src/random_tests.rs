@@ -32,26 +32,34 @@ pub(crate) fn run(case: fn(Rng) -> bool) -> (u64, u64) {
 
 #[test]
 fn random_plugins_never_panic() {
-    let (cases, good) = run(|mut random| {
-        let body = "(local $n i32)
+    let (cases, good) = run(random_plugin);
+    // Most of the changes are small, so that some plugins still run.
+    assert!(good > cases / 20, "only {good} plugins in {cases} cases");
+}
+
+/// A fast computer came to this case, where `wasmi` failed a check that only a debug build has.
+#[test]
+fn a_plugin_with_too_many_ends_is_refused() {
+    random_plugin(Rng::with_seed(23_622));
+}
+
+fn random_plugin(mut random: Rng) -> bool {
+    let body = "(local $n i32)
             (loop $again
               (i32.store8 (local.get $n) (i32.load8_u (i32.add (local.get $place) (local.get $n))))
               (local.set $n (i32.add (local.get $n) (i32.const 1)))
               (br_if $again (i32.lt_u (local.get $n) (local.get $length))))
             (drop (memory.grow (i32.const 1)))
             (i64.extend_i32_u (local.get $length))";
-        let table = "(table 4 funcref) (elem (i32.const 0) $read)";
-        let mut file = wasm(&text_with(&[MEMORY, SPACE, table, &read_call(body)]));
-        damage(&mut file, &mut random);
-        let plugin = Plugin::new(&file);
-        plugin.is_ok_and(|plugin| {
-            let reading = plugin.read_within(STEPS, &[("lrc", b"words")], &WANTED);
-            assert!(reading.steps <= STEPS);
-            true
-        })
-    });
-    // Most of the changes are small, so that some plugins still run.
-    assert!(good > cases / 20, "only {good} plugins in {cases} cases");
+    let table = "(table 4 funcref) (elem (i32.const 0) $read)";
+    let mut file = wasm(&text_with(&[MEMORY, SPACE, table, &read_call(body)]));
+    damage(&mut file, &mut random);
+    let plugin = Plugin::new(&file);
+    plugin.is_ok_and(|plugin| {
+        let reading = plugin.read_within(STEPS, &[("lrc", b"words")], &WANTED);
+        assert!(reading.steps <= STEPS);
+        true
+    })
 }
 
 #[test]

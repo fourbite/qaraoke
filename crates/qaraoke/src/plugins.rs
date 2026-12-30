@@ -16,7 +16,7 @@ use std::{
 
 use gpui::{App, Context, Entity, RenderImage, Subscription, Task, prelude::*, px};
 use qaraoke_engine::Clip;
-use qaraoke_plugins::{Package, PackageAbout, Sounds, Unfit};
+use qaraoke_plugins::{Package, PackageAbout, Sounds, Typeface, Unfit};
 use qaraoke_song::{Catcher, catch};
 use sha2::{Digest, Sha256};
 
@@ -26,7 +26,6 @@ use crate::{
     host::Host,
     player::{Player, PlayerEvent},
     theme::{self, Colors, OnTop, Token},
-    typeface::Typeface,
     words::Changed,
 };
 
@@ -285,7 +284,8 @@ impl Ready {
             colors.check().map_err(Refusal::TooClose)?;
         }
         // The name inside of a font has room for 63 letters.
-        let typeface = |file: &Arc<[u8]>| Typeface::read(file, &hash[..32]).map(Arc::new);
+        let typeface =
+            |file: &Arc<[u8]>| Typeface::read(file, &hash[..32], theme::FONT_FILE).map(Arc::new);
         let typeface = look.typeface.as_ref().map(typeface).transpose();
         let picture = |file: &Arc<[u8]>| background::read_look(file);
         let background = look.background.as_ref().map(picture).transpose();
