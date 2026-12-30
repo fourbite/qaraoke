@@ -19,7 +19,7 @@ mod page_tests;
 pub use about::About;
 pub use call::Exchange;
 pub use files::{Files, Reason, Song};
-pub use qaraoke_song::{Language, LyricLine, NewKar, Problem, read_text};
+pub use qaraoke_song::{Language, LyricLine, MidiError, NewKar, Problem, read_text};
 
 /// Says what the plugin is, and makes everything that Qaraoke looks for in its file.
 ///

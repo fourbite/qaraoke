@@ -77,6 +77,8 @@ impl NewKar<'_> {
     ///
     /// It never writes over a file that is there: that gives [`Problem::Unreadable`] with
     /// [`AlreadyExists`](std::io::ErrorKind::AlreadyExists).
+    ///
+    /// This is for the app. A plugin has no files, and takes [`bytes`](Self::bytes).
     pub fn save(&self, music: &Path, path: &Path) -> Result<(), SongError> {
         let midi = read_file(music, MAX_BYTES)?;
         Music::from_midi(&midi).map_err(|midi| error(music, Problem::Midi(midi)))?;

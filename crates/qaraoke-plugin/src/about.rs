@@ -1,6 +1,6 @@
 //! Writes the section that says what a plugin is, while the plugin is compiled.
 
-use crate::api::API;
+use crate::api::{API, is_ending, is_ours};
 
 /// What a plugin says about itself. [`reader!`](crate::reader) makes one.
 pub struct About {
@@ -13,8 +13,18 @@ pub struct About {
 }
 
 impl About {
-    /// How many bytes the section has.
+    /// How many bytes the section has. An ending that the app would refuse does not compile.
     pub const fn length(&self) -> usize {
+        let mut at = 0;
+        while at < self.opens.len() {
+            assert!(
+                !is_ours(self.opens[at]),
+                "Qaraoke reads kar, mid, lyr and cur itself"
+            );
+            at += 1;
+        }
+        check(self.opens);
+        check(self.with);
         self.write::<0>().length
     }
 
@@ -32,6 +42,17 @@ impl About {
         let json = json.raw(",\"page\":").text(self.page);
         let json = json.raw(",\"opens\":").list(self.opens);
         json.raw(",\"with\":").list(self.with).raw("}")
+    }
+}
+
+const fn check(endings: &[&str]) {
+    let mut at = 0;
+    while at < endings.len() {
+        assert!(
+            is_ending(endings[at]),
+            "an ending has 1 to 16 small letters and digits, and no dot"
+        );
+        at += 1;
     }
 }
 
@@ -127,5 +148,36 @@ mod tests {
             "with": [],
         });
         assert_eq!(serde_json::from_slice::<Value>(&SECTION).unwrap(), expected);
+    }
+
+    /// While a plugin is compiled, this stops the compiler.
+    #[test]
+    fn an_ending_that_the_app_refuses_is_a_mistake() {
+        let is_refused = |opens, with| {
+            let about = About {
+                opens,
+                with,
+                ..ABOUT
+            };
+            std::panic::catch_unwind(|| about.length()).is_err()
+        };
+        assert!(!is_refused(&["lrc", "abcdefghijklmn16"], &["mid", "kar"]));
+        for wrong in [
+            &["lrc", "LRC"],
+            &["lrc", ".lrc"],
+            &["lrc", ""],
+            &["lrc", "abcdefghijklmno17"],
+        ] {
+            assert!(is_refused(wrong, &[]), "{wrong:?}");
+            assert!(is_refused(&["lrc"], wrong), "{wrong:?}");
+        }
+        for ours in [
+            &["lrc", "kar"],
+            &["lrc", "mid"],
+            &["lrc", "lyr"],
+            &["lrc", "cur"],
+        ] {
+            assert!(is_refused(ours, &[]), "{ours:?}");
+        }
     }
 }
