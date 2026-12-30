@@ -48,7 +48,7 @@ fn each_word_can_have_its_own() {
         piece(1_500, "two "),
         piece(2_125, "three"),
     ];
-    assert_eq!(lines, [expected.clone()]);
+    assert_eq!(lines, std::slice::from_ref(&expected));
     let lines = pieces("[00:01.00]One [00:01.50]two <00:02.125>three[00:03.00]");
     assert_eq!(lines, [expected]);
     // What is no time is text.
