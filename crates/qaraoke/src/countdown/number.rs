@@ -33,11 +33,12 @@ fn shape(number: u32, file: &[u8], bounds: Bounds<Pixels>) -> Option<PathBuilder
     let outlines = ScalerFont::unhinted(font.clone(), None);
     let characters = font.charmap();
     let widths = outlines.linear_glyph_metrics();
-    let digits: Vec<_> = number
-        .to_string()
+    let digits = number.to_string();
+    let digits: Option<Vec<_>> = digits
         .chars()
-        .map(|digit| characters.map_unicode(digit))
-        .collect::<Option<_>>()?;
+        .map(|it| characters.map_unicode(it))
+        .collect();
+    let digits = digits?;
     let width = |digit: GlyphId| widths.h_advance(digit);
 
     // As large as the window is high, or less when 10 would be too wide.
@@ -51,10 +52,8 @@ fn shape(number: u32, file: &[u8], bounds: Bounds<Pixels>) -> Option<PathBuilder
         scale,
     };
     for digit in digits {
-        outlines
-            .outline(digit)?
-            .draw(DrawMemory::Scratch, &mut pen)
-            .ok()?;
+        let outline = outlines.outline(digit)?;
+        outline.draw(DrawMemory::Scratch, &mut pen).ok()?;
         pen.start.x += scale * width(digit);
     }
     Some(pen.shape)

@@ -278,3 +278,85 @@ fn many_letters_apart_are_all_in_the_list() {
         assert_eq!(list.as_bytes()[2..4], u16::to_be_bytes(kinds));
     }
 }
+
+/// A font of the other kind, a `.otf`, with a box for every letter.
+fn curves() -> Vec<u8> {
+    let number = |number: i16| [&[28][..], &number.to_be_bytes()].concat();
+    // How many there are, the size of a place, the end of each, and what they are.
+    let list = |items: &[&[u8]]| {
+        let mut list = (items.len() as u16).to_be_bytes().to_vec();
+        if !items.is_empty() {
+            list.push(1);
+            let ends = items.iter().scan(1, |end, item| {
+                *end += item.len() as u8;
+                Some(*end)
+            });
+            list.extend([1].into_iter().chain(ends));
+        }
+        [list, items.concat()].concat()
+    };
+    let right_and_up = [number(100), number(0), vec![21]].concat();
+    let sides = [(400, 6), (700, 7), (-400, 6)].map(|(to, way)| [number(to), vec![way]].concat());
+    let letter = [right_and_up, sides.concat(), vec![14]].concat();
+    let outlines = list(&[&[14], &[14], &letter]);
+    let start = |outlines: i16| {
+        let end = outlines + 1;
+        let places = [number(outlines), vec![17], number(0), number(end), vec![18]].concat();
+        [
+            &[1, 0, 4, 1][..],
+            &list(&[b"Curves"]),
+            &list(&[&places]),
+            &list(&[]),
+            &list(&[]),
+        ]
+        .concat()
+    };
+    let curves = [start(start(0).len() as i16), outlines].concat();
+
+    let ours = ours().0;
+    let head = ours
+        .table_data(Tag::new(b"head"))
+        .unwrap()
+        .as_bytes()
+        .to_vec();
+    let mut line = ours
+        .table_data(Tag::new(b"hhea"))
+        .unwrap()
+        .as_bytes()
+        .to_vec();
+    line[34..36].copy_from_slice(&3_u16.to_be_bytes());
+    let widths = [600_u16, 0, 300, 0, 600, 100]
+        .map(u16::to_be_bytes)
+        .concat();
+    let letters =
+        (' '..='~').map(|letter| (letter, GlyphId::new(if letter == ' ' { 1 } else { 2 })));
+    let count = [&[0, 0, 0x50, 0][..], &[0, 3]].concat();
+    let tables = [
+        (*b"CFF ", curves),
+        (*b"cmap", written::cmap(&letters.collect())),
+        (*b"head", head),
+        (*b"hhea", line),
+        (*b"hmtx", widths),
+        (*b"maxp", count),
+    ];
+    written::sfnt(b"OTTO", &tables)
+}
+
+#[test]
+fn the_other_kind_of_font_goes_the_same_way() {
+    let app = crate::off_screen::OffScreenApp::new();
+    let typeface = Typeface::read(&curves(), "curves").unwrap();
+    assert!(typeface.file().starts_with(b"OTTO"));
+    assert!(typeface.has('m') && !typeface.has('ก'));
+    let font = theme::font_of(&typeface);
+    app.read(|cx| {
+        let fonts = cx.text_system();
+        fonts
+            .add_fonts(vec![typeface.file().to_vec().into()])
+            .unwrap();
+        let id = fonts.resolve_font(&font);
+        assert_eq!(fonts.get_font_for_id(id), Some(font));
+        let width = fonts.advance(id, gpui::px(100.), 'i').unwrap().width;
+        assert!((width - gpui::px(60.)).abs() < gpui::px(0.01), "{width}");
+    });
+}

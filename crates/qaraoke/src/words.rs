@@ -2,7 +2,7 @@
 //!
 //! Titles, artists, lyrics and the names of speakers and files are not in here: they are shown as they are.
 
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
 use gpui::{App, Global};
 use jiff::civil::Date;
@@ -94,8 +94,8 @@ impl Global for Changed {}
 
 impl Changed {
     /// Takes each sentence with its name. Gives back the name that is none.
-    pub fn new(words: &[(String, Line)]) -> Result<Self, String> {
-        let change = |(name, line): &(String, Line)| {
+    pub fn new(words: &BTreeMap<String, Line>) -> Result<Self, String> {
+        let change = |(name, line): (&String, &Line)| {
             let ours = CHANGEABLE.iter().find(|(known, _)| known == name);
             let (_, ours) = ours.ok_or_else(|| name.clone())?;
             let new = Text {

@@ -187,7 +187,7 @@ fn runs(letters: impl Iterator<Item = (char, GlyphId)>) -> Vec<Run> {
 }
 
 /// The same letters twice: all of them, and the ones with 16 bits for programs that know only those.
-fn cmap(letters: &Letters) -> Vec<u8> {
+pub fn cmap(letters: &Letters) -> Vec<u8> {
     let short = short_letters(letters);
     let long = long_letters(letters);
     let kinds = if short.is_some() { 2 } else { 1 };
@@ -245,7 +245,7 @@ fn long_letters(letters: &Letters) -> Vec<u8> {
 }
 
 /// Puts the tables into one file, with the list of them in front.
-fn sfnt(kind: &[u8; 4], tables: &[([u8; 4], Vec<u8>)]) -> Vec<u8> {
+pub fn sfnt(kind: &[u8; 4], tables: &[([u8; 4], Vec<u8>)]) -> Vec<u8> {
     let count = tables.len() as u16;
     let half = 1_u16 << count.ilog2();
     let search = [count, 16 * half, half.ilog2() as u16, 16 * (count - half)];

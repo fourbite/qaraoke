@@ -103,17 +103,18 @@ impl Format {
 }
 
 fn read(file: &[u8]) -> Option<Clip> {
-    let (head, mut rest) = file.split_at_checked(12)?;
-    if !head.starts_with(b"RIFF") || !head.ends_with(b"WAVE") {
-        return None;
-    }
-    let mut format = None;
+    let rest = file.strip_prefix(b"RIFF")?.get(4..)?;
+    let (format, rest) = find_chunk(rest.strip_prefix(b"WAVE")?, b"fmt ")?;
+    let (data, _) = find_chunk(rest, b"data")?;
+    frames(data, &Format::read(format)?)
+}
+
+/// The content of the first chunk with this name, and what comes after it.
+fn find_chunk<'a>(mut rest: &'a [u8], wanted: &[u8]) -> Option<(&'a [u8], &'a [u8])> {
     loop {
         let (name, chunk, after) = split_chunk(rest)?;
-        match name {
-            b"fmt " => format = Some(Format::read(chunk)?),
-            b"data" => return frames(chunk, &format?),
-            _ => {}
+        if name == wanted {
+            return Some((chunk, after));
         }
         rest = after;
     }

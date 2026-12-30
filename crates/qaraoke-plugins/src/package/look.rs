@@ -1,7 +1,7 @@
 //! What a look has. Whether the colours can be read and the files are what they should be is for the app to say, which
 //! shows and plays them.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use serde_json::Value;
 
@@ -40,7 +40,7 @@ pub struct Look {
     pub background: Option<Arc<[u8]>>,
     pub sounds: Sounds,
     /// The name of each sentence, and what it says now. The app knows the names.
-    pub words: Vec<(String, Line)>,
+    pub words: BTreeMap<String, Line>,
 }
 
 impl Look {
@@ -48,11 +48,11 @@ impl Look {
         let look = json(look).ok_or(Unfit::BadLook(""))?;
         let file = |field| files.named(&look[field], Unfit::BadLook(field));
         Ok(Self {
-            colors: colors(object(&look, "colors")?)?,
+            colors: colors(&look)?,
             typeface: file("typeface")?,
             background: file("background")?,
             sounds: Sounds::read(object(&look, "sounds")?, files)?,
-            words: words(object(&look, "words")?)?,
+            words: words(&look)?,
         })
     }
 }
@@ -76,7 +76,8 @@ fn object<'a>(look: &'a Value, field: &'static str) -> Result<&'a Value, Unfit> 
     }
 }
 
-fn colors(colors: &Value) -> Result<Option<LookColors>, Unfit> {
+fn colors(look: &Value) -> Result<Option<LookColors>, Unfit> {
+    let colors = object(look, "colors")?;
     if colors.is_null() {
         return Ok(None);
     }
@@ -105,8 +106,8 @@ fn color(value: &Value) -> Option<Color> {
     Some(color)
 }
 
-fn words(words: &Value) -> Result<Vec<(String, Line)>, Unfit> {
-    let words = words.as_object().into_iter().flatten();
+fn words(look: &Value) -> Result<BTreeMap<String, Line>, Unfit> {
+    let words = object(look, "words")?.as_object().into_iter().flatten();
     let read = |(name, value): (&String, &Value)| {
         let line = Line::read(value, MOST_IN_WORDS).ok_or(Unfit::BadLook("words"))?;
         Ok((name.clone(), line))

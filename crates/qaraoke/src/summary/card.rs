@@ -329,13 +329,13 @@ impl<'a> Fonts<'a> {
         let mut runs: Vec<(&str, &str)> = Vec::new();
         let mut start = 0;
         for (at, letter) in text.char_indices() {
-            let family = family(letter);
-            if runs.last().is_none_or(|(last, _)| *last != family) {
-                start = at;
-                runs.push((family, ""));
-            }
-            if let Some((_, run)) = runs.last_mut() {
-                *run = &text[start..at + letter.len_utf8()];
+            let (family, end) = (family(letter), at + letter.len_utf8());
+            match runs.last_mut() {
+                Some((last, run)) if *last == family => *run = &text[start..end],
+                _ => {
+                    start = at;
+                    runs.push((family, &text[at..end]));
+                }
             }
         }
         runs

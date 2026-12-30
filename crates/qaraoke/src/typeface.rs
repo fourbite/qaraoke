@@ -90,13 +90,7 @@ impl Typeface {
         if !has_thai(&tables, &letters) {
             letters.retain(|letter, _| !THAI.contains(letter));
         }
-        // GPUI takes a font of the system without a word when there is no `m`, and measures with the space.
-        let is_needed = |letter: char| letters.contains_key(&letter);
-        if !(' '..='~')
-            .filter(char::is_ascii_alphanumeric)
-            .chain([' '])
-            .all(is_needed)
-        {
+        if !has_needed(&letters) {
             return None;
         }
         // Only the list of the letters is another one now.
@@ -127,6 +121,15 @@ impl PartialEq for Typeface {
     fn eq(&self, other: &Self) -> bool {
         self.family == other.family
     }
+}
+
+/// GPUI takes a font of the system without a word when there is no `m`, and measures with the space. A look without digits
+/// could not count to midnight.
+fn has_needed(letters: &Letters) -> bool {
+    let needed = (' '..='~').filter(|it| it.is_ascii_alphanumeric() || *it == ' ');
+    needed
+        .into_iter()
+        .all(|letter| letters.contains_key(&letter))
 }
 
 /// Every letter that the font says it has.
@@ -272,13 +275,17 @@ impl<'a> MarkPlaces<'a> {
         let lookups = gpos.lookup_list()?;
         let mut places = Self::default();
         for lookup in lookups_for_marks(&gpos)? {
-            match lookups.lookups().get(lookup.into())?.subtables()? {
-                PositionSubtables::MarkToBase(tables) => places.add_on_letters(tables.iter())?,
-                PositionSubtables::MarkToMark(tables) => places.add_on_marks(tables.iter())?,
-                _ => {}
-            }
+            places.add(lookups.lookups().get(lookup.into())?.subtables()?)?;
         }
         Ok(places)
+    }
+
+    fn add(&mut self, tables: PositionSubtables<'a>) -> Result<(), ReadError> {
+        match tables {
+            PositionSubtables::MarkToBase(tables) => self.add_on_letters(tables.iter()),
+            PositionSubtables::MarkToMark(tables) => self.add_on_marks(tables.iter()),
+            _ => Ok(()), // untested: no font that we have names another kind for marks
+        }
     }
 
     // The second format of both tables is for fonts with far more letters.
@@ -288,10 +295,11 @@ impl<'a> MarkPlaces<'a> {
         tables: impl Iterator<Item = Result<MarkBasePos<'a>, ReadError>>,
     ) -> Result<(), ReadError> {
         for table in tables.take(MOST_PLACES - self.on_letters.len()) {
-            if let MarkBasePos::Format1(table) = table? {
-                let both = (table.mark_coverage()?, table.base_coverage()?);
-                self.on_letters.push(both);
-            }
+            let MarkBasePos::Format1(table) = table? else {
+                continue; // untested: no font that we have is of that kind
+            };
+            let both = (table.mark_coverage()?, table.base_coverage()?);
+            self.on_letters.push(both);
         }
         Ok(())
     }
@@ -301,10 +309,11 @@ impl<'a> MarkPlaces<'a> {
         tables: impl Iterator<Item = Result<MarkMarkPos<'a>, ReadError>>,
     ) -> Result<(), ReadError> {
         for table in tables.take(MOST_PLACES - self.on_marks.len()) {
-            if let MarkMarkPos::Format1(table) = table? {
-                self.on_marks
-                    .push((table.mark1_coverage()?, table.mark2_coverage()?));
-            }
+            let MarkMarkPos::Format1(table) = table? else {
+                continue; // untested: no font that we have is of that kind
+            };
+            let both = (table.mark1_coverage()?, table.mark2_coverage()?);
+            self.on_marks.push(both);
         }
         Ok(())
     }

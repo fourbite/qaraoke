@@ -214,10 +214,11 @@ fn a_package_is_the_same_from_a_file_and_from_its_folder() {
             end: None,
             countdown: sound,
         },
-        words: vec![
+        words: [
             ("idle".into(), both("ก", "a")),
             ("next_song".into(), both("ต่อไป", "ต่อไป")),
-        ],
+        ]
+        .into(),
     };
     assert_eq!(package.look(), Some(&look));
     assert_eq!(Folder::new(&whole()).read(), Ok(package));
@@ -227,7 +228,7 @@ fn a_package_is_the_same_from_a_file_and_from_its_folder() {
 fn a_look_can_have_a_part_only_and_a_script_none() {
     let look = with("look.json", "{}").unwrap();
     let look = look.look().unwrap();
-    assert_eq!((look.colors, &look.words), (None, &Vec::new()));
+    assert!(look.colors.is_none() && look.words.is_empty());
     assert_eq!(look.sounds, Sounds::default());
     let mut script: Value = serde_json::from_str(MANIFEST_TEXT).unwrap();
     script["script"] = script["look"].take();
