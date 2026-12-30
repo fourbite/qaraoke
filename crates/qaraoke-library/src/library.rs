@@ -241,6 +241,11 @@ impl Library {
         self.send(Job::Scan);
     }
 
+    /// Reads one song in a folder of the library now. A new one is there as soon as that is done.
+    pub fn read_song(&self, path: &Path) {
+        self.send(Job::Read(path.to_owned()));
+    }
+
     /// Looks whether songs came, changed or went, and takes them in without a word. Call it every few
     /// seconds: a new song is there after the second look that finds its files as they were, when at
     /// least 2 seconds lie between the two. One that changes is seen within a minute.

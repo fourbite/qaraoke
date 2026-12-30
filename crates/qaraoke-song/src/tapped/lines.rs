@@ -46,6 +46,16 @@ impl TappedLyrics {
 /// The shortest time between two pieces, which are kept in whole milliseconds.
 const LEAST: Duration = Duration::from_millis(1);
 
+/// Where a piece can start in a syllable. Spaces and some signs go with the piece before, when there is one.
+fn piece_in(syllable: &str, is_first: bool) -> Option<usize> {
+    let goes_before = |c: char| c.is_whitespace() || KAR_SIGNS.contains(&c);
+    if is_first {
+        Some(0)
+    } else {
+        syllable.find(|c| !goes_before(c))
+    }
+}
+
 /// A line in pieces with their times. `last` is when the piece before it starts, and then its own last one.
 fn pieces(
     line: &LyricLine,
@@ -59,12 +69,7 @@ fn pieces(
         let start = whole(syllable[0].start.saturating_add(LEAST / 2));
         let bytes = syllable[0].bytes.start..syllable[syllable.len() - 1].bytes.end;
         let syllable = clean(&line.text()[bytes]);
-        // Spaces and some signs go with the piece before.
-        let at = if text.is_empty() {
-            Some(0)
-        } else {
-            syllable.find(|c: char| !c.is_whitespace() && !KAR_SIGNS.contains(&c))
-        };
+        let at = piece_in(&syllable, text.is_empty());
         if syllable.trim().is_empty() {
             space = space.or(Some(start));
         } else if let Some(at) = at.filter(|_| starts.is_empty() || *last < Some(start)) {

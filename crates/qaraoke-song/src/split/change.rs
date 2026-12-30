@@ -34,34 +34,27 @@ impl SplitLine {
         let text = format!("{} ", clean(text).trim());
         let starts = piece_starts(&text, word_finder());
         // A piece that is only the start of another word is not the same.
-        let is_edge = |at: usize| at == 0 || at == text.len() || starts.contains(&at);
+        let is_edge = |at: usize| at == text.len() || starts.contains(&at);
         let whole = format!("{} ", self.text);
         let old: Vec<_> = self.pieces().collect();
         let end = whole.len() - 1 - old[old.len() - 1].len();
         let old = [&old[..old.len() - 1], &[&whole[end..]]].concat();
 
-        let (mut first, mut from) = (0, 0);
-        let mut at = 0;
-        for (number, piece) in old.iter().enumerate() {
-            if !text[at..].starts_with(piece) {
-                break;
-            }
-            at += piece.len();
-            if is_edge(at) {
-                (first, from) = (number + 1, at);
-            }
-        }
-        let (mut last, mut to) = (old.len(), text.len());
-        let mut at = to;
-        for (number, piece) in old.iter().enumerate().skip(first).rev() {
-            if !text[from..at].ends_with(piece) {
-                break;
-            }
-            at -= piece.len();
-            if is_edge(at) {
-                (last, to) = (number, at);
-            }
-        }
+        // How many pieces are the same from the start on, and how many bytes these are.
+        let mut rest = &text[..];
+        let same = old.iter().map_while(|piece| {
+            rest = rest.strip_prefix(*piece)?;
+            Some(piece)
+        });
+        let (first, from) = edges(same, is_edge);
+        // The same from the end, in what is left.
+        let mut rest = &text[from..];
+        let same = old[first..].iter().rev().map_while(|piece| {
+            rest = rest.strip_suffix(*piece)?;
+            Some(piece)
+        });
+        let (count, length) = edges(same, |length| is_edge(text.len() - length));
+        let (last, to) = (old.len() - count, text.len() - length);
 
         let mut new = NewLine::default();
         for (number, piece) in old[..first].iter().enumerate() {
@@ -73,6 +66,19 @@ impl SplitLine {
         }
         new.finish()
     }
+}
+
+/// The longest run of pieces from the first one that ends at an edge, and its length in bytes.
+fn edges<'a>(
+    pieces: impl Iterator<Item = &'a &'a str>,
+    is_edge: impl Fn(usize) -> bool,
+) -> (usize, usize) {
+    let ends = pieces.scan(0, |length, piece| {
+        *length += piece.len();
+        Some(*length)
+    });
+    let ends = (1..).zip(ends).filter(|(_, length)| is_edge(*length));
+    ends.last().unwrap_or_default()
 }
 
 /// A line that is put together, with where its pieces start and which ones they were before.

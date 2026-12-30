@@ -209,6 +209,7 @@ fn the_song_starts_a_little_before_the_next_piece() {
     song.tap(ms(20_000));
     song.go_to_line(1);
     assert_eq!(song.start(), ms(17_000), "at its own time");
+    assert_eq!(song.start_of((0, 1)), ms(2000));
     song.go_to_line(0);
     assert_eq!(song.start(), ms(0));
     song.go_to_line(9);

@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{player::LyricDelay, tap_page::Step};
 
-const WORDS: &str = "ขนมใน\nla la";
+pub(super) const WORDS: &str = "ขนมใน\nla la";
 
 /// Music of this many milliseconds without words, beside a folder with two songs.
 pub(super) fn with_music(length: u32) -> Folder {
@@ -22,12 +22,12 @@ pub(super) fn with_music(length: u32) -> Folder {
     folder
 }
 
-fn music(folder: &Folder) -> PathBuf {
+pub(super) fn music(folder: &Folder) -> PathBuf {
     folder.0.join("Wind.mid")
 }
 
 impl Party {
-    fn taps<T>(
+    pub(super) fn taps<T>(
         &mut self,
         read: impl FnOnce(&mut TapPage, &mut Context<TapPage>) -> T,
     ) -> Option<T> {
@@ -42,7 +42,7 @@ impl Party {
         self.taps(|page, _| page.step())
     }
 
-    fn open_taps(&mut self) {
+    pub(super) fn open_taps(&mut self) {
         self.press(&command("k"));
     }
 
@@ -71,7 +71,7 @@ impl Party {
     }
 
     /// The page with the music, these words, and the last step open.
-    fn with_words(folder: Folder, words: &str) -> Self {
+    pub(super) fn with_words(folder: Folder, words: &str) -> Self {
         let mut party = Self::new(folder);
         party.open_words();
         party.put_on_clipboard(words);
@@ -82,7 +82,7 @@ impl Party {
     }
 
     /// The pieces of each line, with `|` between them.
-    fn pieces(&mut self) -> Vec<String> {
+    pub(super) fn pieces(&mut self) -> Vec<String> {
         let read = |page: &mut TapPage, _: &mut Context<TapPage>| {
             let lines = page.work().words().lines().iter();
             lines
@@ -93,7 +93,7 @@ impl Party {
     }
 
     /// The start and the end of each piece in milliseconds, with 0 for what there is not.
-    fn tapped_times(&mut self) -> Vec<(u128, u128)> {
+    pub(super) fn tapped_times(&mut self) -> Vec<(u128, u128)> {
         let ms = |time: Option<Duration>| time.map_or(0, |time| time.as_millis());
         let read = |page: &mut TapPage, _: &mut Context<TapPage>| {
             let lines = 0..page.work().words().lines().len();
@@ -109,15 +109,15 @@ impl Party {
         self.taps(read).unwrap()
     }
 
-    fn next(&mut self) -> Option<(usize, usize)> {
+    pub(super) fn next(&mut self) -> Option<(usize, usize)> {
         self.taps(|page, _| page.work().next()).unwrap()
     }
 
-    fn said(&mut self) -> Option<String> {
+    pub(super) fn said(&mut self) -> Option<String> {
         self.taps(TapPage::texts).unwrap()[1].clone()
     }
 
-    fn page_keys(&mut self) -> Vec<&'static str> {
+    pub(super) fn page_keys(&mut self) -> Vec<&'static str> {
         self.taps(|page, cx| page.keys(cx)).unwrap()
     }
 
@@ -137,14 +137,14 @@ impl Party {
     }
 
     /// Holds Space for this long.
-    fn tap(&mut self, time: Duration) {
+    pub(super) fn tap(&mut self, time: Duration) {
         self.hold_space();
         self.play(time);
         self.let_go();
     }
 
     /// Plays, and gives every piece of [`WORDS`] its time.
-    fn tap_all(&mut self) {
+    pub(super) fn tap_all(&mut self) {
         self.press("enter");
         for _ in 0..5 {
             self.play(ms(1000));
@@ -801,7 +801,7 @@ fn the_keys_work_in_the_window_of_the_television() {
 }
 
 /// The page with words, drawn at the smallest size of the window.
-fn drawn_taps(language: Language) -> (Party, OffScreenApp) {
+pub(super) fn drawn_taps(language: Language) -> (Party, OffScreenApp) {
     let room = Arc::new(Mutex::new(Room {
         language,
         ..Room::default()
@@ -971,8 +971,8 @@ fn the_words_have_one_size_from_the_first_line_to_the_last() {
 #[test]
 fn every_key_of_the_page_is_said_and_none_is_cut_off() {
     use words::{
-        ADD_FOLDER_KEY, ARROW_KEYS, BACKSPACE_KEY, ENTER_KEY, ESCAPE_KEY, PASTE_KEY, REMOVE_KEY,
-        SPACE_KEY, TAB_KEY, UNDO_KEY, UP_DOWN_KEYS,
+        ADD_FOLDER_KEY, ARROW_KEYS, BACKSPACE_KEY, CHANGE_LINE_KEY, ENTER_KEY, ESCAPE_KEY,
+        PASTE_KEY, REMOVE_KEY, SPACE_KEY, TAB_KEY, UNDO_KEY, UP_DOWN_KEYS,
     };
     for language in Language::ALL {
         let (mut party, mut screen) = drawn_taps(language);
@@ -1001,6 +1001,7 @@ fn every_key_of_the_page_is_said_and_none_is_cut_off() {
             UP_DOWN_KEYS,
             ARROW_KEYS,
             SPACE_KEY,
+            CHANGE_LINE_KEY,
             PASTE_KEY,
             REMOVE_KEY,
             UNDO_KEY,

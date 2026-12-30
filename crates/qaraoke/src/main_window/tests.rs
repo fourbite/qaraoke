@@ -17,6 +17,7 @@ mod microphone;
 mod moving;
 mod new_year;
 mod offers;
+mod own_songs;
 mod pauses;
 mod phones;
 mod report;

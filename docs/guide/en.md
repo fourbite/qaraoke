@@ -205,7 +205,11 @@ Most MIDI files have no words. From 0.4 on, you can give them some. Press Cmd + 
 2. **Words:** copy the words somewhere, for example from your notes, and press Cmd + V. They fall into pieces, one for each
    tap. A piece is wrong? Go to it with the arrow keys, and press Space to split or join there. Press Enter when it is fine.
 3. **Timing:** press Enter, and the music plays. Press Space each time the underlined piece is sung. Hold it down for as long
-   as the singer holds it.
+   as the singer holds it. When every word has its time, press Cmd + Enter.
+4. **Correct:** press Enter to listen from the underlined word's line. A word comes too early or too late? Go to it with the
+   arrow keys, and press Shift + Left or Shift + Right. Each press moves it by 0.05 seconds, and you hear it again at once. For
+   a wrong word, press Cmd + E and change the line. The other words keep their times. Press Cmd + Enter when it is fine.
+5. **Save:** check the title and the artist, choose a folder with the down key, and press Enter. Press Enter again to sing it.
 
 | Key | What it does while you tap |
 |---|---|
@@ -219,9 +223,18 @@ Most MIDI files have no words. From 0.4 on, you can give them some. Press Cmd + 
 
 ![The words in pieces, and the timing with the next piece underlined](../images/tap-words.png)
 
-Everything is kept at once, also when you close the app in the middle. Press Cmd + K again to go on. The song is not in your
-list of songs yet. The work belongs to the name of the file and its folder: do not move or rename the file, and do not put
+![The word that is corrected, and the last step](../images/save-song.png)
+
+Everything is kept at once, also when you close the app in the middle. Press Cmd + K again to go on. The song is in your
+list of songs once you save it. Until then, the work belongs to the name of the file and its folder: do not move or rename the file, and do not put
 another one in its place, until you are done. A song that a guest adds from a phone waits until you close the page.
+
+Saving makes a new `.kar` file. Your MIDI file and your other songs stay as they are. To correct a song later, press Cmd + K:
+the last one is there. For another one, press Esc until you are at the first step, then Cmd + O, and choose its `.kar` file. Save
+it with another title, because no file is written over. How long the last word of a line is held is not in the file.
+
+Sing it at home as you like, and share only what you wrote or may share.
+
 With a wireless speaker, set the lyric timing first, as [above](#at-a-party).
 
 ## When something is wrong

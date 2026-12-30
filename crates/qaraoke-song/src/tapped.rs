@@ -93,7 +93,12 @@ impl TappedLyrics {
 
     /// Where the song has to start, so that the next piece comes after a few seconds.
     pub fn start(&self) -> Duration {
-        self.now.start()
+        self.now.start(self.now.next)
+    }
+
+    /// The same for another piece.
+    pub fn start_of(&self, place: (usize, usize)) -> Duration {
+        self.now.start(place)
     }
 
     /// The last piece that starts at this time or before.
@@ -162,7 +167,7 @@ impl TappedLyrics {
             if line < state.times.len() {
                 state.next = (line, 0);
                 // Its own time says more than the line before, and is gone after this.
-                start = state.start();
+                start = state.start(state.next);
                 state.times[line] = Rc::new(vec![None; state.times[line].len()]);
             }
         });
@@ -248,12 +253,9 @@ impl State {
         }
     }
 
-    fn start(&self) -> Duration {
-        let own = self
-            .times
-            .get(self.next.0)
-            .and_then(|line| line[self.next.1]);
-        let near = own.or_else(|| self.tap_before(self.next));
+    fn start(&self, place: Place) -> Duration {
+        let own = self.times.get(place.0).and_then(|line| line[place.1]);
+        let near = own.or_else(|| self.tap_before(place));
         near.map_or(Duration::ZERO, |tap| tap.start.saturating_sub(LEAD))
     }
 

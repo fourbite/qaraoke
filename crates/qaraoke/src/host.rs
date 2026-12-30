@@ -1,5 +1,6 @@
 //! The host of the party: has the songs and the queue, and knows which song is on.
 
+mod own_songs;
 mod sound;
 
 use std::{
@@ -31,6 +32,8 @@ const NEWS_PAUSE: Duration = Duration::from_millis(100);
 
 /// The time between two looks for songs that came or went. A song is there after two of them.
 const LOOK_PAUSE: Duration = Duration::from_secs(3);
+
+pub use own_songs::OwnSong;
 
 pub struct Host {
     /// `None` while it opens.
@@ -90,6 +93,8 @@ pub enum HostEvent {
     WordsChanged,
     /// The name of a singer was deleted. It may be the one of the song that is on.
     SingerForgotten,
+    /// A song that was made here is in this file now, or why it is not.
+    SongSaved(Result<PathBuf, SongError>),
     /// A song cannot be read in the encoding that was chosen, so it keeps the one it had.
     WordsNotRead,
 }
