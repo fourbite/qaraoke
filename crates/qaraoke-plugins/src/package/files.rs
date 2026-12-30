@@ -1,0 +1,61 @@
+//! The files of a package in memory, and what holds for both ways to get them there.
+
+use std::{collections::BTreeMap, sync::Arc};
+
+use super::Unfit;
+
+const MAX_FILES: usize = 200;
+/// All files together.
+const MAX_UNPACKED: usize = 32 * 1024 * 1024;
+/// In bytes.
+const MAX_NAME: usize = 200;
+
+#[derive(Debug, Default)]
+pub struct Files {
+    files: BTreeMap<String, Arc<[u8]>>,
+    size: usize,
+}
+
+impl Files {
+    /// How much there is still room for.
+    pub fn room(&self) -> usize {
+        MAX_UNPACKED - self.size
+    }
+
+    pub fn add(&mut self, name: &str, content: Vec<u8>) -> Result<(), Unfit> {
+        if content.len() > self.room() {
+            return Err(Unfit::TooLarge);
+        }
+        if self.files.contains_key(name) {
+            return Err(Unfit::SameName(name.to_owned()));
+        }
+        if self.files.len() == MAX_FILES {
+            return Err(Unfit::TooManyFiles);
+        }
+        self.size += content.len();
+        self.files.insert(name.to_owned(), content.into());
+        Ok(())
+    }
+
+    pub fn get(&self, name: &str) -> Option<&[u8]> {
+        self.files.get(name).map(|content| &**content)
+    }
+
+    /// A file that the package itself names.
+    pub fn named(&self, name: &str) -> Result<Arc<[u8]>, Unfit> {
+        let file = self.files.get(name).cloned();
+        file.ok_or_else(|| Unfit::Missing(name.to_owned()))
+    }
+}
+
+/// Whether this is a way to a file inside of the package on every system. Nothing is written there, but a name that leads
+/// out of it is never an accident.
+pub fn check_name(name: &str) -> Result<(), Unfit> {
+    let is_bad = |letter: char| letter.is_control() || matches!(letter, '\\' | ':');
+    let is_step = |step: &str| !matches!(step, "" | "." | "..");
+    if name.len() <= MAX_NAME && !name.contains(is_bad) && name.split('/').all(is_step) {
+        Ok(())
+    } else {
+        Err(Unfit::BadName(name.to_owned()))
+    }
+}

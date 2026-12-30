@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 qaraoke-engine = { path = "crates/qaraoke-engine" }
+qaraoke-plugins = { path = "crates/qaraoke-plugins" }
 qaraoke-library = { path = "crates/qaraoke-library" }
 qaraoke-remote = { path = "crates/qaraoke-remote" }
 qaraoke-song = { path = "crates/qaraoke-song" }
@@ -24,6 +25,8 @@ cpal = "0.18.2"
 embed-resource = "3.0"
 encoding_rs = "0.8.35"
 fastrand = "2.5"
+# Unpacks the files of a package. Reading pictures uses it too.
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 # Random bytes from the system, for the code of the remote.
 getrandom = "0.4.4"
 # Reads the head of a request to the remote. What loads an update uses it too.

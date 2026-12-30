@@ -18,7 +18,7 @@ const TIME: Duration = Duration::from_secs(2);
 const STEPS: u64 = 1_000_000;
 
 /// Gives how many cases there were, and how many of them went well.
-fn run(case: fn(Rng) -> bool) -> (u64, u64) {
+pub(crate) fn run(case: fn(Rng) -> bool) -> (u64, u64) {
     let start = Instant::now();
     let (mut cases, mut good) = (0, 0);
     while start.elapsed() < TIME {
@@ -80,7 +80,7 @@ fn random_answers_never_panic() {
     assert!(good > cases / 20, "only {good} songs in {cases} cases");
 }
 
-fn damage(bytes: &mut Vec<u8>, random: &mut Rng) {
+pub(crate) fn damage(bytes: &mut Vec<u8>, random: &mut Rng) {
     for _ in 0..random.usize(..3) {
         let at = random.usize(..=bytes.len());
         match random.u8(..8) {
