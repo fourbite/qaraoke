@@ -4,11 +4,9 @@ use super::*;
 use crate::{
     host::NotOn,
     log::Event,
+    made_plugin as made,
     reader::{Fault, Unread},
 };
-
-#[path = "../../../examples/common/plugin.rs"]
-mod made;
 
 /// Turns the song into one that only the plugin reads.
 fn give_to_plugin(folder: &Folder, title: &str) -> PathBuf {

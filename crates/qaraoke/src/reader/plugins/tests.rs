@@ -15,12 +15,10 @@ use qaraoke_song::Problem;
 use super::*;
 use crate::{
     language::Language,
+    made_plugin as made,
     reader::{Reader, Wanted, read_song},
     words,
 };
-
-#[path = "../../../examples/common/plugin.rs"]
-mod made;
 
 /// Without another one, tests share this: adding one takes a moment.
 static WITH_MUSIC: LazyLock<Vec<u8>> = LazyLock::new(|| made::plugin("1", "abc", &["mid"]));

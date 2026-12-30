@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use gpui::{Context, Task};
+use gpui::{AppContext, Context, Task};
 use qaraoke_library::Library;
 use qaraoke_plugins::{Plugin, Refusal};
 use qaraoke_song::{Catcher, catch};
