@@ -581,6 +581,7 @@ impl TapPage {
     /// The size of all lines, so that it stays the same from one line to the next.
     fn lyric_size(&mut self, room: Size<Pixels>, font: &Font, on: &Window) -> Pixels {
         let known = self.lyric_size.take();
+        // untested: without this, the size is only worked out once more
         let known = known.filter(|(of, with, _)| *of == room && with == font);
         let (_, _, text_size) = self.lyric_size.insert(known.unwrap_or_else(|| {
             let texts = self.work.words().lines().iter().map(SplitLine::text);

@@ -47,8 +47,8 @@ const WIDEST: f32 = 2.;
 
 /// More than any font has. A damaged one can name the same ones again and again.
 const MOST_LETTERS: usize = 200_000;
-/// Ours has fewer than ten tables with places for marks.
-const MOST_PLACES: usize = 1000;
+/// The parts that name places for marks, and the tables in each. Ours has fewer than ten of both.
+const MOST_PLACES: usize = 50;
 
 const THAI: std::ops::RangeInclusive<char> = '\u{e00}'..='\u{e7f}';
 const CONSONANTS: std::ops::RangeInclusive<char> = 'ก'..='ฮ';
@@ -159,6 +159,7 @@ fn letters_of(font: &Font) -> Letters {
 fn sound_letters(tables: &FontRef, font: &Font, end: Instant) -> Option<Letters> {
     let mut fitting = Vec::new();
     for glyph in 0..font.num_glyphs() {
+        // untested: no test is there at exactly this moment
         if Instant::now() > end {
             return None;
         }
@@ -287,7 +288,7 @@ impl<'a> MarkPlaces<'a> {
         let gpos = font.gpos()?;
         let lookups = gpos.lookup_list()?;
         let mut places = Self::default();
-        for lookup in lookups_for_marks(&gpos)? {
+        for lookup in lookups_for_marks(&gpos)?.into_iter().take(MOST_PLACES) {
             places.add(lookups.lookups().get(lookup.into())?.subtables()?)?;
         }
         Ok(places)
@@ -307,7 +308,7 @@ impl<'a> MarkPlaces<'a> {
         &mut self,
         tables: impl Iterator<Item = Result<MarkBasePos<'a>, ReadError>>,
     ) -> Result<(), ReadError> {
-        for table in tables.take(MOST_PLACES - self.on_letters.len()) {
+        for table in tables.take(MOST_PLACES) {
             let MarkBasePos::Format1(table) = table? else {
                 continue; // untested: no font that we have is of that kind
             };
@@ -321,7 +322,7 @@ impl<'a> MarkPlaces<'a> {
         &mut self,
         tables: impl Iterator<Item = Result<MarkMarkPos<'a>, ReadError>>,
     ) -> Result<(), ReadError> {
-        for table in tables.take(MOST_PLACES - self.on_marks.len()) {
+        for table in tables.take(MOST_PLACES) {
             let MarkMarkPos::Format1(table) = table? else {
                 continue; // untested: no font that we have is of that kind
             };

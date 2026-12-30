@@ -7,7 +7,8 @@ use gpui::{
     transparent_black,
 };
 
-use qaraoke_plugins::Typeface;
+use qaraoke_plugins::{Color, LookColors, Typeface};
+pub use qaraoke_plugins::{SELECTED, linear, luminance};
 
 /// The family name inside the bundled font file.
 pub const FONT: &str = "Noto Sans Thai";
@@ -43,62 +44,9 @@ pub struct Colors {
     pub fireworks: [Rgba; 4],
 }
 
-/// Two of these can be too close to each other to be read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Token {
-    Background,
-    Surface,
-    Text,
-    Muted,
-    Accent,
-    Danger,
-}
-
-impl Colors {
-    /// The rules for our own themes and for those of others: every text can be read wherever it stands, and is brighter
-    /// than that, because the room is dark. Gives the first two colours that are too close, or stand the wrong way round.
-    pub fn check(&self) -> Result<(), [Token; 2]> {
-        use Token::*;
-        let texts = [
-            (Text, self.text),
-            (Muted, self.muted),
-            (Accent, self.accent),
-            (Danger, self.danger),
-        ];
-        for (text, color) in texts {
-            for (behind, dark) in [(Background, self.background), (Surface, self.surface)] {
-                // The selected row has it the other way round, with the same contrast.
-                // untested: no two colours with whole numbers have exactly this contrast
-                if brighter(color, dark) < CONTRAST {
-                    return Err([text, behind]);
-                }
-            }
-        }
-        // What is selected in the search.
-        let selected = mixed(self.accent, SELECTED, self.surface);
-        // Somebody who does not see the hue still sees how far the line is sung.
-        // untested: the same, for exactly this contrast
-        let is_sung_seen = brighter(self.text, self.accent) >= SUNG_CONTRAST;
-        // untested: the same, for exactly this contrast
-        if brighter(self.text, selected) < CONTRAST || !is_sung_seen {
-            return Err([Text, Accent]);
-        }
-        Ok(())
-    }
-
-    /// The luminance that a picture may have behind these texts.
-    fn brightest_behind(&self) -> f32 {
-        let texts = [self.text, self.muted, self.accent, self.danger];
-        let darkest = texts.map(luminance_of).into_iter().fold(1., f32::min);
-        (darkest + 0.05) / CONTRAST - 0.05
-    }
-}
-
-impl From<qaraoke_plugins::LookColors> for Colors {
-    fn from(look: qaraoke_plugins::LookColors) -> Self {
-        let color = |[red, green, blue]: qaraoke_plugins::Color| {
-            rgb(u32::from_be_bytes([0, red, green, blue]))
-        };
+impl From<LookColors> for Colors {
+    fn from(look: LookColors) -> Self {
+        let color = |[red, green, blue]: Color| rgb(u32::from_be_bytes([0, red, green, blue]));
         Self {
             background: color(look.background),
             surface: color(look.surface),
@@ -115,7 +63,7 @@ impl From<qaraoke_plugins::LookColors> for Colors {
 /// gone.
 #[derive(Clone, Default)]
 pub struct OnTop {
-    pub colors: Option<Colors>,
+    pub colors: Option<LookColors>,
     pub typeface: Option<Arc<Typeface>>,
 }
 
@@ -124,7 +72,7 @@ impl Global for OnTop {}
 /// The colours that everything has now.
 pub fn colors(cx: &App) -> Colors {
     let on_top = cx.try_global::<OnTop>().and_then(|it| it.colors);
-    on_top.unwrap_or_else(|| Theme::current(cx).colors())
+    on_top.unwrap_or_else(|| Theme::current(cx).tokens()).into()
 }
 
 /// The typeface of the look that is on.
@@ -217,8 +165,12 @@ impl Theme {
         Self::ALL[place.rem_euclid(Self::ALL.len() as isize) as usize]
     }
 
-    /// Each is checked by a test against the design and for its contrast.
     pub fn colors(self) -> Colors {
+        self.tokens().into()
+    }
+
+    /// Each is checked by a test against the design and for its contrast.
+    fn tokens(self) -> LookColors {
         let [
             background,
             surface,
@@ -242,8 +194,11 @@ impl Theme {
                 0x180A12, 0x28141F, 0xFFF2F6, 0xBFA0AE, 0xFF8FB4, 0xFFA24A, 0xC79BFF, 0x6FCBFF,
             ],
         }
-        .map(rgb);
-        Colors {
+        .map(|color: u32| {
+            let [_, color @ ..] = color.to_be_bytes();
+            color
+        });
+        LookColors {
             background,
             surface,
             text,
@@ -252,39 +207,6 @@ impl Theme {
             danger,
             fireworks: [accent, danger, third, fourth],
         }
-    }
-}
-
-/// How much brighter text is at least than what is behind it, or the other way round.
-const CONTRAST: f32 = 4.5;
-
-/// The same for the lyrics that are not sung yet, next to those that are.
-const SUNG_CONTRAST: f32 = 1.5;
-
-/// How much of the accent is behind text that is selected in the search.
-pub const SELECTED: f32 = 0.35;
-
-fn mixed(front: Rgba, part: f32, behind: Rgba) -> Rgba {
-    let mix = |front: f32, behind: f32| front * part + behind * (1. - part);
-    Rgba {
-        r: mix(front.r, behind.r),
-        g: mix(front.g, behind.g),
-        b: mix(front.b, behind.b),
-        a: 1.,
-    }
-}
-
-/// The contrast as in WCAG 2, from 1 to 21, or less than 1 when the first one is the darker one.
-fn brighter(one: Rgba, other: Rgba) -> f32 {
-    (luminance_of(one) + 0.05) / (luminance_of(other) + 0.05)
-}
-
-/// From a channel of a colour, 0 to 1, to the light it gives.
-pub fn linear(channel: f32) -> f32 {
-    if channel <= 0.04045 {
-        channel / 12.92
-    } else {
-        ((channel + 0.055) / 1.055).powf(2.4)
     }
 }
 
@@ -297,27 +219,20 @@ pub fn from_linear(light: f32) -> f32 {
     }
 }
 
-/// How bright red, green and blue light look together, as in WCAG 2.
-pub fn luminance([red, green, blue]: [f32; 3]) -> f32 {
-    0.2126 * red + 0.7152 * green + 0.0722 * blue
-}
-
-fn luminance_of(color: Rgba) -> f32 {
-    luminance([color.r, color.g, color.b].map(linear))
-}
-
 /// The luminance that a picture may have behind the text of any theme. It is the same for all of them, so that
 /// a picture that was made dark enough stays so with another one.
 pub fn brightest_behind_text() -> f32 {
-    let limits = Theme::ALL.map(|theme| theme.colors().brightest_behind());
+    let limits = Theme::ALL.map(|theme| theme.tokens().brightest_behind());
     limits.into_iter().fold(1., f32::min)
 }
 
 /// How much of a picture the darkness on it takes, from 0 to 1. A picture is dark enough for our own themes when it is
 /// read, and the texts of a look can be darker than those.
 pub fn veil(cx: &App) -> f32 {
+    let look = cx.try_global::<OnTop>().and_then(|it| it.colors);
+    let limit = look.map_or(f32::INFINITY, |colors| colors.brightest_behind());
     // A channel with half its value gives less than half its light, so this is never too little.
-    1. - (colors(cx).brightest_behind() / brightest_behind_text()).clamp(0., 1.)
+    1. - (limit / brightest_behind_text()).clamp(0., 1.)
 }
 
 pub fn background(cx: &App) -> Rgba {
@@ -350,7 +265,9 @@ pub fn fireworks(cx: &App) -> [Rgba; 4] {
 
 #[cfg(test)]
 pub fn contrast(one: Rgba, other: Rgba) -> f32 {
-    brighter(one, other).max(brighter(other, one))
+    let [one, other] = [one, other].map(|color| [color.r, color.g, color.b]);
+    let contrast = qaraoke_plugins::contrast(one, other);
+    contrast.max(1. / contrast)
 }
 
 #[cfg(test)]
@@ -366,60 +283,8 @@ mod tests {
     #[test]
     fn every_text_of_every_theme_can_be_read() {
         for theme in Theme::ALL {
-            assert_eq!(theme.colors().check(), Ok(()), "{theme:?}");
+            assert_eq!(theme.tokens().check(), Ok(()), "{theme:?}");
         }
-    }
-
-    #[test]
-    fn two_colors_that_are_too_close_are_named() {
-        use Token::*;
-        let night = Theme::Night.colors();
-        let refused = |change: fn(&mut Colors)| {
-            let mut colors = night;
-            change(&mut colors);
-            colors.check().unwrap_err()
-        };
-        assert_eq!(refused(|it| it.text = rgb(0x707070)), [Text, Background]);
-        assert_eq!(refused(|it| it.muted = rgb(0x757575)), [Muted, Background]);
-        assert_eq!(refused(|it| it.muted = rgb(0x7A7A7A)), [Muted, Surface]);
-        assert_eq!(refused(|it| it.accent = it.surface), [Accent, Background]);
-        assert_eq!(
-            refused(|it| it.danger = rgb(0x5C2020)),
-            [Danger, Background]
-        );
-        assert_eq!(refused(|it| it.surface = rgb(0x7A7A7A)), [Text, Surface]);
-        // Both can be read, but not told apart, or the sung one is the brighter one.
-        assert_eq!(refused(|it| it.accent = rgb(0xE0E0E0)), [Text, Accent]);
-        assert_eq!(
-            refused(|it| std::mem::swap(&mut it.text, &mut it.accent)),
-            [Text, Accent]
-        );
-        // Told apart, but not when the accent is behind it.
-        let close = Colors {
-            surface: rgb(0x3A3A3A),
-            text: rgb(0xDDDDDD),
-            muted: rgb(0xBBBBBB),
-            accent: rgb(0xB4B4B4),
-            danger: rgb(0xBBBBBB),
-            ..night
-        };
-        assert!(brighter(close.text, close.accent) >= SUNG_CONTRAST);
-        assert_eq!(close.check(), Err([Text, Accent]));
-    }
-
-    /// Dark letters on white have the same contrast, and light up the room.
-    #[test]
-    fn a_light_theme_is_refused() {
-        let light = Colors {
-            background: rgb(0xFFFFFF),
-            surface: rgb(0xF0F0F0),
-            text: rgb(0x404040),
-            muted: rgb(0x303030),
-            accent: rgb(0x000000),
-            danger: rgb(0x300000),
-            ..Theme::Night.colors()
-        };
-        assert_eq!(light.check(), Err([Token::Text, Token::Background]));
     }
 
     #[test]

@@ -7,6 +7,7 @@
 
 mod about;
 mod api;
+mod colors;
 mod limits;
 mod package;
 mod plugin;
@@ -20,6 +21,7 @@ mod typeface;
 
 pub use about::About;
 pub use api::Part;
+pub use colors::{SELECTED, Token, contrast, linear, luminance};
 pub use package::{
     Color, Line, Look, LookColors, MOST_IN_WORDS, Package, PackageAbout, Sounds, Unfit,
 };

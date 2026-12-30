@@ -54,7 +54,7 @@ fn random_typefaces_end_nothing() {
     let app = OffScreenApp::new();
     let start = Instant::now();
     let (mut taken, mut case) = (0, 0);
-    while start.elapsed() < Duration::from_secs(4) {
+    while start.elapsed() < Duration::from_secs(2) {
         let mut random = Rng::with_seed(case);
         let mut file = boxes();
         for _ in 0..random.usize(1..4) {

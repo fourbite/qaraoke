@@ -8,7 +8,6 @@ use qaraoke_plugins::Package;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::theme::Theme;
 
 /// Colours that no theme of ours has. The fireworks are the last four.
 pub const COLORS: [&str; 10] = [
@@ -173,7 +172,6 @@ fn our_own_look_fits() {
     } = &ready.clips;
     assert!(start.is_some() && end.is_some() && countdown.is_some());
     assert_ne!(ready.words, Changed::default());
-    assert_ne!(ready.colors, Some(Theme::Night.colors()));
 }
 
 /// The package in `plugins`, as somebody would send it.

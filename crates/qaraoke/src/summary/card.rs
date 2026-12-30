@@ -609,6 +609,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_what_stands_behind_something_has_a_gap() {
+        let svg = renderer(&mut OffScreenApp::new());
+        let source = card().draw(svg).source;
+        let songs = source
+            .split("<text ")
+            .find(|line| line.contains(">12<"))
+            .unwrap();
+        let gaps: Vec<_> = songs
+            .split("dx=\"")
+            .skip(1)
+            .map(|it| &it[..it.find('"').unwrap()])
+            .collect();
+        assert_eq!(gaps, ["0", "32"]);
+    }
+
     /// In the typeface and the words of a look, with a title that would be wider than the picture.
     #[test]
     fn a_long_heading_gets_smaller_and_each_letter_has_its_font() {

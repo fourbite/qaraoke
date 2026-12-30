@@ -32,10 +32,14 @@ fn without(tag: &[u8; 4]) -> Vec<u8> {
     file
 }
 
+fn place_of(file: &[u8], tag: &[u8; 4]) -> usize {
+    let entry = entry(file, tag);
+    u32::from_be_bytes(file[entry + 8..entry + 12].try_into().unwrap()) as usize
+}
+
 /// The font with other bytes at this place of a table.
 fn with(mut file: Vec<u8>, tag: &[u8; 4], at: usize, bytes: &[u8]) -> Vec<u8> {
-    let entry = entry(&file, tag);
-    let start = u32::from_be_bytes(file[entry + 8..entry + 12].try_into().unwrap()) as usize;
+    let start = place_of(&file, tag);
     file[start + at..start + at + bytes.len()].copy_from_slice(bytes);
     file
 }
@@ -75,6 +79,26 @@ fn a_typeface_that_cannot_write_thai_leaves_it_to_ours() {
             .keys()
             .any(|letter| THAI.contains(letter))
     );
+    // Marks have a place on letters only, or on other marks only.
+    for kind in [b"mkmk", b"mark"] {
+        let mut file = OURS.to_vec();
+        let start = place_of(&file, b"GPOS");
+        let names = file[start..].windows(4).take(2000).enumerate();
+        let names: Vec<_> = names
+            .filter(|(_, name)| name == kind)
+            .map(|(at, _)| start + at)
+            .collect();
+        assert!(!names.is_empty());
+        for at in names {
+            file[at..at + 4].copy_from_slice(b"zzzz");
+        }
+        assert!(!read(&file, "half").unwrap().has('ก'), "{kind:?}");
+    }
+    // One consonant is a letter on which no mark has a place.
+    let (font, mut letters) = ours();
+    letters.insert('ฬ', letters[&'M']);
+    let odd = written::write(&font, "Odd", &letters, OURS).unwrap();
+    assert!(!read(&odd, "odd").unwrap().has('ก'));
     // One consonant is missing.
     let (font, mut letters) = ours();
     letters.remove(&'ฬ');
@@ -108,6 +132,9 @@ fn a_broken_typeface_is_refused() {
             String::from_utf8_lossy(tag)
         );
     }
+    // Without any lines it is empty and fine.
+    let empty = with(OURS.to_vec(), b"glyf", 0, &[0, 0]);
+    assert!(read(&empty, "empty").is_ok());
     // An outline that says it has thousands of parts more than there is room for.
     let broken = with(OURS.to_vec(), b"glyf", 0, &[0x7F, 0xFF]);
     assert_eq!(read(&broken, "broken"), Err(Unreadable));
@@ -207,6 +234,7 @@ fn the_other_kind_of_font_goes_the_same_way() {
     assert!(typeface.file().starts_with(b"OTTO"));
     assert!(typeface.has('m') && !typeface.has('ก'));
     assert_eq!(format!("{typeface:?}"), "Qaraoke-curves");
+    assert_eq!(typeface, read(&curves(), "curves").unwrap());
     assert_ne!(typeface, read(&boxes(), "boxes").unwrap());
 }
 
@@ -226,4 +254,120 @@ fn random_typefaces_never_panic() {
 fn whole_font() -> Vec<u8> {
     static WHOLE: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(boxes);
     WHOLE.clone()
+}
+
+/// Two units for each one that the font beside it has, and three letters of which two follow each other.
+#[test]
+fn each_new_table_says_what_the_specification_wants() {
+    let large = with(OURS.to_vec(), b"head", 18, &2000_u16.to_be_bytes());
+    let letters =
+        [('a', 5), ('b', 6), ('z', 9)].map(|(letter, glyph)| (letter, GlyphId::new(glyph)));
+    let file = written::write(
+        &FontRef::new(&large).unwrap(),
+        "Name",
+        &letters.into(),
+        OURS,
+    )
+    .unwrap();
+    let font = FontRef::new(&file).unwrap();
+    let bytes = |tag: &[u8; 4]| font.table_data(Tag::new(tag)).unwrap().as_bytes().to_vec();
+    let word = |table: &[u8], at: usize| i16::from_be_bytes([table[at], table[at + 1]]);
+
+    let line = Font::new(OURS, 0).unwrap().metrics().hhea_line.unwrap();
+    let (above, below) = (
+        line.ascender.to_f32() as i16 * 2,
+        line.descender.to_f32() as i16 * 2,
+    );
+    assert!(below < 0);
+    let hhea = bytes(b"hhea");
+    assert_eq!(
+        (hhea.len(), word(&hhea, 4), word(&hhea, 6), word(&hhea, 8)),
+        (36, above, below, 0)
+    );
+
+    let os_2 = bytes(b"OS/2");
+    assert_eq!(os_2.len(), 96);
+    // Its version, the width of a letter, the weight, and that it is regular and has this line.
+    assert_eq!(
+        [0, 2, 4, 6, 8, 62].map(|at| word(&os_2, at)),
+        [4, 1000, 400, 5, 0, 0xC0]
+    );
+    assert_eq!([64, 66].map(|at| word(&os_2, at)), ['a' as i16, 'z' as i16]);
+    assert_eq!(
+        [68, 70, 72, 74, 76].map(|at| word(&os_2, at)),
+        [above, below, 0, above, -below]
+    );
+    // The height of `x` and of `H`, and the space.
+    assert_eq!(
+        [86, 88, 90, 92, 94].map(|at| word(&os_2, at)),
+        [1000, 1400, 0, 32, 8]
+    );
+
+    let post = bytes(b"post");
+    assert_eq!(
+        (post.len(), &post[..8]),
+        (32, &[0, 3, 0, 0, 0, 0, 0, 0][..])
+    );
+    assert_eq!((word(&post, 8), word(&post, 10)), (-200, 100));
+
+    let names = font.name().unwrap();
+    let names: Vec<_> = names
+        .name_record()
+        .iter()
+        .map(|record| {
+            let text = record.string(names.string_data()).unwrap().to_string();
+            (record.name_id().to_u16(), text)
+        })
+        .collect();
+    let expected = [
+        (1, "Name"),
+        (2, "Regular"),
+        (3, "Name"),
+        (4, "Name"),
+        (5, "Version 1.0"),
+        (6, "Name"),
+    ];
+    assert_eq!(names, expected.map(|(kind, text)| (kind, text.to_owned())));
+
+    // Both lists: how long they are, and one run for `a` and `b`, one for `z`, and one for the end.
+    let cmap = bytes(b"cmap");
+    let short = &cmap[20..];
+    assert_eq!(
+        [0, 2, 4, 6, 8, 10, 12].map(|at| word(short, at)),
+        [4, 40, 0, 6, 4, 1, 2]
+    );
+    let long = &cmap[60..];
+    let numbers: Vec<_> = long[4..]
+        .chunks(4)
+        .map(|it| u32::from_be_bytes(it.try_into().unwrap()))
+        .collect();
+    assert_eq!(
+        (word(long, 0), numbers),
+        (12, vec![40, 0, 2, 97, 98, 5, 122, 122, 9])
+    );
+
+    // How many tables there are, and what a program needs to look for one by halves.
+    let count = i16::from_be_bytes([file[4], file[5]]);
+    assert_eq!(
+        [4, 6, 8, 10].map(|at| word(&file, at)),
+        [count, 128, 3, 16 * (count - 8)]
+    );
+    for entry in file[12..].chunks(16).take(count as usize) {
+        let [sum, start, length] =
+            [4, 8, 12].map(|at| u32::from_be_bytes(entry[at..at + 4].try_into().unwrap()));
+        let table = &file[start as usize..][..length as usize];
+        let words = table.chunks(4).map(|word| {
+            let shift = 8 * (4 - word.len());
+            word.iter()
+                .fold(0_u32, |sum, byte| sum << 8 | u32::from(*byte))
+                << shift
+        });
+        assert_eq!(
+            words.fold(0_u32, u32::wrapping_add),
+            sum,
+            "{:?}",
+            &entry[..4]
+        );
+        assert_eq!(start % 4, 0);
+    }
 }

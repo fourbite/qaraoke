@@ -58,8 +58,8 @@ pub fn behind_song(strengths: impl FnOnce(&mut App) -> Strengths, cx: &mut App) 
 fn screen(levels: Levels, cx: &App) -> Div {
     let moving = is_moving_seen(cx).then(|| moving::picture(levels, theme::colors(cx)));
     let picture = look_picture(cx).or_else(|| own_picture(cx));
-    let veil = Some(theme::veil(cx)).filter(|veil| *veil > 0. && picture.is_some());
-    let veil = veil.map(|veil| div().absolute().inset_0().bg(gpui::black().opacity(veil)));
+    let darkness = gpui::black().opacity(theme::veil(cx));
+    let veil = (picture.is_some()).then(|| div().absolute().inset_0().bg(darkness));
     let picture = picture.map(|picture| {
         img(picture)
             .absolute()

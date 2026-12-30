@@ -16,6 +16,9 @@ const MOMENTS_IN_A_SECOND: usize = 20;
 /// How far a sound that is taken away fades with each second: it is gone after 10 ms, because a jump would click.
 const FADE: f32 = 100.;
 
+/// Between two that matter. Programs add a few about the author and the like.
+const MOST_CHUNKS: usize = 100;
+
 const PCM: u16 = 1;
 const FLOAT: u16 = 3;
 const EXTENSIBLE: u16 = 0xFFFE;
@@ -78,7 +81,7 @@ impl Format {
         let format = Self {
             kind,
             channels: word(2),
-            rate: u32::from(word(4)) | u32::from(word(6)) << 16,
+            rate: u32::from_le_bytes([head[4], head[5], head[6], head[7]]),
             bytes: usize::from(word(14) / 8),
         };
         (word(14) % 8 == 0 && format.is_known()).then_some(format)
@@ -111,13 +114,14 @@ fn read(file: &[u8]) -> Option<Clip> {
 
 /// The content of the first chunk with this name, and what comes after it.
 fn find_chunk<'a>(mut rest: &'a [u8], wanted: &[u8]) -> Option<(&'a [u8], &'a [u8])> {
-    loop {
+    for _ in 0..MOST_CHUNKS {
         let (name, chunk, after) = split_chunk(rest)?;
         if name == wanted {
             return Some((chunk, after));
         }
         rest = after;
     }
+    None
 }
 
 /// The name and the content of the first chunk, and what comes after it.
@@ -195,7 +199,7 @@ impl ClipPlayer {
                 self.gain = (self.gain - FADE / self.rate as f32).max(0.);
             }
             let at = (self.position / rate) as usize;
-            let Some(from) = clip.frames.get(at).filter(|_| self.gain > 0.) else {
+            let Some(from) = clip.frames.get(at) else {
                 return;
             };
             let to = clip.frames.get(at + 1).unwrap_or(&[0.; 2]);

@@ -16,7 +16,7 @@ use std::{
 
 use gpui::{App, Context, Entity, RenderImage, Subscription, Task, prelude::*, px};
 use qaraoke_engine::Clip;
-use qaraoke_plugins::{Package, PackageAbout, Sounds, Typeface, Unfit};
+use qaraoke_plugins::{LookColors, Package, PackageAbout, Sounds, Token, Typeface, Unfit};
 use qaraoke_song::{Catcher, catch};
 use sha2::{Digest, Sha256};
 
@@ -25,7 +25,7 @@ use crate::{
     countdown::Countdown,
     host::Host,
     player::{Player, PlayerEvent},
-    theme::{self, Colors, OnTop, Token},
+    theme::{self, OnTop},
     words::Changed,
 };
 
@@ -69,7 +69,7 @@ struct Clips {
 struct Ready {
     hash: String,
     about: PackageAbout,
-    colors: Option<Colors>,
+    colors: Option<LookColors>,
     typeface: Option<Arc<Typeface>>,
     background: Option<Arc<RenderImage>>,
     clips: Clips,
@@ -228,9 +228,11 @@ impl Plugins {
         let id = fonts.resolve_font(&font);
         let is_used = fonts.get_font_for_id(id) == Some(font);
         // A system can also take a font that it cannot read. All its letters are without a width then.
-        let width = fonts.advance(id, px(100.), 'm').map(|size| size.width);
         // untested: here every font that is taken can be read, the CI on Windows has one that cannot
+        let width = fonts.advance(id, px(100.), 'm').map(|size| size.width);
+        // untested: the same
         let is_read = width.is_ok_and(|width| width > px(0.));
+        // untested: the same
         (is_used && is_read).then_some(()).ok_or(Refusal::Typeface)
     }
 
@@ -279,8 +281,7 @@ impl Ready {
 
     fn of(package: &Package, hash: String) -> Result<Self, Refusal> {
         let look = package.look().ok_or(Refusal::NoLook)?;
-        let colors = look.colors.map(Colors::from);
-        if let Some(colors) = &colors {
+        if let Some(colors) = &look.colors {
             colors.check().map_err(Refusal::TooClose)?;
         }
         // The name inside of a font has room for 63 letters.
@@ -291,7 +292,7 @@ impl Ready {
         let background = look.background.as_ref().map(picture).transpose();
         Ok(Self {
             about: package.about().clone(),
-            colors,
+            colors: look.colors,
             typeface: typeface.map_err(|_| Refusal::Typeface)?,
             background: background.map_err(Refusal::Background)?,
             clips: Clips::read(&look.sounds)?,

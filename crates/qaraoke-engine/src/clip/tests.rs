@@ -124,6 +124,13 @@ fn what_is_no_sound_is_refused() {
         assert_eq!(Clip::read(&good[..length]), Err(ClipError), "{length}");
     }
     assert_eq!(Clip::read(&riff(&[(b"data", &data)])), Err(ClipError));
+    let many = |count| {
+        let mut chunks: Vec<(&[u8; 4], &[u8])> = vec![(b"more", b""); count];
+        chunks.extend([(b"fmt ", &good[20..36]), (b"data", &data[..])]);
+        Clip::read(&riff(&chunks))
+    };
+    assert!(many(99).is_ok());
+    assert_eq!(many(100), Err(ClipError));
     // Half a frame is none.
     assert_eq!(Clip::read(&wav(PCM, 2, RATE, 16, &[0; 2])), Err(ClipError));
 }

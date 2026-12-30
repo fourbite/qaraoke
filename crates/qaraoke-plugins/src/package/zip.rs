@@ -215,7 +215,8 @@ impl Head<'_> {
     }
 
     fn u32(&self, at: usize) -> u32 {
-        u32::from(self.u16(at)) | u32::from(self.u16(at + 2)) << 16
+        let bytes = &self.0[at..];
+        u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
     }
 
     fn length(&self, at: usize) -> usize {

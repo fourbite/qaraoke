@@ -402,8 +402,8 @@ what somebody chose. So without it everything is as before, whatever happened in
 - **`Plugins`** in the app owns what is on. It reads and checks every part in the background, and only then changes anything.
   Its copies are `plugins/<SHA-256>.qaraoke` in the application data folder, and the setting `look` has the SHA-256 of the one that
   is on. That is all that is kept. A copy with other content is not turned on.
-- **Colours:** `Theme::current` stays the theme that somebody chose, and `theme::colors` is what shows. `Colors::check` has the
-  rules, for our themes in the tests and for a look when it is added.
+- **Colours:** `Theme::current` stays the theme that somebody chose, and `theme::colors` is what shows. `LookColors::check` in
+  `qaraoke-plugins` has the rules, for our themes in the tests and for a look when it is added.
 - **The background** goes through `picture.rs`. It has its own place in `background.rs`, above the own picture and the one that
   moves. When the darkest text of the look is darker than ours, a black layer lies on every picture.
 - **A typeface** goes to the font code of the system, which is not ours. So `Typeface` in `qaraoke-plugins` writes a new file with only the tables that are needed, no programs and no pictures, and draws each outline of that

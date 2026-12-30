@@ -449,6 +449,8 @@ fn a_typeface_has_its_own_letters_and_ours_for_thai() {
     let before = picture(&mut party, &mut screen);
     let look = json!({"typeface": "boxes.ttf"});
     party.put_on(&packed(&look, &[("boxes.ttf", &boxes())]));
+    let fallbacks = party.cx.read(theme::text_font).fallbacks.unwrap();
+    assert_eq!(fallbacks.fallback_list(), [theme::FONT]);
     let theirs = texts.map(|text| width(&mut party, text));
     assert!(theirs[0] > ours[0] * 1.5, "{ours:?} {theirs:?}");
     assert!((theirs[1] - ours[1]).abs() < px(0.5), "{ours:?} {theirs:?}");
@@ -559,10 +561,10 @@ fn no_word_is_cut_off_in_the_smallest_window() {
         for _ in 0..12 {
             party.cx.advance_clock(Duration::from_secs(35));
             room(&mut party, "idle");
-            room(&mut party, "invitation");
+            assert!(room(&mut party, "invitation").size.width <= px(960. * 0.7 + 1.));
         }
         party.set_time("2027-01-01T00:00:02[Asia/Bangkok]".parse().unwrap());
-        room(&mut party, "greeting");
+        assert!(room(&mut party, "greeting").size.width <= px(960. * 0.9 + 1.));
     }
 }
 

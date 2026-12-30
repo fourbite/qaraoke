@@ -244,6 +244,12 @@ fn a_manifest_that_does_not_fit_says_which_part() {
     for text in ["", "{", "[]", &format!("{{{}}}", " ".repeat(64 * 1024))] {
         assert_eq!(with("plugin.json", text), Err(Unfit::BadManifest("")));
     }
+    let full = format!(
+        "{MANIFEST_TEXT}{}",
+        " ".repeat(64 * 1024 - MANIFEST_TEXT.len())
+    );
+    assert!(with("plugin.json", &full).is_ok());
+    assert_eq!(with("plugin.json", full + " "), Err(Unfit::BadManifest("")));
     for field in ["api", "id", "name", "about", "version", "by", "license"] {
         for wrong in [Value::Null, json!([1])] {
             let result = with_field(field, wrong);
@@ -458,9 +464,11 @@ fn a_folder_that_is_not_there_or_of_another_kind_is_refused() {
     let folder = Folder::new(&whole());
     let nowhere = Package::from_folder(&folder.0.join("nowhere"));
     assert_eq!(nowhere, Err(Unfit::Unreadable));
-    for number in 0..200 {
-        fs::create_dir(folder.0.join(number.to_string())).unwrap();
-    }
+    // Itself and the one with the sounds count too.
+    let add = |number: usize| fs::create_dir(folder.0.join(number.to_string())).unwrap();
+    (2..200).for_each(add);
+    assert!(folder.read().is_ok());
+    add(200);
     assert_eq!(folder.read(), Err(Unfit::TooManyFiles));
 }
 
@@ -610,6 +618,20 @@ fn the_sizes_can_come_after_a_file() {
     let list = list_start(&zip);
     (zip[6], zip[list + 8]) = (0, 0);
     assert_eq!(Package::from_zip(&zip), Err(Unfit::BrokenZip));
+}
+
+/// Programs put the time or a remark there. Both are skipped, in front of the file and in the list.
+#[test]
+fn what_programs_add_to_a_file_is_skipped() {
+    let mut zip = zip(&[packed("plugin.json", MANIFEST_TEXT.as_bytes())]);
+    let whole_error = Package::from_zip(&zip);
+    assert_eq!(whole_error, Err(Unfit::Missing("look.json".into())));
+    let (list, end) = (list_start(&zip), zip.len() - 22);
+    // Two bytes more, and a remark of three.
+    (zip[list + 30], zip[list + 32]) = (2, 3);
+    zip[end + 12] += 5;
+    zip.splice(end..end, [1; 5]);
+    assert_eq!(Package::from_zip(&zip), whole_error);
 }
 
 #[test]
