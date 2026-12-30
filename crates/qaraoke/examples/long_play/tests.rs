@@ -47,6 +47,13 @@ struct MemorySpeakers(Arc<Mutex<Room>>);
 
 struct MemoryDevice(Arc<Mutex<Room>>, SoundDevice);
 
+impl MemoryDevice {
+    fn new(MemorySpeakers(room): &MemorySpeakers, about: SoundDevice) -> Self {
+        room.lock().unwrap().open += 1;
+        Self(room.clone(), about)
+    }
+}
+
 impl Speakers for MemorySpeakers {
     fn open(&self, _: Option<&str>, sound_font: &SoundFont) -> Result<Speaker, OutputError> {
         let (renderer, controls) = connect(sound_font, RATE)?;
@@ -55,14 +62,14 @@ impl Speakers for MemorySpeakers {
             return Err(OutputError::NoDevice);
         }
         (room.renderer, room.is_lost) = (Some(renderer), false);
-        room.open += 1;
+        drop(room);
         let about = SoundDevice {
             id: "memory".to_owned(),
             name: "Memory".to_owned(),
         };
         Ok(Speaker {
             controls,
-            device: Box::new(MemoryDevice(self.0.clone(), about)),
+            device: Box::new(MemoryDevice::new(self, about)),
         })
     }
 
@@ -578,7 +585,7 @@ impl Speakers for TwoSpeakers {
         let mut all = self.list();
         let at = usize::from(id == Some("cable") && !self.1.load(Ordering::Relaxed));
         let Speaker { controls, .. } = self.0.open(id, sound_font)?;
-        let device = Box::new(MemoryDevice(self.0.0.clone(), all.remove(at)));
+        let device = Box::new(MemoryDevice::new(&self.0, all.remove(at)));
         Ok(Speaker { controls, device })
     }
 
