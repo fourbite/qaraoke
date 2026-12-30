@@ -10,7 +10,7 @@ mod written;
 pub(crate) mod tests;
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt,
     time::{Duration, Instant},
 };
@@ -44,6 +44,11 @@ const PATIENCE: Duration = Duration::from_secs(10);
 const REACH: [f32; 4] = [-1., -0.75, 3., 1.5];
 const WIDEST: f32 = 2.;
 
+/// More than any font has. A damaged one can name the same ones again and again.
+const MOST_LETTERS: usize = 200_000;
+/// Ours has fewer than ten tables with places for marks.
+const MOST_PLACES: usize = 1000;
+
 const THAI: std::ops::RangeInclusive<char> = '\u{e00}'..='\u{e7f}';
 const CONSONANTS: std::ops::RangeInclusive<char> = 'ก'..='ฮ';
 /// Marks that stand on a consonant or below it.
@@ -74,9 +79,15 @@ impl Typeface {
     }
 
     fn read_within(file: &[u8], name: &str, patience: Duration) -> Option<Self> {
-        let tables = FontRef::new(file).ok()?;
-        let font = Font::new(file.to_vec(), 0)?;
-        let mut letters = sound_letters(&tables, &font, patience)?;
+        let start = Instant::now();
+        let family = format!("Qaraoke-{name}");
+        // What is checked is what the system gets. Another program may read other tables of the file that came.
+        let given = FontRef::new(file).ok()?;
+        let all = letters_of(&Font::new(file.to_vec(), 0)?);
+        let reduced = written::write(&given, &family, &all)?;
+        let tables = FontRef::new(&reduced).ok()?;
+        let mut letters =
+            sound_letters(&tables, &Font::new(reduced.clone(), 0)?, start + patience)?;
         if !has_thai(&tables, &letters) {
             letters.retain(|letter, _| !THAI.contains(letter));
         }
@@ -89,7 +100,7 @@ impl Typeface {
         {
             return None;
         }
-        let family = format!("Qaraoke-{name}");
+        // Only the list of the letters is another one now.
         let file = written::write(&tables, &family, &letters)?;
         Some(Self {
             family,
@@ -125,16 +136,24 @@ impl fmt::Debug for Typeface {
     }
 }
 
+/// Every letter that the font says it has.
+fn letters_of(font: &Font) -> Letters {
+    let letters = font.charmap();
+    let letters = letters.unicodes().take(MOST_LETTERS);
+    letters
+        .filter_map(|(letter, glyph)| Some((char::from_u32(letter)?, glyph)))
+        .collect()
+}
+
 /// The letters that have a size which fits between others. `None` when an outline is broken, also one that no letter has,
 /// because letters can turn into others when they stand together.
-fn sound_letters(tables: &FontRef, font: &Font, patience: Duration) -> Option<Letters> {
-    let start = Instant::now();
+fn sound_letters(tables: &FontRef, font: &Font, end: Instant) -> Option<Letters> {
     let outlines = ScalerFont::unhinted(font.clone(), None);
     let widths = outlines.linear_glyph_metrics();
     let em = f32::from(font.units_per_em());
     let mut fitting = Vec::new();
     for glyph in 0..font.num_glyphs() {
-        if start.elapsed() > patience {
+        if Instant::now() > end {
             return None;
         }
         let mut ends = Ends::NONE;
@@ -147,14 +166,10 @@ fn sound_letters(tables: &FontRef, font: &Font, patience: Duration) -> Option<Le
         let width = widths.h_advance(GlyphId::new(glyph));
         fitting.push(ends.fit(em) && (0. ..=WIDEST * em).contains(&width));
     }
-    let letters = font.charmap().unicodes();
-    let letters = letters.filter_map(|(letter, glyph)| Some((char::from_u32(letter)?, glyph)));
     let fits = |glyph: GlyphId| fitting.get(glyph.to_u32() as usize) == Some(&true);
-    Some(
-        letters
-            .filter(|(_, glyph)| glyph.to_u32() > 0 && fits(*glyph))
-            .collect(),
-    )
+    let mut letters = letters_of(font);
+    letters.retain(|_, glyph| glyph.to_u32() > 0 && fits(*glyph));
+    Some(letters)
 }
 
 /// Whether a letter has lines, whatever could be read of them. A damaged one comes out empty.
@@ -264,32 +279,36 @@ impl<'a> MarkPlaces<'a> {
         let (features, lookups) = (gpos.feature_list()?, gpos.lookup_list()?);
         // Only these are always on.
         let wanted = [Tag::new(b"mark"), Tag::new(b"mkmk")];
+        // Many features can name the same one.
+        let mut wanted_lookups = BTreeSet::new();
         for record in features.feature_records() {
             if !wanted.contains(&record.feature_tag()) {
                 continue;
             }
             let feature = record.feature(features.offset_data())?;
-            for lookup in feature.lookup_list_indices() {
-                match lookups.lookups().get(lookup.get().into())?.subtables()? {
-                    PositionSubtables::MarkToBase(tables) => {
-                        for table in tables.iter() {
-                            // The second format is for fonts with far more letters.
-                            if let MarkBasePos::Format1(table) = table? {
-                                let both = (table.mark_coverage()?, table.base_coverage()?);
-                                places.on_letters.push(both);
-                            }
+            let lookups = feature.lookup_list_indices().iter();
+            wanted_lookups.extend(lookups.map(|lookup| lookup.get()));
+        }
+        for lookup in wanted_lookups {
+            // The second format of both is for fonts with far more letters.
+            match lookups.lookups().get(lookup.into())?.subtables()? {
+                PositionSubtables::MarkToBase(tables) => {
+                    for table in tables.iter().take(MOST_PLACES - places.on_letters.len()) {
+                        if let MarkBasePos::Format1(table) = table? {
+                            let both = (table.mark_coverage()?, table.base_coverage()?);
+                            places.on_letters.push(both);
                         }
                     }
-                    PositionSubtables::MarkToMark(tables) => {
-                        for table in tables.iter() {
-                            if let MarkMarkPos::Format1(table) = table? {
-                                let both = (table.mark1_coverage()?, table.mark2_coverage()?);
-                                places.on_marks.push(both);
-                            }
-                        }
-                    }
-                    _ => {}
                 }
+                PositionSubtables::MarkToMark(tables) => {
+                    for table in tables.iter().take(MOST_PLACES - places.on_marks.len()) {
+                        if let MarkMarkPos::Format1(table) = table? {
+                            let both = (table.mark1_coverage()?, table.mark2_coverage()?);
+                            places.on_marks.push(both);
+                        }
+                    }
+                }
+                _ => {}
             }
         }
         Ok(places)

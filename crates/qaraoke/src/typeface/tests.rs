@@ -141,6 +141,30 @@ fn a_broken_typeface_is_refused() {
     assert_eq!(Typeface::read(&broken, "broken"), Err(Unreadable));
 }
 
+/// A second kind of outlines, which one system could draw while another one was checked.
+#[test]
+fn only_the_outlines_that_were_checked_get_to_the_system() {
+    let renamed = |from: &[u8; 4], to: &[u8; 4]| {
+        let mut file = theme::FONT_FILE.to_vec();
+        let at = entry(&file, from);
+        file[at..at + 4].copy_from_slice(to);
+        file
+    };
+    // The table of the style is not needed, so its place can have the other name.
+    assert_eq!(
+        Typeface::read(&renamed(b"OS/2", b"CFF "), "both"),
+        Err(Unreadable)
+    );
+    let typeface = Typeface::read(&renamed(b"OS/2", b"VARC"), "more").unwrap();
+    let count = u16::from_be_bytes([typeface.file()[4], typeface.file()[5]]);
+    let known = [
+        b"GDEF", b"GPOS", b"GSUB", b"OS/2", b"cmap", b"glyf", b"head", b"hhea", b"hmtx", b"loca",
+        b"maxp", b"name", b"post",
+    ];
+    let tables = (0..usize::from(count)).map(|place| &typeface.file()[12 + 16 * place..][..4]);
+    assert_eq!(tables.collect::<Vec<_>>(), known);
+}
+
 #[test]
 fn letters_of_another_size_are_left_to_ours() {
     // As many units as the font has for one size of text: with a tenth of them, everything is ten times as large.

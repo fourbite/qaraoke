@@ -1435,6 +1435,22 @@ mod tests {
         assert_eq!(in_table, texts);
     }
 
+    /// People who make a look read the names there.
+    #[test]
+    fn the_page_about_plugins_has_the_sentences_that_can_be_changed() {
+        let page = include_str!("../../../docs/plugins.md");
+        let (_, table) = page
+            .split_once("| Name | Where it stands | As it is |")
+            .unwrap();
+        // Git may end the lines in another way on Windows.
+        let rows = table.lines().skip(2).take_while(|row| row.starts_with('|'));
+        let rows: Vec<Vec<_>> = rows
+            .map(|row| row.split('`').skip(1).step_by(2).collect())
+            .collect();
+        let expected = CHANGEABLE.map(|(name, text)| vec![name, text.thai, text.english]);
+        assert_eq!(rows, expected);
+    }
+
     #[test]
     fn a_refused_microphone_has_the_way_on_this_system() {
         let way = deaf(Deaf::Refused).english;

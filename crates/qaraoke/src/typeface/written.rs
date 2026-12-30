@@ -23,7 +23,9 @@ pub fn write(font: &FontRef, name: &str, letters: &Letters) -> Option<Vec<u8>> {
         .collect();
     let has = |tag: &[u8; 4]| tables.iter().any(|(known, _)| known == tag);
     let has_curves = has(b"CFF ");
-    if !(has(b"maxp") && has(b"hmtx") && (has_curves || has(b"glyf") && has(b"loca"))) {
+    let has_lines = has(b"glyf") && has(b"loca");
+    // With both kinds of outlines, each system could draw another one.
+    if !(has(b"maxp") && has(b"hmtx")) || has_curves == has_lines {
         return None;
     }
     let (_, head) = tables.last_mut().filter(|(tag, _)| tag == b"head")?;

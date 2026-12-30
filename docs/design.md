@@ -41,6 +41,8 @@ Night is the one at the start. In Thai they are `กลางคืน`, `ทะ
   without a space is too wide by itself, that line alone gets smaller, so that no word is cut off.
 - **Contrast:** text at least 4.5 to 1. The sung and not-sung colours also differ in brightness, so
   the difference does not rest on hue alone. Tests work both out for every theme.
+- **A look** from a [package](plugins.md#a-look) can lie on top of the theme, the picture, the typeface and a few sentences. It keeps the
+  rules of this page, and without it everything is as somebody chose it.
 - **Your own picture** can be behind the stage, the break and the idle screen, where few and large words are. It fills
   the window and is dimmed until every text of every theme has its contrast on every pixel, also on a white one. A dark
   picture stays as it is.
