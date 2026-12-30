@@ -22,7 +22,7 @@ use crate::{
     search_box::SearchBox,
     settings_page::ask_for_file,
     stage::{self, Layout, Scene},
-    theme,
+    theme, title_bar,
     words::{self, Text},
 };
 
@@ -619,7 +619,7 @@ impl TapPage {
 
 impl Render for TapPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let viewport = window.viewport_size();
+        let viewport = title_bar::room(window);
         let text_size = theme::text_size(viewport);
         let head = self.render_head(viewport, cx);
         let screen = div()

@@ -203,18 +203,23 @@ impl Scene {
         self
     }
 
-    /// Draws it on the window, wherever the element is.
+    /// Draws it from the corner of the element, which has the size that the lines were laid out for.
     pub fn paint(self, cx: &App) -> impl IntoElement + use<> {
         let (text, muted) = (theme::text(cx), theme::muted(cx));
         let paint = move |bounds: Bounds<Pixels>, _: (), window: &mut Window, cx: &mut App| {
             let Self {
                 current,
-                rows,
+                mut rows,
                 sung_bytes,
-                next,
+                mut next,
                 mark,
                 dots,
             } = self;
+            // Below a title bar, that is not the corner of the window.
+            let next_rows = next.iter_mut().flat_map(|(_, rows)| rows);
+            for row in rows.iter_mut().chain(next_rows) {
+                row.origin += bounds.origin;
+            }
             let top = rows[0].origin.y;
             paint_dots(dots, current.font_size, top, bounds, window, cx);
             paint_line(&current, &rows, sung_bytes, text, window, cx);

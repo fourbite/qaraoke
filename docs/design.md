@@ -53,7 +53,8 @@ Night is the one at the start. In Thai they are `กลางคืน`, `ทะ
   "reduce motion" on, the shapes are low and stand still.
 - **Motion** is short and calm. With "reduce motion" on, screens change without sliding and the
   fireworks become a still picture.
-- **Sizes:** works from 960 x 600 to a 4K television. Lay out by the space available.
+- **Sizes:** works from 960 x 600 to a 4K television. Lay out by the space available. Where the app draws the title bar,
+  the smallest window leaves 960 x 564 for a screen.
 
 ## Screens
 
