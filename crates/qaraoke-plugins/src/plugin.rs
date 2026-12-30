@@ -1,7 +1,10 @@
 //! Loads a plugin, and hands it one file at a time.
 
 use std::{
+    fs::{self, File},
+    io::{self, Read},
     ops::Range,
+    path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
 
@@ -107,6 +110,18 @@ pub struct Plugin {
 }
 
 impl Plugin {
+    /// The content of a `.wasm` file. Of one that is too large it is only as much as [`Plugin::new`] needs to refuse it.
+    pub fn read_file(file: &Path) -> io::Result<Vec<u8>> {
+        // Opening a pipe would wait for a writer that may never come.
+        if !fs::metadata(file)?.is_file() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut content = Vec::new();
+        let mut file = File::open(file)?.take(MAX_FILE as u64 + 1);
+        file.read_to_end(&mut content)?;
+        Ok(content)
+    }
+
     /// Takes the content of a `.wasm` file. All of it is translated here, so that a song never waits for that.
     pub fn new(file: &[u8]) -> Result<Self, Refusal> {
         if file.len() > MAX_FILE {
