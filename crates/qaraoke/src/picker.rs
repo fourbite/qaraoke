@@ -81,7 +81,7 @@ enum List {
 struct Skipped {
     /// From the folder that the user added.
     path: String,
-    reason: Text,
+    reason: Text<String>,
 }
 
 /// One sentence for the user.
@@ -644,7 +644,7 @@ impl Picker {
             row(place, look, text_size, cx, click, |_, _| {})
                 .child(wide(path.clone(), look.color(theme::text(cx), cx)))
                 .child(narrow(
-                    reason.get(cx).to_owned(),
+                    reason.get(cx),
                     0.5,
                     look.color(theme::muted(cx), cx),
                 ))
@@ -1105,9 +1105,9 @@ impl Picker {
         self.selected_song().map(|song| song.title.clone())
     }
 
-    pub fn skipped_files(&self) -> Option<Vec<(String, Text)>> {
+    pub fn skipped_files(&self) -> Option<Vec<(String, Text<String>)>> {
         let skipped = self.skipped.iter();
-        let files = skipped.map(|file| (file.path.clone(), file.reason));
+        let files = skipped.map(|file| (file.path.clone(), file.reason.clone()));
         (self.list == List::Skipped).then(|| files.collect())
     }
 

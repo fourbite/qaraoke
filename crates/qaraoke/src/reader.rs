@@ -1,24 +1,43 @@
-//! Reads the songs for the library.
+//! Reads the songs, for the library and to sing them.
+
+mod plugins;
 
 use std::{
     cell::RefCell,
     path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use qaraoke_engine::guess_melody;
 use qaraoke_library::{ReadError, SongDetails, SongReader};
+use qaraoke_plugins::Failure;
 use qaraoke_song::{
     Channel, Encoding, MidiError, MusicFile, Part, Problem, Song, SongError, SongFiles, SongFinder,
 };
+
+pub use plugins::{Fault, Plugins, SAYS};
 
 /// How much of the lyrics the search keeps for one song, in bytes. A long song in Thai has less than this. The
 /// lyrics of all songs are in memory, so a file with much more must not fill it.
 const MAX_LYRICS: usize = 16 * 1024;
 
-/// Reads `.kar` and NCN songs.
+/// Reads `.kar` and NCN songs, and what the plugins that are on can read.
 #[derive(Default)]
 pub struct Reader {
     finder: RefCell<SongFinder>,
+    plugins: Plugins,
+}
+
+impl Reader {
+    pub fn new(plugins: Plugins) -> Self {
+        Self {
+            plugins,
+            ..Self::default()
+        }
+    }
 }
 
 impl SongReader for Reader {
@@ -27,18 +46,45 @@ impl SongReader for Reader {
     }
 
     fn files(&self, path: &Path) -> Option<Result<Vec<PathBuf>, ReadError>> {
-        match self.finder.borrow_mut().find(path) {
+        let finder = &mut self.finder.borrow_mut();
+        if let Some(plugin) = self.plugins.reader_of(path) {
+            return Some(plugin.files(path, finder).map_err(read_error));
+        }
+        match finder.find(path) {
             Ok(SongFiles::Kar(kar)) => Some(Ok(vec![kar])),
             Ok(SongFiles::Ncn { mid, lyr, cur }) => Some(Ok(vec![mid, lyr, cur])),
             Err(error) if error.problem == Problem::NotASong => None,
-            Err(error) => Some(Err(read_error(&error))),
+            // The music of a song that a plugin reads is not an NCN song without its words.
+            Err(SongError {
+                problem: Problem::Missing(_),
+                ..
+            }) if self.plugins.is_part(path, finder) => None,
+            Err(error) => Some(Err(read_error(error.into()))),
         }
     }
 
-    fn read(&self, path: &Path, encoding: Option<&str>) -> Result<SongDetails, ReadError> {
-        let files = self.finder.borrow_mut().find(path);
-        let song = files.and_then(|files| files.read(encoding.and_then(encoding_named)));
-        let song = song.map_err(|error| read_error(&error))?;
+    fn helper(&self, path: &Path) -> Option<String> {
+        let plugin = self.plugins.reader_of(path);
+        plugin.map(|plugin| plugin.hash.clone())
+    }
+
+    fn read(
+        &self,
+        path: &Path,
+        helper: Option<&str>,
+        encoding: Option<&str>,
+    ) -> Result<SongDetails, ReadError> {
+        let finder = &mut self.finder.borrow_mut();
+        let encoding = encoding.and_then(encoding_named);
+        let plugin = self.plugins.reader_of(path);
+        if plugin.as_ref().map(|plugin| plugin.hash.as_str()) != helper {
+            return Err(ReadError::Cancelled);
+        }
+        let song = match plugin {
+            Some(plugin) => plugin.read(path, encoding, finder, &Arc::default()),
+            None => read_ours(path, encoding, finder),
+        };
+        let song = song.map_err(read_error)?;
         Ok(SongDetails {
             lyrics: lyrics(&song),
             title: song.title,
@@ -63,11 +109,114 @@ fn lyrics(song: &Song) -> String {
     text
 }
 
-/// Reads all of one song, to sing it.
-pub fn read_song(path: &Path, encoding: Option<&str>) -> Result<(Song, Melody), SongError> {
-    let song = SongFiles::find(path)?.read(encoding.and_then(encoding_named))?;
+/// Why a song does not open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unread {
+    File(Problem),
+    Plugin(Fault),
+}
+
+impl From<Problem> for Unread {
+    fn from(problem: Problem) -> Self {
+        Self::File(problem)
+    }
+}
+
+impl Unread {
+    /// Whether the song may open later, without a change of its files.
+    pub fn is_away(self) -> bool {
+        matches!(
+            self,
+            Self::File(Problem::Unreadable(_)) | Self::Plugin(Fault::Off)
+        )
+    }
+}
+
+/// The same with what the plugin says about the file, which must not go into the log.
+#[derive(Debug, PartialEq, Eq)]
+struct NotRead {
+    why: Unread,
+    said: String,
+}
+
+impl From<Unread> for NotRead {
+    fn from(why: Unread) -> Self {
+        let said = String::new();
+        Self { why, said }
+    }
+}
+
+impl From<Problem> for NotRead {
+    fn from(problem: Problem) -> Self {
+        Unread::File(problem).into()
+    }
+}
+
+impl From<SongError> for NotRead {
+    fn from(error: SongError) -> Self {
+        error.problem.into()
+    }
+}
+
+impl From<Failure> for NotRead {
+    fn from(failure: Failure) -> Self {
+        let why = Unread::Plugin(Fault::from(&failure));
+        let said = match failure {
+            Failure::Refused(text) => plugins::plain(&text),
+            _ => String::new(),
+        };
+        Self { why, said }
+    }
+}
+
+/// Somebody waits for a song. When this is dropped, nobody does, and a plugin that still reads it ends soon.
+#[derive(Default)]
+pub struct Wanted(Arc<AtomicBool>);
+
+impl Wanted {
+    /// For the thread that reads.
+    pub fn cancelled(&self) -> Arc<AtomicBool> {
+        self.0.clone()
+    }
+}
+
+impl Drop for Wanted {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Reads all of one song, to sing it. It can take long when a plugin reads it, but ends soon after `cancelled` becomes
+/// true.
+pub fn read_song(
+    path: &Path,
+    encoding: Option<&str>,
+    plugins: &Plugins,
+    cancelled: &Arc<AtomicBool>,
+) -> Result<(Song, Melody), Unread> {
+    let finder = &mut SongFinder::default();
+    let encoding = encoding.and_then(encoding_named);
+    let song = match plugins.reader_of(path) {
+        Some(plugin) => plugin.read(path, encoding, finder, cancelled),
+        None => read_ours(path, encoding, finder),
+    };
+    let song = song.map_err(|error| error.why)?;
     let melody = Melody::find(&song);
     Ok((song, melody))
+}
+
+/// Reads a `.kar` or an NCN song.
+fn read_ours(
+    path: &Path,
+    encoding: Option<Encoding>,
+    finder: &mut SongFinder,
+) -> Result<Song, NotRead> {
+    let files = finder.find(path).map_err(|error| match error.problem {
+        // It was a song once, or nobody would ask for it.
+        Problem::NotASong => Failure::Cancelled.into(),
+        problem => NotRead::from(problem),
+    })?;
+    Ok(files.read(encoding)?)
 }
 
 /// Reads a file to put words on its music, or to correct them.
@@ -114,16 +263,37 @@ fn encoding_named(name: &str) -> Option<Encoding> {
 
 /// A file that cannot be read this time says nothing about the song, so the library must not take it
 /// for a broken one.
-fn read_error(error: &SongError) -> ReadError {
-    let reason = reason(error.problem).to_owned();
-    match error.problem {
-        Problem::Unreadable(_) => ReadError::Unreadable(reason),
+fn read_error(NotRead { why, said }: NotRead) -> ReadError {
+    let reason = reason(why).to_owned();
+    match why {
+        Unread::File(Problem::Unreadable(_)) => ReadError::Unreadable(reason),
+        Unread::Plugin(Fault::Off) => ReadError::Cancelled,
+        _ if !said.is_empty() => ReadError::Broken(format!("{SAYS}{said}")),
         _ => ReadError::Broken(reason),
     }
 }
 
 /// A short code for the library to keep. [`crate::words::reason`] has its text.
-pub fn reason(problem: Problem) -> &'static str {
+pub fn reason(why: Unread) -> &'static str {
+    match why {
+        Unread::File(problem) => reason_of_file(problem),
+        Unread::Plugin(fault) => reason_of_plugin(fault),
+    }
+}
+
+fn reason_of_plugin(fault: Fault) -> &'static str {
+    match fault {
+        Fault::Off => "plugin-off",
+        Fault::TooManySteps => "plugin-steps",
+        Fault::TooMuchMemory => "plugin-memory",
+        Fault::Stopped => "plugin-stopped",
+        Fault::BadAnswer => "plugin-answer",
+        Fault::BadSong => "plugin-song",
+        Fault::Refused => "plugin-refused",
+    }
+}
+
+fn reason_of_file(problem: Problem) -> &'static str {
     match problem {
         Problem::NotASong => "not-a-song",
         Problem::Unreadable(_) => "unreadable",

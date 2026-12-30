@@ -75,6 +75,14 @@ impl TestFolder {
         path
     }
 
+    /// The same with an ending that the reader only knows with help.
+    pub fn write_other_song(&self, name: &str, details: &str) -> PathBuf {
+        let song = self.write_song(name, details);
+        let other = song.with_extension("other");
+        fs::rename(song, &other).unwrap();
+        other
+    }
+
     pub fn write_words(&self, name: &str, words: &str) {
         fs::write(self.songs().join(name).with_extension("words"), words).unwrap();
     }
@@ -100,6 +108,10 @@ pub struct TestReader {
     turns: Option<Arc<Mutex<Receiver<()>>>>,
     waiting: Arc<AtomicU32>,
     scans: Arc<AtomicU32>,
+    /// What reads the files that end in `other`, while something does.
+    helper: Arc<Mutex<Option<String>>>,
+    /// Each read of such a file ends without an answer.
+    pub cancels: Arc<AtomicBool>,
     /// It takes a file that is out of reach for a mistake in the song: without its words a song is
     /// none, and every read that fails is a broken file.
     pub is_careless: bool,
@@ -130,6 +142,11 @@ impl TestReader {
         self.scans.load(Ordering::Acquire)
     }
 
+    /// Something else reads the files that end in `other` from now on, or nothing does.
+    pub fn use_helper(&self, name: Option<&str>) {
+        *self.helper.lock().unwrap() = name.map(str::to_owned);
+    }
+
     /// The names of the songs read since the last call.
     pub fn take_reads(&self) -> Vec<String> {
         let reads = std::mem::take(&mut *self.reads.lock().unwrap());
@@ -146,7 +163,7 @@ impl SongReader for TestReader {
     fn files(&self, path: &Path) -> Option<Result<Vec<PathBuf>, ReadError>> {
         let extension = path.extension()?;
         assert_ne!(extension, "panic", "a mistake in the reader");
-        if extension != "song" {
+        if extension != "song" && self.helper(path).is_none() {
             return None;
         }
         let words = path.with_extension("words");
@@ -159,7 +176,21 @@ impl SongReader for TestReader {
         })
     }
 
-    fn read(&self, path: &Path, encoding: Option<&str>) -> Result<SongDetails, ReadError> {
+    fn helper(&self, path: &Path) -> Option<String> {
+        let is_other = path.extension().is_some_and(|ending| ending == "other");
+        self.helper.lock().unwrap().clone().filter(|_| is_other)
+    }
+
+    fn read(
+        &self,
+        path: &Path,
+        helper: Option<&str>,
+        encoding: Option<&str>,
+    ) -> Result<SongDetails, ReadError> {
+        assert_eq!(helper, self.helper(path).as_deref());
+        if helper.is_some() && self.cancels.load(Ordering::Acquire) {
+            return Err(ReadError::Cancelled);
+        }
         if let Some(turns) = &self.turns {
             self.waiting.fetch_add(1, Ordering::Release);
             let _ = turns.lock().unwrap().recv();

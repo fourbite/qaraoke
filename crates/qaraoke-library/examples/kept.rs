@@ -22,7 +22,7 @@ impl SongReader for NoReader {
         None
     }
 
-    fn read(&self, _: &Path, _: Option<&str>) -> Result<SongDetails, ReadError> {
+    fn read(&self, _: &Path, _: Option<&str>, _: Option<&str>) -> Result<SongDetails, ReadError> {
         unreachable!("no file is a song to this reader")
     }
 }

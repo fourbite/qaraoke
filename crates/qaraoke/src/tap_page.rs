@@ -160,13 +160,13 @@ impl TapPage {
         let music = match music {
             Ok(music) => music,
             Err(error) => {
-                self.said_last = Some((words::trouble(Trouble::Song(error.problem)), true));
+                self.said_last = Some((words::trouble(Trouble::Song(error.problem.into())), true));
                 return;
             }
         };
         // The work is kept under the path, so there has to be one that is text.
         let Some(name) = path.to_str() else {
-            self.said_last = Some((words::reason("name").into(), true));
+            self.said_last = Some((words::reason("name"), true));
             return;
         };
         let setting = format!("{LAST}:{name}");

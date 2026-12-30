@@ -3,8 +3,12 @@
 //! `cargo run --release -p qaraoke --example many_songs`, with `-- 1000` for another number of songs,
 //! and with `-- 10000 window` to see them. Keys are then held down in the window while the first scan
 //! runs and after it, and the times of the frames are printed.
+//!
+//! With `-- 10000 plugin` and `-- 10000 plugin window`, a plugin reads the songs.
 
 mod common;
+#[path = "common/plugin.rs"]
+mod made;
 #[path = "common/songs.rs"]
 mod songs;
 
@@ -26,20 +30,24 @@ use qaraoke::{
     main_window::{self, MainWindow, Start},
     microphones::SystemMicrophones,
     phones::HomeNetwork,
-    reader::Reader,
+    reader::{Plugins, Reader},
     speakers::{Speaker, Speakers},
     system::System,
     updates::NoUpdates,
 };
 use qaraoke_engine::{OutputError, SoundDevice, SoundFont};
 use qaraoke_library::{Library, News, Now, SongList};
+use qaraoke_plugins::{Plugin, hash_of};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let count = std::env::args().nth(1).map_or(Ok(10_000), |n| n.parse())?;
     let folder = std::env::temp_dir().join(format!("qaraoke-many-songs-{}", std::process::id()));
-    let result = match std::env::args().nth(2).as_deref() {
-        Some("window") => show(&folder, count),
-        _ => measure(&folder, count),
+    let modes: Vec<_> = std::env::args().skip(2).collect();
+    let has = |mode: &str| modes.iter().any(|one| one == mode);
+    let result = match (has("plugin"), has("window")) {
+        (with_plugin, true) => show(&folder, count, with_plugin),
+        (true, false) => measure_plugin(&folder, count),
+        (false, false) => measure(&folder, count),
     };
     if folder.exists() {
         fs::remove_dir_all(&folder)?;
@@ -83,6 +91,66 @@ fn measure(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
     })?;
     report_searches(&library);
     take_out(&mut library, &changed, &songs);
+    Ok(())
+}
+
+/// Far more than 10,000 songs take.
+const PATIENCE: Duration = Duration::from_secs(300);
+
+/// Songs that only a plugin reads: when it is turned on, off and on again.
+fn measure_plugin(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
+    let songs = folder.join("songs");
+    songs::write_songs(&songs, count)?;
+    give_to_plugin(&songs)?;
+    let plugins = Plugins::default();
+    let (signal, changed) = mpsc::channel();
+    let reader = Reader::new(plugins.clone());
+    let mut library = Library::open(&folder.join("data"), reader, move || {
+        let _ = signal.send(());
+    })?;
+    library.add_folder(&songs);
+    scan(&mut library, &changed);
+    for (what, is_on) in [("on", true), ("off", false), ("on again", true)] {
+        let start = Instant::now();
+        if is_on {
+            let plugin = Plugin::new(&made::plugin("1", "abc", &[])).map_err(|_| "no plugin")?;
+            plugins.turn_on("a".to_owned(), plugin);
+        } else {
+            plugins.turn_off("a");
+        }
+        library.reader_changed();
+        let mut times = Vec::new();
+        loop {
+            let begin = Instant::now();
+            library.update();
+            let found = library.search("");
+            times.push(begin.elapsed());
+            if found.iter().filter(|song| song.is_available).count() == count * usize::from(is_on) {
+                break;
+            }
+            if start.elapsed() > PATIENCE {
+                return Err("not all songs were found".into());
+            }
+            let _ = changed.recv_timeout(Duration::from_millis(20));
+            while changed.try_recv().is_ok() {}
+        }
+        println!("{count} songs of a plugin, {what}: {:.2?}", start.elapsed());
+        report("the interface takes in what is new in", times);
+    }
+    Ok(())
+}
+
+fn give_to_plugin(songs: &Path) -> io::Result<()> {
+    // All of them first: a list that is read bit by bit has the new files in it too.
+    let files: Vec<_> = fs::read_dir(songs)?.collect::<io::Result<_>>()?;
+    for song in files {
+        let song = song.path();
+        fs::write(
+            song.with_extension("abc"),
+            [b"k", &*fs::read(&song)?].concat(),
+        )?;
+        fs::remove_file(song)?;
+    }
     Ok(())
 }
 
@@ -171,11 +239,25 @@ impl Speakers for NoSpeakers {
     }
 }
 
-fn show(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
+fn show(folder: &Path, count: usize, with_plugin: bool) -> Result<(), Box<dyn Error>> {
     let (songs, data) = (folder.join("songs"), folder.join("data"));
     songs::write_songs(&songs, count)?;
     // Closed at once, so that the first scan is left for the window.
-    Library::open(&data, Reader::default(), || {})?.add_folder(&songs);
+    let mut library = Library::open(&data, Reader::default(), || {})?;
+    library.add_folder(&songs);
+    if with_plugin {
+        give_to_plugin(&songs)?;
+        // As the app keeps it.
+        let file = made::plugin("1", "abc", &[]);
+        let hash = hash_of(&file);
+        fs::create_dir_all(data.join("plugins"))?;
+        fs::write(
+            data.join("plugins").join(&hash).with_extension("wasm"),
+            file,
+        )?;
+        library.set_setting("readers", &hash);
+    }
+    drop(library);
 
     let start = Start {
         data_folder: data,

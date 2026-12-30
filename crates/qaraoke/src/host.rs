@@ -1,6 +1,7 @@
 //! The host of the party: has the songs and the queue, and knows which song is on.
 
 mod own_songs;
+mod plugins;
 mod sound;
 
 use std::{
@@ -17,12 +18,12 @@ use qaraoke_library::{
     Backup, BackupError, BackupOnItsWay, Folder, Library, News, Night, Now, OpenError, Queue,
     QueueEntry, ScanProgress, Song, SongList, SongSettings, Songs,
 };
-use qaraoke_song::{Problem, SongError};
+use qaraoke_song::SongError;
 
 use crate::{
     demo, ending,
     player::{Player, PlayerEvent, SongOn, Trouble},
-    reader::{self, Melody, Reader},
+    reader::{self, Melody, Plugins, Reader, Unread, Wanted},
     score::SCORE,
     settings_page::{BACKGROUND, COUNTDOWN, GUESS, LANGUAGE, OFF, THEME},
 };
@@ -35,6 +36,7 @@ const NEWS_PAUSE: Duration = Duration::from_millis(100);
 const LOOK_PAUSE: Duration = Duration::from_secs(3);
 
 pub use own_songs::OwnSong;
+pub use plugins::NotOn;
 
 /// Whether a setting goes into a backup and comes out of it. The speaker, the display and the files of this computer
 /// mean nothing on another one. Whether the app updates itself is for each computer to say: a file from somebody else
@@ -57,6 +59,8 @@ pub struct Host {
     library: Option<Result<Library, OpenError>>,
     meanwhile: Option<Meanwhile>,
     player: Entity<Player>,
+    /// The plugins that read other kinds of files. The library may close and open again, they stay.
+    plugins: Plugins,
     /// The one with the library.
     data_folder: PathBuf,
     /// The folder for the song that comes with the app.
@@ -148,6 +152,7 @@ impl Host {
             // Dropping the library saves what is not saved yet.
             cx.on_app_quit(|this, cx| {
                 this.keep_heard_so_far(cx);
+                this.plugins.stop();
                 this.library = None;
                 async {}
             }),
@@ -156,6 +161,7 @@ impl Host {
         ];
         // After the library, which must not have to wait for a speaker that hangs.
         player.update(cx, Player::let_go_at_end);
+        let plugins = Plugins::default();
         Self {
             library: None,
             meanwhile: None,
@@ -168,7 +174,8 @@ impl Host {
             opening: None,
             tried: Vec::new(),
             reading_words: None,
-            _library_news: Self::open_library(data_folder, || None, cx),
+            _library_news: Self::open_library(data_folder, &plugins, || None, cx),
+            plugins,
             _looks: Self::keep_looking(cx),
             _subscriptions: subscriptions,
         }
@@ -177,16 +184,25 @@ impl Host {
     /// `before` is done first, in the background too. It may bring back a backup and say how that went.
     fn open_library(
         data_folder: PathBuf,
+        plugins: &Plugins,
         before: impl FnOnce() -> Option<Result<(), BackupError>> + Send + 'static,
         cx: &Context<Self>,
     ) -> Task<()> {
         // One signal is enough, however many things are new.
         let (signal, news) = async_channel::bounded(1);
+        let plugins = plugins.clone();
         let opened = cx.background_spawn(async move {
             let brought_back = before();
-            let library = Library::open(&data_folder, Reader::default(), move || {
+            let reader = Reader::new(plugins.clone());
+            let library = Library::open(&data_folder, reader, move || {
                 let _ = signal.try_send(());
             });
+            // Before the first scan, or it would find their songs out of reach. After a backup they are on already.
+            if brought_back.is_none()
+                && let Ok(library) = &library
+            {
+                plugins::restore(&plugins, &data_folder, library);
+            }
             (library, brought_back)
         });
         cx.spawn(async move |this, cx| {
@@ -301,7 +317,7 @@ impl Host {
             drop(library);
             Some(backup.bring_back(&data, &songs, goes_along))
         };
-        self._library_news = Self::open_library(self.data_folder.clone(), merge, cx);
+        self._library_news = Self::open_library(self.data_folder.clone(), &self.plugins, merge, cx);
         cx.notify();
         true
     }
@@ -728,7 +744,7 @@ impl Host {
     }
 }
 
-type ReadSong = Result<(qaraoke_song::Song, Melody), SongError>;
+type ReadSong = Result<(qaraoke_song::Song, Melody), Unread>;
 
 /// What is remembered for the song that is on.
 impl Host {
@@ -766,6 +782,7 @@ impl Host {
     ) -> Option<SongSettings> {
         let is_on = self.path_on().is_some_and(|on| on == path);
         let is_next = self.is_on_its_way(path);
+        let plugins = self.plugins.clone();
         let library = self.library_mut()?;
         let before = library.song_settings(path);
         let mut settings = before.clone();
@@ -778,7 +795,7 @@ impl Host {
                 player.tune(&settings, cx);
             }
             if is_next && settings.encoding != before.encoding {
-                player.sing(path, settings.clone(), cx);
+                player.sing(path, settings.clone(), plugins, cx);
             } else if is_next {
                 player.prepare(settings.clone());
             }
@@ -806,8 +823,14 @@ impl Host {
             return;
         };
         let file = path.clone();
-        let song = cx.background_spawn(async move { reader::read_song(&file, encoding) });
+        let wanted = Wanted::default();
+        let (plugins, cancelled) = (self.plugins.clone(), wanted.cancelled());
+        let song =
+            cx.background_spawn(
+                async move { reader::read_song(&file, encoding, &plugins, &cancelled) },
+            );
         self.reading_words = Some(cx.spawn(async move |this, cx| {
+            let _wanted = wanted;
             let song = song.await;
             let _ = this.update(cx, |this, cx| this.words_read(&path, encoding, song, cx));
         }));
@@ -888,8 +911,9 @@ impl Host {
             return;
         };
         let settings = library.song_settings(&path);
+        let plugins = self.plugins.clone();
         self.player
-            .update(cx, |player, cx| player.sing(&path, settings, cx));
+            .update(cx, |player, cx| player.sing(&path, settings, plugins, cx));
         self.opening = Some(Opening {
             path,
             entry,
@@ -936,7 +960,7 @@ impl Host {
                 self.sung = None;
             }
             PlayerEvent::Ended => self.ended(cx),
-            PlayerEvent::Failed(Trouble::Song(problem)) => self.did_not_open(*problem, cx),
+            PlayerEvent::Failed(Trouble::Song(why)) => self.did_not_open(*why, cx),
             PlayerEvent::Failed(trouble) => {
                 self.on = None;
                 self.keep_for_later(cx);
@@ -999,13 +1023,13 @@ impl Host {
     }
 
     /// A broken song leaves the queue. One that cannot be reached may be back later, so it stays.
-    fn did_not_open(&mut self, problem: Problem, cx: &mut Context<Self>) {
+    fn did_not_open(&mut self, why: Unread, cx: &mut Context<Self>) {
         let Some(opening) = self.opening.take() else {
             return;
         };
         let title = self.title(&opening.path);
         if let Some(id) = opening.entry {
-            if matches!(problem, Problem::Unreadable(_)) {
+            if why.is_away() {
                 self.tried.push(id);
                 self.edit_queue(|queue| queue.pass_over(id), cx);
             } else {
@@ -1015,7 +1039,7 @@ impl Host {
         if opening.goes_on {
             self.sing_next(cx);
         }
-        self.failed(Trouble::Song(problem), Some(title), cx);
+        self.failed(Trouble::Song(why), Some(title), cx);
     }
 
     fn failed(&self, trouble: Trouble, title: Option<String>, cx: &mut Context<Self>) {

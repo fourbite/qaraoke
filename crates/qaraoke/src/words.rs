@@ -1230,8 +1230,8 @@ pub fn trouble(trouble: Trouble) -> Text<String> {
             "Lost the speaker. The song goes on when there is one",
         )
         .into(),
-        Trouble::Song(problem) => {
-            let reason = reason(reader::reason(problem));
+        Trouble::Song(why) => {
+            let reason = reason(reader::reason(why));
             Text {
                 thai: format!("เปิดเพลงนี้ไม่ได้ {}", reason.thai),
                 english: format!("This song does not open. {}", reason.english),
@@ -1313,6 +1313,31 @@ const REASONS: &[(&str, Text)] = &[
         "panic",
         text("ไฟล์นี้ทำให้ตัวอ่านเพลงมีปัญหา", "The song reader stumbled over it"),
     ),
+    ("plugin-off", text("ปลั๊กอินของเพลงนี้ปิดอยู่", "Its plugin is off")),
+    (
+        "plugin-steps",
+        text("ปลั๊กอินใช้เวลากับไฟล์นี้นานเกินไป", "The plugin took too long"),
+    ),
+    (
+        "plugin-memory",
+        text("ปลั๊กอินใช้หน่วยความจำมากเกินไป", "The plugin ran out of memory"),
+    ),
+    (
+        "plugin-stopped",
+        text("ปลั๊กอินหยุดทำงานที่ไฟล์นี้", "The plugin stopped at this file"),
+    ),
+    (
+        "plugin-answer",
+        text("ปลั๊กอินไม่ได้ส่งเพลงกลับมา", "The plugin gave back no song"),
+    ),
+    (
+        "plugin-song",
+        text("เพลงที่ปลั๊กอินส่งมาเสียหาย", "The plugin's song is damaged"),
+    ),
+    (
+        "plugin-refused",
+        text("ปลั๊กอินอ่านไฟล์นี้ไม่ได้", "The plugin cannot read this file"),
+    ),
 ];
 
 /// Also for what the system says about a file, which the library keeps as it is.
@@ -1321,9 +1346,16 @@ const UNREADABLE: Text = text(
     "Cannot read it. Check the drive",
 );
 
-pub fn reason(code: &str) -> Text {
+pub fn reason(code: &str) -> Text<String> {
+    if let Some(text) = code.strip_prefix(reader::SAYS) {
+        // The start is short, to leave room in the row.
+        return Text {
+            thai: format!("ปลั๊กอิน: {text}"),
+            english: format!("Plugin: {text}"),
+        };
+    }
     let known = REASONS.iter().find(|(known, _)| *known == code);
-    known.map_or(UNREADABLE, |(_, text)| *text)
+    known.map_or(UNREADABLE, |(_, text)| *text).into()
 }
 
 #[cfg(test)]
@@ -1380,7 +1412,7 @@ mod tests {
             added: 320,
             skipped: 4,
         };
-        let cut_off = Trouble::Song(Problem::CutOff(Part::Words));
+        let cut_off = Trouble::Song(Problem::CutOff(Part::Words).into());
         let backup = BackupContents {
             favourites: 12,
             sung: 340,

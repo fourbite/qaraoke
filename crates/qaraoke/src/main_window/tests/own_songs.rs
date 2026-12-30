@@ -353,7 +353,7 @@ fn why_a_song_was_not_saved_is_said() {
     fs::remove_file(&file).unwrap();
     party.press("enter");
     let gone = Problem::Unreadable(std::io::ErrorKind::NotFound);
-    let gone = words::trouble(Trouble::Song(gone)).thai;
+    let gone = words::trouble(Trouble::Song(gone.into())).thai;
     party.wait_until(|party| party.said().as_ref() == Some(&gone));
     fs::write(&file, kept).unwrap();
 

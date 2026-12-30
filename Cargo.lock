@@ -4699,6 +4699,7 @@ dependencies = [
  "skrifa 0.50.0",
  "unicode-segmentation",
  "ureq",
+ "wat",
  "windows",
  "zbus 6.10.0",
 ]

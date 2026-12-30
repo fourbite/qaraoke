@@ -8,6 +8,7 @@ use std::{
 
 use crate::{
     lyrics::Lyrics,
+    scan::had_helper,
     song::Song,
     store::{Content, Scanned},
     taste::{Now, SongList, Taste},
@@ -30,7 +31,14 @@ pub(crate) struct Index {
     songs: HashMap<PathBuf, Arc<Entry>>,
     /// By title. Behind the songs until [`Index::sort`].
     order: Songs,
-    skipped: BTreeMap<PathBuf, String>,
+    skipped: BTreeMap<PathBuf, Skipped>,
+}
+
+struct Skipped {
+    reason: String,
+    /// Out of reach, one that needed a helper is not listed: its helper may be gone. One on a drive that is away is.
+    had_helper: bool,
+    is_available: bool,
 }
 
 /// All songs as they were at one moment, for a search on another thread. A copy costs nothing.
@@ -137,7 +145,12 @@ impl Index {
                 self.songs.insert(path, Arc::new(entry));
             }
             Content::Skipped(reason) => {
-                self.skipped.insert(path, reason);
+                let skipped = Skipped {
+                    reason,
+                    had_helper: had_helper(&scanned.fingerprint),
+                    is_available: scanned.is_available,
+                };
+                self.skipped.insert(path, skipped);
             }
         }
     }
@@ -149,6 +162,9 @@ impl Index {
 
     /// Gives whether that is a change.
     pub fn set_available(&mut self, path: &Path, is_available: bool) -> bool {
+        if let Some(skipped) = self.skipped.get_mut(path) {
+            return std::mem::replace(&mut skipped.is_available, is_available) != is_available;
+        }
         let entry = self.songs.get_mut(path);
         let Some(entry) = entry.filter(|entry| entry.song.is_available != is_available) else {
             return false;
@@ -186,7 +202,8 @@ impl Index {
 
     pub fn skipped(&self) -> impl Iterator<Item = (&Path, &str)> {
         let skipped = self.skipped.iter();
-        skipped.map(|(path, reason)| (path.as_path(), reason.as_str()))
+        let here = skipped.filter(|(_, skipped)| skipped.is_available || !skipped.had_helper);
+        here.map(|(path, skipped)| (path.as_path(), skipped.reason.as_str()))
     }
 
     /// The songs of a list that have every word of the text. The one with this code goes first, then
@@ -881,6 +898,7 @@ mod tests {
         assert!(!index.song(path).unwrap().is_available);
 
         let skipped = Scanned {
+            fingerprint: "by a\t".to_owned(),
             content: Content::Skipped("broken".to_owned()),
             ..scanned("0", "", "", "")
         };
@@ -888,6 +906,11 @@ mod tests {
         index.sort();
         assert!(titles(&index, "").is_empty());
         assert_eq!(index.skipped().collect::<Vec<_>>(), [(path, "broken")]);
+        assert!(!index.set_available(path, true));
+        assert!(index.set_available(path, false));
+        assert_eq!(index.skipped().count(), 0);
+        assert!(index.set_available(path, true));
+        assert_eq!(index.skipped().count(), 1);
 
         index.put(scanned("0", "Two", "", ""));
         index.sort();

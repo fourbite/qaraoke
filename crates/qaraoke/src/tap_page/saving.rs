@@ -122,7 +122,7 @@ impl TapPage {
                 form.state = State::Open;
                 let music = self.song.as_ref().map(|song| &song.path);
                 let why = if music == Some(&error.path) {
-                    words::trouble(Trouble::Song(error.problem))
+                    words::trouble(Trouble::Song(error.problem.into()))
                 } else {
                     not_saved(error.problem)
                 };
@@ -221,7 +221,7 @@ fn not_saved(problem: Problem) -> Text<String> {
         // The words are there, but other players would take them for comments.
         Problem::NoLyrics => words::ALL_AT_START.into(),
         Problem::Unreadable(_) => words::SONG_NOT_SAVED.into(),
-        problem => words::trouble(Trouble::Song(problem)),
+        problem => words::trouble(Trouble::Song(problem.into())),
     }
 }
 
@@ -253,7 +253,7 @@ mod tests {
     #[test]
     fn a_problem_with_the_song_itself_has_the_words_it_always_has() {
         let problem = Problem::Midi(MidiError::TooLong);
-        let known = words::trouble(Trouble::Song(problem));
+        let known = words::trouble(Trouble::Song(problem.into()));
         assert_eq!(not_saved(problem), known);
         assert_ne!(not_saved(Problem::NoLyrics), known);
     }

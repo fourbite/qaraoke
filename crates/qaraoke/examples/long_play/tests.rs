@@ -20,7 +20,7 @@ use qaraoke_engine::{
 use qaraoke_library::SongSettings;
 use qaraoke_song::Channel;
 
-use qaraoke::reader::read_song;
+use qaraoke::reader::{Plugins, read_song};
 
 use super::*;
 use crate::schedule::{Action, schedule};
@@ -517,7 +517,7 @@ fn a_song_gets_its_name_when_it_is_whole() {
     fs::hard_link(&file, &other).unwrap();
     songs::write_songs(&songs, 2).unwrap();
     assert!(fs::read(other).unwrap() == b"before", "written in place");
-    assert!(read_song(&file, None).is_ok());
+    assert!(read_song(&file, None, &Plugins::default(), &Default::default()).is_ok());
     assert_eq!(fs::read_dir(songs).unwrap().count(), 2);
 }
 
@@ -532,7 +532,8 @@ fn the_songs_are_like_real_ones() {
             (format!("Song {number}"), format!("Singer {number}"))
         };
         let file = folder.0.join(&title).with_extension("kar");
-        let (song, melody) = read_song(&file, None).unwrap();
+        let (song, melody) =
+            read_song(&file, None, &Plugins::default(), &Default::default()).unwrap();
         assert_eq!((song.title, song.artist), (title, Some(singer)));
         let seconds = song.music.duration().as_secs();
         assert!((55..=150).contains(&seconds), "{seconds}");

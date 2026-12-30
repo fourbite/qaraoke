@@ -723,7 +723,7 @@ fn a_file_whose_name_is_no_text_is_refused() {
     party.press("enter");
     party.give_file(odd);
     party.wait_until(|party| party.said().is_some());
-    assert_eq!(party.said().as_deref(), Some(words::reason("name").thai));
+    assert_eq!(party.said().as_deref(), Some(&*words::reason("name").thai));
     assert_eq!(party.step(), Some(Step::Song));
 }
 

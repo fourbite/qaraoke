@@ -27,6 +27,7 @@ use qaraoke_song::{Catcher, take_catcher};
 
 use crate::{
     player::Trouble,
+    reader::Fault,
     report::Report,
     system::{self, VERSION},
     updates::UpdateTrouble,
@@ -46,6 +47,10 @@ const PATIENCE: Duration = Duration::from_secs(1);
 pub enum Event {
     /// A song or the sound did not work.
     Trouble(Trouble),
+    /// A plugin gave no song for a file. This comes once for each kind while the plugin is on.
+    Plugin(Fault),
+    /// A plugin that was on last time is not, because our copy of it is gone or is not what it was.
+    PluginLost,
     /// With the frames in its buffers, when they are known. After one that was lost, this says how long it was
     /// silent.
     SpeakerOpened(Option<u32>),
@@ -81,21 +86,38 @@ impl From<&OpenError> for Event {
     }
 }
 
+impl Event {
+    /// The ones that always have the same text.
+    fn text(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::PluginLost => "a plugin that was on is missing or damaged",
+            Self::LibraryInUse => "the library is in use by another Qaraoke",
+            Self::LibraryIsNewer => "the library is from a newer version",
+            Self::LibraryNotOpened => "the library cannot be opened",
+            Self::LibraryReplaced => "the library was damaged, a new one is in use",
+            Self::LibraryNotSaved => "changes in the library are not saved",
+            Self::UpdateReady => "a newer version is ready",
+            // Each one is named, so that a new event does not compile without a text.
+            Self::Trouble(_)
+            | Self::Plugin(_)
+            | Self::SpeakerOpened(_)
+            | Self::LibraryFolder(_)
+            | Self::NoUpdate(_) => return None, // untested: `fmt` has these itself
+        })
+    }
+}
+
 impl fmt::Display for Event {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Trouble(trouble) => write!(f, "trouble: {trouble:?}"),
+            Self::Plugin(fault) => write!(f, "a plugin did not read a file: {fault:?}"),
             Self::SpeakerOpened(frames) => f.write_str(&speaker_opened(*frames)),
-            Self::LibraryInUse => f.write_str("the library is in use by another Qaraoke"),
-            Self::LibraryIsNewer => f.write_str("the library is from a newer version"),
             Self::LibraryFolder(kind) => {
                 write!(f, "the folder of the library cannot be used: {kind:?}")
             }
-            Self::LibraryNotOpened => f.write_str("the library cannot be opened"),
-            Self::LibraryReplaced => f.write_str("the library was damaged, a new one is in use"),
-            Self::LibraryNotSaved => f.write_str("changes in the library are not saved"),
-            Self::UpdateReady => f.write_str("a newer version is ready"),
             Self::NoUpdate(trouble) => write!(f, "no update: {trouble}"),
+            _ => f.write_str(self.text().unwrap_or_default()),
         }
     }
 }
@@ -347,8 +369,14 @@ mod tests {
         }
         let finished = News::ScanFinished(ScanProgress::default());
         assert_eq!(Event::of_news(&finished), None);
-        let trouble = Event::Trouble(Trouble::Song(Problem::NoLyrics));
-        assert_eq!(trouble.to_string(), "trouble: Song(NoLyrics)");
+        let trouble = Event::Trouble(Trouble::Song(Problem::NoLyrics.into()));
+        assert_eq!(trouble.to_string(), "trouble: Song(File(NoLyrics))");
+        let no_update = Event::NoUpdate(UpdateTrouble::NoList).to_string();
+        assert!(no_update.starts_with("no update: the list"), "{no_update}");
+        let ready = Event::UpdateReady.to_string();
+        assert_eq!(ready, "a newer version is ready");
+        let lost = Event::PluginLost.to_string();
+        assert_eq!(lost, "a plugin that was on is missing or damaged");
         let opened = [None, Some(2048)].map(|frames| Event::SpeakerOpened(frames).to_string());
         assert_eq!(opened[0], "a speaker is open");
         assert_eq!(opened[1], "a speaker is open, 2048 frames in a buffer");
