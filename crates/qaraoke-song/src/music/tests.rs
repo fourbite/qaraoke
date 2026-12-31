@@ -408,6 +408,20 @@ fn beats_follow_the_time_signature_and_the_tempo() {
 }
 
 #[test]
+fn a_beat_ends_where_the_next_time_signature_begins() {
+    let music = read(&[&[
+        NOTE,
+        // In the middle of the third beat.
+        (2 * 480 + 240, &[0xFF, 0x58, 4, 3, 2, 24, 8]),
+        NOTE_END,
+        END,
+    ]]);
+    assert_eq!(beat_at(&music, 600), (0, 1, 500, 1000));
+    assert_eq!(beat_at(&music, 1100), (0, 2, 1000, 1250));
+    assert_eq!(beat_at(&music, 1250), (1, 0, 1250, 1750));
+}
+
+#[test]
 fn a_time_signature_that_makes_no_sense_still_has_beats() {
     for (beats, part) in [(0, 2), (0, 255), (255, 255), (4, 64)] {
         let signature = [0xFF, 0x58, 4, beats, part, 24, 8];

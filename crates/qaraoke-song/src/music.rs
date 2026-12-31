@@ -475,9 +475,15 @@ impl Meter {
         let change = self.changes[next - 1];
         let beats = (tick - change.tick) / change.ticks_per_beat;
         let start = change.tick + beats * change.ticks_per_beat;
+        let end = start + change.ticks_per_beat;
+        // The next time signature begins with a beat of its own, also in the middle of this one.
+        let end = self
+            .changes
+            .get(next)
+            .map_or(end, |next| end.min(next.tick));
         Beat {
             start: tempo.time_at(start),
-            end: tempo.time_at(start + change.ticks_per_beat),
+            end: tempo.time_at(end),
             beat: (beats % change.beats) as u32,
             bar: u32::try_from(change.bar + beats / change.beats).unwrap_or(u32::MAX),
         }
