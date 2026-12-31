@@ -421,9 +421,10 @@ fn two_misses_are_forgiven_and_the_third_in_a_row_is_not() {
     assert!(script.picture().is_none() && script.is_idle());
 }
 
-/// How many answers it takes until one is stopped that misses every third one, with so much time between two.
-fn end_of_every_third(apart: Duration) -> Option<usize> {
-    let now = Arc::new(Mutex::new(Instant::now()));
+/// How many answers it takes until one is stopped that misses every third one, when ten misses are so far apart.
+fn end_of_every_third(ten: Duration) -> Option<usize> {
+    let start_of_all = Instant::now();
+    let now = Arc::new(Mutex::new(start_of_all));
     let of_clock = now.clone();
     let clock = Clock {
         wall: Arc::new(move || *of_clock.lock().unwrap()),
@@ -433,7 +434,8 @@ fn end_of_every_third(apart: Duration) -> Option<usize> {
     let script = start(&text, clock);
     tell(&script, [begin(true)]);
     (1..=60).find(|number| {
-        *now.lock().unwrap() += apart;
+        // From the first one to the tenth there are 27 answers.
+        *now.lock().unwrap() = start_of_all + ten * *number as u32 / 27;
         tell(&script, [key(if number % 3 == 0 { "bad" } else { "good" })]);
         script.end().is_some()
     })
@@ -441,11 +443,9 @@ fn end_of_every_third(apart: Duration) -> Option<usize> {
 
 #[test]
 fn one_that_misses_now_and_then_is_stopped_when_it_does_so_often() {
-    // The tenth in less than a minute.
-    assert_eq!(end_of_every_third(ms(500)), Some(30));
-    assert_eq!(end_of_every_third(ms(2200)), Some(30));
-    // The first one is a minute ago when the tenth comes.
-    assert_eq!(end_of_every_third(Duration::from_micros(2_222_223)), None);
+    assert_eq!(end_of_every_third(ms(15_000)), Some(30));
+    assert_eq!(end_of_every_third(MINUTE - ms(1)), Some(30));
+    assert_eq!(end_of_every_third(MINUTE), None);
 }
 
 /// Holds the thread of a script at its next look at the clock.

@@ -346,6 +346,7 @@ impl Scripts {
     fn shades(&self, room: Size<Pixels>) -> impl Iterator<Item = gpui::Div> {
         let unit = room.height / 100.;
         let shaded = self.look.shown().shaded.into_iter();
+        // untested: one that is not dark looks the same, and only takes time
         let shaded = shaded.filter_map(|(area, shade)| Some((area.filter(|_| shade > 0.)?, shade)));
         shaded.map(move |([left, top, right, bottom], shade)| {
             div()

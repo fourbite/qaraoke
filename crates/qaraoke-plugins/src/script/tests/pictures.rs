@@ -334,14 +334,14 @@ fn assert_near(one: Point, other: Point) {
 
 #[test]
 fn a_shape_turns_and_grows_around_its_middle() {
-    let moves = json!({"turn": 90, "grow": 2, "by": [5, 0], "over": 1000});
+    let moves = json!({"turn": 90, "grow": 2, "by": [5, 3], "over": 1000});
     let points = |shapes: Value, moment| match pictures_outline(&self::shapes(shapes), moment) {
         Outline::Path(points) => points,
         other => panic!("{other:?}"),
     };
     // Its middle is at 20, 30. The corner at the top left goes to the top right, twice as far away.
     let rect = json!([{"rect": [10, 20, 20, 20], "move": moves}]);
-    assert_near(points(rect.clone(), at(1000))[0], [45., 10.]);
+    assert_near(points(rect.clone(), at(1000))[0], [45., 13.]);
     // A path with the same corners does the same.
     let path = json!([{"path": [[10, 20], [30, 20], [30, 40], [10, 40]], "move": moves}]);
     let (one, other) = (points(rect, at(300)), points(path.clone(), at(300)));

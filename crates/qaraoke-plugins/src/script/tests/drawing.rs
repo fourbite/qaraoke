@@ -185,6 +185,13 @@ fn an_image_is_drawn_pixel_by_pixel() {
 }
 
 #[test]
+fn the_edge_of_an_image_is_its_last_pixel() {
+    let two = image(1, [[255, 0, 0, 255], [0, 255, 0, 255]]);
+    assert_eq!(two.at([0., 0.]), ([0., 0., 1.], 1.));
+    assert_eq!(two.at([1., 1.]), ([0., 1., 0.], 1.));
+}
+
+#[test]
 fn only_a_whole_image_is_one() {
     let is_there =
         |width: usize, bytes: usize| ImagePixels::new(width, Arc::new(vec![0_u8; bytes])).is_some();
@@ -507,7 +514,7 @@ fn it_is_dark_behind_the_words_where_a_script_is_bright() {
     let shown = look.follow(bright(&corner), in_the_middle, BEARABLE, ms(2000));
     assert_eq!(shown.shaded[0].1, shade);
     look.begin_song();
-    let shown = look.follow(bright(&json!([])), in_the_middle, BEARABLE, ms(3000));
+    let shown = look.follow(bright(&corner), in_the_middle, BEARABLE, ms(3000));
     assert_eq!(shown.shaded[0].1, 0.);
     // Nothing of the script is drawn any more, so nothing has to be dark.
     look.follow(bright(&white), in_the_middle, BEARABLE, ms(3100));

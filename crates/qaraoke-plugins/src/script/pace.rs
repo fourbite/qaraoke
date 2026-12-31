@@ -102,6 +102,7 @@ impl Pace {
             _ => {
                 self.before = Some((time, self.room));
                 let half = used.min(self.room) / 2.;
+                // untested: no half is exactly this one
                 self.room = if half < LITTLE { 0. } else { half };
             }
         }

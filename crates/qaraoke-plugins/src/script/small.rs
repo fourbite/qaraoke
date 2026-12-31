@@ -69,7 +69,7 @@ impl ImagePixels {
     }
 
     /// The colour and the alpha at a place, of which both parts are from 0 to 1.
-    fn at(&self, [x, y]: Point) -> (Rgb, f32) {
+    pub(super) fn at(&self, [x, y]: Point) -> (Rgb, f32) {
         let step = |part: f32, count: usize| ((part * count as f32) as usize).min(count - 1);
         let pixel = step(y, self.height) * self.width + step(x, self.width);
         let bytes = &(*self.bytes).as_ref()[pixel * 4..][..4];
@@ -201,6 +201,7 @@ impl Small {
         let mut sides = Vec::new();
         for spots in self.rows(outline.bounds()) {
             let row = (spots.start / COLUMNS) as f32;
+            // untested: more sides than these change nothing but the time
             outline.sides_between(row * high, (row + 1.) * high, &mut sides);
             for spot in spots {
                 let point = self.point(spot);
