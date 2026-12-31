@@ -104,6 +104,29 @@ fn it_is_off_until_somebody_turns_it_on_and_is_kept() {
     });
 }
 
+#[test]
+fn a_key_that_is_held_down_turns_it_on_or_off_once_and_the_theme_goes_on() {
+    let mut party = Party::new(two_songs());
+    party.select_setting(words::NO_FILE.thai);
+    for marks_repeats in [true, false] {
+        for name in ["right", "left"] {
+            assert_eq!(
+                party.changes_while_held(name, marks_repeats, Party::moves),
+                1
+            );
+            party.let_go_of(name);
+        }
+    }
+    party.press("up");
+    for marks_repeats in [true, false] {
+        assert_eq!(
+            party.changes_while_held("right", marks_repeats, Party::theme),
+            12
+        );
+        party.let_go_of("right");
+    }
+}
+
 /// Enter opens a file and the arrow keys do something else, so the row names both, whatever is on.
 #[test]
 fn its_row_says_that_the_arrow_keys_change_it_and_that_a_file_can_be_chosen() {

@@ -67,6 +67,16 @@ enum Item {
     Remove,
 }
 
+impl Item {
+    fn is_on_or_off(&self) -> bool {
+        match self {
+            Self::Switch | Self::Use(_) => true,
+            Self::Question(question) => question.kind == Kind::Switch,
+            Self::Remove => false,
+        }
+    }
+}
+
 /// What a row says: its text, what stands at its end, and the line below.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
@@ -240,7 +250,7 @@ impl PluginsPage {
             Some((added, Item::Question(question))) if question.kind == Kind::Text => {
                 self.write(added, question, cx);
             }
-            Some(_) => self.change(1, cx),
+            Some(_) => self.change(1, false, cx),
             None => match self.selected(cx) {
                 Some(added) => {
                     let mut selected = Selection::default();
@@ -285,14 +295,18 @@ impl PluginsPage {
         });
     }
 
-    /// Turns the selected plugin on or off, or gives a question or a use another value.
-    pub fn change(&mut self, steps: i8, cx: &mut Context<Self>) {
+    /// Turns the selected plugin on or off, or gives a question or a use another value. While a
+    /// key repeats, only numbers and choices go on.
+    pub fn change(&mut self, steps: i8, is_repeat: bool, cx: &mut Context<Self>) {
         let is_free = !self.has_offer(cx) && self.field.is_none();
         let Some(added) = self.current(cx).filter(|_| is_free) else {
             return;
         };
         self.asks = false;
         let item = self.selected_item(cx);
+        if is_repeat && item.as_ref().is_none_or(Item::is_on_or_off) {
+            return;
+        }
         self.plugins.update(cx, |plugins, cx| match item {
             Some(Item::Question(question)) => {
                 let answer = plugins.answer(&added, &question, cx);

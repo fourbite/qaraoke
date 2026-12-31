@@ -179,7 +179,7 @@ From 0.2 on, press Cmd + , and go down to these two rows:
   makes it darker, so that the words can always be read, and keeps its own copy. Cmd + Backspace takes it away.
 - **A background that moves with the music:** on the same row, press Left or Right until it says `Moves with the music`.
   Drums, bass, piano and guitar, strings, and the guide melody each move a dark shape behind the lyrics. Left or Right
-  again brings your picture back.
+  again brings your picture back. From 0.4 on, it changes once, also when you hold the key down.
 
 ![Lyrics on a white picture and on a busy one](../images/background.png)
 
