@@ -16,6 +16,9 @@ other players sing such files too:
 
 What follows the last track does not matter.
 
+A track ends at an event that cannot be read. Only the time of day at which a track starts (`FF 54`) is passed over then,
+because it changes nothing that is heard.
+
 ## KAR (`.kar`)
 
 A MIDI file with lyrics in its text events.

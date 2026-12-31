@@ -1,12 +1,12 @@
 use fastrand::Rng;
-use midly::Smf;
+use midly::{MetaMessage, Smf};
 
 use super::*;
 use crate::test_files::{QUARTER, file};
 
 /// One of each kind, with a running status, a long text and a long distance. The last tracks go on after their end mark,
-/// with an offset that `midly` does not take: a frame and an hour too many.
-fn every_kind() -> Vec<u8> {
+/// with an offset that `midly` does not take: a frame and an hour too many. Takes how many of the 5 tracks are wanted.
+fn every_kind(tracks: usize) -> Vec<u8> {
     let long = [b"\xFF\x01\x81\x48".as_slice(), &[b'a'; 200]].concat();
     let track: &[(u32, &[u8])] = &[
         (0, b"\xFF\x03\x05Piano"),
@@ -30,7 +30,19 @@ fn every_kind() -> Vec<u8> {
     let more: (u32, &[u8]) = (0, b"\xFF\x51\x03\x07\xA1\x23");
     let frame = [end, (0, b"\xFF\x54\x05\x40\0\0\x1D\0"), more];
     let hour = [end, (0, b"\xFF\x54\x05\x18\0\0\0\0"), more];
-    file(1, QUARTER, &[track, &track[4..], &[end], &frame, &hour])
+    let all = [track, &track[4..], &[end], &frame, &hour];
+    file(1, QUARTER, &all[..tracks])
+}
+
+/// The events of each track that are played.
+fn played(midi: &[u8]) -> Vec<Vec<(u64, TrackEventKind<'_>)>> {
+    let tracks = midly::parse(midi).unwrap().1;
+    tracks
+        .map(|track| {
+            let events = PlayedEvents::new(track.unwrap());
+            events.collect::<Result<_, _>>().unwrap()
+        })
+        .collect()
 }
 
 /// The file with all of its events, by this code.
@@ -46,7 +58,8 @@ fn copy(midi: &[u8]) -> Result<Vec<u8>, Problem> {
 
 #[test]
 fn a_file_is_written_as_midly_does() {
-    let midi = every_kind();
+    // By itself, `midly` leaves out what comes after the offsets of the last two tracks.
+    let midi = every_kind(3);
     let mut expected = Vec::new();
     let smf = Smf::parse(&midi).unwrap();
     smf.write_std(&mut expected).unwrap();
@@ -54,8 +67,8 @@ fn a_file_is_written_as_midly_does() {
 }
 
 #[test]
-fn a_damaged_file_has_the_events_that_midly_finds() {
-    let midi = every_kind();
+fn a_damaged_file_has_the_events_that_are_played() {
+    let midi = every_kind(5);
     let mut compared = 0;
     for case in 0..5_000 {
         let mut random = Rng::with_seed(case);
@@ -74,47 +87,44 @@ fn a_damaged_file_has_the_events_that_midly_finds() {
             }
         }
         // A second header can come out of a change, and midly takes that for more of a problem.
-        let Ok(smf) = Smf::parse(&midi) else { continue };
-        let mut expected = smf.tracks;
+        if midly::parse(&midi).is_err() {
+            continue;
+        }
+        let mut expected = played(&midi);
         let Ok(copied) = copy(&midi) else {
             // Without its first events, a track can have a silence that is too long.
             continue;
         };
         for track in &mut expected {
-            let is_end = |event: &midly::TrackEvent| {
-                event.kind == midly::TrackEventKind::Meta(midly::MetaMessage::EndOfTrack)
-            };
-            if !track.iter().any(is_end) {
-                let kind = midly::TrackEventKind::Meta(midly::MetaMessage::EndOfTrack);
-                let delta = 0.into();
-                track.push(midly::TrackEvent { delta, kind });
+            let end = TrackEventKind::Meta(MetaMessage::EndOfTrack);
+            if !track.iter().any(|(_, kind)| *kind == end) {
+                let last = track.last().map_or(0, |(tick, _)| *tick);
+                track.push((last, end));
             }
         }
-        assert_eq!(Smf::parse(&copied).unwrap().tracks, expected, "case {case}");
+        assert_eq!(played(&copied), expected, "case {case}");
         compared += 1;
     }
     assert!(compared > 4_500, "only {compared}");
 }
 
 #[test]
-fn a_track_ends_at_the_offsets_that_midly_does_not_take() {
-    let mut taken = 0;
+fn a_track_goes_on_after_every_offset() {
     for hour in 0..=u8::MAX {
         for place in 1..5 {
             for number in 0..=u8::MAX {
                 let mut offset = [hour, 0, 0, 0, 0];
                 offset[place] = number;
                 let event = [&b"\xFF\x54\x05"[..], &offset].concat();
-                let midi = file(1, QUARTER, &[&[(0, &event), (0, b"\xFF\x2F\0")]]);
-                let expected = Smf::parse(&midi).unwrap().tracks[0].len();
+                let midi = file(1, QUARTER, &[&[(7, &event), (3, b"\xFF\x2F\0")]]);
+                let end = (10, TrackEventKind::Meta(MetaMessage::EndOfTrack));
+                assert_eq!(played(&midi)[0].last(), Some(&end), "{offset:?}");
                 let track = open(&midi).unwrap().1.next().unwrap();
-                assert_eq!(RawEvents::new(track).count(), expected, "{offset:?}");
-                taken += usize::from(expected == 2);
+                let ticks: Vec<_> = RawEvents::new(track).map(|event| event.tick).collect();
+                assert_eq!(ticks, [7, 10], "{offset:?}");
             }
         }
     }
-    // Of 8 rates with 24 hours each: 60 minutes, 60 seconds, all frames of a second and 100 parts of a frame.
-    assert_eq!(taken, 24 * (8 * (60 + 60 + 100) + 2 * (24 + 25 + 29 + 30)));
 }
 
 #[test]
@@ -137,7 +147,7 @@ fn a_header_that_cannot_be_used_is_a_problem() {
 
 #[test]
 fn a_file_in_a_wrapper_and_parts_that_are_no_tracks_are_read_past() {
-    let midi = every_kind();
+    let midi = every_kind(5);
     let (header, tracks) = midi.split_at(14);
     let wrapped = [
         b"RIFF\0\0\0\0RMIDdata\0\0\0\0",

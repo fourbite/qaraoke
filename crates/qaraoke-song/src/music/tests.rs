@@ -100,6 +100,34 @@ fn time_follows_every_tempo_change() {
 }
 
 #[test]
+fn a_track_goes_on_after_a_start_time_that_cannot_be_read() {
+    let slow: (u32, &[u8]) = (0, b"\xFF\x51\x03\x0F\x42\x40");
+    let starts: [&[u8]; 6] = [
+        // Frame 29 is there at 29.97 frames in a second.
+        b"\xFF\x54\x05\x40\0\0\x1D\0",
+        b"\xFF\x54\x05\x18\0\0\0\0",
+        b"\xFF\x54\x05\0\x3C\0\0\0",
+        b"\xFF\x54\x05\0\0\x3C\0\0",
+        b"\xFF\x54\x05\0\0\0\0\x64",
+        b"\xFF\x54\x07\xFF\xFF\xFF\xFF\xFF\xFF\xFF",
+    ];
+    for start in starts {
+        // The distances to both of them count.
+        let music = read(&[&[(240, start), (240, start), slow, NOTE, NOTE_END, END]]);
+        let times: Vec<_> = music.events().iter().map(|e| e.time.as_millis()).collect();
+        assert_eq!(times, [500, 1500], "{start:?}");
+    }
+}
+
+#[test]
+fn a_track_still_ends_at_other_events_that_cannot_be_read() {
+    let key = (0, &b"\xFF\x59\x01\0"[..]);
+    let late = (480, &[0x90, 64, 100][..]);
+    let music = read(&[&[NOTE, NOTE_END, key, late]]);
+    assert_eq!(music.events().len(), 2);
+}
+
+#[test]
 fn a_time_from_a_tick_gives_the_same_time_again() {
     // A quarter note of a microsecond has several ticks in most nanoseconds.
     for tempo in [[0x07, 0xA1, 0x23], [0, 0, 1], [0xFF; 3]] {
