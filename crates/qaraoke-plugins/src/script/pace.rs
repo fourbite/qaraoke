@@ -57,22 +57,18 @@ impl Pace {
         let has_waited = now.saturating_sub(self.since) >= self.patience;
         // Nothing at all is only a try, which has to be better than something and not only quick enough.
         let is_try = self.room <= 0. && self.before.is_some();
-        if let Some(gap) = gap.filter(|gap| is_try || *gap > SLOW) {
-            if !self.is_other {
+        match gap.filter(|gap| is_try || *gap > SLOW) {
+            Some(gap) if !self.is_other => {
                 self.since = now;
                 self.count(gap, used);
-            } else if has_waited {
-                // What the scripts draw can have changed since, so it looks for the right amount from above. This frame still had
-                // the old one.
-                (self.is_other, self.before, self.since) = (false, None, now);
-                self.give_more();
             }
-        } else {
-            self.slow = (0, Duration::ZERO);
-            // untested: when there is room for all, there is nothing to give back
-            if has_waited && self.room < 1. {
-                (self.is_other, self.before, self.since) = (false, None, now);
-                self.give_more();
+            _ => {
+                self.slow = (0, Duration::ZERO);
+                // What the scripts draw can have changed since, so it looks for the right amount from above.
+                if has_waited {
+                    (self.is_other, self.before, self.since) = (false, None, now);
+                    self.room = (self.room * 2.).clamp(FIRST, 1.);
+                }
             }
         }
         self.room
@@ -83,10 +79,6 @@ impl Pace {
         if self.slow.0 == SLOW_ONES {
             self.change(self.slow.1, used);
         }
-    }
-
-    fn give_more(&mut self) {
-        self.room = (self.room * 2.).clamp(FIRST, 1.);
     }
 
     /// Less to draw, as long as that makes the frames a tenth shorter. Some things take the same time however much there is, such as

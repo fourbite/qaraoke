@@ -146,6 +146,7 @@ impl Script {
             start: None,
             line: None,
             has_fresh_box: true,
+            last: Picture::default(),
             song: 0,
             misses: 0,
             missed: VecDeque::new(),
@@ -245,6 +246,8 @@ struct Worker {
     /// The last ones that it heard, for a fresh box and after a miss.
     start: Option<Event>,
     line: Option<Event>,
+    /// The last whole picture, from which the next one can keep something.
+    last: Picture,
     /// The song of the last thing that it heard. Another one can be on by now.
     song: u32,
     /// Once in a song.
@@ -305,27 +308,15 @@ impl Worker {
         loaded.map_err(|miss| self.named(miss, script.memory() - before))?;
 
         let mut first = Some(first);
-        let mut last = Picture::default();
+        self.last = Picture::default();
         let mut again = self.to_tell_again();
         while let Some((event, is_again)) = self.next(&mut again) {
-            if event.begins_song() {
-                last = Picture::default();
-            }
             let before = script.memory();
             let allowed = first.take();
             let allowed = allowed.unwrap_or_else(|| Allowance::new(&clock, ANSWER));
             let answer = script.hear(&event.to_json(), &allowed);
-            let picture = answer.and_then(|answer| self.read(answer, &last, &event));
-            match picture {
-                Ok(picture) => {
-                    if !is_again {
-                        self.misses = 0;
-                    }
-                    if let Some(picture) = picture {
-                        last = picture;
-                        self.show(&last);
-                    }
-                }
+            match answer.and_then(|answer| self.read(answer, &event)) {
+                Ok(picture) => self.take(picture, is_again),
                 Err(miss) => {
                     self.miss(miss, script.memory() - before)?;
                     again = self.to_tell_again();
@@ -338,22 +329,33 @@ impl Worker {
     fn read(
         &self,
         answer: Option<serde_json::Value>,
-        before: &Picture,
         event: &Event,
     ) -> Result<Option<Picture>, Miss> {
         // The words would jump with every beat.
         let stay = !matches!(event.what, What::Start { .. } | What::Line { .. });
-        let read = |answer| Picture::read(&answer, before, &self.source.images, stay);
+        let read = |answer| Picture::read(&answer, &self.last, &self.source.images, stay);
         answer
             .map(read)
             .transpose()
             .map_err(|text| Miss::Wrong(shown(&text)))
     }
 
+    /// An answer without anything wrong. Those that it was asked for again do not make the misses before them forgotten.
+    fn take(&mut self, picture: Option<Picture>, is_again: bool) {
+        if !is_again {
+            self.misses = 0;
+        }
+        if let Some(picture) = picture {
+            self.last = picture;
+            self.show();
+        }
+    }
+
     /// Nothing from the song before counts any more.
     fn begin_song(&mut self, song: u32) {
         (self.song, self.start, self.line) = (song, None, None);
         (self.has_fresh_box, self.misses) = (true, 0);
+        self.last = Picture::default();
         self.missed.clear();
     }
 
@@ -394,10 +396,10 @@ impl Worker {
     }
 
     /// Unless another song is on by now.
-    fn show(&self, picture: &Picture) {
+    fn show(&self) {
         let mut state = self.shared.lock();
         if state.song == self.song {
-            state.picture = Some(Arc::new(picture.clone()));
+            state.picture = Some(Arc::new(self.last.clone()));
             drop(state);
             (self.news)();
         }
