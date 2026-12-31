@@ -45,8 +45,8 @@ result.
   a mutant is *killed* only when its log shows that tests started and then failed or hung, and *unviable* only when
   the compiler reports an error in the mutated file. Everything else has no clear result, and that is a
   failure.
-- **More runners for a larger change.** The mutants are shared out to 1 to 24 runners, by the time they take. One of the
-  app takes about 16 times as long as one of another crate, 160 seconds. 24 runners are enough for 300 of them. `Changed code with mutation` is good only
+- **More runners for a larger change.** The mutants are shared out to 1 to 32 runners, 16 at a time, by the time they take. One of the
+  app takes about 16 times as long as one of another crate, 160 seconds. 32 runners are enough for 360 of them. `Changed code with mutation` is good only
   when all of them are.
 - **Time budget.** 5 to 60 minutes for each runner, by its number of mutants. When it runs out, the mutants that
   are left have no result, so the check fails, but the report still says what was found. The job itself ends after
