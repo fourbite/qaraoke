@@ -241,15 +241,25 @@ EXPORT("hear") uint64_t hear(char *event, size_t length) {
     free(event);
     if (JS_IsException(heard))
         return give_exception();
-    JSValue global = JS_GetGlobalObject(context);
-    JSValue function = JS_GetPropertyStr(context, global, "hear");
-    JSValue result = JS_Call(context, function, global, 1, &heard);
+    // By its name, because a `const` or a `let` is no part of the global object.
+    static const char name[] = "typeof hear === 'function' ? hear : null";
+    JSValue function = JS_Eval(context, name, sizeof name - 1, "name", JS_EVAL_TYPE_GLOBAL);
+    if (JS_IsException(function)) {
+        JS_FreeValue(context, heard);
+        return give_exception();
+    }
+    JSValue result = JS_IsNull(function) ? JS_ThrowTypeError(context, "there is no function called hear")
+                                         : JS_Call(context, function, JS_UNDEFINED, 1, &heard);
     JS_FreeValue(context, function);
-    JS_FreeValue(context, global);
     JS_FreeValue(context, heard);
     if (JS_IsException(result))
         return give_exception();
-    if (JS_IsUndefined(result))
+    if (JS_IsPromise(result)) {
+        JS_FreeValue(context, result);
+        JS_ThrowTypeError(context, "hear gives a promise. Write it without async");
+        return give_exception();
+    }
+    if (JS_IsUndefined(result) || JS_IsNull(result))
         return give(NOTHING, "", 0);
     free(answer);
     answer = NULL;

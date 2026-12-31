@@ -8,6 +8,7 @@ use qaraoke_plugins::Package;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::scripts;
 
 /// Colours that no theme of ours has. The fireworks are the last four.
 pub const COLORS: [&str; 10] = [
@@ -272,14 +273,14 @@ fn a_package_with_only_a_script_is_not_taken_yet() {
 
 #[test]
 fn a_look_is_not_taken_with_a_script_that_is_broken() {
-    let folder = Folder::new();
+    let name = format!("qaraoke-both-{}.qaraoke", std::process::id());
+    let file = std::env::temp_dir().join(name);
     let manifest = json!({
         "api": 1, "id": "abc", "name": "a", "about": "a", "version": "1", "by": "a", "license": "a",
         "look": "look.json", "script": "script.js",
     });
     let manifest = manifest.to_string();
     let offer = |picture: &[u8]| {
-        let file = folder.0.join("both.qaraoke");
         let content = zip(&[
             ("plugin.json", manifest.as_bytes()),
             ("look.json", b"{}"),
@@ -287,7 +288,9 @@ fn a_look_is_not_taken_with_a_script_that_is_broken() {
             ("a.png", picture),
         ]);
         fs::write(&file, content).unwrap();
-        Offer::read(&file).map(|_| ())
+        let offer = Offer::read(&file).map(|_| ());
+        fs::remove_file(&file).unwrap();
+        offer
     };
     assert_eq!(offer(&png([0; 3])), Ok(()));
     let broken = Refusal::Picture("a.png".into(), background::Refusal::Broken);

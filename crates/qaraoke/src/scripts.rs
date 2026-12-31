@@ -2,25 +2,29 @@
 //!
 //! The stage asks once for each frame. Nothing here waits for a script.
 
-use std::{sync::Arc, time::Duration, time::Instant};
+use std::{
+    hash::{BuildHasher, RandomState},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use async_channel::Sender;
 use gpui::{
-    App, Bounds, Context, EventEmitter, IntoElement, Pixels, RenderImage, Rgba, Size, Task, canvas,
-    div, prelude::*, px,
+    App, Bounds, Context, EventEmitter, IntoElement, Pixels, Rgba, Size, Task, canvas, div,
+    prelude::*, px,
 };
 use qaraoke_plugins::{
     DrawsOn, Line, gray_of,
     script::{
-        self, Area, Clock, Event, ImagePixels, Layer, Look, Lyrics, Moment, Rgb, Script, Source,
-        Wanted, What, Words,
+        self, Area, Clock, Copies, Event, Layer, Look, Lyrics, Moment, Rgb, Script, Source, Wanted,
+        What, Words,
     },
 };
 use qaraoke_song::Beat;
 
 use crate::{
     background,
-    shapes::{self, Letters, Shapes, Step},
+    shapes::{self, Images, Letters, Shapes, Step},
     theme,
     words::{self, Text},
 };
@@ -38,14 +42,17 @@ pub struct Ready {
     pub name: Line,
     pub on: DrawsOn,
     pub source: Source,
-    pub images: Vec<Arc<RenderImage>>,
-    /// The same ones, for the guard against flashes.
-    pub pixels: Arc<[ImagePixels]>,
+    pub images: Vec<Images>,
 }
 
 pub enum ScriptsEvent {
-    /// One was stopped until the next song. The sentence says which one and why.
-    Stopped(Text<String>),
+    /// One was stopped until the next song.
+    Stopped {
+        /// Says which one and why.
+        sentence: Text<String>,
+        /// Only the kind of the reason, for the log.
+        kind: &'static str,
+    },
 }
 
 /// What is on the stage at a moment.
@@ -53,6 +60,8 @@ pub struct Seen<'a> {
     pub position: Duration,
     pub is_moving: bool,
     pub room: Size<Pixels>,
+    /// How many pixels of the screen there are in one of the window.
+    pub scale: f32,
     /// The number, the first moment and the words of the line that is on.
     pub line: Option<(usize, Duration, &'a str)>,
     pub beat: Option<Beat>,
@@ -81,11 +90,13 @@ struct On {
     /// Never the same for two of them.
     owner: usize,
     ready: Ready,
+    looked_at: Arc<[Copies]>,
     /// None before its first song.
     script: Option<Script>,
     /// The number of the song that it knows, with what it knows of that.
     song: Option<u32>,
     width: f32,
+    singer: String,
     line: Option<(usize, String)>,
     beat: Option<Duration>,
     /// Somebody was told that it was stopped.
@@ -114,7 +125,8 @@ pub struct Scripts {
 impl EventEmitter<ScriptsEvent> for Scripts {}
 
 impl Scripts {
-    pub fn new(clock: Clock, cx: &mut Context<Self>) -> Self {
+    /// The guard against flashes looks at other points for each `seed`. See [`seed`].
+    pub fn new(clock: Clock, seed: u64, cx: &mut Context<Self>) -> Self {
         let (news, heard) = async_channel::bounded(1);
         let listening = cx.spawn(async move |this, cx| {
             while heard.recv().await.is_ok() {
@@ -128,7 +140,7 @@ impl Scripts {
             song: None,
             songs: 0,
             position: Duration::ZERO,
-            look: Look::default(),
+            look: Look::new(seed),
             letters: Letters::default(),
             began: cx.background_executor().now(),
             news,
@@ -142,8 +154,10 @@ impl Scripts {
             let end = on.script.as_ref().and_then(Script::end);
             if let Some(end) = end.filter(|_| !on.is_end_told) {
                 on.is_end_told = true;
-                let stopped = words::script_stopped(&on.ready.name, &end);
-                cx.emit(ScriptsEvent::Stopped(stopped));
+                cx.emit(ScriptsEvent::Stopped {
+                    sentence: words::script_stopped(&on.ready.name, &end),
+                    kind: end.kind(),
+                });
             }
         }
         cx.notify();
@@ -162,12 +176,15 @@ impl Scripts {
     pub fn turn_on(&mut self, ready: Ready, cx: &mut Context<Self>) {
         self.on.retain(|on| !ready.takes_the_place_of(&on.ready));
         self.last_owner += 1;
+        let looked_at = ready.images.iter().map(|image| image.looked_at.clone());
         self.on.push(On {
             owner: self.last_owner,
+            looked_at: looked_at.collect(),
             ready,
             script: None,
             song: None,
             width: 0.,
+            singer: String::new(),
             line: None,
             beat: None,
             is_end_told: false,
@@ -253,6 +270,14 @@ impl Scripts {
         cx.notify();
     }
 
+    /// Somebody deleted the name of who sings.
+    pub fn forget_singer(&mut self, cx: &mut Context<Self>) {
+        if let Some(song) = self.song.as_mut().filter(|song| !song.singer.is_empty()) {
+            song.singer.clear();
+            cx.notify();
+        }
+    }
+
     /// The song has ended with this score.
     pub fn tell_points(&self, points: u8) {
         let what = What::Points { points };
@@ -293,7 +318,7 @@ impl Scripts {
                 is_still: cx.reduce_motion(),
             },
             is_moving: seen.is_moving,
-            width,
+            screen: shapes::screen(seen.room, seen.scale),
             below,
         };
         let now = cx.background_executor().now() - self.began;
@@ -358,6 +383,16 @@ impl Scripts {
                 .bg(gpui::black().opacity(shade))
         })
     }
+}
+
+/// Another one at each start of the app, so that nobody who writes a script knows where the guard against flashes looks.
+pub fn seed() -> u64 {
+    // The tests draw the same picture each time.
+    if cfg!(test) {
+        return 0;
+    }
+    // untested: the standard library takes it from the system
+    RandomState::new().hash_one(())
 }
 
 /// All that the scripts draw, with the darkness behind the texts of the app. After [`Scripts::follow`].
@@ -427,7 +462,7 @@ impl On {
             return;
         };
         let tell = |at, what| script.tell(Event { at, what });
-        if is_new_song || self.width != width {
+        if is_new_song || self.width != width || self.singer != song.singer {
             let what = What::Start {
                 width,
                 title: song.title.clone(),
@@ -437,6 +472,7 @@ impl On {
             };
             tell(at, what);
             self.width = width;
+            self.singer.clone_from(&song.singer);
         }
         if is_new_song {
             (self.song, self.line, self.beat) = (Some(song.number), None, None);
@@ -468,7 +504,7 @@ impl On {
         Some(Layer {
             owner: self.owner,
             picture: self.script.as_ref()?.picture()?,
-            images: self.ready.pixels.clone(),
+            images: self.looked_at.clone(),
             has_lyrics: self.ready.on == DrawsOn::Stage,
         })
     }

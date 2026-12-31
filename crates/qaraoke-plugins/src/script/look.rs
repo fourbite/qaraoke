@@ -5,9 +5,10 @@ use std::{sync::Arc, time::Duration};
 
 use super::{
     guard::Guard,
+    outline::Screen,
     pace::Pace,
     picture::{Lyrics, Moment, Picture, Point, Rgb},
-    small::{Budget, ImagePixels, Small},
+    small::{Budget, Copies, Points, Small},
 };
 use crate::{
     colors::{CONTRAST, SUNG_CONTRAST},
@@ -37,26 +38,25 @@ pub struct Layer {
     /// The same one for the same script.
     pub owner: usize,
     pub picture: Arc<Picture>,
-    pub images: Arc<[ImagePixels]>,
+    pub images: Arc<[Copies]>,
     /// This one says where the lyrics are.
     pub has_lyrics: bool,
 }
 
 /// What the scripts want to show now.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Wanted {
     /// From the lowest to the highest.
     pub layers: Vec<Layer>,
     pub moment: Moment,
     /// The song goes on, so frames come one after the other.
     pub is_moving: bool,
-    pub width: f32,
+    pub screen: Screen,
     /// The colour of what is below all of them.
     pub below: Rgb,
 }
 
 /// What is there.
-#[derive(Default)]
 pub struct Shown {
     pub layers: Vec<Layer>,
     /// For each layer the numbers of the shapes that are drawn, among those that its picture has at this moment.
@@ -71,8 +71,8 @@ pub struct Shown {
 }
 
 /// Follows what is seen.
-#[derive(Default)]
 pub struct Look {
+    points: Points,
     guard: Guard,
     pace: Pace,
     /// What the last frame took of the usual budget.
@@ -81,6 +81,27 @@ pub struct Look {
 }
 
 impl Look {
+    /// The guard looks at other points for each `seed`. In the app that is another one at each start.
+    pub fn new(seed: u64) -> Self {
+        let points = Points::new(seed);
+        let small = Small::new([0.; 3], Screen::new(1., 1.), points.clone());
+        Self {
+            points,
+            guard: Guard::default(),
+            pace: Pace::default(),
+            used: 0.,
+            shown: Shown {
+                layers: Vec::new(),
+                drawn: Vec::new(),
+                moment: Moment::default(),
+                lyrics: Lyrics::default(),
+                small,
+                shaded: Default::default(),
+                is_held: false,
+            },
+        }
+    }
+
     /// `words` says where the texts of the app are when a script puts the lyrics there. `bearable` is the light that they bear
     /// behind them. `now` is real time.
     pub fn follow(
@@ -90,7 +111,7 @@ impl Look {
         bearable: f32,
         now: Duration,
     ) -> &Shown {
-        let mut small = Small::new(wanted.below, wanted.width);
+        let mut small = Small::new(wanted.below, wanted.screen, self.points.clone());
         let mut drawn = Vec::with_capacity(wanted.layers.len());
         let room = self.pace.follow(now, wanted.is_moving, self.used);
         let mut budget = Budget::new(room);
@@ -112,7 +133,7 @@ impl Look {
             .map(|area| small.part(area));
         // The dark places take time to draw too, and only the scripts need them.
         self.used = budget.used(room) + Budget::part(dark.sum());
-        if self.guard.allows(&small.seen(&shaded), now) {
+        if self.guard.allows(&small.seen(&shaded), small.inks(), now) {
             self.shown = Shown {
                 layers: wanted.layers,
                 drawn,

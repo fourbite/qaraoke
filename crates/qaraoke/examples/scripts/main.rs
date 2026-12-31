@@ -16,7 +16,13 @@ use std::{
 };
 
 use gpui::{AppContext, BgraImage, Entity, TestAppContext, WindowHandle, px, size};
-use qaraoke::{player::Place, plugins, scripts::Scripts, stage::Stage, theme};
+use qaraoke::{
+    player::Place,
+    plugins,
+    scripts::{self, Scripts},
+    stage::Stage,
+    theme,
+};
 use qaraoke_plugins::script::Clock;
 use qaraoke_song::{Beat, LyricLine};
 
@@ -68,7 +74,7 @@ impl Show {
             .with_renderer_factory(gpui_platform::current_headless_renderer)
             .build();
         cx.update(|cx| theme::load_font(cx));
-        let scripts = cx.new(|cx| Scripts::new(Clock::default(), cx));
+        let scripts = cx.new(|cx| Scripts::new(Clock::default(), scripts::seed(), cx));
         let folder =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../qaraoke-plugins/examples/scripts");
         for (number, name) in names.iter().enumerate() {

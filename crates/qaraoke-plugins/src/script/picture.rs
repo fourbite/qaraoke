@@ -5,6 +5,9 @@
 
 use std::{sync::Arc, time::Duration};
 
+/// How many times as large a shape gets, with all groups around it. Larger numbers are too rough to say where it is.
+pub(super) const MOST_GROWN: f32 = 20.;
+
 /// Red, green and blue, each from 0 to 1.
 pub type Rgb = [f32; 3];
 pub type Point = [f32; 2];
@@ -232,7 +235,8 @@ impl<'a> Placing<'a, '_> {
                 let part = moves.part(self.moment);
                 let middle = middle(&shape.form);
                 let by = moves.by.map(|by| by * part);
-                let scale = 1. + (moves.grow - 1.) * part;
+                let most = MOST_GROWN / place.scale.max(f32::MIN_POSITIVE);
+                let scale = (1. + (moves.grow - 1.) * part).min(most);
                 place = place.after(Place::around(middle, scale, moves.turn * part, by));
                 alpha *= 1. + (moves.alpha - 1.) * part;
             }

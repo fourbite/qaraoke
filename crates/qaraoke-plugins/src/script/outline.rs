@@ -1,23 +1,97 @@
-//! What a shape covers. What draws a shape and what looks for flashes both take this, so they never see two different things.
+//! What of a shape is drawn. What draws a shape and what looks for flashes both take this, so they never see two different things.
 
 use super::{
+    cut::cut,
     look::Area,
     picture::{Drawn, Form, Point},
 };
 
+/// The screen in units, of which it is 100 high.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Screen {
+    pub width: f32,
+    /// How large a pixel is.
+    pub pixel: f32,
+}
+
+impl Screen {
+    /// For so many pixels.
+    pub fn new(width: f32, height: f32) -> Self {
+        let pixel = 100. / height.max(1.);
+        Self {
+            width: width * pixel,
+            pixel,
+        }
+    }
+
+    fn is_thin(&self, size: f32) -> bool {
+        // A little less is still one, because nobody can write a pixel as a number of units.
+        size < self.pixel * 0.99
+    }
+
+    /// On whole pixels, as GPUI would do it. `None` for what is thinner than one: GPUI would make a whole one of it here and
+    /// nothing there.
+    fn snap(&self, [left, top, right, bottom]: Area) -> Option<Area> {
+        if self.is_thin(right - left) || self.is_thin(bottom - top) {
+            return None;
+        }
+        let edges = |from: f32, to: f32| {
+            let from = (from / self.pixel).round();
+            [from, (to / self.pixel).round().max(from + 1.)].map(|edge| edge * self.pixel)
+        };
+        let ([left, right], [top, bottom]) = (edges(left, right), edges(top, bottom));
+        Some([left, top, right, bottom])
+    }
+
+    fn has(&self, [left, top, right, bottom]: Area) -> bool {
+        left < self.width && top < 100. && right > 0. && bottom > 0.
+    }
+
+    /// A rectangle without what is outside of the screen. Its corners stay as round as they are.
+    fn cut(&self, [left, top, right, bottom]: Area, round: f32) -> Area {
+        let edges = |from: f32, to: f32, size: f32| {
+            let from = from.max((-round).min(to - 2. * round));
+            [from, to.min((size + round).max(from + 2. * round))]
+        };
+        let ([left, right], [top, bottom]) =
+            (edges(left, right, self.width), edges(top, bottom, 100.));
+        [left, top, right, bottom]
+    }
+
+    fn rect(&self, area: Area, round: f32) -> Option<Outline> {
+        if !self.has(area) {
+            return None;
+        }
+        let area = self.snap(self.cut(area, round))?;
+        // GPUI draws nothing at all when a corner is rounder than that.
+        let most = (area[2] - area[0]).min(area[3] - area[1]) / 2.;
+        Some(Outline::Rect {
+            area,
+            round: round.min(most),
+        })
+    }
+
+    /// `thin` is how thin it is at its thinnest, as far as somebody knows.
+    fn path(&self, points: Vec<Point>, thin: f32) -> Option<Outline> {
+        // A little outside, so that nobody sees the cut.
+        const OUTSIDE: f32 = 1.;
+        let [left, top, right, bottom] = bounds_of(&points);
+        if self.is_thin(thin.min(right - left).min(bottom - top)) {
+            return None;
+        }
+        // untested: so far outside nobody sees where it ends
+        let edges = [-OUTSIDE, -OUTSIDE, self.width + OUTSIDE, 100. + OUTSIDE];
+        let points = cut(points, edges);
+        (points.len() >= 3 && self.has(bounds_of(&points))).then_some(Outline::Path(points))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outline {
-    Circle {
-        at: Point,
-        radius: f32,
-    },
     /// The points of its corners. No two sides cross.
     Path(Vec<Point>),
-    /// What stands upright, with the radius of its corners.
-    Rect {
-        area: Area,
-        round: f32,
-    },
+    /// What stands upright, on whole pixels, with the radius of its corners. A circle is one that is as round as it can be.
+    Rect { area: Area, round: f32 },
 }
 
 /// How high a text is at most, as a part of its size, with the marks above and below. What reaches farther is cut off.
@@ -32,39 +106,45 @@ const CORNERS: f32 = 8.;
 const LEAST: f32 = 0.003;
 
 impl Drawn<'_> {
-    pub fn outline(&self) -> Outline {
+    /// What of it is on this screen, or `None` when that is nothing.
+    pub fn outline(&self, screen: &Screen) -> Option<Outline> {
         let scale = self.place.scale;
         // It stays upright, at the place where its middle goes.
-        let upright = |middle: Point, width: f32, height: f32, round: f32| {
+        let upright = |middle: Point, width: f32, height: f32| {
             let [x, y] = self.place.of(middle);
             let (half, high) = (width * scale / 2., height * scale / 2.);
-            Outline::Rect {
-                area: [x - half, y - high, x + half, y + high],
-                round: round * scale,
-            }
+            [x - half, y - high, x + half, y + high]
         };
-        let moved = |points: &[Point]| {
-            Outline::Path(points.iter().map(|point| self.place.of(*point)).collect())
+        let moved = |points: &[Point], thin: f32| {
+            let points = points.iter().map(|point| self.place.of(*point));
+            screen.path(points.collect(), thin * scale)
         };
         match self.form {
-            Form::Circle { at, radius } => Outline::Circle {
-                at: self.place.of(*at),
-                radius: radius * scale,
-            },
-            Form::Path(points) => moved(points),
-            Form::Rect { at, round } if self.place.turn != 0. => moved(&corners(*at, *round)),
-            Form::Rect { at, round } => upright(middle(at), at[2], at[3], *round),
+            Form::Circle { at, radius } => {
+                let size = radius * 2.;
+                screen.rect(upright(*at, size, size), radius * scale)
+            }
+            Form::Path(points) => moved(points, f32::MAX),
+            Form::Rect { at, round } if self.place.turn != 0. => {
+                moved(&corners(*at, *round), at[2].min(at[3]))
+            }
+            Form::Rect { at, round } => {
+                screen.rect(upright(middle(at), at[2], at[3]), round * scale)
+            }
             Form::Image { at, .. } => {
                 let most = LARGEST / scale;
-                upright(middle(at), at[2].min(most), at[3].min(most), 0.)
+                let area = upright(middle(at), at[2].min(most), at[3].min(most));
+                // All of it, because its pixels would be somewhere else on a part.
+                let area = screen.snap(area).filter(|area| screen.has(*area))?;
+                Some(Outline::Rect { area, round: 0. })
             }
             Form::Text { at, size, text } => {
                 // No letter is wider than it is high.
                 let width = text.chars().count() as f32 * size;
-                upright(*at, width, size * HIGH, 0.)
+                screen.rect(upright(*at, width, size * HIGH), 0.)
             }
             // untested: a group is never drawn, only what is in it
-            Form::Group(_) => Outline::Path(Vec::new()),
+            Form::Group(_) => None,
         }
     }
 }
@@ -94,40 +174,38 @@ pub(super) fn corners([x, y, width, height]: [f32; 4], round: f32) -> Vec<Point>
     points
 }
 
+fn bounds_of(points: &[Point]) -> Area {
+    points.iter().fold(
+        [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
+        |[left, top, right, bottom], [x, y]| {
+            [left.min(*x), top.min(*y), right.max(*x), bottom.max(*y)]
+        },
+    )
+}
+
 impl Outline {
     pub(super) fn bounds(&self) -> Area {
         match self {
-            Self::Circle { at: [x, y], radius } => [x - radius, y - radius, x + radius, y + radius],
             Self::Rect { area, .. } => *area,
-            Self::Path(points) => points.iter().fold(
-                [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
-                |[left, top, right, bottom], [x, y]| {
-                    [left.min(*x), top.min(*y), right.max(*x), bottom.max(*y)]
-                },
-            ),
+            Self::Path(points) => bounds_of(points),
         }
     }
 
-    /// What it takes to draw it on a screen that is this wide, in screens. `None` when nothing of it is on the screen.
-    pub(super) fn cost(&self, width: f32) -> Option<f32> {
+    /// What it takes to draw it on this screen, in screens.
+    pub(super) fn cost(&self, screen: &Screen) -> f32 {
         let [left, top, right, bottom] = self.bounds();
         let inside = |from: f32, to: f32, size: f32| (to.min(size) - from.max(0.)) / size;
-        let (across, down) = (inside(left, right, width), inside(top, bottom, 100.));
-        if across <= 0. || down <= 0. {
-            return None;
-        }
-        let area = across * down;
+        let area = inside(left, right, screen.width) * inside(top, bottom, 100.);
         let cost = match self {
             Self::Path(points) => area * (1. + points.len() as f32 / CORNERS),
-            _ => area,
+            Self::Rect { .. } => area,
         };
-        Some(cost.max(LEAST))
+        cost.max(LEAST)
     }
 
     /// Whether a point is inside. `sides` are those of a path that reach the height of the point.
     pub(super) fn holds(&self, [x, y]: Point, sides: &[[Point; 2]]) -> bool {
         match self {
-            Self::Circle { at, radius } => is_near([x - at[0], y - at[1]], *radius),
             Self::Rect {
                 area: [left, top, right, bottom],
                 round,

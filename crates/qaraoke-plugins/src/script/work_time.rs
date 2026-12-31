@@ -52,9 +52,10 @@ fn worked() -> Duration {
             &raw mut user,
         )
     };
-    // Without an answer, no time has passed. The clock on the wall still ends a script then.
+    // Without an answer the clock on the wall counts, so that a script still ends.
     if result.is_err() {
-        return Duration::ZERO;
+        static BEGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        return BEGIN.get_or_init(Instant::now).elapsed();
     }
     let ticks =
         |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) + u64::from(time.dwLowDateTime);

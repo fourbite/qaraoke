@@ -645,7 +645,7 @@ fn each_picture_and_the_end_are_news() {
     let count_up = move || _ = news.fetch_add(1, Ordering::Relaxed);
     let text = LISTENS.to_owned()
         + "globalThis.fails = (event) => { if (event.key === 'x') throw new Error(); };
-           const all = hear; hear = (event) => event.key === 'quiet' ? undefined : all(event);";
+           const all = hear; globalThis.hear = (event) => event.key === 'quiet' ? undefined : all(event);";
     let script = Script::start(source(&text), patient(), count_up);
     tell(&script, [begin(true), key("quiet"), key("a")]);
     assert_eq!(count.load(Ordering::Relaxed), 2);
@@ -738,8 +738,161 @@ fn the_page_has_these_limits() {
         row.unwrap_or_else(|| panic!("{name}"))
     };
     assert!(row("One answer").contains(&format!("{} ms", ANSWER.as_millis())));
-    assert!(row("Until the first picture").contains(&format!("{} ms", FIRST_ANSWER.as_millis())));
+    assert!(row("The answer to `start`").contains(&format!("{} ms", START.as_millis())));
     assert!(row("Shapes").contains("500 in a picture, in up to 16 parts"));
     assert!(row("Paths and texts").contains("5,000 points and 2,000 letters"));
     assert!(page.contains(&format!("{MISSES_IN_A_MINUTE} times in a minute")));
+}
+
+/// The word that a script draws for its first event, or why it was stopped.
+fn first_of(text: &str) -> Result<Vec<String>, Miss> {
+    let draws = "({parts: [{name: 'a', shapes: [{text: 'there', at: [0, 0]}]}]})";
+    let script = start(&text.replace("DRAWS", draws), patient());
+    tell(&script, [begin(true), beat(0), beat(500)]);
+    script.end().map_or_else(|| Ok(texts(&script)), Err)
+}
+
+#[test]
+fn hear_can_be_written_in_every_usual_way() {
+    for text in [
+        "function hear() { return DRAWS; }",
+        "const hear = () => DRAWS;",
+        "let hear; hear = function () { return DRAWS; };",
+        "globalThis.hear = () => DRAWS;",
+        "class Stage { static hear() { return DRAWS; } } const { hear } = Stage;",
+    ] {
+        assert_eq!(first_of(text), Ok(vec!["there".to_owned()]), "{text}");
+    }
+    for (text, reason) in [
+        (
+            "function heard() { return DRAWS; }",
+            "there is no function called hear",
+        ),
+        ("const hear = 7;", "there is no function called hear"),
+        ("async function hear() { return DRAWS; }", "without async"),
+        (
+            "const hear = () => Promise.resolve(DRAWS);",
+            "without async",
+        ),
+    ] {
+        let Err(Miss::Threw(error)) = first_of(text) else {
+            panic!("{text}");
+        };
+        assert!(error.contains(reason), "{text}: {error}");
+    }
+}
+
+#[test]
+fn null_and_nothing_change_nothing() {
+    for nothing in ["null", "undefined"] {
+        let text = format!(
+            "function hear(event) {{ return event.what === 'start' ? DRAWS : {nothing}; }}"
+        );
+        assert_eq!(first_of(&text), Ok(vec!["there".to_owned()]), "{nothing}");
+    }
+}
+
+#[test]
+fn every_start_has_as_much_time_as_the_first() {
+    // Each look at the clock is a moment, once the script is loaded.
+    let (looks, counts) = (
+        Arc::new(AtomicU64::new(0)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (of_clock, is_counting) = (looks.clone(), counts.clone());
+    let clock = Clock {
+        wall: Arc::new(Instant::now),
+        worked: Arc::new(move || {
+            let step = u64::from(is_counting.load(Ordering::Relaxed));
+            Duration::from_micros(200) * of_clock.fetch_add(step, Ordering::Relaxed) as u32
+        }),
+    };
+    let text = "function hear(event) {
+        if (event.what === 'start' || event.key === 'slow') for (let i = 0; i < 1e4; i++);
+        return {parts: [{name: 'a', shapes: [{text: event.what, at: [0, 0]}]}]};
+    }";
+    let script = start(text, clock);
+    tell(&script, [begin(true)]);
+    counts.store(true, Ordering::Relaxed);
+    for _ in 0..4 {
+        tell(&script, [begin(true)]);
+        assert_eq!(texts(&script), ["start"]);
+    }
+    // It is far more than 50 ms and less than 500.
+    let each = looks.load(Ordering::Relaxed) / 4 / 5;
+    assert!((80..400).contains(&each), "{each} ms");
+    tell(&script, [key("slow"), key("slow"), key("slow")]);
+    assert_eq!(script.end(), Some(Miss::Late));
+}
+
+#[test]
+fn a_song_whose_start_was_replaced_is_still_a_new_one() {
+    let hold = Hold::default();
+    let script = start(LISTENS, hold.clock());
+    tell(&script, [begin(true), line(1)]);
+    hold.while_it_works_on(&script, key("a"), || {
+        // The window changes before anybody heard of the new song.
+        script.tell(begin(true));
+        script.tell(begin(false));
+    });
+    // Nothing is left of the song before: after a miss, its line would come again.
+    let shared = script.shared.lock();
+    assert_eq!(shared.song, 2);
+    drop(shared);
+    assert_eq!(texts(&script), ["start line1 keya start"]);
+}
+
+#[test]
+fn after_a_miss_no_line_of_the_song_before_comes_again() {
+    let text = LISTENS.to_owned() + "globalThis.fails = (event) => event.key === 'bad';";
+    let hold = Hold::default();
+    let script = start(&text, hold.clock());
+    tell(&script, [begin(true), line(1)]);
+    hold.while_it_works_on(&script, key("a"), || {
+        script.tell(begin(true));
+        script.tell(begin(false));
+    });
+    tell(&script, [key("bad")]);
+    assert_eq!(texts(&script), ["start line1 keya start keybad start"]);
+}
+
+#[test]
+fn a_thread_that_panics_is_a_script_that_is_stopped() {
+    let is_broken = Arc::new(AtomicBool::new(false));
+    let of_clock = is_broken.clone();
+    let clock = Clock {
+        wall: Arc::new(Instant::now),
+        worked: Arc::new(move || {
+            assert!(!of_clock.load(Ordering::Relaxed), "made by the test");
+            Duration::ZERO
+        }),
+    };
+    let count = Arc::new(AtomicUsize::new(0));
+    let news = count.clone();
+    let count_up = move || _ = news.fetch_add(1, Ordering::Relaxed);
+    let script = Script::start(source(LISTENS), clock, count_up);
+    tell(&script, [begin(true)]);
+    is_broken.store(true, Ordering::Relaxed);
+    script.tell(key("a"));
+    wait("the end", || script.end().is_some());
+    assert_eq!(script.end(), Some(Miss::Broken));
+    assert!(script.picture().is_none() && script.is_idle());
+    wait("the news", || count.load(Ordering::Relaxed) == 2);
+}
+
+#[test]
+fn a_log_gets_nothing_that_a_script_said() {
+    let words = || "คำร้อง".to_owned();
+    let all = [
+        Miss::Late,
+        Miss::Stuck,
+        Miss::TooMuchMemory,
+        Miss::Threw(words()),
+        Miss::Wrong(words()),
+        Miss::Broken,
+    ];
+    let mut kinds = all.map(|miss| miss.kind()).to_vec();
+    kinds.dedup();
+    assert_eq!(kinds.len(), 6);
+    assert!(kinds.iter().all(|kind| kind.is_ascii() && !kind.is_empty()));
 }

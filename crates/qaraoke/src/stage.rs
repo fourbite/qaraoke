@@ -302,6 +302,7 @@ impl Stage {
             position,
             is_moving,
             room,
+            scale: window.scale_factor(),
             line,
             beat: (with.beat)(cx),
         };

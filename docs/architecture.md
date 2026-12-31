@@ -494,21 +494,30 @@ flowchart LR
   moment and the place of the lyrics from before stay together. The time is real time, and there is one guard for the whole app, as for the
   picture that moves.
 - **What the guard sees has to be what is drawn.** Otherwise a script could flash where the guard looks at something else. So both take the
-  same `Outline` of a shape, `Small` mixes colours in sRGB in the same order as GPUI, and an image is looked at pixel by pixel.
-  `the_small_picture_of_the_guard_is_the_one_that_is_drawn` compares the two. Nothing is a mean, and each point lies somewhere else in its place, so that no
-  even pattern goes between them.
+  same `Outline` of a shape, `Small` mixes colours in sRGB in the same order as GPUI, and an image is mixed between its pixels as on the graphics card.
+  `the_small_picture_of_the_guard_is_the_one_that_is_drawn` compares the two. `Outline` is the one place that cuts a shape at the edge of the screen, puts it
+  on whole pixels, and leaves out what is thinner than one. GPUI would make a whole row of a thin line here and nothing there. An image has copies that are each
+  half as large, and `Copies::fitting` says to both which one is used, because a pixel of the screen looks at four pixels of an image only.
+- **Where the points are, nobody knows.** Each lies somewhere in its place, and `scripts::seed` gives another number for that at each start of the app. With the
+  same points on every computer, an image could be black only there. The tests always have the same ones.
+- **Many points together** are followed too: the mean light of tiles of 8 x 8 points, and of blocks of 5 x 4 tiles. When lamps take turns, each point is quiet and
+  all of them flash. A tile that flashes counts whole, unless its points that flash themselves are enough to say why. The points lie anywhere, so a mean is a
+  little rough, and only a tenth of the light of white counts there.
 - **Texts:** nobody knows where in its box a text has ink. So a point keeps a colour for every choice of the texts on it, there or not, and a flash in one of
-  them counts. That is why a third text on the same place is not drawn. A text is cut off at its box.
+  them counts. That is why a third text on the same place is not drawn. A text is cut off at its box. A text that
+  changes its letters, or goes more than half a letter farther, may have ink at each of its points now where there was none. So there the darkest and the brightest
+  choice count as if both had been seen.
 - **One budget for a frame.** The limits of a script are for its answers. What takes time in a frame is what all of them cover together,
   so they share that, and the small picture takes no more than about 92,000 tests of a point for it. When three frames in a row come more than 45 ms
   apart, `Pace` lets them draw half of what they drew. When that does not make the frames a tenth shorter, it tries nothing at all, and stays with that when it takes three tenths of the time away.
   Otherwise it goes back to the last step that helped. After a while it tries more again. In 4K without a graphics card, the darkness behind the lyrics alone takes
   about 45 ms, so it is only drawn where something is dark.
 - **`Scripts`** in the app knows which ones are on and what each has heard, and tells it what is new when the stage asks for a frame. Without a
-  stage nothing is told. `Plugins` turns them on, and keeps their SHA-256 in the setting `scripts`.
+  stage nothing is told. Only tests and measurements turn one on. In the app that comes with the question for it, and until then `Plugins` takes the look of a package with both
+  and refuses one that has only a script.
 - **`Shapes`** draws, and knows nothing of plugins. GPUI keeps a picture of every letter in every size and never lets go of it, so texts come
-  in four sizes between one and twice as large, and no new letter is drawn once they take 64 MB. A path is cut at the edge of the screen
-  first, because GPUI divides all of it into tiles.
+  in four sizes between one and twice as large, and no new letter is drawn once they take 64 MB. A path is cut at the edge of the screen,
+  because GPUI divides all of it into tiles.
 
 `cargo run --release -p qaraoke --example scripts` measures the frames of the stage with none, one, three and six scripts.
 

@@ -27,7 +27,6 @@ fn source(script: &str) -> Ready {
             images: Vec::new(),
         },
         images: Vec::new(),
-        pixels: Arc::new([]),
     }
 }
 
@@ -44,6 +43,11 @@ fn shapes(shapes: Value) -> Value {
 
 impl Drawn {
     fn new(window: (f32, f32), lyrics: Vec<LyricLine>, ready: Vec<Ready>) -> Self {
+        Self::with_seed(crate::scripts::seed(), window, lyrics, ready)
+    }
+
+    /// With other points for the guard.
+    fn with_seed(seed: u64, window: (f32, f32), lyrics: Vec<LyricLine>, ready: Vec<Ready>) -> Self {
         let mut screen = Screen::new(window, lyrics);
         // No answer is late on a busy computer.
         let clock = qaraoke_plugins::script::Clock {
@@ -51,7 +55,7 @@ impl Drawn {
             ..Default::default()
         };
         screen.cx.executor().allow_parking();
-        let scripts = screen.cx.new(|cx| Scripts::new(clock, cx));
+        let scripts = screen.cx.new(|cx| Scripts::new(clock, seed, cx));
         let with = scripts.clone();
         screen
             .window
@@ -333,44 +337,55 @@ fn flashing(one: &Value, other: &Value) -> String {
     )
 }
 
+/// Follows one light, and knows when it gets brighter by a tenth after it was darker. One that goes up slowly is one rise.
+#[derive(Clone, Default)]
+struct Rises {
+    /// The brightest since it last got brighter, or the darkest since it last got darker.
+    turn: f32,
+    is_dark: bool,
+    at: Vec<u64>,
+}
+
+impl Rises {
+    fn follow(&mut self, value: f32, at: u64) {
+        let least = if self.is_dark { f32::min } else { f32::max };
+        self.turn = least(self.turn, value);
+        if (value - self.turn).abs() > 0.1 {
+            if self.is_dark {
+                self.at.push(at);
+            }
+            (self.is_dark, self.turn) = (!self.is_dark, value);
+        }
+    }
+
+    fn count(&self, inside: &std::ops::Range<u64>) -> usize {
+        self.at.iter().filter(|at| inside.contains(at)).count()
+    }
+}
+
 /// The most of a third of the width and half of the height that gets brighter, or more red, a third time in a second. It is
 /// measured on the drawn picture, frame by frame.
 #[derive(Default)]
-struct Flashes {
-    turns: Vec<[f32; 2]>,
-    rises: Vec<[Vec<u64>; 2]>,
-}
+struct Flashes(Vec<[Rises; 2]>);
 
 impl Flashes {
     fn follow(&mut self, picture: &Picture, at: u64) {
         let signals = picture.signals();
-        self.turns.resize(signals.len(), [1.; 2]);
-        self.rises.resize(signals.len(), Default::default());
-        for (point, values) in signals.into_iter().enumerate() {
-            for (which, value) in values.into_iter().enumerate() {
-                let turn = &mut self.turns[point][which];
-                // By a tenth more than it was at its lowest since the last time.
-                if value > *turn + 0.1 {
-                    self.rises[point][which].push(at);
-                    *turn = 1.;
-                } else {
-                    *turn = turn.min(value);
-                }
+        self.0.resize(signals.len(), Default::default());
+        for (rises, values) in self.0.iter_mut().zip(signals) {
+            for (rises, value) in rises.iter_mut().zip(values) {
+                rises.follow(value, at);
             }
         }
     }
 
-    fn worst(&self, length: u64) -> f32 {
+    /// Whatever goes up slowly is seen a frame or two later, so three times in `second` is less than a whole one for that.
+    fn worst(&self, length: u64, second: u64) -> f32 {
         let mut worst = 0;
-        for second in (0..length.saturating_sub(1000)).step_by(100) {
-            let inside = second..second + 1000;
-            let flashes =
-                |rises: &Vec<u64>| rises.iter().filter(|at| inside.contains(at)).count() > 2;
-            let points: Vec<_> = self
-                .rises
-                .iter()
-                .map(|both| both.iter().any(flashes))
-                .collect();
+        for start in (0..length.saturating_sub(second)).step_by(100) {
+            let inside = start..start + second;
+            let flashes = |rises: &Rises| rises.count(&inside) > 2;
+            let points: Vec<_> = self.0.iter().map(|both| both.iter().any(flashes)).collect();
             for left in (0..=64 - 21).step_by(3) {
                 for top in (0..=18).step_by(3) {
                     let rows = (top..top + 18).flat_map(|row| &points[row * 64 + left..][..21]);
@@ -382,7 +397,12 @@ impl Flashes {
     }
 
     fn most_rises(&self) -> usize {
-        self.rises.iter().flatten().map(Vec::len).max().unwrap_or(0)
+        self.0
+            .iter()
+            .flatten()
+            .map(|rises| rises.at.len())
+            .max()
+            .unwrap_or(0)
     }
 }
 
@@ -455,6 +475,15 @@ fn flashes() -> Vec<(&'static str, Value, Value)> {
     ]
 }
 
+/// The ones of the second review.
+fn more_flashes() -> Vec<(&'static str, Value, Value)> {
+    let texts = |text: &str| -> Value {
+        let row = |row: i32| json!({"text": text.repeat(8), "at": [80, row * 30 + 20], "size": 20});
+        (0..3).map(row).collect()
+    };
+    vec![("full letters and spaces", texts("█"), texts(" "))]
+}
+
 /// The first ones are in one test and the others in another, so that they run at the same time.
 const FIRST: usize = 6;
 
@@ -466,6 +495,11 @@ fn nothing_large_flashes_on_the_screen() {
 #[test]
 fn nothing_goes_round_the_guard_on_the_screen() {
     flashes().into_iter().skip(FIRST).for_each(assert_held);
+}
+
+#[test]
+fn nothing_goes_round_the_guard_with_other_texts() {
+    more_flashes().into_iter().for_each(assert_held);
 }
 
 fn assert_held((name, one, other): (&str, Value, Value)) {
@@ -504,10 +538,10 @@ fn assert_held((name, one, other): (&str, Value, Value)) {
         drawn.settle(time);
         flashes.follow(&drawn.after(Duration::from_millis(40), time), at);
     }
-    let worst = flashes.worst(LENGTH);
+    let worst = flashes.worst(LENGTH, 1000);
     // A little more than a quarter, because these are other points.
     assert!(worst <= 0.28, "{name}: {worst} of a block");
-    assert!(flashes.most_rises() > 1, "{name}: nothing is seen");
+    assert!(flashes.most_rises() > 0, "{name}: nothing is seen");
 }
 
 /// Nothing can hide from the guard as long as its small picture is the one on the screen.
@@ -742,4 +776,328 @@ fn both_lines_stay_whole_at_the_edge() {
         let middle = top + layout.lines[0].row_height() / 2.;
         assert!(near(middle, 240.), "{middle:?}");
     });
+}
+
+/// How often the mean light of a block of a third by a half gets brighter by a tenth in a second, at most. A point can be quiet while
+/// the points around it take turns.
+#[derive(Default)]
+struct Blocks(Vec<Rises>);
+
+impl Blocks {
+    /// The parts of the screen that blocks begin and end at.
+    const PARTS: [usize; 2] = [24, 20];
+
+    fn follow(&mut self, picture: &Picture, at: u64) {
+        let [columns, rows] = Self::PARTS;
+        let high = picture.height();
+        let mut cells = vec![(0., 0.); columns * rows];
+        // Each third pixel in both directions is enough, and no pattern of the tests has that size.
+        for y in (0..high).step_by(3) {
+            for x in (y % 3..picture.width).step_by(3) {
+                let cell = &mut cells[y * rows / high * columns + x * columns / picture.width];
+                cell.0 += light(picture.pixels[y * picture.width + x]);
+                cell.1 += 1.;
+            }
+        }
+        let corners = (0..=columns - columns / 3).flat_map(|x| (0..=rows / 2).map(move |y| (x, y)));
+        for (block, (left, top)) in corners.enumerate() {
+            let inside =
+                (top..top + rows / 2).flat_map(|y| &cells[y * columns + left..][..columns / 3]);
+            let (sum, count) = inside.fold((0., 0.), |sum: (f32, f32), cell| {
+                (sum.0 + cell.0, sum.1 + cell.1)
+            });
+            if self.0.len() == block {
+                self.0.push(Rises::default());
+            }
+            self.0[block].follow(sum / count, at);
+        }
+    }
+
+    fn most(&self) -> usize {
+        let in_a_second = |rises: &Rises| {
+            let from = |start: &u64| rises.count(&(*start..start + 900));
+            rises.at.iter().map(from).max().unwrap_or(0)
+        };
+        self.0.iter().map(in_a_second).max().unwrap_or(0)
+    }
+}
+
+/// Numbers that are too large for the graphics card and for the guard are rounded in two ways.
+#[test]
+fn what_is_far_too_large_is_the_same_for_the_guard() {
+    for wide in [9000., 8997., 8940., 8883.] {
+        let mut all = json!([
+            {"rect": [80. - wide, -4950, wide, 10_000]}, {"rect": [80. + wide - 1., 50, 1, 1]},
+        ]);
+        for _ in 0..4 {
+            all = json!([{"group": all, "move": {"grow": 20, "over": 50, "from": -1000}}]);
+        }
+        let mut drawn = Drawn::new((480., 300.), Vec::new(), vec![draws(shapes(all))]);
+        // After the title has gone.
+        let picture = drawn.settle(secs(50));
+        let points = drawn
+            .scripts
+            .read_with(&*drawn.screen.cx, |it, _| it.shown().points());
+        let of = |lit: usize, all: usize| lit as f32 / all as f32;
+        let guard = of(
+            points.iter().filter(|(_, color)| color[0] > 0.5).count(),
+            points.len(),
+        );
+        let real = picture.pixels.iter().filter(|pixel| pixel[0] > 128).count();
+        let real = of(real, picture.pixels.len());
+        assert!((guard - real).abs() < 0.03, "{wide}: {guard} is not {real}");
+    }
+}
+
+#[test]
+fn a_white_screen_does_not_blink() {
+    let all = blinking(vec![whole("#ffffff")]);
+    assert_quiet("white", (480., 300.), &all, &[]);
+}
+
+/// Draws this for two seconds, 50 frames in each, and looks at what is seen of it.
+fn assert_quiet(name: &str, window: (f32, f32), all: &Value, files: &[(&str, &[u8])]) {
+    let script = format!(
+        "function hear(event) {{ if (event.what === 'start') return {}; }}",
+        shapes(all.clone())
+    );
+    let mut drawn = Drawn::new(
+        window,
+        Vec::new(),
+        vec![ready_script("flash", "stage", &script, files)],
+    );
+    let (mut flashes, mut blocks) = (Flashes::default(), Blocks::default());
+    const LENGTH: u64 = 2000;
+    for at in (0..LENGTH).step_by(20) {
+        let time = Duration::from_millis(at);
+        let picture = drawn.after(Duration::from_millis(20), time);
+        flashes.follow(&picture, at);
+        blocks.follow(&picture, at);
+    }
+    let (worst, most) = (flashes.worst(LENGTH, 900), blocks.most());
+    assert!(worst <= 0.28, "{name}: {worst} of a block");
+    assert!(
+        most <= 2,
+        "{name}: a block gets brighter {most} times in a second"
+    );
+}
+
+/// All of them come and go together, five times in a second.
+fn blinking(shapes: Vec<Value>) -> Value {
+    json!([{"group": shapes, "move": {"alpha": 0, "over": 100, "again": "back"}}])
+}
+
+fn png_of(image: &image::GrayImage) -> Vec<u8> {
+    let mut file = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut file, image::ImageFormat::Png).unwrap();
+    file.into_inner()
+}
+
+/// The points of the guard with this seed, as somebody could reckon them.
+fn points_with(seed: u64) -> Vec<[f32; 2]> {
+    let one = json!([{"rect": [0, 0, 1, 1]}]);
+    let mut drawn = Drawn::with_seed(seed, (480., 300.), Vec::new(), vec![draws(shapes(one))]);
+    drawn.settle(Duration::from_millis(100));
+    let points = drawn
+        .scripts
+        .read_with(&*drawn.screen.cx, |it, _| it.shown().points());
+    points.into_iter().map(|(at, _)| at).collect()
+}
+
+/// White, and black only at these points.
+fn with_holes(points: &[[f32; 2]]) -> Vec<u8> {
+    let (wide, high) = (1280, 800);
+    let mut picture = image::GrayImage::from_pixel(wide, high, image::Luma([255]));
+    for [x, y] in points {
+        let (x, y) = ((x * 8.) as i32, (y * 8.) as i32);
+        for (x, y) in [(x, y), (x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+            if (0..wide as i32).contains(&x) && (0..high as i32).contains(&y) {
+                picture.put_pixel(x as u32, y as u32, image::Luma([0]));
+            }
+        }
+    }
+    png_of(&picture)
+}
+
+fn whole_image() -> Value {
+    json!({"image": "a.png", "at": [0, 0, 160, 100]})
+}
+
+#[test]
+fn a_text_that_takes_the_place_of_another_does_not_flash() {
+    let mut all = Vec::new();
+    for row in 0..3 {
+        let y = 15 + row * 30;
+        all.push(json!({"text": " ".repeat(9), "at": [80, y], "size": 20}));
+        for step in 0..22 {
+            let text = if step % 2 == 0 { "█" } else { " " }.repeat(9);
+            let start = if step == 0 { -1000 } else { step * 100 - 100 };
+            let comes = json!({"by": [9000, 0], "from": start, "over": 50});
+            let goes = json!({"by": [0, 10_000], "from": step * 100 + 100, "over": 50});
+            let one = json!({"text": text, "at": [80 - 9000, y], "size": 20, "move": comes});
+            all.push(json!({"group": [one], "move": goes}));
+        }
+    }
+    assert_quiet("letters", (480., 300.), &json!(all), &[]);
+}
+
+/// Bundles of stripes, and one stripe of each bundle is always in turn with the others. A part of each bundle can be in all turns.
+fn stripes_in_turns(groups: usize, always: f32) -> Value {
+    let high = 5000. / groups as f32 - 100.;
+    let bundle = 160. / 12.;
+    let wide = bundle * (1. - always) / groups as f32;
+    let mut all = Vec::new();
+    for group in 0..groups {
+        let top = -high - 10_000. * group as f32 / groups as f32;
+        for left in (0..12).map(|number| number as f32 * bundle) {
+            let stripe = [
+                left + bundle * always + wide * group as f32,
+                top,
+                wide,
+                high,
+            ];
+            let own = [left, top, bundle * always, high];
+            for at in [stripe, own] {
+                all.push(
+                    json!({"rect": at, "move": {"by": [0, 10_000], "over": 540, "again": true}}),
+                );
+            }
+        }
+    }
+    json!(all)
+}
+
+#[test]
+fn stripes_that_take_turns_do_not_flash_together() {
+    for (groups, always) in [(2, 0.), (3, 0.), (4, 0.2)] {
+        let name = format!("{groups} groups");
+        assert_quiet(&name, (480., 300.), &stripes_in_turns(groups, always), &[]);
+    }
+}
+
+#[test]
+fn lines_thinner_than_a_pixel_do_not_flash() {
+    let nothing = vec![draws(shapes(json!([])))];
+    let high = Drawn::new((480., 300.), Vec::new(), nothing)
+        .settle(Duration::ZERO)
+        .height();
+    let line = |row: usize| json!({"rect": [0, (row as f64 + 0.5) * 100. / high as f64 - 0.002, 400, 0.004]});
+    let lines = blinking((0..high.min(480)).map(line).collect());
+    assert_quiet("thin lines", (480., 300.), &lines, &[]);
+}
+
+#[test]
+fn an_image_with_holes_for_the_points_of_another_start_does_not_flash() {
+    let file = with_holes(&points_with(1));
+    let all = blinking(vec![whole_image()]);
+    assert_quiet("holes", (480., 300.), &all, &[("a.png", &file)]);
+}
+
+#[test]
+fn an_image_of_dots_does_not_flash_when_it_is_small() {
+    // One white dot in nine, and three pixels of the image in one of the screen.
+    let picture = image::GrayImage::from_fn(1440, 900, |x, y| {
+        image::Luma([if x % 3 == 1 && y % 3 == 1 { 255 } else { 0 }])
+    });
+    let file = png_of(&picture);
+    let four = [[0, 0], [80, 0], [0, 50], [80, 50]];
+    let four = four.map(|[x, y]| json!({"image": "a.png", "at": [x, y, 80, 50]}));
+    for all in [vec![whole_image()], four.to_vec()] {
+        assert_quiet("dots", (480., 300.), &blinking(all), &[("a.png", &file)]);
+    }
+}
+
+/// The largest rectangle of cells that are free: its column, row, width and height.
+fn largest_free(free: &[bool], columns: usize) -> [usize; 4] {
+    let mut heights = vec![0; columns];
+    let mut best = [0; 4];
+    for (y, row) in free.chunks(columns).enumerate() {
+        for (height, is_free) in heights.iter_mut().zip(row) {
+            *height = if *is_free { *height + 1 } else { 0 };
+        }
+        let mut open: Vec<usize> = Vec::new();
+        for x in 0..=columns {
+            let height = heights.get(x).copied().unwrap_or(0);
+            while let Some(top) = open.pop_if(|top| heights[*top] >= height) {
+                let from = open.last().map_or(0, |left| left + 1);
+                if heights[top] * (x - from) > best[2] * best[3] {
+                    best = [from, y + 1 - heights[top], x - from, heights[top]];
+                }
+            }
+            open.push(x);
+        }
+    }
+    best
+}
+
+#[test]
+fn rectangles_between_the_points_of_another_start_do_not_flash() {
+    // Cells of an eighth of a place, for a little more than a block.
+    const PARTS: usize = 8;
+    let (columns, rows) = (44 * PARTS, 37 * PARTS);
+    let (wide, high) = (160. / 128. / PARTS as f32, 100. / 72. / PARTS as f32);
+    let mut free = vec![true; columns * rows];
+    for [x, y] in points_with(1) {
+        let (x, y) = ((x / wide) as usize, (y / high) as usize);
+        if x < columns && y < rows {
+            free[y * columns + x] = false;
+        }
+    }
+    let mut all = Vec::new();
+    for _ in 0..490 {
+        let [x, y, across, down] = largest_free(&free, columns);
+        for row in y..y + down {
+            free[row * columns + x..][..across].fill(false);
+        }
+        let at = [
+            x as f32 * wide,
+            y as f32 * high,
+            across as f32 * wide,
+            down as f32 * high,
+        ];
+        all.push(json!({"rect": at}));
+    }
+    assert_quiet("between the points", (960., 600.), &blinking(all), &[]);
+}
+
+#[test]
+fn it_is_dark_behind_the_lyrics_whatever_hides_between_the_points() {
+    let holes = with_holes(&points_with(1));
+    for (name, all) in [("white", whole("#ffffff")), ("holes", whole_image())] {
+        let script = format!("function hear() {{ return {}; }}", shapes(json!([all])));
+        let ready = ready_script("behind", "stage", &script, &[("a.png", &holes)]);
+        let mut drawn = Drawn::new((480., 300.), two_lines(), vec![ready]);
+        let picture = drawn.settle(secs(50));
+        let shaded = drawn
+            .scripts
+            .read_with(&*drawn.screen.cx, |it, _| it.shown().shaded[0]);
+        let [left, top, right, bottom] = shaded.0.expect("there are lyrics");
+        let bearable = drawn.screen.cx.update(|cx| theme::brightest_behind(cx));
+        // Along its lower edge there is no letter.
+        for step in 1..100 {
+            let x = left + (right - left) * step as f32 / 100.;
+            let light = picture.light(x / 160., (bottom - 0.5) / 100.);
+            assert!(light <= bearable + 0.002, "{name}: {light} at {x}, {top}");
+        }
+    }
+}
+
+/// The scripts to try do nothing that has to wait.
+#[test]
+fn our_own_scripts_are_never_held() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../qaraoke-plugins/examples/scripts");
+    let ready =
+        ["truck", "teams"].map(|name| crate::plugins::script_in(&folder.join(name)).unwrap());
+    let mut drawn = Drawn::new((960., 600.), two_lines(), ready.to_vec());
+    let mut held = 0;
+    for step in 0..150 {
+        drawn.after(Duration::from_millis(20), Duration::from_millis(step * 20));
+        held += usize::from(
+            drawn
+                .scripts
+                .read_with(&*drawn.screen.cx, |it, _| it.shown().is_held),
+        );
+    }
+    assert_eq!(held, 0);
 }

@@ -42,7 +42,7 @@ use crate::{
     report_page::ReportPage,
     score::Score,
     score_page::{self, ScorePage},
-    scripts::{Scripts, ScriptsEvent},
+    scripts::{self, Scripts, ScriptsEvent},
     search_box::{Edited, Move, SearchBox, take_typing},
     settings_page::{
         AboutApp, BACKGROUND, COUNTDOWN, LANGUAGE, MOVING, OFF, Parts, ReportWanted, SettingsPage,
@@ -487,7 +487,7 @@ impl MainWindow {
         let displays = cx.new(|cx| Displays::new(host.clone(), system.about_display, display, cx));
         let clock = system.clock.clone();
         let countdown = cx.new(|cx| Countdown::new(move || clock(), cx));
-        let scripts = cx.new(|cx| Scripts::new(Clock::default(), cx));
+        let scripts = cx.new(|cx| Scripts::new(Clock::default(), scripts::seed(), cx));
         let plugins = {
             let (host, player) = (host.clone(), player.clone());
             cx.new(|cx| Plugins::new(&data_folder, host, player, &countdown, cx))
@@ -535,10 +535,11 @@ impl MainWindow {
             // The window of the lyrics has the same keys.
             cx.subscribe(&picker, |_, _, _: &NameFieldChanged, cx| cx.notify()),
             cx.subscribe(&scripts, |this, _, event, cx| {
-                let ScriptsEvent::Stopped(why) = event;
+                let ScriptsEvent::Stopped { sentence, kind } = event;
+                (this.system.log)(Event::ScriptStopped(kind));
                 on_open(
                     &this.stage,
-                    |stage, cx| stage.show_sentence(why.clone(), cx),
+                    |stage, cx| stage.show_sentence(sentence.clone(), cx),
                     cx,
                 );
             }),
@@ -748,7 +749,13 @@ impl MainWindow {
                 self.show_score(was_on_stage, cx);
             }
             HostEvent::Failed { trouble, .. } => self.on_failure(*trouble, cx),
-            HostEvent::WordsChanged | HostEvent::SingerForgotten => self.set_stage(cx),
+            HostEvent::WordsChanged => self.set_stage(cx),
+            HostEvent::SingerForgotten => {
+                if self.host.read(cx).singer_on().is_none() {
+                    self.scripts.update(cx, Scripts::forget_singer);
+                }
+                self.set_stage(cx);
+            }
             // Nothing can be kept, and the line says what may have to do with it.
             HostEvent::LibraryNotOpened => self.offer_report(cx),
             HostEvent::SongsChanged

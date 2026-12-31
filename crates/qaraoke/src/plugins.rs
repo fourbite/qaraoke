@@ -40,7 +40,10 @@ use crate::{
 use added::copy_of_package;
 pub use added::{Added, What};
 use consent::{Consent, setting_of};
-pub use script::{read_script, script_in};
+use script::read_script;
+pub use script::script_in;
+#[cfg(test)]
+pub(crate) use script::with_copies;
 
 /// The setting with the SHA-256 of the package whose look is on, or nothing.
 const LOOK: &str = "look";

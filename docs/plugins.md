@@ -161,6 +161,7 @@ from the sound that was played. No script can make them late.
 
 Each also has `at`, its place in the song. That of a line is when its first word is sung, which can be up to three seconds later. `settings`
 is empty until #186. When a script is behind, it hears only the last of several beats or lines.
+`hear` can be a `function`, a `const` or a `let`. It answers at once, so not with `async`, and `null` or nothing changes nothing.
 While the stage is on no screen, it hears nothing.
 
 ```js
@@ -228,7 +229,7 @@ A shape says where it goes and for how long, and the app moves it. A smooth pict
 |---|---|
 | `by: [x, y]` | So far to the right and down |
 | `turn` | So many degrees with the clock, around its middle. A text and an image go round with their group, but stay upright |
-| `grow` | So many times as large, from its middle, up to 20 |
+| `grow` | So many times as large, from its middle, up to 20. With all groups around it, a shape gets no more than 20 times as large either |
 | `alpha` | Its `alpha` goes to this part of what it is |
 | `from` | When it begins, such as `event.at`. Without it, with the song. It can be below 0 |
 | `over` | How long it takes, 1000 without it and 50 at least |
@@ -277,7 +278,8 @@ function hear(event) {
 | | |
 |---|---|
 | One answer | 50 ms, in which its own thread has worked. A computer that is busy with other things takes nothing away from that |
-| Until the first picture | 500 ms, with loading the script |
+| The answer to `start` | 500 ms, because it draws everything. The first one has loading the script in it |
+| The smallest shape | One pixel of the screen, in both directions. What is thinner is not drawn. On a television with 1080 lines a pixel is a little less than 0.1 |
 | Shapes | 500 in a picture, in up to 16 parts. On a slow computer about 200 of them can be new with every beat |
 | Paths and texts | 5,000 points and 2,000 letters in a picture |
 | What all scripts cover | The screen 10 times over, each shape with the box around it, and the smallest as three thousandths of the screen. What is outside of the screen costs nothing. They share that evenly, and what one leaves is for the others. A path counts once more for every 8 corners. What comes after that is not drawn. On a computer that cannot keep up it is less |
@@ -301,7 +303,9 @@ function hear(event) {
 **Never a flash.** The app draws a very small picture of the whole screen for itself, 128 x 72 points, after everything lies on top of each
 other. In no part of a third of the width and half of the height may more than a quarter get brighter a third time in a second, or
 turn to a strong red. When it would, the last picture stays for a moment. For a text, the app takes that it can be everywhere in its place, or
-nowhere. It does not see what is finer than those points: do not draw stripes or dots of that size that change into each other.
+nowhere. The same goes for the light of many points together, so lamps that take turns count as one that flashes. A text that
+changes into another one in its place, or goes more than half a letter farther, counts as one that comes and goes. The points are other ones at each start of
+the app. A text of more than 8 that hurries over the screen can wait for that reason, and a smaller one does not.
 
 #### When something goes wrong
 

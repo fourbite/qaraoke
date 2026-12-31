@@ -3,7 +3,7 @@
 use super::{look::Area, picture::Point};
 
 /// The part of a path that is inside. Where two sides cross, it stays empty. Fewer than three points are nothing.
-pub fn cut(points: Vec<Point>, [left, top, right, bottom]: Area) -> Vec<Point> {
+pub(super) fn cut(points: Vec<Point>, [left, top, right, bottom]: Area) -> Vec<Point> {
     let edges = [
         (0, left, true),
         (0, right, false),

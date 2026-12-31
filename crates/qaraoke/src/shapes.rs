@@ -12,10 +12,10 @@ use std::{
 
 use gpui::{
     AnyElement, App, AvailableSpace, Bounds, ContentMask, Corners, DecorationRun, Font, LineLayout,
-    PaintQuad, Path, PathBuilder, Pixels, Point, RenderImage, Rgba, ShapedLine, TextAlign, TextRun,
-    Window, div, fill, img, point, prelude::*, px, size, transparent_black,
+    PaintQuad, Path, PathBuilder, Pixels, Point, RenderImage, Rgba, ShapedLine, Size, TextAlign,
+    TextRun, Window, div, fill, img, point, prelude::*, px, size, transparent_black,
 };
-use qaraoke_plugins::script::{Drawn, Form, Outline, Part, Picture, Place, cut};
+use qaraoke_plugins::script::{Copies, Drawn, Form, Outline, Part, Picture, Place, Screen};
 
 use crate::theme;
 
@@ -98,8 +98,21 @@ pub struct Sheet<'a> {
     pub picture: &'a Picture,
     /// The shapes of the picture at a moment.
     pub drawn: &'a [Drawn<'a>],
-    pub images: &'a [Arc<RenderImage>],
+    pub images: &'a [Images],
     pub area: Bounds<Pixels>,
+}
+
+/// An image and its copies, from the largest to the smallest, and the same ones for the guard against flashes.
+#[derive(Clone)]
+pub struct Images {
+    pub drawn: Vec<Arc<RenderImage>>,
+    pub looked_at: Copies,
+}
+
+/// The screen as it has to be for the guard and for the drawing.
+pub fn screen(room: Size<Pixels>, scale: f32) -> Screen {
+    let [width, height] = [room.width, room.height].map(|it| f32::from(it) * scale);
+    Screen::new(width, height)
 }
 
 impl Shapes {
@@ -111,7 +124,9 @@ impl Shapes {
         window: &mut Window,
         cx: &mut App,
     ) -> Vec<Step> {
-        let area = sheet.area;
+        let mut area = sheet.area;
+        // Every shape is on whole pixels of the area.
+        area.origin = window.pixel_snap_point(area.origin);
         let mut before = std::mem::take(&mut self.parts);
         if self.area != area {
             before.clear();
@@ -131,6 +146,7 @@ impl Shapes {
         let mut making = Making {
             area,
             unit: area.size.height / 100.,
+            screen: screen(area.size, window.scale_factor()),
             images: sheet.images,
             letters,
         };
@@ -193,7 +209,8 @@ struct Making<'a> {
     area: Bounds<Pixels>,
     /// A hundredth of the height.
     unit: Pixels,
-    images: &'a [Arc<RenderImage>],
+    screen: Screen,
+    images: &'a [Images],
     letters: &'a mut Letters,
 }
 
@@ -220,11 +237,7 @@ impl Making<'_> {
             b,
             a: shape.alpha,
         };
-        match (shape.outline(), shape.form) {
-            (Outline::Circle { at: [x, y], radius }, _) => {
-                let area = [x - radius, y - radius, x + radius, y + radius];
-                Some(self.quad(area, radius, color))
-            }
+        match (shape.outline(&self.screen)?, shape.form) {
             (Outline::Path(points), _) => {
                 let known = made.remove(&shape.number);
                 let path = match known {
@@ -235,25 +248,36 @@ impl Making<'_> {
                 made.insert(shape.number, Made::Path(shape.place, path.clone()));
                 path.map(|path| Step::Path(path, color))
             }
-            (Outline::Rect { area, .. }, Form::Text { size, text, .. }) => {
+            (Outline::Rect { area, .. }, Form::Text { at, size, text }) => {
                 let known = made.remove(&shape.number);
                 let (size, line) = self.text(text, size * shape.place.scale, known, window, cx);
                 made.insert(shape.number, Made::Text(size, line.clone()));
-                line.map(|line| self.written(line, self.bounds(area), color))
+                // A part of its place can be outside of the screen, so that has another middle.
+                let middle = self.point(shape.place.of(*at));
+                line.map(|line| self.written(line, middle, self.bounds(area), color))
             }
             (Outline::Rect { area, .. }, Form::Image { number, .. }) => {
-                self.image(self.bounds(area), *number, shape.alpha, window, cx)
+                let images = self.images.get(*number)?;
+                let fitting = images.looked_at.fitting(area, &self.screen);
+                let image = images.drawn.get(fitting)?.clone();
+                self.image(self.bounds(area), image, shape.alpha, window, cx)
             }
             (Outline::Rect { area, round }, _) => Some(self.quad(area, round, color)),
         }
     }
 
-    /// A text in the middle of its box.
-    fn written(&self, line: Arc<ShapedLine>, inside: Bounds<Pixels>, color: Rgba) -> Step {
+    /// A text around `middle`, and nothing of it outside of its box.
+    fn written(
+        &self,
+        line: Arc<ShapedLine>,
+        middle: Point<Pixels>,
+        inside: Bounds<Pixels>,
+        color: Rgba,
+    ) -> Step {
         let half = point(line.width(), line.font_size * theme::LINE_HEIGHT) / 2.;
         Step::Text {
             line,
-            origin: inside.center() - half,
+            origin: middle - half,
             color,
             inside,
         }
@@ -263,17 +287,7 @@ impl Making<'_> {
         Step::Quad(fill(self.bounds(area), color).corner_radii(self.unit * round))
     }
 
-    /// `None` for one that is outside of the screen, or has nothing to fill.
     fn path(&self, points: Vec<[f32; 2]>) -> Option<Path> {
-        // A little outside, so that nobody sees the cut.
-        const OUTSIDE: f32 = 1.;
-        let width = self.area.size.width / self.unit;
-        // untested: so far outside nobody sees where it ends
-        let edges = [-OUTSIDE, -OUTSIDE, width + OUTSIDE, 100. + OUTSIDE];
-        let points = cut(points, edges);
-        if points.len() < 3 {
-            return None;
-        }
         let points: Vec<_> = points.into_iter().map(|at| self.point(at)).collect();
         let mut path = PathBuilder::fill();
         path.add_polygon(&points, true);
@@ -312,17 +326,13 @@ impl Making<'_> {
     fn image(
         &self,
         bounds: Bounds<Pixels>,
-        number: usize,
+        image: Arc<RenderImage>,
         alpha: f32,
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Step> {
-        let image = self.images.get(number)?.clone();
         if alpha >= 1. {
             return Some(Step::Image(bounds, image));
-        }
-        if !bounds.intersects(&self.area) {
-            return None;
         }
         // Otherwise the element takes the shape of the file, and is far too high in a flat place.
         let shape = bounds.size.width / bounds.size.height.max(px(0.01));

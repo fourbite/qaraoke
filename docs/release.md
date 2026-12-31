@@ -30,7 +30,7 @@ From then on only fixes go in. A fix is merged into `main` first, and then copie
 
 6. No newer [QuickJS-ng](https://github.com/quickjs-ng/quickjs/releases) fixes something that matters here, and none of its
    [security reports](https://github.com/quickjs-ng/quickjs/security/advisories) is about the version in
-   `crates/qaraoke-plugins/src/script/engine/build.sh`. `cargo deny` does not see what is in that `.wasm`. A new one is built with that script.
+   `crates/qaraoke-plugins/src/script/engine/build.sh`. `cargo deny` does not see what is in that `.wasm`. A new one is built with that script, and `engine.yml` builds it again on GitHub.
 
 ## Tag
 

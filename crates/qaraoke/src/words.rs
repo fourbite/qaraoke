@@ -1059,8 +1059,8 @@ pub fn next_singer(name: &str) -> Text<String> {
 pub fn script_stopped(name: &Line, why: &Miss) -> Text<String> {
     let why: Text<String> = match why {
         Miss::Late => text("วาดช้าเกินไป", "it draws too slowly").into(),
-        Miss::Stuck => text("ทำงานไม่จบ", "it does not come to an end").into(),
-        Miss::TooMuchMemory => text("ใช้หน่วยความจำมากเกินไป", "it wants too much memory").into(),
+        Miss::Stuck => text("ทำงานไม่จบ", "it never finishes").into(),
+        Miss::TooMuchMemory => text("ใช้หน่วยความจำมากเกินไป", "it uses too much memory").into(),
         Miss::Broken => text("ทำงานต่อไม่ได้", "it cannot go on").into(),
         Miss::Threw(error) | Miss::Wrong(error) => Text {
             thai: format!("มีข้อผิดพลาด {error}"),
@@ -1591,8 +1591,8 @@ mod tests {
         let start = "Parade truck is off until the next song: ";
         for (why, reason) in [
             (Miss::Late, "it draws too slowly"),
-            (Miss::Stuck, "it does not come to an end"),
-            (Miss::TooMuchMemory, "it wants too much memory"),
+            (Miss::Stuck, "it never finishes"),
+            (Miss::TooMuchMemory, "it uses too much memory"),
             (Miss::Broken, "it cannot go on"),
             (
                 Miss::Wrong("no name".to_owned()),

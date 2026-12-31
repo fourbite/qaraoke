@@ -371,7 +371,9 @@ pub fn upright(area: [f32; 4]) -> Outline {
 }
 
 fn pictures_outline(picture: &Picture, moment: Moment) -> Outline {
-    picture.at(moment)[0].outline()
+    picture.at(moment)[0]
+        .outline(&super::drawing::SCREEN)
+        .unwrap()
 }
 
 #[test]
@@ -385,7 +387,11 @@ fn a_text_and_an_image_stay_upright_and_go_round_with_their_group() {
         ],
         "move": turns,
     }]));
-    let outlines: Vec<_> = picture.at(at(1000)).iter().map(Drawn::outline).collect();
+    let outlines: Vec<_> = picture
+        .at(at(1000))
+        .iter()
+        .filter_map(|shape| shape.outline(&super::drawing::SCREEN))
+        .collect();
     // The middle of the group is 50, 50.
     assert_eq!(outlines[0], upright([70., 65., 75., 75.]));
     let [left, top, right, bottom] = outlines[1].bounds();
@@ -471,13 +477,14 @@ fn random_pictures_never_panic() {
             return false;
         };
         let image: Vec<u8> = vec![255, 255, 255, 255, 9, 9, 9, 99];
-        let images = [ImagePixels::new(2, Arc::new(image)).unwrap()];
+        let image = ImagePixels::new(2, Arc::new(image)).unwrap();
+        let images = [Copies::new(vec![image]).unwrap()];
         for moment in [at(0), at(1234), still(4999)] {
             let shapes = picture.at(moment);
-            let mut small = small::Small::new([0.1; 3], 160.);
+            let mut small = super::drawing::empty([0.1; 3]);
             let drawn = small.put_on(&shapes, &images, &mut small::Budget::new(1.), 1);
             assert!(drawn.is_sorted() && drawn.iter().all(|number| *number < shapes.len()));
-            for signals in small.seen(&[]).iter().flatten() {
+            for signals in small.seen(&[]).iter().flat_map(|seen| &seen.ways) {
                 assert!(
                     signals.iter().all(|it| (0.0..=1.).contains(it)),
                     "{signals:?}"
@@ -539,4 +546,22 @@ fn paths_that_cross_themselves_are_found_anywhere() {
     }
     // The last side goes back to the first point.
     assert!(!is_taken(&[[0., 0.], [10., 0.], [10., 10.], [5., -5.]]));
+}
+
+#[test]
+fn groups_in_groups_grow_twenty_times_and_no_more() {
+    let grown = |depth: usize| {
+        let circle = json!({"circle": [50, 50, 0.1]});
+        let all = (0..depth).fold(
+            circle,
+            |inside, _| json!({"group": [inside], "move": {"grow": 5, "over": 50}}),
+        );
+        shapes(json!([all])).at(at(50))[0].place
+    };
+    assert_eq!(
+        [1, 2, 3, 4].map(|depth| grown(depth).scale),
+        [5., 20., 20., 20.]
+    );
+    // It is still around the same middle.
+    assert_near(grown(4).of([50., 50.]), [50., 50.]);
 }

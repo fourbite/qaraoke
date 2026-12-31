@@ -326,13 +326,16 @@ all new with every beat, on GitHub's Mac with Intel, a slow one:
 - **The engine is written in C.** A mistake in it stays in the box and is no hole in the app. That is not a thought only: QuickJS-ng had
   several of them reported in 2026.
 - **We build it ourselves,** from QuickJS-ng 0.19.0 and `glue.c`, with a script of a few lines next to it. The result imports nothing. It is
-  in Git, 1 MB, because building it needs a compiler that nobody else here needs, and a test compares it with its SHA-256.
+  in Git, 1 MB, because building it needs a compiler that nobody else here needs. A test compares it with its SHA-256, and a job on GitHub builds it again when
+  something of it changes.
 - **Time and not steps.** The same number of steps can take a thousand times as long, depending on what a script does. It is the time
   that its thread has worked, because on a busy Mac a script that did nothing wrong got no time for half a second.
 - **Answers are values and not JSON.** That made the truck twice as fast in the box.
 - **The guard against flashes draws a small picture** of 128 x 72 points for itself, in the way that the graphics card does. Reading the screen back
   would be exact, but takes longer than drawing. A first try reckoned the mean light of 32 x 18 places from the outlines. A script
   could go round that at full contrast, for example with stripes that lie side by side and then on each other.
+- **The points of that picture are other ones at each start,** because a script that knew them drew around them. And next to the points, the light of
+  many of them together is followed: a floor of lamps that take turns flashes eight times in a second, and no lamp more than twice.
 - **Not more than a quarter of a third by a half may flash.** WCAG 2.3.1 means a quarter of any 10 degrees of what one sees, and that is about a
   twentieth of a television seen from the sofa. The block of a third of the width and half of the height is our own number, wherever on the screen it
   is. Twice in a second is allowed, where WCAG allows three times.

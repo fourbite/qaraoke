@@ -13,7 +13,7 @@ struct Framed {
     frame: [f32; 4],
     moment: Moment,
     picture: Picture,
-    images: Vec<Arc<RenderImage>>,
+    images: Vec<Images>,
     shapes: Shapes,
     letters: Letters,
     steps: usize,
@@ -60,7 +60,7 @@ impl Shown {
         let cx = OffScreenApp::new();
         cx.update(|cx| theme::load_font(cx));
         let red = image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255]));
-        let images = vec![crate::background::for_display(red)];
+        let images = vec![crate::plugins::with_copies(red).unwrap()];
         let [width, height] = WINDOW.map(px);
         let window = cx
             .open_headless_window(size(width, height), |_, cx| {

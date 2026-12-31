@@ -29,14 +29,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+use qaraoke_song::{Catcher, catch};
+
 use crate::package::shown;
-pub use cut::cut;
 use engine::{Allowance, ScriptBox};
 pub use event::{Event, What};
 pub use look::{Area, Layer, Look, Shown, Wanted, Words, colors};
-pub use outline::Outline;
+pub use outline::{Outline, Screen};
 pub use picture::{Drawn, Form, Lyrics, Moment, Part, Picture, Place, Point, Rgb};
-pub use small::ImagePixels;
+pub use small::{Copies, ImagePixels};
 pub use work_time::Clock;
 
 /// So many answers in a row that are late or wrong, and the script is stopped.
@@ -50,8 +51,8 @@ const MINUTE: Duration = Duration::from_secs(60);
 /// How long a script may work on one answer.
 const ANSWER: Duration = Duration::from_millis(50);
 
-/// The same until its first picture, for which nothing waits.
-const FIRST_ANSWER: Duration = Duration::from_millis(500);
+/// The same for the start of each song, when it draws everything. The first one has loading the script in it.
+const START: Duration = Duration::from_millis(500);
 
 /// How much more memory each late answer takes from a script that wants all of it. Filling its 32 MB takes far longer than an
 /// answer may, so it never gets as far as an error.
@@ -77,6 +78,18 @@ pub enum Miss {
 }
 
 impl Miss {
+    /// For a log. It has nothing in it that came from the script, because that can be a line of the lyrics.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Late => "late",
+            Self::Stuck => "stuck",
+            Self::TooMuchMemory => "too much memory",
+            Self::Threw(_) => "threw an error",
+            Self::Wrong(_) => "no picture",
+            Self::Broken => "the engine cannot go on",
+        }
+    }
+
     /// Out of memory is a thing that a script can throw, and also catch. When it catches it, it goes on with what it has.
     fn thrown(text: &str, is_late: bool) -> Self {
         // A full memory makes everything slow, so it says more than that the answer is late.
@@ -135,14 +148,15 @@ struct State {
 
 impl Script {
     /// `news` is called on another thread, after each picture and when the script is stopped.
-    pub fn start(source: Source, clock: Clock, news: impl Fn() + Send + 'static) -> Self {
+    pub fn start(source: Source, clock: Clock, news: impl Fn() + Send + Sync + 'static) -> Self {
+        let news: Arc<dyn Fn() + Send + Sync> = Arc::new(news);
         let shared = Arc::new(Shared::default());
         shared.lock().is_busy = true;
         let worker = Worker {
             shared: shared.clone(),
             source,
             clock,
-            news: Box::new(news),
+            news: news.clone(),
             start: None,
             line: None,
             has_fresh_box: true,
@@ -153,7 +167,14 @@ impl Script {
             is_greedy: true,
         };
         let thread = thread::Builder::new().name("script".to_owned());
-        if thread.spawn(move || worker.run()).is_err() {
+        let of_thread = shared.clone();
+        let run = move || {
+            if catch(Catcher::Background, || worker.run()).is_none() {
+                of_thread.end(Miss::Broken);
+                news();
+            }
+        };
+        if thread.spawn(run).is_err() {
             // untested: only a computer without room for a thread gets here
             shared.lock().end = Some(Miss::Broken);
         }
@@ -216,6 +237,12 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn end(&self, miss: Miss) {
+        let mut state = self.lock();
+        (state.end, state.picture) = (Some(miss), None);
+        state.to_hear.clear();
+    }
+
     fn is_over(&self) -> bool {
         self.is_over.load(Ordering::Relaxed)
     }
@@ -242,7 +269,7 @@ struct Worker {
     shared: Arc<Shared>,
     source: Source,
     clock: Clock,
-    news: Box<dyn Fn() + Send>,
+    news: Arc<dyn Fn() + Send + Sync>,
     /// The last ones that it heard, for a fresh box and after a miss.
     start: Option<Event>,
     line: Option<Event>,
@@ -282,11 +309,9 @@ impl Worker {
 
     /// Stops it for the song in which it missed. Gives `false` when that one is over.
     fn end(&self, miss: &Miss) -> bool {
-        let mut state = self.shared.lock();
-        let is_on = state.song == self.song;
+        let is_on = self.shared.lock().song == self.song;
         if is_on {
-            (state.end, state.picture) = (Some(miss.clone()), None);
-            state.to_hear.clear();
+            self.shared.end(miss.clone());
         }
         is_on
     }
@@ -300,7 +325,7 @@ impl Worker {
             self.begin_song(song);
         }
         let clock = self.clock.clone();
-        let first = Allowance::new(&clock, FIRST_ANSWER);
+        let first = Allowance::new(&clock, START);
         let mut script = ScriptBox::new(&clock, &shared.is_over, &first)?;
         let before = script.memory();
         let loaded = script.load(&self.source.text, &first);
@@ -313,7 +338,10 @@ impl Worker {
         while let Some((event, is_again)) = self.next(&mut again) {
             let before = script.memory();
             let allowed = first.take();
-            let allowed = allowed.unwrap_or_else(|| Allowance::new(&clock, ANSWER));
+            let allowed = allowed.unwrap_or_else(|| {
+                let draws_all = matches!(event.what, What::Start { .. });
+                Allowance::new(&clock, if draws_all { START } else { ANSWER })
+            });
             let answer = script.hear(&event.to_json(), &allowed);
             match answer.and_then(|answer| self.read(answer, &event)) {
                 Ok(picture) => self.take(picture, is_again),
@@ -387,8 +415,8 @@ impl Worker {
             return Some((event, true));
         }
         let (event, song) = self.shared.next()?;
-        self.song = song;
-        if event.begins_song() {
+        // The start of a song may be gone, when another one came before it was heard.
+        if song != self.song {
             self.begin_song(song);
         }
         self.remember(&event);

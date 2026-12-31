@@ -4,20 +4,23 @@ const fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
 }
 
-type Seen = Vec<[Signals; WAYS]>;
+type Frame = Vec<Seen>;
 
 /// The same for every choice of the texts.
-fn seen(signals: impl Fn(usize, usize) -> Signals) -> Seen {
-    let point = |point: usize| [signals(point % COLUMNS, point / COLUMNS); WAYS];
+fn seen(signals: impl Fn(usize, usize) -> Signals) -> Frame {
+    let point = |point: usize| Seen {
+        ways: [signals(point % COLUMNS, point / COLUMNS); WAYS],
+        inks: [None; MOST_TEXTS],
+    };
     (0..POINTS).map(point).collect()
 }
 
-fn even(light: f32) -> Seen {
+fn even(light: f32) -> Frame {
     seen(|_, _| [light, 0.])
 }
 
 /// A block of the screen that is bright, with its first column and row, on a dark one.
-fn block([left, top]: [usize; 2], [wide, high]: [usize; 2]) -> Seen {
+fn block([left, top]: [usize; 2], [wide, high]: [usize; 2]) -> Frame {
     seen(|column, row| {
         let is_inside = (left..left + wide).contains(&column) && (top..top + high).contains(&row);
         [f32::from(u8::from(is_inside)), 0.]
@@ -25,12 +28,12 @@ fn block([left, top]: [usize; 2], [wide, high]: [usize; 2]) -> Seen {
 }
 
 /// When it got brighter in so many ms, while the second one is wanted in every second one of these times.
-fn rises(every: u64, length: u64, dark: &Seen, bright: &Seen) -> Vec<u64> {
+fn rises(every: u64, length: u64, dark: &Frame, bright: &Frame) -> Vec<u64> {
     let mut guard = Guard::default();
     let (mut was_bright, mut rises) = (false, Vec::new());
     for at in (0..length).step_by(10) {
         let is_bright = at / every % 2 == 1;
-        if guard.allows(if is_bright { bright } else { dark }, ms(at)) {
+        if guard.allows(if is_bright { bright } else { dark }, &[], ms(at)) {
             if is_bright && !was_bright {
                 rises.push(at);
             }
@@ -40,7 +43,7 @@ fn rises(every: u64, length: u64, dark: &Seen, bright: &Seen) -> Vec<u64> {
     rises
 }
 
-fn is_held(dark: &Seen, bright: &Seen) -> bool {
+fn is_held(dark: &Frame, bright: &Frame) -> bool {
     rises(50, 600, dark, bright).len() < 6
 }
 
@@ -142,8 +145,8 @@ fn parts_that_flash_in_turn_count_together() {
 fn a_point_that_flashes_with_one_choice_of_the_texts_counts() {
     for way in 0..WAYS {
         let mut bright = even(0.5);
-        for ways in &mut bright {
-            ways[way][0] = 1.;
+        for seen in &mut bright {
+            seen.ways[way][0] = 1.;
         }
         assert!(is_held(&even(0.5), &bright), "{way}");
     }
@@ -154,7 +157,7 @@ fn a_light_that_goes_up_in_small_steps_is_one_rise() {
     let mut guard = Guard::default();
     for step in 0..100 {
         assert!(
-            guard.allows(&even(step as f32 / 100.), ms(step * 10)),
+            guard.allows(&even(step as f32 / 100.), &[], ms(step * 10)),
             "{step}"
         );
     }
@@ -168,7 +171,7 @@ fn small_steps_down_and_up_add_up() {
         // From dark to bright and back in 200 ms, 0.04 at a time at the most.
         let part = (step % 40) as f32 / 20.;
         let light = even(0.8 * (1. - (part - 1.).abs()));
-        held += usize::from(!guard.allows(&light, ms(step * 5)));
+        held += usize::from(!guard.allows(&light, &[], ms(step * 5)));
     }
     assert!(held > 0);
 }
@@ -182,7 +185,7 @@ fn it_goes_on_after_seven_weeks() {
     let allowed: Vec<_> = (0..14)
         .map(|step| {
             let seen = if step % 2 == 1 { &bright } else { &dark };
-            guard.allows(seen, ms(start + step * 100))
+            guard.allows(seen, &[], ms(start + step * 100))
         })
         .collect();
     let count = allowed.iter().filter(|it| !**it).count();

@@ -56,7 +56,7 @@ impl Party {
     }
 
     /// Shows the stage until every script has answered.
-    fn settle(&mut self) {
+    fn settle_scripts(&mut self) {
         let scripts = self.scripts();
         self.wait_until(|party| {
             party.cx.run_until_parked_with_frame();
@@ -67,7 +67,7 @@ impl Party {
 
     /// What the script with this name has heard last.
     fn heard(&mut self, name: &str) -> String {
-        self.settle();
+        self.settle_scripts();
         let scripts = self.scripts();
         let picture = self.cx.read(|cx| scripts.read(cx).picture_of(name));
         let picture = picture.expect("it has a picture");
@@ -139,6 +139,44 @@ fn a_script_hears_the_song() {
 }
 
 #[test]
+fn a_script_forgets_a_name_that_somebody_deleted() {
+    let mut party = Party::new(two_songs());
+    let says = "let singer; function hear(event) {
+        singer = event.singer ?? singer;
+        return {parts: [{name: 'a', shapes: [{text: 'by ' + singer, at: [0, 0]}]}]};
+    }";
+    party.add_script(ready_script("a", "top", says, &[]));
+    party.sing("Moon");
+    party.add_to_queue(&["Sun"]);
+    // The first one only clears what was typed.
+    party.press("escape escape");
+    assert!(party.is_on_stage());
+    let window = party.window.clone();
+    let host = party.cx.read(|cx| window.read(cx).host.clone());
+    party.cx.update(|_, cx| {
+        host.update(cx, |host, cx| {
+            let sun = host.waiting()[0].id;
+            host.name_singer(sun, "Malee", cx);
+            host.sing_next(cx);
+        });
+    });
+    party.wait_for("Sun");
+    let on = party
+        .cx
+        .read(|cx| host.read(cx).singer_on().map(str::to_owned));
+    assert_eq!(on.as_deref(), Some("Malee"));
+    assert_eq!(party.heard("a"), "by Malee");
+    party.cx.update(|_, cx| {
+        host.update(cx, |host, cx| host.forget_singer("Aek", cx));
+    });
+    assert_eq!(party.heard("a"), "by Malee");
+    party.cx.update(|_, cx| {
+        host.update(cx, |host, cx| host.forget_singer("Malee", cx));
+    });
+    assert_eq!(party.heard("a"), "by ");
+}
+
+#[test]
 fn a_script_hears_the_beats_while_the_song_plays() {
     let mut party = Party::new(two_songs());
     let beats = "const heard = [];
@@ -149,7 +187,7 @@ fn a_script_hears_the_beats_while_the_song_plays() {
     party.add_script(ready_script("a", "top", beats, &[]));
     party.sing("Moon");
     for _ in 0..3 {
-        party.settle();
+        party.settle_scripts();
         party.play(ms(500));
     }
     let heard = party.heard("a");
@@ -173,7 +211,7 @@ fn each_script_has_its_own_pictures_and_goes_alone() {
     party.add_script(red);
     party.add_script(blue);
     party.sing("Moon");
-    party.settle();
+    party.settle_scripts();
     let count = |party: &mut Party, screen: &mut OffScreenApp| {
         let shown = picture(party, screen);
         let whole = Bounds::new(gpui::point(px(0.), px(0.)), gpui::size(px(960.), px(600.)));
@@ -184,7 +222,7 @@ fn each_script_has_its_own_pictures_and_goes_alone() {
     assert_eq!(party.cx.read(|cx| scripts.read(cx).stopped()), 0);
     assert_eq!(party.cx.read(|cx| scripts.read(cx).shapes()), 2);
     party.turn_script_off(&hash_of_red);
-    party.settle();
+    party.settle_scripts();
     assert_eq!(party.scripts_on(), ["blue"]);
     assert_eq!(count(&mut party, &mut screen), [false, true]);
     // After the last one, nothing of them is there, also for who asks.
@@ -206,7 +244,7 @@ fn a_script_hears_the_points_before_the_next_song() {
     party.add_script(package("a", "top"));
     // It begins with the first frame of a stage.
     party.sing("Tune");
-    party.settle();
+    party.settle_scripts();
     party.sing_along("Tune", Some(261.63));
     assert!(party.score_page().is_some());
     party.press("escape");
@@ -233,6 +271,8 @@ fn one_that_was_stopped_is_named_and_is_there_again_with_the_next_song() {
     });
     let expected = "ปิด ไทย bad ไว้จนกว่าจะถึงเพลงหน้า เพราะมีข้อผิดพลาด Error: lost the words";
     assert_eq!(party.value_there().as_deref(), Some(expected));
+    let logged = crate::log::Event::ScriptStopped("threw an error");
+    assert!(party.logged().contains(&logged));
     // The words of the song go on.
     let before = party.position();
     party.play(ms(500));
@@ -257,13 +297,13 @@ fn a_script_draws_in_both_windows() {
     party.add_folder();
     party.add_script(ready_script("a", "top", &listens("#00ff00", 2), &[]));
     party.sing("Moon");
-    party.settle();
+    party.settle_scripts();
     let is_green = |[blue, green, red, _]: &[u8; 4]| *green > 0xF0 && *blue < 9 && *red < 9;
     let green = |image: &gpui::BgraImage| image.pixels().iter().filter(|it| is_green(it)).count();
     let shown = picture(&mut party, &mut screen);
     assert!(green(&shown.image) > 1000);
     party.move_to_tv();
-    party.settle();
+    party.settle_scripts();
     let window = party.second().unwrap();
     let television = screen.capture_screenshot(window).expect("a picture");
     assert!(green(&television) > 1000);
@@ -284,7 +324,7 @@ fn a_background_takes_the_place_of_the_picture_and_a_stage_does_not() {
     party.press("escape");
     party.sing("Moon");
     let corner = |party: &mut Party, screen: &mut OffScreenApp| {
-        party.settle();
+        party.settle_scripts();
         picture(party, screen).image.pixels()[0]
     };
     let small =
@@ -307,10 +347,10 @@ fn a_paused_stage_with_a_script_asks_for_no_frames() {
     let mut party = Party::new(two_songs());
     party.add_script(package("a", "stage"));
     party.sing("Moon");
-    party.settle();
+    party.settle_scripts();
     party.press("space");
     party.play(ms(1000));
-    party.settle();
+    party.settle_scripts();
     party.cx.run_until_parked_with_frame();
     for _ in 0..5 {
         assert!(!party.cx.run_frame());
@@ -330,7 +370,7 @@ fn no_script_hides_that_the_app_listens() {
     }";
     party.add_script(ready_script("green", "top", green, &[]));
     party.sing("Tune");
-    party.settle();
+    party.settle_scripts();
     let sign = party.cx.debug_bounds("listening").expect("it listens");
     let shown = picture(&mut party, &mut screen);
     assert!(shown.count(sign, TEXT) > 0, "its word is there");
