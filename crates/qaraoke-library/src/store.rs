@@ -781,14 +781,10 @@ fn share(
     let Some(mut member) = member(db)? else {
         return Ok(());
     };
-    if let Some(shared) = &mut member.shared {
-        change(shared)?;
-        // It always fits: what is taken away only goes from one list to another one that is counted with it.
-        if let Ok(shared) = pack(&member) {
-            save_member(db, &member, shared)?;
-        }
-    }
-    Ok(())
+    member.shared.as_mut().map(change).transpose()?;
+    // It always fits: what is taken away only goes from one list to another one that is counted with it.
+    let shared = pack(&member).ok();
+    shared.map_or(Ok(()), |shared| save_member(db, &member, shared))
 }
 
 fn member(db: &Connection) -> rusqlite::Result<Option<Member>> {

@@ -583,3 +583,42 @@ fn entries_fit_between_others_until_there_is_no_room() {
     ];
     assert_eq!(all, expected);
 }
+
+/// A song on a drive that is away has no digest yet.
+#[test]
+fn a_song_that_nobody_looked_into_stays_here_and_is_not_shared() {
+    let mut computer = Computer::new(1);
+    let unknown = PathBuf::from("/away/moon.kar");
+    let settings = SongSettings {
+        key: 3,
+        ..SongSettings::default()
+    };
+    computer.kept.favourites = [unknown.clone()].into();
+    computer.kept.song_settings = [(unknown.clone(), settings)].into();
+    computer.sing(1, 100, "Ann");
+    computer.sing(2, 200, "Ann");
+    computer.kept.history[0].path = unknown;
+    let files = Files::default();
+    let mut random = Random::new([1; 32]);
+    let mut shared = Shared::default();
+    shared.note(&computer.kept, &files, 1, true, &mut random);
+    let counts = (shared.favourites.len(), shared.settings.len());
+    assert_eq!((counts, shared.history.len()), ((0, 0), 1));
+    assert_eq!(
+        shared.put_into(computer.kept.clone(), &files),
+        computer.kept
+    );
+}
+
+#[test]
+fn a_name_that_is_only_in_the_history_is_not_shared() {
+    let mut computer = Computer::new(1);
+    computer.sing(1, 100, "Ann");
+    computer.kept.singers.clear();
+    let mut shared = Shared::default();
+    let mut random = Random::new([1; 32]);
+    shared.note(&computer.kept, &Files::default(), 1, true, &mut random);
+    assert!(shared.names.is_empty());
+    let entries: Vec<_> = shared.history.values().collect();
+    assert!(entries.len() == 1 && entries[0].singers.is_empty());
+}

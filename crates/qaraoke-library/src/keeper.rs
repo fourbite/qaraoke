@@ -204,7 +204,7 @@ impl Keeper {
             Job::Save(change) => self.save_change(change),
             Job::Answer(question) => self.answer(question),
             Job::Found(finding) => self.take(finding),
-            Job::Close => {}
+            Job::Close => {} // untested: the loop ends before it gets here
         }
     }
 

@@ -31,31 +31,24 @@ use crate::{
 };
 
 /// Why nothing was shared this time. Everything on this computer is as it was.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SyncFailure {
     /// The library could not keep everything until now, or cannot now.
     NotSaved,
     /// It is more than one file can hold.
     TooLarge,
     /// The folder is not there, or nothing can be written there.
-    Folder(io::Error),
+    Folder,
 }
 
 impl From<io::Error> for SyncFailure {
-    fn from(error: io::Error) -> Self {
-        Self::Folder(error)
+    fn from(_: io::Error) -> Self {
+        Self::Folder
     }
 }
 
 impl From<rusqlite::Error> for SyncFailure {
     fn from(_: rusqlite::Error) -> Self {
-        Self::NotSaved
-    }
-}
-
-impl From<getrandom::Error> for SyncFailure {
-    fn from(_: getrandom::Error) -> Self {
-        // untested: every system has random numbers
         Self::NotSaved
     }
 }
@@ -202,9 +195,9 @@ pub fn delete_everything(folder: &Path, about: &[String]) -> Result<(), SyncFail
     )?)
 }
 
-pub(crate) fn random() -> Result<Random, getrandom::Error> {
+pub(crate) fn random() -> Result<Random, SyncFailure> {
     let mut seed = [0; 32];
-    getrandom::fill(&mut seed)?;
+    getrandom::fill(&mut seed).map_err(|_| SyncFailure::NotSaved)?;
     Ok(Random::new(seed))
 }
 

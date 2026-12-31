@@ -197,6 +197,18 @@ fn deleting_takes_our_files_and_no_other() {
 }
 
 #[test]
+fn a_file_that_cannot_be_deleted_is_told_and_the_others_go() {
+    let folder = Folder::new();
+    // Nobody can delete this one as a file.
+    fs::create_dir(folder.0.join("Qaraoke 00000001.sync")).unwrap();
+    write(&folder.0, 2, &NONE, b"two").unwrap();
+    write(&folder.0, 3, &NONE, b"three").unwrap();
+    assert!(delete_everything(&folder.0, 7, b"about").is_err());
+    let left = ["Qaraoke 00000001.sync", "Qaraoke deleted 00000007.sync"];
+    assert_eq!(folder.names(), left);
+}
+
+#[test]
 fn many_large_files_do_not_take_all_memory() {
     let folder = Folder::new();
     for id in 0..5 {

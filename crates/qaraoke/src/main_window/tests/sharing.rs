@@ -1,5 +1,7 @@
 //! The folder that keeps several computers the same: chosen, asked about, stopped and deleted.
 
+use qaraoke_library::SyncFailure;
+
 use super::{summary::short_songs, *};
 use crate::host::{NotShared, SharingNow};
 
@@ -147,8 +149,69 @@ fn a_song_that_is_on_goes_before_what_comes_in() {
         host.update(cx, Host::begin_to_share);
         assert_eq!(host.read(cx).not_shared(), Some(NotShared::Singing));
         assert!(matches!(host.read(cx).sharing(), SharingNow::Asking(_)));
+        // Whoever goes on has read why.
+        host.update(cx, |host, _| host.go_on_sharing());
+        assert_eq!(host.read(cx).not_shared(), None);
+        assert!(matches!(host.read(cx).sharing(), SharingNow::Off));
     });
     assert_eq!(files(&folder).len(), 1);
+}
+
+#[test]
+fn while_the_folder_is_read_the_row_says_so_and_does_nothing() {
+    let folder = shared();
+    let _one = first(&folder);
+    let mut two = Party::new(short_songs());
+    two.select_setting(SHARE);
+    let window = two.window.clone();
+    let page = two.settings().unwrap();
+    // The answer of a thread cannot come in before the end of this.
+    two.cx.update(|_, cx| {
+        let host = window.read(cx).host.clone();
+        host.update(cx, |host, cx| host.read_shared(folder.0.clone(), cx));
+        for _ in 0..2 {
+            assert!(matches!(host.read(cx).sharing(), SharingNow::Reading));
+            let row = page.read(cx).selected_row(cx);
+            assert_eq!(row.as_deref(), Some(words::OPENING.thai));
+            page.update(cx, |page, cx| page.choose(cx));
+        }
+    });
+    two.wait_until(|party| party.sharing(|now, _| matches!(now, SharingNow::Asking(_))));
+}
+
+#[test]
+fn without_a_folder_nothing_begins_or_ends() {
+    let mut party = Party::new(two_songs());
+    party.select_setting(SHARE);
+    party.press("enter");
+    // Somebody closes the window for the folder.
+    party.cx.platform().simulate_path_prompt_response(|_| None);
+    party.cx.run_until_parked();
+    let nothing = |party: &mut Party| {
+        let window = party.window.clone();
+        party.cx.update(|_, cx| {
+            let host = window.read(cx).host.clone();
+            host.update(cx, Host::begin_to_share);
+            host.update(cx, Host::delete_shared);
+            let now = (host.read(cx).sharing(), host.read(cx).not_shared());
+            assert_eq!(now, (SharingNow::Off, None));
+        });
+    };
+    nothing(&mut party);
+
+    // Another app has the library.
+    let folder = Folder::new();
+    let first = Party::start(folder, None, Arc::default());
+    let mut second = Party::open(Folder(first.folder.0.clone()), None, Arc::default());
+    second.wait_until(|party| party.on_host(|host, _| host.library_trouble().is_some()));
+    nothing(&mut second);
+    let window = second.window.clone();
+    second.cx.update(|_, cx| {
+        let host = window.read(cx).host.clone();
+        host.update(cx, |host, cx| host.read_shared(PathBuf::from("/"), cx));
+        host.update(cx, Host::stop_sharing);
+        assert_eq!(host.read(cx).sharing(), SharingNow::Off);
+    });
 }
 
 #[test]
@@ -185,6 +248,7 @@ fn stopping_and_deleting_ask_first() {
     let left = files(&folder);
     assert!(left.len() == 1 && left[0].starts_with("Qaraoke deleted "));
     assert_eq!((one.times_sung(), one.settings_said()), (1, None));
+    assert!(one.rows().contains(&SHARE.to_owned()));
 
     // The other one hears of it at its next start, and writes nothing at its end.
     drop_party(two, |songs| {
@@ -215,13 +279,19 @@ fn a_folder_that_is_gone_or_has_a_broken_file_is_a_sentence_in_the_settings_only
     fs::rename(&folder.0, &away).unwrap();
     let mut three = Party::new(short_songs());
     assert_eq!(three.choose_shared(&folder.0), SHARE);
-    assert_eq!(three.settings_said(), said(NotShared::NoFolder));
+    assert_eq!(
+        three.settings_said(),
+        said(NotShared::Failed(SyncFailure::Folder))
+    );
     drop_party(one, |songs| {
         let mut one = Party::start(songs, None, Arc::default());
         one.wait_until(|party| party.sharing(|_, why| why.is_some()));
         assert_eq!(one.notice(), None);
         one.select_setting(DELETE);
-        assert_eq!(one.settings_said(), said(NotShared::NoFolder));
+        assert_eq!(
+            one.settings_said(),
+            said(NotShared::Failed(SyncFailure::Folder))
+        );
         // It cannot delete anything there either, and does not say that it did.
         one.press("enter enter");
         one.wait_until(|party| party.sharing(|_, why| why == Some(NotShared::NotDeleted)));

@@ -123,7 +123,7 @@ impl Party {
         queue
     }
 
-    fn on_host<T>(&mut self, act: impl FnOnce(&mut Host, &mut Context<Host>) -> T) -> T {
+    pub(super) fn on_host<T>(&mut self, act: impl FnOnce(&mut Host, &mut Context<Host>) -> T) -> T {
         let window = self.window.clone();
         self.cx.update(|_, cx| {
             let host = window.read(cx).host.clone();

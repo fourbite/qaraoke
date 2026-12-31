@@ -70,12 +70,7 @@ pub enum SharingNow<'a> {
 pub enum NotShared {
     /// A file of another computer was left alone.
     File(SyncTrouble),
-    /// The folder is not there, or takes no file.
-    NoFolder,
-    /// The library has changes that are not on the disk.
-    NotSaved,
-    /// It is more than one file can hold.
-    TooLarge,
+    Failed(SyncFailure),
     /// Somebody sings.
     Singing,
     /// Somebody deleted everything on another computer.
@@ -91,9 +86,9 @@ impl NotShared {
         Self::File(SyncTrouble::Newer),
         Self::File(SyncTrouble::TooLarge),
         Self::File(SyncTrouble::Away),
-        Self::NoFolder,
-        Self::NotSaved,
-        Self::TooLarge,
+        Self::Failed(SyncFailure::Folder),
+        Self::Failed(SyncFailure::NotSaved),
+        Self::Failed(SyncFailure::TooLarge),
         Self::Singing,
         Self::Ended,
         Self::NotDeleted,
@@ -102,11 +97,7 @@ impl NotShared {
 
 impl From<SyncFailure> for NotShared {
     fn from(failure: SyncFailure) -> Self {
-        match failure {
-            SyncFailure::NotSaved => Self::NotSaved,
-            SyncFailure::TooLarge => Self::TooLarge,
-            SyncFailure::Folder(_) => Self::NoFolder,
-        }
+        Self::Failed(failure)
     }
 }
 
@@ -261,7 +252,7 @@ impl Host {
                     this.sharing.found = Some(found);
                     this.share_when_silent(cx);
                 }
-                Err(_) => this.sharing.trouble = Some(NotShared::NoFolder),
+                Err(_) => this.sharing.trouble = Some(SyncFailure::Folder.into()),
             }
         };
         self.work(Step::Idle, read, take, cx);
@@ -290,7 +281,7 @@ impl Host {
         let working = ending::begin(cx);
         let stopped = on_a_thread(move || {
             let _working = working;
-            let left = left.recv().map_err(|_| NotShared::NotSaved)?;
+            let left = left.recv().map_err(|_| SyncFailure::NotSaved)?;
             left.remove().map_err(|_| NotShared::NotDeleted)
         });
         self.sharing.found = None;
@@ -302,10 +293,8 @@ impl Host {
 
     /// Deletes the files of all computers in the folder, and ends the sharing here. The others end it when they see that.
     pub fn delete_shared(&mut self, cx: &mut Context<Self>) {
-        let Some(library) = self.library() else {
-            return;
-        };
-        let Some(folder) = library.shared_folder().map(Path::to_owned) else {
+        let folder = self.library().and_then(Library::shared_folder);
+        let Some(folder) = folder.map(Path::to_owned) else {
             return;
         };
         let working = ending::begin(cx);
@@ -326,16 +315,17 @@ impl Host {
     }
 
     fn stop_sharing_deleted(&mut self, cx: &mut Context<Self>) {
-        let Some(library) = self.library() else {
-            return;
-        };
-        let left = library.stop_sharing();
-        let stopped = on_a_thread(move || left.recv().is_ok());
+        let left = self.library().map(Library::stop_sharing);
+        let stopped = on_a_thread(move || left.is_some_and(|left| left.recv().is_ok()));
         let then = |this: &mut Self, is_stopped: bool, _: &mut Context<Self>| {
-            this.done(is_stopped.then_some(()).ok_or(NotShared::NotSaved));
-            if is_stopped {
-                this.sharing.step = Step::Deleted;
-            }
+            let stopped = is_stopped.then_some(Step::Deleted);
+            this.done(
+                stopped
+                    .as_ref()
+                    .map(|_| ())
+                    .ok_or(SyncFailure::NotSaved.into()),
+            );
+            this.sharing.step = stopped.unwrap_or_default();
         };
         self.work(Step::Deleting, stopped, then, cx);
     }

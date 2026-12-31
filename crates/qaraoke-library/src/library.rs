@@ -172,7 +172,7 @@ impl Library {
                 return self.index.set_available(&path, is_available);
             }
             Update::Gone(paths) => return self.index.remove_all(&paths),
-            _ => {}
+            _ => {} // untested: nothing else is about a song
         }
         false
     }

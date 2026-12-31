@@ -559,3 +559,65 @@ fn a_file_that_is_no_good_takes_nothing_away() {
         [SyncTrouble::Broken]
     );
 }
+
+#[test]
+fn a_folder_that_went_away_is_the_reason() {
+    let shared = Shared::new();
+    let mut one = Computer::sharing(&shared.path());
+    one.like("Moon");
+    let together = one.library.library.share(look(&shared.path()).unwrap());
+    let Ok(Synced::Together(file)) = together.wait() else {
+        panic!("nothing to write");
+    };
+    fs::remove_dir_all(shared.path()).unwrap();
+    assert_eq!(file.write(Vec::new()), Err(SyncFailure::Folder));
+    assert_eq!(
+        delete_everything(&shared.path(), &[]),
+        Err(SyncFailure::Folder)
+    );
+}
+
+#[test]
+fn a_favourite_that_nobody_looked_into_can_go_while_a_folder_is_shared() {
+    let shared = Shared::new();
+    let mut one = Computer::sharing(&shared.path());
+    one.like("Gone");
+    one.like("Moon");
+    one.like("Gone");
+    one.look(&shared.path());
+    assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+}
+
+#[test]
+fn what_is_kept_for_a_file_that_is_gone_goes_to_the_copy_that_is_left() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.folder.write_song("Moon again", "Moon");
+    one.library.scan();
+    let [gone, left] = ["Moon", "Moon again"].map(|title| one.song(title));
+    let settings = SongSettings {
+        key: 4,
+        ..SongSettings::default()
+    };
+    one.library
+        .library
+        .set_song_settings(&gone, settings.clone());
+    one.library.library.mark_made_here(&gone);
+    fs::remove_file(&gone).unwrap();
+    one.library.scan();
+    one.begin(&shared.path());
+    assert_eq!(one.library.library.song_settings(&left), settings);
+    let one = one.reopen();
+    assert_eq!(one.library.library.song_settings(&left), settings);
+    // Only the copy that is left has something on the disk.
+    let copy = one.folder.path().join("copy");
+    copy_folder(&one.folder.data(), &copy);
+    let connection = Connection::open(copy.join("library.db")).unwrap();
+    for table in ["song_settings", "made_here"] {
+        let sql = format!("SELECT path FROM {table}");
+        let mut rows = connection.prepare(&sql).unwrap();
+        let paths = rows.query_map([], |row| row.get::<_, String>(0)).unwrap();
+        let paths: Vec<_> = paths.map(Result::unwrap).collect();
+        assert_eq!(paths, [left.to_str().unwrap()], "{table}");
+    }
+}

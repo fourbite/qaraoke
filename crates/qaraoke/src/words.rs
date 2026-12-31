@@ -9,7 +9,9 @@ use std::{collections::BTreeMap, time::Duration};
 
 use gpui::{App, Global};
 use jiff::civil::Date;
-use qaraoke_library::{BackupContents, News, OpenError, ScanProgress, SyncContents, SyncTrouble};
+use qaraoke_library::{
+    BackupContents, News, OpenError, ScanProgress, SyncContents, SyncFailure, SyncTrouble,
+};
 use qaraoke_plugins::{Line, shown};
 use qaraoke_song::Channel;
 
@@ -874,12 +876,10 @@ pub fn plays_on(speaker: &str) -> Text<String> {
 
 /// How much is in a backup.
 pub fn in_backup(contents: &BackupContents) -> Text<String> {
-    let BackupContents {
-        favourites,
-        sung,
-        names,
-        ..
-    } = contents;
+    amounts([contents.favourites, contents.sung, contents.names])
+}
+
+fn amounts([favourites, sung, names]: [usize; 3]) -> Text<String> {
     Text {
         thai: format!("เพลงโปรด {favourites} ร้อง {sung} ครั้ง ชื่อคน {names}"),
         english: format!("favourites {favourites}, sung {sung}, names {names}"),
@@ -964,33 +964,32 @@ pub fn no_backup(failure: Failure) -> Text {
 
 /// How much comes in from the other computers when this one begins to share a folder.
 pub fn comes_in(contents: &SyncContents) -> Text<String> {
-    let SyncContents {
-        favourites,
-        sung,
-        names,
-    } = contents;
-    Text {
-        thai: format!("จะได้เพิ่ม เพลงโปรด {favourites} ร้อง {sung} ครั้ง ชื่อคน {names}"),
-        english: format!("Comes in: favourites {favourites}, sung {sung}, names {names}"),
-    }
+    let mut comes = amounts([contents.favourites, contents.sung, contents.names]);
+    comes.thai.insert_str(0, "จะได้เพิ่ม ");
+    comes.english.insert_str(0, "Comes in: ");
+    comes
 }
 
-/// Why something is not shared with the other computers.
+/// Why something is not shared with the other computers, or why the file of another one was left alone.
 pub fn not_shared(why: NotShared) -> Text {
     match why {
-        NotShared::File(trouble) => not_read(trouble),
-        NotShared::NoFolder => text(
-            "ใช้โฟลเดอร์นี้ไม่ได้ ดูว่ายังอยู่และเขียนได้ จะลองใหม่เมื่อเปิดแอปครั้งหน้า",
-            "Cannot use the folder. See if it is there and takes files. The next start tries again",
+        NotShared::File(SyncTrouble::Broken) => text(
+            "ไฟล์ของเครื่องอื่นไม่ครบหรือเสียหาย ไม่มีอะไรหาย จะลองใหม่เมื่อเปิดแอปครั้งหน้า",
+            "A file of another computer is not whole. Nothing is lost, and the next start tries again",
         ),
-        NotShared::NotSaved => text(
-            "ยังทำไม่ได้ เพราะบันทึกล่าสุดลงดิสก์ไม่ได้ ดูว่าดิสก์ยังมีที่ว่าง",
-            "Not now, the last changes are not on the disk. See if it still has room",
+        NotShared::File(SyncTrouble::Newer) => text(
+            "เครื่องอื่นใช้ Qaraoke รุ่นใหม่กว่า อัปเดตเครื่องนี้ก่อน",
+            "Another computer has a newer Qaraoke. Update this one",
         ),
-        NotShared::TooLarge => text(
-            "มากเกินกว่าที่ไฟล์เดียวจะเก็บได้ ไม่มีอะไรเปลี่ยน",
-            "This is more than one file can hold. Nothing changed",
+        NotShared::File(SyncTrouble::TooLarge) => text(
+            "ไฟล์ของเครื่องอื่นใหญ่เกินไป เลยไม่ได้อ่าน",
+            "A file of another computer is too large, so it was not read",
         ),
+        NotShared::File(SyncTrouble::Away) => text(
+            "ไฟล์ของเครื่องอื่นยังมาไม่ถึง ดูว่าแอปที่ซิงก์ทำงานอยู่ แล้วเปิด Qaraoke ใหม่",
+            "A file of another computer is not here yet. See if the app that syncs it runs, then open Qaraoke again",
+        ),
+        NotShared::Failed(failure) => sharing_failed(failure),
         NotShared::Singing => text(
             "มีคนร้องอยู่ จบเพลงก่อนแล้วค่อยเริ่ม",
             "Somebody sings. Begin after the song",
@@ -1006,45 +1005,45 @@ pub fn not_shared(why: NotShared) -> Text {
     }
 }
 
-/// Why the file of another computer was left alone.
-fn not_read(trouble: SyncTrouble) -> Text {
-    match trouble {
-        SyncTrouble::Broken => text(
-            "ไฟล์ของเครื่องอื่นไม่ครบหรือเสียหาย ไม่มีอะไรหาย จะลองใหม่เมื่อเปิดแอปครั้งหน้า",
-            "A file of another computer is not whole. Nothing is lost, and the next start tries again",
-        ),
-        SyncTrouble::Newer => text(
-            "เครื่องอื่นใช้ Qaraoke รุ่นใหม่กว่า อัปเดตเครื่องนี้ก่อน",
-            "Another computer has a newer Qaraoke. Update this one",
-        ),
-        SyncTrouble::TooLarge => text(
-            "ไฟล์ของเครื่องอื่นใหญ่เกินไป เลยไม่ได้อ่าน",
-            "A file of another computer is too large, so it was not read",
-        ),
-        SyncTrouble::Away => text(
-            "ไฟล์ของเครื่องอื่นยังมาไม่ถึง ดูว่าแอปที่ซิงก์ทำงานอยู่ แล้วเปิด Qaraoke ใหม่",
-            "A file of another computer is not here yet. See if the app that syncs it runs, then open Qaraoke again",
-        ),
+const FOLDER_NOT_USED: Text = text(
+    "ใช้โฟลเดอร์นี้ไม่ได้ ดูว่ายังอยู่และเขียนได้ จะลองใหม่เมื่อเปิดแอปครั้งหน้า",
+    "Cannot use the folder. See if it is there and takes files. The next start tries again",
+);
+const NOT_ON_THE_DISK: Text = text(
+    "ยังทำไม่ได้ เพราะบันทึกล่าสุดลงดิสก์ไม่ได้ ดูว่าดิสก์ยังมีที่ว่าง",
+    "Not now, the last changes are not on the disk. See if it still has room",
+);
+const TOO_MUCH_TO_SHARE: Text = text(
+    "มากเกินกว่าที่ไฟล์เดียวจะเก็บได้ ไม่มีอะไรเปลี่ยน",
+    "This is more than one file can hold. Nothing changed",
+);
+
+fn sharing_failed(failure: SyncFailure) -> Text {
+    match failure {
+        SyncFailure::Folder => FOLDER_NOT_USED,
+        SyncFailure::NotSaved => NOT_ON_THE_DISK,
+        SyncFailure::TooLarge => TOO_MUCH_TO_SHARE,
     }
 }
 
 /// The first lines of the file for the other computers, for whoever unpacks it.
+const ABOUT_SHARED: [Text; 3] = [
+    text(
+        "ไฟล์นี้ทำให้ Qaraoke ในเครื่องอื่นเหมือนกับเครื่องนี้",
+        "With this file, Qaraoke on other computers has the same as this one.",
+    ),
+    text(
+        "ในนี้มีชื่อของคนที่ร้อง ใครร้องเมื่อไร ได้คะแนนเท่าไร เพลงโปรด และการตั้งค่าของแต่ละเพลง",
+        "It has the names of people who sang, who sang when and with which score, the favourites, and the settings of each song.",
+    ),
+    text(
+        "ไม่มีไฟล์เพลง เพลงอยู่ในนี้แค่เป็นรหัส",
+        "No song is in it, only a code for each.",
+    ),
+];
+
 pub fn about_shared() -> Vec<String> {
-    let lines = [
-        text(
-            "ไฟล์นี้ทำให้ Qaraoke ในเครื่องอื่นเหมือนกับเครื่องนี้",
-            "With this file, Qaraoke on other computers has the same as this one.",
-        ),
-        text(
-            "ในนี้มีชื่อของคนที่ร้อง ใครร้องเมื่อไร ได้คะแนนเท่าไร เพลงโปรด และการตั้งค่าของแต่ละเพลง",
-            "It has the names of people who sang, who sang when and with which score, the favourites, and the settings of each song.",
-        ),
-        text(
-            "ไม่มีไฟล์เพลง เพลงอยู่ในนี้แค่เป็นรหัส",
-            "No song is in it, only a code for each.",
-        ),
-    ];
-    in_both(&lines)
+    in_both(&ABOUT_SHARED)
 }
 
 /// What the notice says after everything in the folder was deleted. It has nothing about anybody.
@@ -1057,30 +1056,31 @@ pub fn about_deleted() -> Vec<String> {
 
 /// The first lines of a backup, for whoever opens it in an editor. In both languages, because nobody knows who
 /// that is.
+const ABOUT_BACKUP: [Text; 5] = [
+    text(
+        "ไฟล์สำรองของ Qaraoke",
+        "A backup of Qaraoke, for karaoke at home.",
+    ),
+    text(
+        "ในนี้มีชื่อของคนที่ร้อง ใครร้องเมื่อไร ได้คะแนนเท่าไร เพลงโปรด การตั้งค่า และเพลงที่ทำเองในแอป",
+        "It has the names of people who sang, who sang when and with which score, the favourites, the settings, and the songs made in the app.",
+    ),
+    text(
+        "ไม่มีเพลงจากที่อื่น เพลงเหล่านั้นอยู่ในนี้แค่เป็นรหัส หรือชื่อไฟล์และโฟลเดอร์",
+        "Songs from elsewhere are not in it, only a code for each, or the name of its file and folder.",
+    ),
+    text(
+        "มีชื่อคนอยู่ ส่งให้เฉพาะคนที่ไว้ใจ",
+        "Because it has names of people, give it only to somebody you trust.",
+    ),
+    text(
+        "ใส่กลับ: เปิดการตั้งค่าใน Qaraoke แล้วเลือก ใส่จากไฟล์ที่เก็บไว้",
+        "To bring it back, open the settings of Qaraoke and choose Bring back from a file.",
+    ),
+];
+
 pub fn about_backup() -> Vec<String> {
-    let lines = [
-        text(
-            "ไฟล์สำรองของ Qaraoke",
-            "A backup of Qaraoke, for karaoke at home.",
-        ),
-        text(
-            "ในนี้มีชื่อของคนที่ร้อง ใครร้องเมื่อไร ได้คะแนนเท่าไร เพลงโปรด การตั้งค่า และเพลงที่ทำเองในแอป",
-            "It has the names of people who sang, who sang when and with which score, the favourites, the settings, and the songs made in the app.",
-        ),
-        text(
-            "ไม่มีเพลงจากที่อื่น เพลงเหล่านั้นอยู่ในนี้แค่เป็นรหัส หรือชื่อไฟล์และโฟลเดอร์",
-            "Songs from elsewhere are not in it, only a code for each, or the name of its file and folder.",
-        ),
-        text(
-            "มีชื่อคนอยู่ ส่งให้เฉพาะคนที่ไว้ใจ",
-            "Because it has names of people, give it only to somebody you trust.",
-        ),
-        text(
-            "ใส่กลับ: เปิดการตั้งค่าใน Qaraoke แล้วเลือก ใส่จากไฟล์ที่เก็บไว้",
-            "To bring it back, open the settings of Qaraoke and choose Bring back from a file.",
-        ),
-    ];
-    in_both(&lines)
+    in_both(&ABOUT_BACKUP)
 }
 
 /// All lines in one language, and then in the other.
@@ -1507,9 +1507,9 @@ mod tests {
             not_shared(NotShared::File(SyncTrouble::Newer)).into(),
             not_shared(NotShared::File(SyncTrouble::TooLarge)).into(),
             not_shared(NotShared::File(SyncTrouble::Away)).into(),
-            not_shared(NotShared::NoFolder).into(),
-            not_shared(NotShared::NotSaved).into(),
-            not_shared(NotShared::TooLarge).into(),
+            not_shared(NotShared::Failed(SyncFailure::Folder)).into(),
+            not_shared(NotShared::Failed(SyncFailure::NotSaved)).into(),
+            not_shared(NotShared::Failed(SyncFailure::TooLarge)).into(),
             not_shared(NotShared::Singing).into(),
             not_shared(NotShared::Ended).into(),
             not_shared(NotShared::NotDeleted).into(),
