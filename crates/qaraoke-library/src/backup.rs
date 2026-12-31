@@ -367,6 +367,7 @@ fn history(history: Vec<WrittenSung>, songs: &[WrittenSong]) -> Result<Vec<SungS
             at: time(sung.at),
             seconds: sung.seconds,
             score: sung.score.filter(|score| (1..=100).contains(score)),
+            song: None,
         })
     };
     let entries: Option<_> = history.into_iter().map(entry).collect();

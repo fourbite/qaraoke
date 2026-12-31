@@ -273,6 +273,7 @@ impl Host {
         }
         self.library = Some(library);
         self.restore_sound(cx);
+        self.delete_left(cx);
         self.look_at_shared(cx);
         cx.notify();
     }

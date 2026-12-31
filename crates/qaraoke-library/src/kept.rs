@@ -32,6 +32,9 @@ pub(crate) struct Files {
     pub here: BTreeSet<PathBuf>,
     /// The ones of these that are out of reach now.
     pub away: HashSet<PathBuf>,
+    /// The songs with settings from before this computer shared a folder, which nobody had read by then. What other
+    /// computers have is newer.
+    pub from_before: HashSet<PathBuf>,
 }
 
 impl Files {
@@ -45,6 +48,12 @@ impl Files {
     pub fn digest(&self, path: &Path) -> Option<Digest> {
         let digest = self.digests.get(path).cloned();
         digest.or_else(|| Digest::waiting_at(path))
+    }
+
+    /// The song of an entry, as other computers know it.
+    pub fn sung(&self, sung: &SungSong) -> Option<Digest> {
+        let song = sung.song.clone();
+        song.or_else(|| self.digest(&sung.path))
     }
 
     /// The copies in the library of each song, by its identity. The ones that can be sung now go first.

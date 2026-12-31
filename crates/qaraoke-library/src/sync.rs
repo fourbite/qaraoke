@@ -17,7 +17,7 @@ use std::{
     collections::BTreeSet,
     io,
     path::{Path, PathBuf},
-    sync::mpsc::Receiver,
+    sync::mpsc::{Receiver, Sender},
 };
 
 pub use file::SyncTrouble;
@@ -27,6 +27,7 @@ pub(crate) use shared::Shared;
 
 use crate::{
     backup::BackupOnItsWay,
+    keeper::{Job, Question, ShareJob},
     kept::{Files, Kept},
 };
 
@@ -83,7 +84,7 @@ impl Member {
     pub fn new(folder: PathBuf, found: &SyncFound, random: &mut Random) -> Self {
         Self {
             folder,
-            id: random.short(),
+            id: random.id(),
             notices: found.notices.clone(),
             shared: None,
         }
@@ -104,11 +105,15 @@ impl Member {
     ) -> Together {
         let is_first = self.shared.is_none();
         let mut shared = self.shared.take().unwrap_or_default();
-        let others = &found.computers;
+        let SyncFound {
+            computers: others,
+            mut troubles,
+            ..
+        } = found;
         let before = self.id;
         if others.iter().any(|(_, one)| shared.is_copied(before, one)) {
             // Two computers must not write one file.
-            self.id = random.short();
+            self.id = random.id();
         }
         shared.note(&kept, files, self.id, is_first, random);
         for (_, other) in others.iter().filter(|_| is_first) {
@@ -116,8 +121,10 @@ impl Member {
         }
         let is_there = |id, shared: &Shared| others.iter().any(|(i, s)| *i == id && s == shared);
         let had = others.iter().any(|(id, _)| *id == before);
-        for (_, other) in others {
-            shared.join(other.clone());
+        for (_, other) in &others {
+            if !shared.take_in(other) {
+                troubles.push(SyncTrouble::TooLarge);
+            }
         }
         let file = SyncFile {
             left: (before != self.id && had).then_some(before),
@@ -126,6 +133,7 @@ impl Member {
             id: self.id,
             notices: self.notices.clone(),
             shared: shared.clone(),
+            troubles,
         };
         let kept = shared.put_into(kept, files);
         self.shared = Some(shared);
@@ -144,6 +152,8 @@ pub struct SyncFile {
     is_there: bool,
     /// The number that this computer had until it was copied. Everything in that file is in the new one too.
     left: Option<u32>,
+    /// Why some files of other computers were left alone.
+    pub troubles: Vec<SyncTrouble>,
 }
 
 impl SyncFile {
@@ -164,17 +174,27 @@ impl SyncFile {
     }
 }
 
-/// The library does not share any more. This is what it left in the folder.
-#[derive(Debug, PartialEq, Eq)]
+/// The library does not share this folder any more, and its file there has to go. It remembers that until
+/// [`SyncLeft::remove`] worked, also after a restart.
+#[derive(Debug)]
 pub struct SyncLeft {
     pub(crate) folder: PathBuf,
     pub(crate) id: u32,
+    /// To the library, which may be closed by then.
+    pub(crate) jobs: Sender<Job>,
 }
 
 impl SyncLeft {
-    /// Deletes the file of this computer. What it told the others is in their files too.
-    pub fn remove(&self) -> Result<(), SyncFailure> {
-        Ok(folder::remove(&self.folder, self.id)?)
+    /// Deletes the file of this computer. What it told the others is in their files too. When this does not work,
+    /// [`Library::take_left`](crate::Library::take_left) gives it again after the next start.
+    ///
+    /// The folder may never answer, so call it on a thread that nobody waits for without a limit.
+    pub fn remove(self) -> Result<(), SyncFailure> {
+        folder::remove(&self.folder, self.id)?;
+        let removed = ShareJob::Removed(self.folder, self.id);
+        // Without a library, the next start finds that the file is gone.
+        let _ = self.jobs.send(Job::Answer(Question::Share(removed)));
+        Ok(())
     }
 }
 
@@ -185,7 +205,7 @@ pub fn delete_everything(folder: &Path, about: &[String]) -> Result<(), SyncFail
     let about = about.join("\n");
     Ok(folder::delete_everything(
         folder,
-        random.short(),
+        random.id(),
         about.as_bytes(),
     )?)
 }
@@ -200,7 +220,7 @@ pub(crate) fn random() -> Result<Random, SyncFailure> {
 #[derive(Debug)]
 pub enum Synced {
     /// To be written now.
-    Together(SyncFile),
+    Together(Box<SyncFile>),
     /// Somebody deleted everything in the folder on another computer, so this one does not share any more.
     Ended(SyncLeft),
 }
@@ -233,7 +253,7 @@ impl SyncFound {
             shared.keep_cleared(other, 0, &mut random);
         }
         for (_, other) in &self.computers {
-            shared.join(other.clone());
+            shared.take_in(other);
         }
         let after = count(&shared);
         // A name that was deleted elsewhere cannot be here yet, so nothing gets less.

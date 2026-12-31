@@ -346,6 +346,77 @@ fn every_reason_has_a_sentence() {
     assert_eq!(all.len(), texts.len());
 }
 
+/// Puts something there that belongs to the file of the only computer, and that nobody can delete as a file.
+fn stuck(folder: &Folder) -> PathBuf {
+    let file = files(folder).remove(0);
+    let stuck = folder.0.join(file.replace(".sync", " 2.sync"));
+    fs::create_dir(&stuck).unwrap();
+    stuck
+}
+
+#[test]
+fn a_file_that_stays_behind_is_told_and_goes_at_a_later_start() {
+    let folder = shared();
+    let mut one = first(&folder);
+    let file = files(&folder).remove(0);
+    let stuck = stuck(&folder);
+    one.press("enter enter");
+    one.wait_until(|party| party.sharing(|now, _| now == SharingNow::Off));
+    assert!(one.sharing(|_, why| why == Some(NotShared::NotDeleted)));
+    drop_party(one, |songs| {
+        let mut one = Party::start(songs, None, Arc::default());
+        one.wait_until(|party| party.sharing(|_, why| why == Some(NotShared::NotDeleted)));
+        assert!(one.sharing(|now, _| now == SharingNow::Off));
+        fs::remove_dir(&stuck).unwrap();
+        // A service brings it back.
+        fs::write(folder.0.join(file), "names").unwrap();
+        drop_party(one, |songs| {
+            let mut one = Party::start(songs, None, Arc::default());
+            one.wait_until(|_| files(&folder).is_empty());
+            assert!(one.sharing(|_, why| why.is_none()));
+        });
+    });
+}
+
+#[test]
+fn a_file_that_stays_behind_after_a_notice_is_told_too() {
+    let folder = shared();
+    let one = first(&folder);
+    let _stuck = stuck(&folder);
+    let notice = folder.0.join("Qaraoke deleted 000000a1.sync");
+    fs::write(notice, "").unwrap();
+    drop_party(one, |songs| {
+        let mut one = Party::start(songs, None, Arc::default());
+        one.wait_until(|party| party.sharing(|_, why| why == Some(NotShared::NotDeleted)));
+        one.wait_until(|party| party.sharing(|now, _| now == SharingNow::Off));
+    });
+}
+
+/// It can be a lot, and the end does not wait for it.
+#[test]
+fn what_could_not_go_in_yet_waits_for_the_next_start() {
+    let folder = shared();
+    let mut one = first(&folder);
+    let mut two = Party::new(short_songs());
+    two.share(&folder.0);
+    two.press("escape");
+    two.sing_through("Sun");
+    end_app(two, true);
+    let path = one.folder.songs().join("Rest.kar");
+    one.on_host(|host, cx| {
+        host.sing(&path, cx);
+        host.look_at_shared(cx);
+    });
+    one.wait_until(|party| party.on_host(|host, _| host.has_found()));
+    let away = folder.0.with_extension("away");
+    let songs = end_app(one, true);
+    fs::rename(&folder.0, &away).unwrap();
+    let mut one = Party::start(songs, None, Arc::default());
+    one.wait_until(|party| party.sharing(|_, why| why.is_some()));
+    assert_eq!(one.times_sung(), 1);
+    fs::rename(away, &folder.0).unwrap();
+}
+
 /// The sentence about the names takes a row away from the list.
 #[test]
 fn the_question_is_in_sight_above_the_sentence_about_it() {

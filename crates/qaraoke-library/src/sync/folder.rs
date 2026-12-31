@@ -69,10 +69,17 @@ fn is_other(end: &str) -> bool {
 
 const UNFINISHED: &str = ".sync.part";
 
+/// Whether this can be the number in a name. Without a letter in it, it could be a date that somebody wrote there.
+pub(super) fn is_id(id: u32) -> bool {
+    let text = format!("{id:08x}");
+    text.contains(|sign: char| sign.is_ascii_alphabetic())
+}
+
 fn number(text: &str) -> Option<u32> {
     let is_digit = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
     let is_number = text.len() == 8 && text.bytes().all(is_digit);
-    u32::from_str_radix(text, 16).ok().filter(|_| is_number)
+    let id = u32::from_str_radix(text, 16).ok();
+    id.filter(|id| is_number && is_id(*id))
 }
 
 /// The files that are ours.

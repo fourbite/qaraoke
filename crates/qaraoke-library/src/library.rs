@@ -46,6 +46,8 @@ pub struct Library {
     changes: Cell<u64>,
     /// The folder that is shared with other computers.
     shared_folder: Option<PathBuf>,
+    /// The files of this computer in folders that it does not share any more.
+    left: Vec<SyncLeft>,
     queue: Queue,
     taste: Taste,
     night: Night,
@@ -106,7 +108,13 @@ impl Library {
             index.put(scanned);
         }
         index.sort();
+        let left = saved.left_behind.into_iter().map(|(folder, id)| SyncLeft {
+            folder,
+            id,
+            jobs: jobs.clone(),
+        });
         Self {
+            left: left.collect(),
             index,
             folders: saved.folders,
             folders_away: HashSet::new(),
@@ -167,7 +175,8 @@ impl Library {
                 digest,
                 path,
                 twice,
-            } => self.found(&digest.waiting_path(), path, twice),
+                settings,
+            } => self.found(&digest.waiting_path(), path, twice, settings),
             Update::Available(path, is_available) => {
                 return self.index.set_available(&path, is_available);
             }
@@ -207,11 +216,18 @@ impl Library {
     }
 
     /// What was kept for a song that was not here belongs to this path now.
-    fn found(&mut self, waiting: &Path, path: PathBuf, twice: u32) {
+    fn found(&mut self, waiting: &Path, path: PathBuf, twice: u32, settings: Option<u64>) {
         self.night.found(waiting, &path);
         self.taste.found(waiting, &path, twice);
-        if let Some(settings) = self.song_settings.remove(waiting) {
-            self.song_settings.entry(path).or_insert(settings);
+        if settings.is_some_and(|changes| changes != self.changes.get()) {
+            // The user may have changed them in this moment.
+            return self.ask(ShareJob::TellAgain);
+        }
+        if let Some(new) = self.song_settings.remove(waiting) {
+            let is_taken = settings.is_some() || !self.song_settings.contains_key(&path);
+            if is_taken {
+                self.song_settings.insert(path, new);
+            }
         }
     }
 
@@ -393,6 +409,7 @@ impl Library {
             at,
             seconds: 0,
             score: None,
+            song: None,
         };
         let id = song.id;
         self.night.add(song.clone());
@@ -542,6 +559,7 @@ impl Library {
             begin,
             found,
             answer,
+            jobs: self.jobs.clone(),
         });
         SyncOnItsWay(together)
     }
@@ -549,8 +567,14 @@ impl Library {
     /// Ends the sharing. Everything here stays. There is no answer when that cannot be saved.
     pub fn stop_sharing(&self) -> Receiver<SyncLeft> {
         let (answer, left) = mpsc::channel();
-        self.ask(ShareJob::Stop(answer));
+        let jobs = self.jobs.clone();
+        self.ask(ShareJob::Stop { answer, jobs });
         left
+    }
+
+    /// The files that this computer could not delete when it stopped sharing their folders, for another try.
+    pub fn take_left(&mut self) -> Vec<SyncLeft> {
+        std::mem::take(&mut self.left)
     }
 
     /// Waits until every change made here is saved. What a scan found may still be waiting. For the moment before the app ends.

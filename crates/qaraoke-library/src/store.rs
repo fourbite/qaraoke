@@ -118,6 +118,13 @@ const STEPS: &[&str] = &[
         shared BLOB
     ) STRICT;
 ",
+    // The song by which other computers know an entry, whether settings were there before this computer had a folder and
+    // before anybody read their song, and the files that could not be deleted yet when the sharing ended.
+    "
+    ALTER TABLE history ADD COLUMN song TEXT;
+    ALTER TABLE song_settings ADD COLUMN is_from_before INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE left_behind (folder TEXT NOT NULL, id INTEGER NOT NULL, PRIMARY KEY (folder, id)) STRICT;
+",
 ];
 
 /// The tables with something about a song that a scan cannot find again.
@@ -181,6 +188,8 @@ pub(crate) struct Saved {
     pub singers: Singers,
     /// The one that this computer shares with others.
     pub shared_folder: Option<PathBuf>,
+    /// The files of this computer in folders that it does not share any more.
+    pub left_behind: Vec<(PathBuf, u32)>,
 }
 
 /// Why the library cannot be opened. The database stays as it is.
@@ -269,8 +278,14 @@ impl Store {
             waiting: self.waiting()?,
             scanned: self.scanned()?,
             shared_folder: shared_folder.into_iter().next(),
+            left_behind: self.left_behind()?,
             ..self.chosen()?
         })
+    }
+
+    fn left_behind(&self) -> rusqlite::Result<Vec<(PathBuf, u32)>> {
+        let sql = "SELECT folder AS path, id FROM left_behind";
+        self.rows(sql, |row| Ok((path(row)?, row.get("id")?)))
     }
 
     /// Only what can come from another computer.
@@ -358,13 +373,17 @@ impl Store {
         Ok(waiting)
     }
 
-    /// How many entries of the history a song has that were also kept for it while it was not here.
-    pub fn sung_twice(&self, path: &Path, digest: &Digest) -> rusqlite::Result<u32> {
-        let sql = "SELECT COUNT(*) FROM history WHERE path = ?2
-            AND sung_at IN (SELECT sung_at FROM history WHERE path = ?1)";
+    /// About a song that comes to this path, and what waits for it: how many entries of the history are at both places, and
+    /// whether there are settings at both and the ones here are from before a folder was shared.
+    pub fn meets(&self, path: &Path, digest: &Digest) -> rusqlite::Result<(u32, bool)> {
+        let sql = "SELECT (SELECT COUNT(*) FROM history WHERE path = ?2
+                AND sung_at IN (SELECT sung_at FROM history WHERE path = ?1)),
+            EXISTS (SELECT 1 FROM song_settings WHERE path = ?1 AND is_from_before)
+                AND EXISTS (SELECT 1 FROM song_settings WHERE path = ?2)";
         let waiting = digest.waiting_path();
         let paths = params![text(path), text(&waiting)];
-        self.connection.query_row(sql, paths, |row| row.get(0))
+        let read = |row: &Row| Ok((row.get(0)?, row.get(1)?));
+        self.connection.query_row(sql, paths, read)
     }
 
     pub fn kept(&self) -> rusqlite::Result<Kept> {
@@ -406,13 +425,31 @@ impl Store {
     ) -> Result<(), SyncFailure> {
         let shared = pack(member)?;
         let transaction = self.connection.transaction()?;
+        let is_shared = "SELECT EXISTS (SELECT 1 FROM sharing)";
+        if !transaction.query_row(is_shared, [], |row| row.get(0))? {
+            let sql = "UPDATE song_settings SET is_from_before = 1
+                WHERE path NOT LIKE 'digest:%' AND path NOT IN (SELECT path FROM digests)";
+            run(&transaction, sql, params![])?;
+        }
         save_difference(&transaction, before, after)?;
         save_member(&transaction, member, shared)?;
         Ok(transaction.commit()?)
     }
 
+    /// The file of this computer is still in the folder. That is remembered until [`Store::forget_left`].
     pub fn stop_sharing(&mut self) -> rusqlite::Result<()> {
-        run(&self.connection, "DELETE FROM sharing", params![])
+        let transaction = self.connection.transaction()?;
+        transaction.execute_batch(
+            "INSERT OR IGNORE INTO left_behind SELECT folder, id FROM sharing;
+             DELETE FROM sharing;
+             UPDATE song_settings SET is_from_before = 0;",
+        )?;
+        transaction.commit()
+    }
+
+    pub fn forget_left(&self, folder: &Path, id: u32) -> rusqlite::Result<()> {
+        let sql = "DELETE FROM left_behind WHERE folder = ? AND id = ?";
+        run(&self.connection, sql, params![text(folder), id])
     }
 
     fn by_name<T: FromSql, C: FromIterator<(String, T)>>(&self, sql: &str) -> rusqlite::Result<C> {
@@ -465,6 +502,11 @@ fn files(db: &Connection) -> rusqlite::Result<Files> {
         digests: digests.collect(),
         here: rows(db, "SELECT path FROM scanned", path)?,
         away: rows(db, "SELECT path FROM scanned WHERE NOT is_available", path)?,
+        from_before: rows(
+            db,
+            "SELECT path FROM song_settings WHERE is_from_before",
+            path,
+        )?,
     })
 }
 
@@ -541,12 +583,16 @@ fn save_gone(db: &Connection, paths: &[PathBuf]) -> rusqlite::Result<()> {
     run(db, &sql, params![])
 }
 
-/// Moves what was kept for a song to its path. What is there already stays.
+/// Moves what was kept for a song to its path. What is there already stays, but for settings from before a folder was
+/// shared: the ones that came from another computer are newer.
 fn save_found(db: &Connection, path: &Path, waiting: &Path) -> rusqlite::Result<()> {
     let (path, waiting) = (text(path), text(waiting));
     let twice = "DELETE FROM history WHERE path = ?2
         AND sung_at IN (SELECT sung_at FROM history WHERE path = ?1)";
     run(db, twice, params![path, waiting])?;
+    let from_before = "DELETE FROM song_settings WHERE path = ?1 AND is_from_before
+        AND EXISTS (SELECT 1 FROM song_settings WHERE path = ?2)";
+    run(db, from_before, params![path, waiting])?;
     for table in KEPT {
         let sql = format!("UPDATE OR IGNORE {table} SET path = ?1 WHERE path = ?2");
         run(db, &sql, params![path, waiting])?;
@@ -626,7 +672,9 @@ fn save_song_settings(
 ) -> rusqlite::Result<()> {
     run(
         db,
-        "INSERT OR REPLACE INTO song_settings VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT OR REPLACE INTO song_settings
+            (path, key, speed, has_guide_melody, guide_channel, lyric_offset_ms, encoding)
+            VALUES (?, ?, ?, ?, ?, ?, ?)",
         params![
             text(path),
             settings.key,
@@ -668,8 +716,9 @@ fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
     match change {
         TasteChange::Favourite(path, is_favourite) => save_favourite(db, path, *is_favourite),
         TasteChange::Sung(song) => {
-            let sql = "INSERT OR REPLACE INTO history (id, path, singer, sung_at, seconds, score)
-                VALUES (?, ?, ?, ?, ?, ?)";
+            let sql =
+                "INSERT OR REPLACE INTO history (id, path, singer, sung_at, seconds, score, song)
+                VALUES (?, ?, ?, ?, ?, ?, ?)";
             let SungSong {
                 id,
                 path,
@@ -677,8 +726,10 @@ fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
                 at,
                 seconds,
                 score,
+                song,
             } = song;
-            let entry = params![id, text(path), singer, at, seconds, score];
+            let song = song.as_ref().map(Digest::as_str);
+            let entry = params![id, text(path), singer, at, seconds, score, song];
             run(db, sql, entry)
         }
         // An entry that was cleared in the meantime does not come back.
@@ -891,6 +942,7 @@ fn path(row: &Row) -> rusqlite::Result<PathBuf> {
 }
 
 fn sung_song(row: &Row) -> rusqlite::Result<SungSong> {
+    let song: Option<String> = row.get("song")?;
     Ok(SungSong {
         id: row.get("id")?,
         path: path(row)?,
@@ -898,6 +950,7 @@ fn sung_song(row: &Row) -> rusqlite::Result<SungSong> {
         at: row.get("sung_at")?,
         seconds: row.get("seconds")?,
         score: row.get("score")?,
+        song: song.and_then(|song| Digest::from_text(&song)),
     })
 }
 

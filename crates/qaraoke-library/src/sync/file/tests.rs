@@ -183,6 +183,31 @@ fn more_than_the_others_would_read_is_not_written() {
 }
 
 #[test]
+fn a_file_is_as_full_as_its_longest_list_and_its_bytes() {
+    let mut full = full();
+    let bytes = unpack(&full.to_bytes(vec![]).unwrap()).len();
+    assert_eq!(full.size()[1], bytes as f64 / LONGEST as f64);
+    full.cleared = (0..MOST as u64 / 2 - 2).collect();
+    assert_eq!(full.size()[0], 0.5);
+}
+
+#[test]
+fn one_file_takes_only_a_part_of_the_room_that_is_left() {
+    let fits = |before, after| {
+        let both = [[(before, after), (0., 0.)], [(0., 0.), (before, after)]];
+        let both = both.map(|[list, bytes]| is_room_for([list.0, bytes.0], [list.1, bytes.1]));
+        assert_eq!(both[0], both[1]);
+        both[0]
+    };
+    assert!(fits(0., 0.62) && !fits(0., 0.63));
+    assert!(fits(0.5, 0.74) && !fits(0.5, 0.76));
+    // Some is always left for this computer.
+    assert!(!fits(0.84, 0.85));
+    // What takes no more room always comes in.
+    assert!(fits(0.9, 0.9) && fits(0.9, 0.5));
+}
+
+#[test]
 fn a_damaged_file_is_refused_or_as_it_was() {
     let full = full();
     let bytes = full.to_bytes(vec![]).unwrap();

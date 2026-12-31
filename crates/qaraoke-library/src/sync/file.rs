@@ -26,6 +26,13 @@ pub(super) const LONGEST: u64 = 20_000_000;
 /// The most entries in one of its lists. An entry of the history takes more memory than it takes in the file.
 const MOST: usize = 300_000;
 
+/// How much of both limits other computers can fill. The rest is for what happens on this one.
+const FROM_OTHERS: f64 = 5.0 / 6.0;
+
+/// How much of what is left of that one file can take. So there is always room for the next one, whatever somebody puts into
+/// the folder.
+const FROM_ONE: f64 = 3.0 / 4.0;
+
 /// Why a file is left alone. The next look tries it again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SyncTrouble {
@@ -91,6 +98,29 @@ impl Shared {
         Ok(packed)
     }
 
+    /// Takes in what another computer knows, or nothing of it when that is too much. Gives whether it did.
+    pub fn take_in(&mut self, other: &Self) -> bool {
+        let mut both = self.clone();
+        both.join(other.clone());
+        let fits = both == *self || is_room_for(self.size(), both.size());
+        if fits {
+            *self = both;
+        }
+        fits
+    }
+
+    /// How much of a file this fills: by its longest list, and by its bytes. It is full at 1.
+    fn size(&self) -> [f64; 2] {
+        let written = self.written(Vec::new());
+        let mut bytes = Counted(0);
+        // untested: counting never fails
+        let _ = serde_json::to_writer(&mut bytes, &written);
+        [
+            written.longest() as f64 / MOST as f64,
+            bytes.0 as f64 / LONGEST as f64,
+        ]
+    }
+
     fn written(&self, about: Vec<String>) -> Written {
         let write = |write: &Write| (write.number, write.computer, write.mark);
         let places: HashMap<_, _> = self.seen.iter().map(write).zip(0..).collect();
@@ -153,6 +183,30 @@ impl Shared {
             return Err(SyncTrouble::TooLarge);
         }
         written.check().ok_or(SyncTrouble::Broken)
+    }
+}
+
+/// Whether what another computer knows may come in, by how full the file is before and after that.
+fn is_room_for(before: [f64; 2], after: [f64; 2]) -> bool {
+    let mut both = before.into_iter().zip(after);
+    both.all(|(before, after)| {
+        let room = (FROM_OTHERS - before) * FROM_ONE;
+        after - before <= room.max(0.0)
+    })
+}
+
+/// Counts the bytes that are written, and keeps none.
+struct Counted(usize);
+
+impl io::Write for Counted {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+
+    // untested: there is nothing to do
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 

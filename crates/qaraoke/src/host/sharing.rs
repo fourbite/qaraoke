@@ -12,7 +12,7 @@ use std::{
 use async_channel::Receiver;
 use gpui::{Context, Task};
 use qaraoke_library::{
-    Library, SyncContents, SyncFailure, SyncFound, SyncOnItsWay, SyncTrouble, Synced,
+    Library, SyncContents, SyncFailure, SyncFound, SyncLeft, SyncOnItsWay, SyncTrouble, Synced,
     delete_everything, look,
 };
 
@@ -28,6 +28,8 @@ pub(super) struct Sharing {
     /// What the look at the start found, until no song is on.
     found: Option<SyncFound>,
     trouble: Option<NotShared>,
+    /// A file of this computer is still in a folder that it does not share any more.
+    is_left: bool,
     /// What goes on now. The next one takes its place.
     work: Option<Task<()>>,
 }
@@ -112,13 +114,20 @@ fn first_of(troubles: &[SyncTrouble]) -> Option<NotShared> {
 /// Writes the file of this computer. When somebody deleted everything on another one, it deletes that file.
 fn finish(together: SyncOnItsWay) -> Result<(), NotShared> {
     match together.wait()? {
-        Synced::Together(file) => Ok(file.write(words::about_shared())?),
+        Synced::Together(file) => {
+            file.write(words::about_shared())?;
+            first_of(&file.troubles).map_or(Ok(()), Err)
+        }
         Synced::Ended(left) => {
-            // One that stays has nothing that the folder was not told before, and the next yes to it takes it along.
-            let _ = left.remove();
+            remove(left)?;
             Err(NotShared::Ended)
         }
     }
+}
+
+/// Deletes the file of this computer. One that stays has names in it, so the next start tries again.
+fn remove(left: SyncLeft) -> Result<(), NotShared> {
+    left.remove().map_err(|_| NotShared::NotDeleted)
 }
 
 /// A thread that nobody has to wait for.
@@ -143,7 +152,8 @@ impl Host {
     }
 
     pub fn not_shared(&self) -> Option<NotShared> {
-        self.sharing.trouble
+        let left = self.sharing.is_left.then_some(NotShared::NotDeleted);
+        self.sharing.trouble.or(left)
     }
 
     /// The question has no for an answer, and what the last key did has been seen.
@@ -219,22 +229,15 @@ impl Host {
         if let Step::Asking { folder, found, .. } = step
             && let Some(library) = self.library()
         {
-            let trouble = first_of(&found.troubles);
             let together = library.begin_to_share(&folder, found);
-            self.finish(Step::Beginning, together, trouble, cx);
+            self.finish(Step::Beginning, together, cx);
         }
     }
 
-    fn finish(
-        &mut self,
-        step: Step,
-        together: SyncOnItsWay,
-        trouble: Option<NotShared>,
-        cx: &mut Context<Self>,
-    ) {
+    fn finish(&mut self, step: Step, together: SyncOnItsWay, cx: &mut Context<Self>) {
         let done = on_a_thread(move || finish(together));
-        let then = move |this: &mut Self, done: Result<(), NotShared>, _: &mut Context<Self>| {
-            this.done(done.and(trouble.map_or(Ok(()), Err)));
+        let then = |this: &mut Self, done: Result<(), NotShared>, _: &mut Context<Self>| {
+            this.done(done);
         };
         self.work(step, done, then, cx);
     }
@@ -258,6 +261,23 @@ impl Host {
         self.work(Step::Idle, read, take, cx);
     }
 
+    /// Deletes what was still in a folder when its sharing ended. Nobody waits for it, and the look goes on beside it.
+    pub(super) fn delete_left(&mut self, cx: &mut Context<Self>) {
+        let left = self.library_mut().map(Library::take_left);
+        for left in left.unwrap_or_default() {
+            let removed = on_a_thread(move || remove(left));
+            cx.spawn(async move |this, cx| {
+                if let Ok(Err(_)) = removed.recv().await {
+                    let _ = this.update(cx, |this, cx| {
+                        this.sharing.is_left = true;
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+        }
+    }
+
     /// Whether the look found something that has to wait.
     #[cfg(test)]
     pub fn has_found(&self) -> bool {
@@ -271,9 +291,8 @@ impl Host {
             && let Some(found) = self.sharing.found.take()
             && let Some(library) = self.library()
         {
-            let trouble = first_of(&found.troubles);
             let together = library.share(found);
-            self.finish(Step::Idle, together, trouble, cx);
+            self.finish(Step::Idle, together, cx);
         }
     }
 
@@ -287,7 +306,7 @@ impl Host {
         let stopped = on_a_thread(move || {
             let _working = working;
             let left = left.recv().map_err(|_| SyncFailure::NotSaved)?;
-            left.remove().map_err(|_| NotShared::NotDeleted)
+            remove(left)
         });
         self.sharing.found = None;
         let then = |this: &mut Self, result: Result<(), NotShared>, _: &mut Context<Self>| {
@@ -321,7 +340,11 @@ impl Host {
 
     fn stop_sharing_deleted(&mut self, cx: &mut Context<Self>) {
         let left = self.library().map(Library::stop_sharing);
-        let stopped = on_a_thread(move || left.is_some_and(|left| left.recv().is_ok()));
+        let stopped = on_a_thread(move || {
+            let left = left.and_then(|left| left.recv().ok());
+            // The file is gone, and the library has to know that.
+            left.map(remove).is_some()
+        });
         let then = |this: &mut Self, is_stopped: bool, _: &mut Context<Self>| {
             let stopped = is_stopped.then_some(Step::Deleted);
             this.done(
@@ -335,17 +358,21 @@ impl Host {
         self.work(Step::Deleting, stopped, then, cx);
     }
 
-    /// Closes the library, and writes the own file with everything of today. A folder that does not answer holds up the
-    /// end only for a moment.
+    /// Closes the library, and writes the own file with everything of today. What somebody did here is saved first, however
+    /// long that takes. The rest holds up the end only for a moment, and the next start does what is not done by then. So
+    /// what a look found and could not go in yet waits for that too.
     pub(super) fn close_library(&mut self) {
-        let found = self.sharing.found.take().unwrap_or_default();
-        let library = self.library();
+        self.sharing.found = None;
+        let library = self.library.take().and_then(Result::ok);
         let library = library.filter(|library| library.shared_folder().is_some());
-        let together = library.map(|library| library.share(found));
-        self.library = None;
-        if let Some(together) = together {
+        if let Some(library) = library {
+            library.flush();
+            let together = library.share(SyncFound::default());
             let (send, done) = mpsc::channel();
-            thread::spawn(move || send.send(finish(together)));
+            thread::spawn(move || {
+                drop(library);
+                send.send(finish(together))
+            });
             let _ = done.recv_timeout(PATIENCE);
         }
     }

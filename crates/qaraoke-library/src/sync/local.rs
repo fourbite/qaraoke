@@ -1,10 +1,16 @@
 //! Between what is kept on this computer and what is shared: what changed here goes in, and what came in goes out.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    path::PathBuf,
+};
 
 use sha2::{Digest as _, Sha256};
 
-use super::shared::{Entry, Moment, Name, NameId, Shared, Write, known_as, number, short};
+use super::{
+    folder::is_id,
+    shared::{Entry, Moment, Name, NameId, Shared, Write, known_as, number, short},
+};
 use crate::{
     backup,
     digest::Digest,
@@ -36,6 +42,16 @@ impl Random {
     pub fn short(&mut self) -> u32 {
         (self.next() >> 32) as u32
     }
+
+    /// The number in the name of a file.
+    pub fn id(&mut self) -> u32 {
+        loop {
+            let id = self.short();
+            if is_id(id) {
+                return id;
+            }
+        }
+    }
 }
 
 /// What came in is put in with this.
@@ -58,13 +74,10 @@ impl Shared {
         random: &mut Random,
     ) {
         let write = self.next_write(computer, random);
-        let from_before = Write { number: 0, ..write };
         let ids = self.note_names(kept, random);
         let is_changed = [
             self.note_favourites(kept, files, write),
-            // Settings from before give way to every later one, whenever this computer comes along.
-            self.note_settings(kept, files, if is_first { from_before } else { write })
-                && !is_first,
+            self.note_settings(kept, files, write, is_first),
             self.note_history(kept, files, (!is_first).then_some(write), &ids),
         ];
         if is_changed.contains(&true) {
@@ -133,19 +146,30 @@ impl Shared {
         self.favourites.len() > before
     }
 
-    /// Of two copies of a song with other settings, the first one that is not as before counts for both.
-    fn note_settings(&mut self, kept: &Kept, files: &Files, write: Write) -> bool {
+    /// Of two copies of a song with other settings, the first one that is not as before counts for both. Settings from
+    /// before this computer had a folder give way to every later one, whenever it comes along or reads the song. Gives
+    /// whether there are others.
+    fn note_settings(&mut self, kept: &Kept, files: &Files, write: Write, is_first: bool) -> bool {
+        let is_old = |path: &PathBuf| is_first || files.from_before.contains(path);
+        let mut all: Vec<_> = kept.song_settings.iter().collect();
+        all.sort_by_key(|(path, _)| is_old(path));
         let mut changed = BTreeSet::new();
-        for (path, settings) in &kept.song_settings {
+        let mut is_changed = false;
+        for (path, settings) in all {
             let Some(song) = files.digest(path) else {
                 continue;
             };
-            let known = self.settings.get(&song).map(|(_, settings)| settings);
-            if known != Some(settings) && changed.insert(song.clone()) {
+            let is_old = is_old(path);
+            let known = self.settings.get(&song);
+            let is_new = known.is_none_or(|(_, known)| known != settings && !is_old);
+            if is_new && changed.insert(song.clone()) {
+                let number = if is_old { 0 } else { write.number };
+                let write = Write { number, ..write };
                 self.settings.insert(song, (write, settings.clone()));
+                is_changed |= !is_old;
             }
         }
-        !changed.is_empty()
+        is_changed
     }
 
     /// Without a write, the entries are from before.
@@ -160,7 +184,7 @@ impl Shared {
         let folded = self.names.iter().map(|(id, name)| (*id, fold(&name.text)));
         let folded: HashMap<_, _> = folded.collect();
         for sung in &kept.history {
-            let Some(song) = files.digest(&sung.path) else {
+            let Some(song) = files.sung(sung) else {
                 continue;
             };
             let new = || Entry {
@@ -246,15 +270,23 @@ impl Shared {
 
     fn put_history(&self, kept: &mut Kept, files: &Files, copies: &Copies, names: &Names) {
         let mut missing: BTreeMap<_, _> = self.history.iter().collect();
-        let here = std::mem::take(&mut kept.history).into_iter();
-        let here = here.filter_map(|sung| {
-            let Some(song) = files.digest(&sung.path) else {
+        let here = std::mem::take(&mut kept.history);
+        let moment = |sung: &SungSong| Some((files.sung(sung)?, backup::time(sung.at)));
+        let is_waiting = |sung: &SungSong| Digest::waiting_at(&sung.path).is_some();
+        let at_a_song = here.iter().filter(|sung| !is_waiting(sung));
+        let at_a_song: HashSet<_> = at_a_song.filter_map(moment).collect();
+        let here = here.into_iter().filter_map(|sung| {
+            let Some(moment) = moment(&sung) else {
                 return Some(sung);
             };
-            let moment = (song, backup::time(sung.at));
+            // A backup from before the song was edited brings the same entry a second time.
+            if is_waiting(&sung) && at_a_song.contains(&moment) {
+                return None;
+            }
             let entry = self.history.get(&moment)?;
             missing.remove(&moment);
-            Some(names.fill(sung, entry))
+            let song = Some(moment.0);
+            Some(names.fill(SungSong { song, ..sung }, entry))
         });
         let here: Vec<_> = here.collect();
         let mut new: Vec<_> = missing
@@ -287,6 +319,7 @@ impl Names {
             at: *at,
             seconds: 0,
             score: None,
+            song: Some(song.clone()),
         };
         self.fill(sung, entry)
     }

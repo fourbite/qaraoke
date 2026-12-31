@@ -42,7 +42,7 @@ fn some(number: u64) -> Shared {
 /// No notices are known.
 const NONE: BTreeSet<u32> = BTreeSet::new();
 
-const NOT_OURS: [&str; 9] = [
+const NOT_OURS: [&str; 12] = [
     // Not next to the same one in small letters: macOS and Windows take the two for one file.
     "Qaraoke 7F3A91C3.sync",
     "Qaraoke 7f3a91c.sync",
@@ -53,6 +53,10 @@ const NOT_OURS: [&str; 9] = [
     "Qaraoke deleted.sync",
     "My Qaraoke 7f3a91c2.sync",
     "Moon.kar",
+    // Somebody wrote a date there.
+    "Qaraoke 20261231.sync",
+    "Qaraoke 20261231 my party.sync",
+    "Qaraoke deleted 20261231.sync",
 ];
 
 /// What services make of our files.
@@ -88,28 +92,28 @@ fn a_file_is_ours_by_its_name() {
 #[test]
 fn what_is_written_is_found_and_the_rest_is_left_alone_with_a_reason() {
     let folder = Folder::new();
-    write(&folder.0, 2, &NONE, &some(2).to_bytes(vec![]).unwrap()).unwrap();
-    write(&folder.0, 1, &NONE, b"old").unwrap();
-    write(&folder.0, 1, &NONE, &some(1).to_bytes(vec![]).unwrap()).unwrap();
+    write(&folder.0, 0xa2, &NONE, &some(2).to_bytes(vec![]).unwrap()).unwrap();
+    write(&folder.0, 0xa1, &NONE, b"old").unwrap();
+    write(&folder.0, 0xa1, &NONE, &some(1).to_bytes(vec![]).unwrap()).unwrap();
     assert_eq!(
         folder.names(),
-        ["Qaraoke 00000001.sync", "Qaraoke 00000002.sync"]
+        ["Qaraoke 000000a1.sync", "Qaraoke 000000a2.sync"]
     );
     let found = look(&folder.0).unwrap();
-    assert_eq!(found.computers, [(1, some(1)), (2, some(2))]);
+    assert_eq!(found.computers, [(0xa1, some(1)), (0xa2, some(2))]);
     assert!(found.troubles.is_empty() && found.notices.is_empty());
 
-    write(&folder.0, 3, &NONE, b"broken").unwrap();
-    let huge = File::create(folder.0.join("Qaraoke 00000004.sync")).unwrap();
+    write(&folder.0, 0xa3, &NONE, b"broken").unwrap();
+    let huge = File::create(folder.0.join("Qaraoke 000000a4.sync")).unwrap();
     huge.set_len(LONGEST + 1).unwrap();
-    fs::create_dir(folder.0.join("Qaraoke 00000005.sync")).unwrap();
-    fs::write(folder.0.join("Qaraoke deleted 00000009.sync"), "").unwrap();
+    fs::create_dir(folder.0.join("Qaraoke 000000a5.sync")).unwrap();
+    fs::write(folder.0.join("Qaraoke deleted 000000a9.sync"), "").unwrap();
     fs::write(folder.0.join(SET_ASIDE[4]), "").unwrap();
     fs::write(folder.0.join(SET_ASIDE[0]), "").unwrap();
     let mut found = look(&folder.0).unwrap();
     assert_eq!(found.computers.len(), 2);
-    assert_eq!(found.notices, [9].into());
-    assert_eq!(notices(&folder.0).unwrap(), [9].into());
+    assert_eq!(found.notices, [0xa9].into());
+    assert_eq!(notices(&folder.0).unwrap(), [0xa9].into());
     found.troubles.sort_by_key(|trouble| format!("{trouble:?}"));
     let [away, broken, too_large] = [
         SyncTrouble::Away,
@@ -124,32 +128,35 @@ fn a_folder_that_is_not_there_is_an_error_and_is_not_made() {
     let folder = Folder::new();
     let none = folder.0.join("none");
     assert!(look(&none).is_err() && notices(&none).is_err());
-    assert!(write(&none, 1, &NONE, b"").is_err() && remove(&none, 1).is_err());
-    assert!(delete_everything(&none, 1, b"").is_err());
+    assert!(write(&none, 0xa1, &NONE, b"").is_err() && remove(&none, 0xa1).is_err());
+    assert!(delete_everything(&none, 0xa1, b"").is_err());
     assert!(!none.exists());
 }
 
 #[test]
 fn a_file_that_never_comes_holds_up_none_of_the_others() {
     let folder = Folder::new();
-    for id in 1..4 {
+    for id in 0xa1..0xa4 {
         write(&folder.0, id, &NONE, b"").unwrap();
     }
     let found = look_for(&folder.0, Duration::from_millis(300), |path, _| {
-        if path.ends_with("Qaraoke 00000001.sync") {
+        if path.ends_with("Qaraoke 000000a1.sync") {
             thread::sleep(Duration::from_secs(60));
         }
         Shared::default().to_bytes(vec![])
     });
     let found = found.unwrap();
     let ids: Vec<_> = found.computers.iter().map(|(id, _)| *id).collect();
-    assert_eq!((ids, found.troubles), (vec![2, 3], vec![SyncTrouble::Away]));
+    assert_eq!(
+        (ids, found.troubles),
+        (vec![0xa2, 0xa3], vec![SyncTrouble::Away])
+    );
 }
 
 #[test]
 fn only_so_many_files_are_read() {
     let folder = Folder::new();
-    for id in 0..=MOST_FILES as u32 {
+    for id in (0xa00..).take(MOST_FILES + 1) {
         write(&folder.0, id, &NONE, b"").unwrap();
     }
     let read = |_: &Path, _: &AtomicU64| Shared::default().to_bytes(vec![]);
@@ -161,11 +168,11 @@ fn only_so_many_files_are_read() {
 #[test]
 fn a_file_that_cannot_be_put_there_leaves_nothing_behind() {
     let folder = Folder::new();
-    let place = folder.0.join("Qaraoke 00000001.sync");
+    let place = folder.0.join("Qaraoke 000000a1.sync");
     fs::create_dir(&place).unwrap();
     fs::write(place.join("a file"), "").unwrap();
-    assert!(write(&folder.0, 1, &NONE, b"new").is_err());
-    assert_eq!(folder.names(), ["Qaraoke 00000001.sync"]);
+    assert!(write(&folder.0, 0xa1, &NONE, b"new").is_err());
+    assert_eq!(folder.names(), ["Qaraoke 000000a1.sync"]);
 }
 
 #[test]
@@ -176,21 +183,21 @@ fn deleting_takes_our_files_and_no_other() {
             fs::write(folder.0.join(name), name).unwrap();
         }
         fs::write(folder.0.join("Qaraoke 7f3a91c2.sync"), "one").unwrap();
-        write(&folder.0, 2, &NONE, b"two").unwrap();
+        write(&folder.0, 0xa2, &NONE, b"two").unwrap();
     };
     let mut others = NOT_OURS.map(str::to_owned).to_vec();
     others.sort();
     fill();
     remove(&folder.0, 0x7f3a_91c2).unwrap();
-    assert!(folder.names().contains(&"Qaraoke 00000002.sync".to_owned()));
+    assert!(folder.names().contains(&"Qaraoke 000000a2.sync".to_owned()));
     assert!(SET_ASIDE.iter().all(|name| !folder.0.join(name).exists()));
 
     fill();
-    delete_everything(&folder.0, 7, b"about").unwrap();
-    delete_everything(&folder.0, 8, b"about").unwrap();
+    delete_everything(&folder.0, 0xa7, b"about").unwrap();
+    delete_everything(&folder.0, 0xa8, b"about").unwrap();
     let names = folder.names();
     let ours: Vec<_> = names.iter().filter(|name| !others.contains(name)).collect();
-    assert_eq!(ours, ["Qaraoke deleted 00000008.sync"]);
+    assert_eq!(ours, ["Qaraoke deleted 000000a8.sync"]);
     for name in &NOT_OURS {
         assert_eq!(fs::read_to_string(folder.0.join(name)).unwrap(), *name);
     }
@@ -200,19 +207,19 @@ fn deleting_takes_our_files_and_no_other() {
 fn a_file_that_cannot_be_deleted_is_told_and_the_others_go() {
     let folder = Folder::new();
     // Nobody can delete this one as a file.
-    fs::create_dir(folder.0.join("Qaraoke 00000001.sync")).unwrap();
-    write(&folder.0, 2, &NONE, b"two").unwrap();
-    write(&folder.0, 3, &NONE, b"three").unwrap();
-    assert!(delete_everything(&folder.0, 7, b"about").is_err());
-    let left = ["Qaraoke 00000001.sync", "Qaraoke deleted 00000007.sync"];
+    fs::create_dir(folder.0.join("Qaraoke 000000a1.sync")).unwrap();
+    write(&folder.0, 0xa2, &NONE, b"two").unwrap();
+    write(&folder.0, 0xa3, &NONE, b"three").unwrap();
+    assert!(delete_everything(&folder.0, 0xa7, b"about").is_err());
+    let left = ["Qaraoke 000000a1.sync", "Qaraoke deleted 000000a7.sync"];
     assert_eq!(folder.names(), left);
 }
 
 #[test]
 fn a_file_that_somebody_else_deletes_just_now_is_no_problem() {
     let folder = Folder::new();
-    write(&folder.0, 1, &NONE, b"one").unwrap();
-    let is_it = |_| fs::remove_file(folder.0.join("Qaraoke 00000001.sync")).is_ok();
+    write(&folder.0, 0xa1, &NONE, b"one").unwrap();
+    let is_it = |_| fs::remove_file(folder.0.join("Qaraoke 000000a1.sync")).is_ok();
     remove_all(&folder.0, is_it).unwrap();
     assert!(folder.names().is_empty());
 }
@@ -231,7 +238,7 @@ fn only_a_file_that_is_still_on_its_way_is_away() {
 #[test]
 fn the_longest_file_is_still_read() {
     let folder = Folder::new();
-    let path = folder.0.join("Qaraoke 00000001.sync");
+    let path = folder.0.join("Qaraoke 000000a1.sync");
     File::create(&path).unwrap().set_len(LONGEST).unwrap();
     let bytes = read(&path, &AtomicU64::new(LONGEST_TOGETHER)).unwrap();
     assert_eq!(bytes.len() as u64, LONGEST);
@@ -240,7 +247,7 @@ fn the_longest_file_is_still_read() {
 #[test]
 fn many_large_files_do_not_take_all_memory() {
     let folder = Folder::new();
-    for id in 0..5 {
+    for id in 0xa0..0xa5 {
         write(&folder.0, id, &NONE, b"").unwrap();
     }
     // Each is as large as one may be, and there is room for three.
@@ -267,19 +274,19 @@ fn a_link_under_our_name_leads_nowhere() {
     let folder = Folder::new();
     let letter = folder.0.join("Letter.txt");
     fs::write(&letter, "to somebody").unwrap();
-    for name in ["Qaraoke 00000001.sync.part", "Qaraoke 00000001.sync"] {
+    for name in ["Qaraoke 000000a1.sync.part", "Qaraoke 000000a1.sync"] {
         std::os::unix::fs::symlink(&letter, folder.0.join(name)).unwrap();
     }
-    write(&folder.0, 1, &NONE, b"new").unwrap();
+    write(&folder.0, 0xa1, &NONE, b"new").unwrap();
     assert_eq!(fs::read_to_string(&letter).unwrap(), "to somebody");
-    let file = folder.0.join("Qaraoke 00000001.sync");
+    let file = folder.0.join("Qaraoke 000000a1.sync");
     assert_eq!(fs::read(file).unwrap(), b"new");
 }
 
 #[test]
 fn files_take_their_room_before_they_are_read() {
     let folder = Folder::new();
-    let path = folder.0.join("Qaraoke 00000001.sync");
+    let path = folder.0.join("Qaraoke 000000a1.sync");
     fs::write(&path, "12345").unwrap();
     let room = AtomicU64::new(9);
     assert_eq!(read(&path, &room), Ok(b"12345".to_vec()));
@@ -291,17 +298,17 @@ fn files_take_their_room_before_they_are_read() {
 #[test]
 fn a_late_write_brings_nothing_back() {
     let folder = Folder::new();
-    for id in 1..4 {
+    for id in 0xa1..0xa4 {
         write(&folder.0, id, &NONE, b"").unwrap();
     }
-    remove(&folder.0, 1).unwrap();
-    write(&folder.0, 1, &NONE, b"late").unwrap();
-    let left = ["Qaraoke 00000002.sync", "Qaraoke 00000003.sync"];
+    remove(&folder.0, 0xa1).unwrap();
+    write(&folder.0, 0xa1, &NONE, b"late").unwrap();
+    let left = ["Qaraoke 000000a2.sync", "Qaraoke 000000a3.sync"];
     assert_eq!(folder.names(), left);
-    delete_everything(&folder.0, 9, b"").unwrap();
-    write(&folder.0, 2, &NONE, b"late").unwrap();
-    assert_eq!(folder.names(), ["Qaraoke deleted 00000009.sync"]);
+    delete_everything(&folder.0, 0xa9, b"").unwrap();
+    write(&folder.0, 0xa2, &NONE, b"late").unwrap();
+    assert_eq!(folder.names(), ["Qaraoke deleted 000000a9.sync"]);
     // Somebody who chose the folder after that knows of the notice.
-    write(&folder.0, 4, &[9].into(), b"new").unwrap();
+    write(&folder.0, 0xa4, &[0xa9].into(), b"new").unwrap();
     assert_eq!(folder.names().len(), 2);
 }

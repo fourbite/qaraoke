@@ -333,6 +333,9 @@ fn forget_lyrics(folder: &TestFolder) {
         DROP TABLE digests;
         DROP TABLE made_here;
         DROP TABLE sharing;
+        DROP TABLE left_behind;
+        ALTER TABLE song_settings DROP COLUMN is_from_before;
+        ALTER TABLE history DROP COLUMN song;
         DROP INDEX history_by_path;
         ALTER TABLE history DROP COLUMN score;
         PRAGMA user_version = 3;";
@@ -412,6 +415,9 @@ fn files_that_an_older_reader_refused_are_read_again_once() {
         DROP TABLE digests;
         DROP TABLE made_here;
         DROP TABLE sharing;
+        DROP TABLE left_behind;
+        ALTER TABLE song_settings DROP COLUMN is_from_before;
+        ALTER TABLE history DROP COLUMN song;
         DROP INDEX history_by_path;
         PRAGMA user_version = 5;";
     connection.execute_batch(sql).unwrap();
@@ -436,7 +442,14 @@ fn files_that_an_older_reader_refused_are_read_again_once() {
 /// whose reader ended a track at a start time that it could not read.
 fn go_back(folder: &TestFolder, version: u8, more: &str) {
     let connection = rusqlite::Connection::open(folder.data().join(DATABASE)).unwrap();
-    let sql = format!("{more} DROP TABLE sharing; PRAGMA user_version = {version};");
+    let sql = format!(
+        "{more}
+        DROP TABLE sharing;
+        DROP TABLE left_behind;
+        ALTER TABLE song_settings DROP COLUMN is_from_before;
+        ALTER TABLE history DROP COLUMN song;
+        PRAGMA user_version = {version};"
+    );
     connection.execute_batch(&sql).unwrap();
 }
 
@@ -564,6 +577,9 @@ fn a_library_of_0_2_gets_the_scores_and_keeps_everything() {
         DROP TABLE digests;
         DROP TABLE made_here;
         DROP TABLE sharing;
+        DROP TABLE left_behind;
+        ALTER TABLE song_settings DROP COLUMN is_from_before;
+        ALTER TABLE history DROP COLUMN song;
         DROP INDEX history_by_path;
         PRAGMA user_version = 6;";
     connection.execute_batch(sql).unwrap();

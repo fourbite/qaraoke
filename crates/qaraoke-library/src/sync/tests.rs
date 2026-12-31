@@ -9,6 +9,7 @@ use std::{
 use fastrand::Rng;
 
 use super::{
+    Member, SyncFound,
     local::{Random, put_between},
     shared::{Name, Shared, short},
 };
@@ -72,9 +73,7 @@ impl Done {
 #[derive(Clone)]
 struct Computer {
     kept: Kept,
-    shared: Shared,
-    id: u32,
-    is_first: bool,
+    member: Member,
     random: u8,
     /// The step of its last look.
     looked: usize,
@@ -110,6 +109,7 @@ fn sung(id: i64, song: u8, at: i64, name: &str) -> SungSong {
         at,
         seconds: 60,
         score: Some(80),
+        song: None,
     }
 }
 
@@ -117,13 +117,21 @@ impl Computer {
     fn new(id: u32) -> Self {
         Self {
             kept: Kept::default(),
-            shared: Shared::default(),
-            id,
-            is_first: true,
+            member: Member {
+                folder: PathBuf::new(),
+                id,
+                notices: BTreeSet::new(),
+                shared: None,
+            },
             random: id as u8,
             looked: 0,
             knows: BTreeSet::new(),
         }
+    }
+
+    /// Somebody takes something away. Without a folder, nobody else has to know.
+    fn take_away(&mut self, take: impl FnOnce(&mut Shared)) {
+        self.member.shared.as_mut().map(take);
     }
 
     fn sing(&mut self, song: u8, at: i64, name: &str) {
@@ -154,7 +162,7 @@ impl World {
         let knows = &self.computers[&place].knows;
         let taken: Vec<_> = knows.iter().filter(|done| is_it(done)).cloned().collect();
         let computer = self.computers.get_mut(&place).unwrap();
-        if computer.is_first {
+        if computer.member.shared.is_none() {
             // Nobody else hears of it. It is as if this computer never had it.
             computer.knows.retain(|done| !taken.contains(done));
         } else {
@@ -197,7 +205,7 @@ impl World {
                 computer.knows.insert(Done::Liked(song, now));
             }
             Unlike(_, song) if computer.kept.favourites.remove(&path(song)) => {
-                computer.shared.take_favourite(&digest(song));
+                computer.take_away(|shared| shared.take_favourite(&digest(song)));
             }
             Sing(_, song, at, name) => {
                 // A name that is known here is the same one, and goes with it.
@@ -209,7 +217,7 @@ impl World {
             }
             Clear(_) => {
                 computer.kept.history.clear();
-                computer.shared.clear_history();
+                computer.take_away(Shared::clear_history);
             }
             _ => {}
         }
@@ -232,7 +240,7 @@ impl World {
                         sung.score = None;
                     }
                 }
-                computer.shared.forget_name(name);
+                computer.take_away(|shared| shared.forget_name(name));
             }
             Tune(_, song, key) => {
                 self.take(
@@ -256,45 +264,42 @@ impl World {
         let seed = [computer.random, now as u8, (now >> 8) as u8];
         let mut random = Random::new(std::array::from_fn(|at| seed[at % 3]));
         let files = Files::default();
-        let is_copied = |id| {
-            let mut others = self.folder.values();
-            others.any(|(other, _)| computer.shared.is_copied(id, other))
-        };
-        if is_copied(computer.id) {
-            computer.id = random.short();
-        }
-        let shared = &mut computer.shared;
-        let is_first = std::mem::take(&mut computer.is_first);
         computer.looked = now;
-        if is_first {
+        if computer.member.shared.is_none() {
             let knows = std::mem::take(&mut computer.knows).into_iter();
             computer.knows = knows.map(Done::without_step).collect();
+            for (other, _) in self.folder.values() {
+                let is_cleared = |song: u8, at| other.cleared.contains(&short(&(digest(song), at)));
+                let cleared = computer.knows.iter().filter_map(|done| match done {
+                    Done::Sung(song, at, None) if is_cleared(*song, *at) => {
+                        Some(Done::Sung(*song, *at, Some(now)))
+                    }
+                    _ => None,
+                });
+                let cleared: Vec<_> = cleared.collect();
+                computer.knows.extend(cleared);
+            }
         }
-        shared.note(&computer.kept, &files, computer.id, is_first, &mut random);
-        for (other, _) in self.folder.values().filter(|_| is_first) {
-            let is_cleared = |song: u8, at| other.cleared.contains(&short(&(digest(song), at)));
-            let cleared = computer.knows.iter().filter_map(|done| match done {
-                Done::Sung(song, at, None) if is_cleared(*song, *at) => {
-                    Some(Done::Sung(*song, *at, Some(now)))
-                }
-                _ => None,
-            });
-            let cleared: Vec<_> = cleared.collect();
-            computer.knows.extend(cleared);
-            shared.keep_cleared(other, computer.id, &mut random);
-        }
-        for (other, knows) in self.folder.values() {
-            shared.join(other.clone());
+        let mut found = SyncFound::default();
+        for (id, (other, knows)) in &self.folder {
+            found.computers.push((*id, other.clone()));
             computer.knows.extend(knows.iter().cloned());
         }
-        computer.kept = shared.put_into(std::mem::take(&mut computer.kept), &files);
-        let file = (shared.clone(), computer.knows.clone());
-        self.folder.insert(computer.id, file);
+        let kept = std::mem::take(&mut computer.kept);
+        let together = (computer.member).come_together(kept, &files, found, &mut random);
+        computer.kept = together.kept;
+        assert!(together.file.troubles.is_empty());
+        if let Some(left) = together.file.left {
+            self.folder.remove(&left);
+        }
+        let file = (together.file.shared, computer.knows.clone());
+        self.folder.insert(computer.member.id, file);
         // Another look without a change in between is the same as none.
-        let mut again = shared.clone();
-        again.note(&computer.kept, &files, computer.id, false, &mut random);
-        assert_eq!(again, *shared);
-        assert_eq!(again.put_into(computer.kept.clone(), &files), computer.kept);
+        let (mut again, nothing) = (computer.member.clone(), SyncFound::default());
+        let kept = computer.kept.clone();
+        let together = again.come_together(kept, &files, nothing, &mut random);
+        assert_eq!(again, computer.member);
+        assert_eq!(together.kept, computer.kept);
     }
 
     /// Everybody looks until nothing is new, and then all have to have the same: everything that nobody took away.
@@ -388,6 +393,8 @@ fn from_before(place: usize, computer: &mut Computer) {
         computer.sing(2, 200, "Ann");
         computer.knows.insert(Done::Sung(2, 200, None));
     }
+    // Each has another score for it, and all have to end with the highest.
+    computer.kept.history[0].score = Some(80 + place as u8);
     computer.kept.favourites.insert(path(1));
     computer.knows.insert(Done::Liked(1, 1 + place));
 }
@@ -612,6 +619,39 @@ fn of_two_texts_for_one_name_every_computer_takes_the_same() {
     }
 }
 
+#[test]
+fn of_two_copies_the_settings_from_before_give_way() {
+    let song = Digest::of_bytes(b"a song");
+    let paths = ["/away/moon.kar", "/moon.kar"].map(PathBuf::from);
+    let with = |key| SongSettings {
+        key,
+        ..SongSettings::default()
+    };
+    let files = Files {
+        digests: paths.clone().map(|path| (path, song.clone())).into(),
+        from_before: [paths[0].clone()].into(),
+        ..Files::default()
+    };
+    let note = |settings: &[(usize, i8)], shared: &mut Shared| {
+        let settings = settings.iter();
+        let kept = Kept {
+            song_settings: settings
+                .map(|(place, key)| (paths[*place].clone(), with(*key)))
+                .collect(),
+            ..Kept::default()
+        };
+        shared.note(&kept, &files, 1, false, &mut Random::new([1; 32]));
+        let (write, settings) = &shared.settings[&song];
+        (write.number, settings.key, shared.seen.len())
+    };
+    assert_eq!(note(&[(0, 1), (1, 5)], &mut Shared::default()), (1, 5, 1));
+    // Alone they go along, and every later one wins.
+    let mut shared = Shared::default();
+    assert_eq!(note(&[(0, 1)], &mut shared), (0, 1, 0));
+    assert_eq!(note(&[(1, 5)], &mut shared), (1, 5, 1));
+    assert_eq!(note(&[(0, 1)], &mut shared), (1, 5, 1));
+}
+
 /// A song on a drive that is away has no digest yet.
 #[test]
 fn a_song_that_nobody_looked_into_stays_here_and_is_not_shared() {
@@ -632,10 +672,10 @@ fn a_song_that_nobody_looked_into_stays_here_and_is_not_shared() {
     shared.note(&computer.kept, &files, 1, true, &mut random);
     let counts = (shared.favourites.len(), shared.settings.len());
     assert_eq!((counts, shared.history.len()), ((0, 0), 1));
-    assert_eq!(
-        shared.put_into(computer.kept.clone(), &files),
-        computer.kept
-    );
+    let mut kept = shared.put_into(computer.kept.clone(), &files);
+    let songs = kept.history.iter_mut().map(|sung| sung.song.take());
+    assert_eq!(songs.collect::<Vec<_>>(), [None, Some(digest(2))]);
+    assert_eq!(kept, computer.kept);
 }
 
 #[test]

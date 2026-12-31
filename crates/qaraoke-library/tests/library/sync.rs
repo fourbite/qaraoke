@@ -6,7 +6,8 @@ use std::{
 };
 
 use qaraoke_library::{
-    SongList, SongSettings, SyncContents, SyncFailure, SyncTrouble, Synced, delete_everything, look,
+    SongList, SongSettings, SyncContents, SyncFailure, SyncLeft, SyncTrouble, Synced,
+    delete_everything, look,
 };
 use rusqlite::Connection;
 
@@ -72,18 +73,40 @@ impl Computer {
         self.write(together);
     }
 
-    /// Everything as the app does it.
-    fn look(&mut self, shared: &Path) {
+    /// Everything as the app does it. Gives why some files were left alone.
+    fn look(&mut self, shared: &Path) -> Vec<SyncTrouble> {
         let together = self.library.library.share(look(shared).unwrap()).wait();
-        self.write(together);
+        self.write(together)
     }
 
-    fn write(&mut self, together: Result<Synced, SyncFailure>) {
+    fn write(&mut self, together: Result<Synced, SyncFailure>) -> Vec<SyncTrouble> {
         let Ok(Synced::Together(file)) = together else {
             panic!("{together:?}");
         };
         file.write(vec!["about".into()]).unwrap();
         self.settle();
+        file.troubles
+    }
+
+    fn stop(&mut self) -> SyncLeft {
+        let left = self.library.library.stop_sharing().recv().unwrap();
+        self.settle();
+        left
+    }
+
+    /// Somebody corrects the words of a song.
+    fn edit(&mut self, title: &str, words: &str) {
+        self.folder.write_words(title, words);
+        self.library.scan();
+    }
+
+    fn set_key(&mut self, title: &str, key: i8) {
+        let song = self.song(title);
+        self.library.library.set_song_settings(&song, with_key(key));
+    }
+
+    fn key(&self, title: &str) -> i8 {
+        self.library.library.song_settings(&self.song(title)).key
     }
 
     /// Takes in all that is on its way.
@@ -136,6 +159,13 @@ impl Computer {
 
     fn times(&self) -> Vec<i64> {
         self.history().into_iter().map(|(at, ..)| at).collect()
+    }
+}
+
+fn with_key(key: i8) -> SongSettings {
+    SongSettings {
+        key,
+        ..SongSettings::default()
     }
 }
 
@@ -682,4 +712,219 @@ fn a_song_is_looked_at_again_only_for_another_encoding() {
     two.library.scan();
     // Only the one of just now.
     assert_eq!(two.reader.scans(), scans + 1);
+}
+
+#[test]
+fn an_entry_stays_one_when_its_song_is_edited() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.sing("Moon", "Ann", 100);
+    one.sing("Moon", "Ann", 200);
+    one.begin(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    for words in ["better", "right"] {
+        one.edit("Moon", words);
+        one.look(&shared.path());
+        two.look(&shared.path());
+        assert_eq!((one.times(), two.times()), (vec![100, 200], vec![100, 200]));
+    }
+    assert_eq!(one.library.library.night().songs(), 2);
+    // The other one gets the better file later.
+    two.edit("Moon", "right");
+    for _ in 0..2 {
+        two.look(&shared.path());
+        one.look(&shared.path());
+    }
+    // It is still the same entry for somebody who stops and begins again.
+    one.stop().remove().unwrap();
+    one.edit("Moon", "once more");
+    one.begin(&shared.path());
+    two.look(&shared.path());
+    for computer in [&one, &two] {
+        assert_eq!(computer.times(), [100, 200]);
+        assert_eq!(computer.list(SongList::Lately), ["Moon"]);
+    }
+    let one = one.reopen();
+    assert_eq!(one.library.library.night().songs(), 2);
+}
+
+#[test]
+fn a_backup_from_before_an_edit_brings_no_entry_twice() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.sing("Moon", "Ann", 100);
+    one.begin(&shared.path());
+    let backup = one.library.library.back_up().wait(|_| true).unwrap();
+    one.edit("Moon", "better");
+    let Computer {
+        folder, library, ..
+    } = one;
+    drop(library);
+    let brought = backup.bring_back(&folder.data(), &folder.songs(), |_| true);
+    brought.unwrap();
+    let mut one = Computer::open(folder);
+    one.look(&shared.path());
+    assert_eq!(one.times(), [100]);
+    assert_eq!(one.list(SongList::Lately), ["Moon"]);
+}
+
+/// One that shares the folder, and has settings for Moon from before that. Nobody read its songs yet, as after the update to
+/// this version.
+fn with_old_settings(settings: SongSettings, shared: &Path) -> Computer {
+    let mut computer = Computer::new();
+    let song = computer.song("Moon");
+    computer.library.library.set_song_settings(&song, settings);
+    let sql = "DELETE FROM digests; UPDATE scanned SET fingerprint = ''";
+    let mut computer = computer.reopen_with(sql);
+    computer.begin(shared);
+    computer
+}
+
+/// One that shares the folder and chose another key for Moon.
+fn with_new_key(key: i8, shared: &Path) -> Computer {
+    let mut computer = Computer::sharing(shared);
+    computer.set_key("Moon", key);
+    computer.look(shared);
+    computer
+}
+
+#[test]
+fn settings_from_before_never_undo_newer_ones() {
+    let shared = Shared::new();
+    let mut one = with_new_key(7, &shared.path());
+    let old = SongSettings {
+        encoding: Some("utf-8".into()),
+        ..with_key(1)
+    };
+    let mut two = with_old_settings(old, &shared.path());
+    assert_eq!(two.key("Moon"), 1);
+    two.library.scan();
+    assert_eq!(two.key("Moon"), 7);
+    // It was read with the encoding of before.
+    two.library
+        .wait_until(|library| library.search("Moon (utf-8)").is_empty());
+    two.look(&shared.path());
+    one.look(&shared.path());
+    assert_eq!((one.key("Moon"), two.key("Moon")), (7, 7));
+    assert_eq!(two.reopen().key("Moon"), 7);
+}
+
+#[test]
+fn what_was_chosen_after_joining_wins_when_the_song_is_read() {
+    let shared = Shared::new();
+    let mut one = with_new_key(7, &shared.path());
+    let mut two = with_old_settings(with_key(1), &shared.path());
+    two.set_key("Moon", 5);
+    two.library.scan();
+    assert_eq!(two.key("Moon"), 5);
+    two.look(&shared.path());
+    one.look(&shared.path());
+    assert_eq!((one.key("Moon"), two.key("Moon")), (5, 5));
+}
+
+/// The song is read, and the interface does not know it yet.
+#[test]
+fn a_choice_in_the_moment_when_newer_settings_come_in_stays() {
+    for (title, keys) in [("Moon", (5, 0)), ("Rain", (7, 5))] {
+        let shared = Shared::new();
+        let _one = with_new_key(7, &shared.path());
+        let mut two = with_old_settings(with_key(1), &shared.path());
+        two.library.library.scan();
+        two.library.library.wait_for_looks();
+        two.set_key(title, 5);
+        two.settle();
+        assert_eq!((two.key("Moon"), two.key("Rain")), keys);
+        let two = two.reopen();
+        assert_eq!((two.key("Moon"), two.key("Rain")), keys);
+    }
+}
+
+#[test]
+fn settings_from_before_that_nobody_else_has_go_along() {
+    let shared = Shared::new();
+    let mut one = Computer::sharing(&shared.path());
+    let mut two = with_old_settings(with_key(1), &shared.path());
+    two.library.scan();
+    two.look(&shared.path());
+    one.look(&shared.path());
+    assert_eq!((one.key("Moon"), two.key("Moon")), (1, 1));
+}
+
+#[test]
+fn without_a_folder_what_is_here_stays_when_a_song_is_read() {
+    let shared = Shared::new();
+    let _one = with_new_key(7, &shared.path());
+    let mut two = with_old_settings(with_key(1), &shared.path());
+    two.stop().remove().unwrap();
+    two.library.scan();
+    assert_eq!(two.key("Moon"), 1);
+}
+
+/// A file with so many writes, as somebody could make it.
+fn flood(shared: &Path, id: u32, writes: u32) {
+    let writes: Vec<_> = (0..writes).map(|mark| (1, id, mark)).collect();
+    let file = serde_json::json!({"about": [], "format": 1, "writes": writes, "songs": [], "favourites": [],
+        "settings": [], "names": [], "gone_names": [], "history": [], "cleared": []});
+    let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    serde_json::to_writer(&mut packed, &file).unwrap();
+    let path = shared.join(format!("Qaraoke {id:08x}.sync"));
+    fs::write(path, packed.finish().unwrap()).unwrap();
+}
+
+#[test]
+fn one_file_that_is_too_much_stops_neither_this_computer_nor_the_others() {
+    let shared = Shared::new();
+    let mut one = Computer::sharing(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    two.like("Sun");
+    two.look(&shared.path());
+    // The first one is more than one file may bring. The other two fit, but not both.
+    flood(&shared.path(), 0xa1, 299_999);
+    assert_eq!(one.look(&shared.path()), [SyncTrouble::TooLarge]);
+    flood(&shared.path(), 0xa2, 180_000);
+    flood(&shared.path(), 0xa3, 180_000);
+    assert_eq!(one.look(&shared.path()), [SyncTrouble::TooLarge; 2]);
+    assert_eq!(one.list(SongList::Favourites), ["Sun"]);
+
+    // What happens later goes along, in both directions, also after a restart.
+    one.like("Moon");
+    two.like("Rain");
+    let mut one = one.reopen();
+    one.library.library.flush();
+    two.look(&shared.path());
+    one.look(&shared.path());
+    two.look(&shared.path());
+    for computer in [&one, &two] {
+        assert_eq!(computer.list(SongList::Favourites), ["Moon", "Rain", "Sun"]);
+    }
+    // The question counts only what would come in.
+    let found = look(&shared.path()).unwrap();
+    let brings = found.brings(Computer::new().library.library.back_up());
+    assert_eq!(brings.unwrap().favourites, 3);
+}
+
+#[test]
+fn a_file_that_could_not_be_deleted_is_remembered_until_it_is_gone() {
+    let shared = Shared::new();
+    let mut one = Computer::sharing(&shared.path());
+    let file = shared.files().remove(0);
+    // Nobody can delete this one as a file.
+    let stuck = shared.path().join(file.replace(".sync", " 2.sync"));
+    fs::create_dir(&stuck).unwrap();
+    assert_eq!(one.stop().remove(), Err(SyncFailure::Folder));
+    for _ in 0..2 {
+        one = one.reopen();
+        assert_eq!(one.library.library.shared_folder(), None);
+        let left = one.library.library.take_left().remove(0);
+        assert_eq!(left.remove(), Err(SyncFailure::Folder));
+    }
+    let mut one = one.reopen();
+    fs::remove_dir(stuck).unwrap();
+    fs::write(shared.path().join(file), "back from the service").unwrap();
+    let left = one.library.library.take_left();
+    assert_eq!(left.len(), 1);
+    left.into_iter().for_each(|left| left.remove().unwrap());
+    assert!(shared.files().is_empty());
+    one.settle();
+    assert!(one.reopen().library.library.take_left().is_empty());
 }

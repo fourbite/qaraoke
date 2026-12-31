@@ -423,8 +423,8 @@ pub const BEGIN: Text = text("Enter เริ่มเลย", "Enter to begin")
 pub const BEGINNING: Text = text("กำลังเริ่ม", "Beginning");
 /// Before anything is written into the folder, and for as long as it is in use.
 pub const NAMES_GO_ALONG: Text = text(
-    "ชื่อคนและประวัติของเครื่องนี้จะไปอยู่ในโฟลเดอร์ด้วย ใครเปิดโฟลเดอร์ได้ก็อ่านได้",
-    "The names and the history of this computer go into the folder too. Who can open it can read them",
+    "ชื่อคนและประวัติของเครื่องนี้จะไปอยู่ในโฟลเดอร์ด้วย ใครเปิดโฟลเดอร์ได้ ก็อ่านและลบของพวกนี้ได้",
+    "Names and history go into the folder too. Whoever can open it can read and delete them",
 );
 pub const STOP_SHARING_QUESTION: Text = text(
     "หยุดไหม ทุกอย่างในเครื่องนี้ยังอยู่",
