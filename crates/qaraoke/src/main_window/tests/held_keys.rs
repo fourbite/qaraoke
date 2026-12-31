@@ -63,6 +63,9 @@ fn a_key_that_works_on_every_screen_acts_once() {
 #[test]
 fn a_tap_on_shift_does_not_make_a_repeat_a_press() {
     let mut party = Party::new(four_songs());
+    // Without the keyboard, GPUI makes no press of it.
+    party.cx.update(|window, _| window.activate_window());
+    party.cx.run_until_parked();
     party.sing("Moon");
     assert_eq!(
         party.changes_while_held("space", false, Party::is_playing),
