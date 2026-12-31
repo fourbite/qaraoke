@@ -199,8 +199,14 @@ fn the_sides_of_a_path_may_touch() {
         json!([[1, 1], [1, 1], [1, 1]]),
     ] {
         let mut points = path.as_array().unwrap().clone();
-        // Wherever it begins, and in both directions.
-        for _ in 0..2 {
+        // Wherever it begins, in both directions, and upside down.
+        for turn in 0..4 {
+            if turn == 2 {
+                points = points
+                    .iter()
+                    .map(|it| json!([it[0], -it[1].as_f64().unwrap()]))
+                    .collect();
+            }
             for _ in 0..points.len() {
                 points.rotate_left(1);
                 assert!(!shapes(json!([{"path": points}])).parts.is_empty());

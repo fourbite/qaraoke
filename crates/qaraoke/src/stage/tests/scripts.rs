@@ -232,6 +232,13 @@ fn only_the_one_with_the_stage_moves_the_lyrics_and_without_scripts_all_is_as_be
     let before = plain.picture_at(secs(50));
     drop(plain);
     let mut none = Drawn::new(WINDOWS[0], two_lines(), Vec::new());
+    let window = none.screen.window;
+    window
+        .update(&mut *none.screen.cx, |stage, _, _| {
+            let with = stage.scripts.as_mut().unwrap();
+            with.beat = Box::new(|_| panic!("nobody asks for the beat"));
+        })
+        .unwrap();
     assert!(none.settle(secs(50)).pixels == before.pixels);
     drop(none);
     let on_top = Ready {

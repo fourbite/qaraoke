@@ -86,16 +86,10 @@ mod tests {
         for [x, y] in cut_off {
             assert!((0.0..=100.).contains(&x) && (0.0..=100.).contains(&y));
         }
-        // Edges that are not at 0.
-        let around = vec![[-1e6, -1e6], [1e6, -1e6], [1e6, 1e6], [-1e6, 1e6]];
-        let mut corners = cut(around, [10., 20., 70., 90.]);
-        corners.sort_by(|one, other| one.partial_cmp(other).unwrap());
-        for (one, other) in corners
-            .iter()
-            .zip([[10., 20.], [10., 90.], [70., 20.], [70., 90.]])
-        {
-            assert!((one[0] - other[0]).abs() < 0.1 && (one[1] - other[1]).abs() < 0.1);
-        }
-        assert_eq!(corners.len(), 4);
+        // The same somewhere else, where no edge is at 0.
+        let diamond = vec![[150., 175.], [225., 250.], [150., 325.], [75., 250.]];
+        let moved = cut(diamond, [100., 200., 200., 300.]);
+        assert_eq!(moved.len(), 8);
+        assert!((size(&moved) - (11_250. - 4. * 625.)).abs() < 1.);
     }
 }
