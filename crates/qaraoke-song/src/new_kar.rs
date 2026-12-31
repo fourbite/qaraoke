@@ -4,6 +4,7 @@ use std::{
     fs::{self, File},
     io::{self, Write},
     path::Path,
+    time::Duration,
 };
 
 use unicode_segmentation::UnicodeSegmentation;
@@ -78,10 +79,16 @@ impl NewKar<'_> {
     /// It never writes over a file that is there: that gives [`Problem::Unreadable`] with
     /// [`AlreadyExists`](std::io::ErrorKind::AlreadyExists).
     ///
+    /// The words were made for music of this length. When the file has other music by now, there is no new one, and that
+    /// gives [`Problem::OtherMusic`].
+    ///
     /// This is for the app. A plugin has no files, and takes [`bytes`](Self::bytes).
-    pub fn save(&self, music: &Path, path: &Path) -> Result<(), SongError> {
+    pub fn save(&self, music: &Path, length: Duration, path: &Path) -> Result<(), SongError> {
         let midi = read_file(music, MAX_BYTES)?;
-        Music::from_midi(&midi).map_err(|midi| error(music, Problem::Midi(midi)))?;
+        let now = Music::from_midi(&midi).map_err(|midi| error(music, Problem::Midi(midi)))?;
+        if now.duration() != length {
+            return Err(error(music, Problem::OtherMusic));
+        }
         let title = &name(self.title).unwrap_or_else(|| stem(path));
         let bytes = NewKar { title, ..*self }
             .bytes_that_open(&midi)

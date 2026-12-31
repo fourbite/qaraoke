@@ -99,6 +99,7 @@ impl TapPage {
         form.state = State::Saving;
         let new = OwnSong {
             music: song.path.clone(),
+            length: song.music.duration(),
             title,
             artist,
             lyrics,
@@ -121,7 +122,8 @@ impl TapPage {
             Err(error) => {
                 form.state = State::Open;
                 let music = self.song.as_ref().map(|song| &song.path);
-                let why = if music == Some(&error.path) {
+                let is_music = music == Some(&error.path);
+                let why = if is_music && error.problem != Problem::OtherMusic {
                     words::trouble(Trouble::Song(error.problem.into()))
                 } else {
                     not_saved(error.problem)
@@ -220,6 +222,7 @@ fn not_saved(problem: Problem) -> Text<String> {
         Problem::Unreadable(std::io::ErrorKind::AlreadyExists) => words::NAME_TAKEN.into(),
         // The words are there, but other players would take them for comments.
         Problem::NoLyrics => words::ALL_AT_START.into(),
+        Problem::OtherMusic => words::OTHER_MUSIC.into(),
         Problem::Unreadable(_) => words::SONG_NOT_SAVED.into(),
         problem => words::trouble(Trouble::Song(problem.into())),
     }

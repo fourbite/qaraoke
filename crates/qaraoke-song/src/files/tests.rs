@@ -267,6 +267,7 @@ fn errors_say_what_is_wrong() {
             Problem::WordsAfterMusic,
             "most of the words come after the music",
         ),
+        (Problem::OtherMusic, "the file has other music now"),
     ] {
         let error = error(Path::new("a.kar"), problem);
         assert_eq!(error.to_string(), format!("a.kar: {text}"));

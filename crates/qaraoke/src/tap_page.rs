@@ -11,7 +11,7 @@ use gpui::{
     Size, Subscription, Task, Window, div, prelude::*, relative, size,
 };
 use qaraoke_engine::Speed;
-use qaraoke_song::{Music, MusicFile, SongError, SplitLine, SplitLyrics, TappedLyrics};
+use qaraoke_song::{KeptWork, Music, MusicFile, SongError, SplitLine, SplitLyrics, TappedLyrics};
 
 use crate::{
     countdown,
@@ -170,19 +170,22 @@ impl TapPage {
             return;
         };
         let setting = format!("{LAST}:{name}");
-        let saved = self.host.update(cx, |host, _| {
-            host.set_setting(LAST, name);
-            host.setting(&setting).unwrap_or_default().to_owned()
-        });
+        // A key that is still held belongs to the work from before, which can be on this file too.
         self.end(cx);
-        self.said_last = None;
-        // Work that is not in a file yet comes before the words of this one.
-        let is_from_file = saved.is_empty() && !music.lyrics.is_empty();
-        self.work = if is_from_file {
-            TappedLyrics::from_lines(&music.lyrics)
-        } else {
-            TappedLyrics::from_saved(&saved)
-        };
+        let length = music.music.duration();
+        let kept = self.host.update(cx, |host, _| {
+            host.set_setting(LAST, name);
+            let kept = host.kept_work(&setting, length);
+            // Work from before the length was kept gets it now. Later, this may be another file.
+            let text = kept.to_text();
+            if host.setting(&setting).unwrap_or_default() != text {
+                host.set_setting(&setting, &text);
+            }
+            kept
+        });
+        let is_other = kept.of(length).is_none() && kept.latest().is_some();
+        self.said_last = is_other.then(|| (words::OTHER_MUSIC.into(), true));
+        self.work = open_work(&kept, &music);
         self.lyric_size = None;
         self.line = Selection::default();
         self.place = 0;
@@ -495,8 +498,12 @@ impl TapPage {
             } else {
                 String::new()
             };
-            self.host
-                .update(cx, |host, _| host.set_setting(&song.setting, &saved));
+            let length = song.music.duration();
+            self.host.update(cx, |host, _| {
+                let mut kept = host.kept_work(&song.setting, length);
+                kept.put(length, &saved);
+                host.set_setting(&song.setting, &kept.to_text());
+            });
         }
         cx.notify();
     }
@@ -845,6 +852,18 @@ impl TapPage {
             .py(text_size / 2.)
             .children(said)
             .child(hints(text_size).children(keys))
+    }
+}
+
+/// Work that is not in a file yet comes before the words of the file, and those before work on other music. That is a start
+/// for somebody who only cut the end of the music, and the other work stays as it is.
+fn open_work(kept: &KeptWork, file: &MusicFile) -> TappedLyrics {
+    if let Some(own) = kept.of(file.music.duration()) {
+        TappedLyrics::from_saved(own)
+    } else if !file.lyrics.is_empty() {
+        TappedLyrics::from_lines(&file.lyrics)
+    } else {
+        TappedLyrics::from_saved(kept.latest().unwrap_or_default())
     }
 }
 

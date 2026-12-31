@@ -49,6 +49,11 @@ pub const REASONS: &[(&str, &str, &str)] = &[
         "เนื้อเพลงส่วนใหญ่มาหลังดนตรีจบ",
         "Most lyrics come after the music",
     ),
+    (
+        "other-music",
+        "ดนตรีในไฟล์เป็นของเพลงอื่นแล้ว",
+        "The file has other music now",
+    ),
     ("not-a-song", "ไฟล์นี้ไม่ใช่เพลง", "This file is not a song"),
     (
         "name",

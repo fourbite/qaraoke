@@ -3,11 +3,12 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use gpui::{AppContext, Context};
 use qaraoke_library::Library;
-use qaraoke_song::{Language, LyricLine, NewKar, SongError, file_name};
+use qaraoke_song::{KeptWork, Language, LyricLine, NewKar, SongError, file_name};
 
 use super::{Host, HostEvent};
 use crate::tap_page::LAST;
@@ -16,6 +17,8 @@ use crate::tap_page::LAST;
 pub struct OwnSong {
     /// The file that it was made from.
     pub music: PathBuf,
+    /// How long its music was when the words were made.
+    pub length: Duration,
     pub title: String,
     pub artist: String,
     pub lyrics: Vec<LyricLine>,
@@ -36,7 +39,7 @@ impl OwnSong {
             language: texts.find_map(Language::of),
             lyrics: &self.lyrics,
         };
-        new.save(&self.music, &path).map(|()| path)
+        new.save(&self.music, self.length, &path).map(|()| path)
     }
 }
 
@@ -44,6 +47,11 @@ impl Host {
     /// The encoding that somebody chose for a song.
     pub fn encoding_of(&self, path: &Path) -> Option<String> {
         self.library()?.song_settings(path).encoding
+    }
+
+    /// The work in a setting of the page for words, for a file that has music of this length now.
+    pub fn kept_work(&self, setting: &str, music: Duration) -> KeptWork {
+        KeptWork::read(self.setting(setting).unwrap_or_default(), music)
     }
 
     /// The folders that can take a new song, and which one is the nearest to this file. The last one is the app's own,
@@ -97,11 +105,12 @@ impl Host {
             take(library, folder, path);
         } // untested: without both, another Qaraoke took the library while a backup went in
         // What somebody changed since then is in no file yet, so the page has to find it under the old one.
-        let kept = self.setting(&song.setting).unwrap_or_default();
-        if !kept.is_empty() && kept != song.work {
+        let mut kept = self.kept_work(&song.setting, song.length);
+        if kept.of(song.length).is_some_and(|work| work != song.work) {
             return;
         }
-        self.set_setting(&song.setting, "");
+        kept.put(song.length, "");
+        self.set_setting(&song.setting, &kept.to_text());
         // The page goes on with the new file, unless it has another one by now.
         if self.setting(LAST) == song.music.to_str()
             && let Some(path) = path.to_str()

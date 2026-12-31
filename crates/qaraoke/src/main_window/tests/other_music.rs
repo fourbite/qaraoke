@@ -90,11 +90,11 @@ fn work_from_before_gets_the_length_when_it_is_opened() {
 #[test]
 fn a_file_with_words_of_its_own_shows_those() {
     let mut party = Party::with_work();
-    let song = party.folder.songs().join("Moon.kar");
+    let song = party.folder.songs().join("Sun.kar");
     fs::copy(song, music(&party.folder)).unwrap();
     party.come_back();
     assert!(party.says_other_music());
-    assert_ne!(party.pieces(), PIECES);
+    assert_eq!(party.pieces().concat(), "la |Sun");
     party.come_back_with(SHORT);
     assert!(!party.says_other_music());
     assert_eq!(party.pieces(), PIECES);

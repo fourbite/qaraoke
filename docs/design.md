@@ -231,6 +231,11 @@ Cmd + Z takes back every step, also the words. Backspace and Cmd + Z act once, h
 and neither does the key for the next song, so that a wrong key does not end the work. Settings, a report or the
 summary on top let the music wait. A song that starts closes the page.
 
+When another file is under the same path, with music of another length, the page says so over the keys, in the colour for
+trouble, until the next step. A file with words of its own shows those. Another one shows a copy of the old words, for somebody who
+only cut the end of the music. The work on the old file stays as it was, and is there again with that file. When the file was
+replaced while the page was open, nothing is saved, and the page says the same.
+
 While the work cannot be saved, the page says so over the keys, in the colour for trouble, and not that all is kept. The app
 tries again every few seconds, and the line goes away when it worked.
 

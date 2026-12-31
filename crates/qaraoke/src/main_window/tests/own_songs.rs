@@ -607,6 +607,7 @@ fn a_song_that_is_saved_while_a_backup_goes_in_is_in_the_library_after_it() {
             assert!(host.bring_back(backup, cx));
             let song = OwnSong {
                 music: PathBuf::from("Wind.mid"),
+                length: ms(60_000),
                 title: "Wind".into(),
                 artist: String::new(),
                 lyrics: Vec::new(),

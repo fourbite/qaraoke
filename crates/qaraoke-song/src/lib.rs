@@ -28,5 +28,5 @@ pub use music_file::MusicFile;
 pub use new_kar::{Language, NewKar, file_name};
 pub use song::{Part, Problem, Song, SongError};
 pub use split::{SplitLine, SplitLyrics};
-pub use tapped::{Tap, TappedLyrics};
+pub use tapped::{KeptWork, Tap, TappedLyrics};
 pub use text::{Encoding, count_words, read_text};
