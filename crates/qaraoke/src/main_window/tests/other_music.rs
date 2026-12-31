@@ -94,7 +94,7 @@ fn a_file_with_words_of_its_own_shows_those() {
     fs::copy(song, music(&party.folder)).unwrap();
     party.come_back();
     assert!(party.says_other_music());
-    assert_eq!(party.pieces().concat(), "la |Sun");
+    assert_eq!(party.pieces(), ["la Sun"]);
     party.come_back_with(SHORT);
     assert!(!party.says_other_music());
     assert_eq!(party.pieces(), PIECES);

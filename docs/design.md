@@ -236,6 +236,8 @@ trouble, until the next step. A file with words of its own shows those. Another 
 only cut the end of the music. The work on the old file stays as it was, and is there again with that file. When the file was
 replaced while the page was open, nothing is saved, and the page says the same.
 
+![The file has other music than before](images/other-music.png)
+
 While the work cannot be saved, the page says so over the keys, in the colour for trouble, and not that all is kept. The app
 tries again every few seconds, and the line goes away when it worked.
 
