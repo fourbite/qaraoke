@@ -656,6 +656,40 @@ fn the_dark_place_at_the_top_has_room_for_what_is_there() {
 }
 
 #[test]
+fn it_is_dark_behind_all_of_a_large_value() {
+    let mut drawn = Drawn::new(
+        (960., 600.),
+        two_lines(),
+        vec![draws(shapes(json!([whole("#ffffff")])))],
+    );
+    let bottom_with = |drawn: &mut Drawn, show: fn(&mut Stage, &mut Context<Stage>)| {
+        let window = drawn.screen.window;
+        window
+            .update(&mut *drawn.screen.cx, |stage, _, cx| show(stage, cx))
+            .unwrap();
+        drawn.settle(secs(50));
+        let shaded = drawn
+            .scripts
+            .read_with(&*drawn.screen.cx, |it, _| it.shown().shaded[1]);
+        assert!(shaded.1 > 0.5, "{}", shaded.1);
+        shaded.0.unwrap()[3]
+    };
+    let text_size = theme::text_size(size(px(960.), px(600.))) / px(6.);
+    // One line of a value, and two lines of a sentence, with space above and below.
+    let value = bottom_with(&mut drawn, |stage, cx| {
+        stage.show_value("a".to_owned().into(), cx)
+    });
+    assert!(
+        (value - text_size * VALUE_SIZE * 3.5).abs() < 0.01,
+        "{value}"
+    );
+    let sentence = bottom_with(&mut drawn, |stage, cx| {
+        stage.show_sentence("a".to_owned().into(), cx)
+    });
+    assert!((sentence - text_size * 5.).abs() < 0.01, "{sentence}");
+}
+
+#[test]
 fn a_long_sentence_takes_a_second_line_and_a_value_does_not() {
     let mut screen = Screen::new((960., 600.), Vec::new());
     let long = "หยุดจนกว่าจะถึงเพลงหน้า ".repeat(6);
