@@ -253,7 +253,10 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
             ..BackupContents::default()
         };
         for text in [
-            words::scanning(progress),
+            words::scanning(ScanProgress {
+                songs: 999_999,
+                ..progress
+            }),
             words::found(progress),
             words::remove_folder_question("Karaoke"),
             words::in_backup(&backup),
@@ -363,6 +366,68 @@ fn no_key_at_the_bottom_is_cut_off_in_the_smallest_window() {
         assert_eq!(hints_in_sight(&mut party, &mut screen), 6);
         party.press(&command(","));
         assert_eq!(hints_in_sight(&mut party, &mut screen), 3);
+    }
+}
+
+/// The line about a scan has as much room as its text needs, in the smallest window and in the one of the first start.
+#[track_caller]
+fn sees_whole_scan(party: &mut Party, screen: &mut OffScreenApp) {
+    let smallest = size(px(960.), px(600.));
+    for window in [smallest, size(px(1280.), px(800.))] {
+        party.cx.simulate_resize(window);
+        picture(party, screen);
+        let text = party.foot().busy.unwrap();
+        // Without the title bar, as the picker does it.
+        let room = party.cx.update(|window, _| crate::title_bar::room(window));
+        let needed = width(
+            party,
+            &text,
+            theme::text_size(room) / theme::text_size(smallest),
+        );
+        let line = party.cx.debug_bounds("busy").unwrap();
+        // Its place is rounded to whole pixels.
+        assert!(
+            line.size.width / px(1.) > needed - 1.,
+            "{text}: {line:?} of {needed}"
+        );
+        assert!(
+            line.left() >= px(0.) && line.right() <= window.width,
+            "{text}: {line:?}"
+        );
+        assert!(line.bottom() <= window.height, "{text}: {line:?}");
+    }
+}
+
+#[test]
+fn a_large_number_of_songs_found_is_not_cut_off() {
+    for (language, has_bar) in with_and_without_bar() {
+        let folder = four_songs();
+        fs::write(folder.songs().join("1001.mid"), "").unwrap();
+        let (mut party, mut screen) = drawn_party_in(folder, room(language));
+        if has_bar {
+            party.draw_title_bar();
+        }
+        party.use_sound_font();
+        party.add_folder();
+        let window = party.window.clone();
+        party.cx.update(|_, cx| {
+            let host = window.read(cx).host.clone();
+            host.update(cx, |host, cx| {
+                host.large_scan = Some(ScanProgress {
+                    songs: 999_999,
+                    ..ScanProgress::default()
+                });
+                cx.notify();
+            });
+        });
+        // Nobody sings, so most of the keys are there.
+        sees_whole_scan(&mut party, &mut screen);
+        party.end_song_before(&["Star", "Rain"]);
+        party.press("escape");
+        sees_whole_scan(&mut party, &mut screen);
+        // The keys of the queue.
+        party.press("tab");
+        sees_whole_scan(&mut party, &mut screen);
     }
 }
 
