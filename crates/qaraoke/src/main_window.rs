@@ -1535,7 +1535,7 @@ impl MainWindow {
             self.background.update(cx, Background::forget_refusal);
             self.phones.update(cx, Phones::forget_trouble);
             // Whoever closes the page did not say yes.
-            self.plugins.update(cx, Plugins::close);
+            self.plugins.update(cx, |plugins, _| plugins.close());
             cx.notify();
         }
     }

@@ -172,7 +172,7 @@ impl PluginsPage {
         }
         self.field = None;
         self.asks = false;
-        self.plugins.update(cx, Plugins::go_on);
+        self.plugins.update(cx, |plugins, _| plugins.go_on());
         let length = self.opened(cx).map(|added| Self::items(&added).len());
         match (&mut self.open, length) {
             (Some((_, selected)), Some(length)) => selected.move_by(by, length),
@@ -192,7 +192,7 @@ impl PluginsPage {
         if self.save_answer(cx) {
             return;
         }
-        self.plugins.update(cx, Plugins::go_on);
+        self.plugins.update(cx, |plugins, _| plugins.go_on());
         match self.opened(cx).zip(self.selected_item(cx)) {
             Some((_, Item::Remove)) => self.remove(cx),
             Some((added, Item::Question(question))) if question.kind == Kind::Text => {
@@ -287,7 +287,7 @@ impl PluginsPage {
     pub fn go_back(&mut self, cx: &mut Context<Self>) -> bool {
         cx.notify();
         if self.has_offer(cx) {
-            self.plugins.update(cx, Plugins::go_on);
+            self.plugins.update(cx, |plugins, _| plugins.go_on());
         } else if self.field.is_some() {
             self.field = None;
         } else if self.open.is_some() {
@@ -704,7 +704,7 @@ impl PluginsPage {
         if place != selection.place() {
             selection.select(place);
             (self.asks, self.field) = (false, None);
-            self.plugins.update(cx, Plugins::go_on);
+            self.plugins.update(cx, |plugins, _| plugins.go_on());
         }
         cx.notify();
     }

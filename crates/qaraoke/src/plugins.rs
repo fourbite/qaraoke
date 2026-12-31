@@ -121,6 +121,8 @@ pub struct Plugins {
     refusal: Option<Refusal>,
     /// Turns something on. Only the last one that somebody asked for counts.
     work: Option<Task<()>>,
+    /// The SHA-256 of the look that `work` opens, when it is one that was added before.
+    opening: Option<String>,
     /// Reads a file for an offer, also while another plugin is on its way.
     reading: Option<Task<()>>,
     /// Copies that have to go. One that is on a slow disk may still be there when somebody does something else.
@@ -163,6 +165,7 @@ impl Plugins {
             on: None,
             refusal: None,
             work: None,
+            opening: None,
             reading: None,
             leaving: Vec::new(),
             accepts_later: false,
@@ -175,8 +178,7 @@ impl Plugins {
 
     /// Reads and checks this file, and then has an [`Offer`] or a refusal. Nothing else changes.
     pub fn look_at(&mut self, file: PathBuf, cx: &mut Context<Self>) {
-        (self.offer, self.refusal, self.replaced) = (None, None, None);
-        self.accepts_later = false;
+        self.go_on();
         if !self.host.read(cx).keeps_choices() {
             self.refusal = Some(Refusal::NoLibrary);
             return cx.notify();
@@ -280,6 +282,9 @@ impl Plugins {
             return;
         };
         self.set_on(hash, false, cx);
+        if self.opening.as_deref() == Some(hash) {
+            self.work = None;
+        }
         let added = self.added.remove(place);
         if let Some(about) = added.package().filter(|_| self.is_accepted(&added, cx)) {
             let setting = setting_of(about);
@@ -331,9 +336,9 @@ impl Plugins {
 
     fn open_look(&mut self, hash: String, cx: &mut Context<Self>) {
         let copy = copy_of_package(&self.folder, &hash);
-        let file = copy.clone();
+        let opening = Some(hash.clone());
         let open = move || {
-            let file = Package::read_file(&file)?;
+            let file = Package::read_file(&copy)?;
             // Somebody may have changed it, or the disk did.
             if hash_of(&file) == hash {
                 Ready::new(&file)
@@ -341,14 +346,8 @@ impl Plugins {
                 Err(Refusal::Damaged)
             }
         };
-        let show = move |this: &mut Self, ready, cx: &mut Context<Self>| {
-            // Somebody may have taken it away meanwhile.
-            if this.leaving.contains(&copy) || !copy.exists() {
-                return Ok(());
-            }
-            this.put_on(ready, cx)
-        };
-        self.begin(open, show, cx);
+        self.begin(open, Self::put_on, cx);
+        self.opening = opening;
     }
 
     /// Turns one on that was added before, or off. A package that nobody said yes to is offered again.
@@ -510,7 +509,7 @@ impl Plugins {
         then: impl FnOnce(&mut Self, T, &mut Context<Self>) -> Result<(), Refusal> + 'static,
         cx: &mut Context<Self>,
     ) {
-        self.refusal = None;
+        (self.refusal, self.opening) = (None, None);
         self.work = Some(cx.spawn(async move |this, cx| {
             let done = work.await;
             let _ = this.update(cx, |this, cx| {
@@ -596,16 +595,15 @@ impl Plugins {
     }
 
     /// The page with the question closes, so a file that is still read has nobody to ask.
-    pub fn close(&mut self, cx: &mut Context<Self>) {
+    pub fn close(&mut self) {
         self.reading = None;
-        self.go_on(cx);
+        self.go_on();
     }
 
-    /// Nobody waits for an answer any more, and what was said has been read.
-    pub fn go_on(&mut self, cx: &mut Context<Self>) {
-        self.accepts_later = false;
+    /// Nobody waits for an answer any more, and what was said has been read. Whoever calls this draws again.
+    pub fn go_on(&mut self) {
         (self.offer, self.refusal, self.replaced) = (None, None, None);
-        cx.notify();
+        self.accepts_later = false;
     }
 
     pub fn is_busy(&self) -> bool {

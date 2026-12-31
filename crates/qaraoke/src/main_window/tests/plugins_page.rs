@@ -905,6 +905,22 @@ fn a_look_that_is_taken_away_while_it_opens_does_not_show() {
     assert_eq!(party.texts(), ["Add a plugin"]);
     assert!(!party.looks_other());
     assert_eq!(party.count_on(), 0);
+    assert_eq!(party.said_there(), None);
+
+    // Another one that goes does not stop it.
+    party.add_plugin(&package(&json!({})));
+    party.add_plugin(&package(&json!({"id": "zoo", "name": "Zoo"})));
+    party.cx.update(|_, cx| {
+        let plugins = window.read(cx).plugins.clone();
+        plugins.update(cx, |plugins, cx| {
+            let [fair, zoo] = [0, 1].map(|place| plugins.added()[place].hash.clone());
+            plugins.set_on(&fair, true, cx);
+            plugins.remove(&zoo, cx);
+        });
+    });
+    party.settle();
+    assert_eq!(party.texts(), ["Fair", "Add a plugin"]);
+    assert_eq!(party.line_of("Fair").end, "On");
 }
 
 #[test]
