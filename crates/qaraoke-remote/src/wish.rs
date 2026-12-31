@@ -236,7 +236,14 @@ mod tests {
             '\u{2800}',
             '\u{3164}',
             '\u{ffa0}',
+            '\u{fff0}',
+            '\u{fff8}',
             '\u{fffa}',
+            '\u{fffc}',
+            '\u{1bca0}',
+            '\u{1bca3}',
+            '\u{1d173}',
+            '\u{1d17a}',
             '\u{e0041}',
         ] {
             let code = u32::from(hidden);
@@ -252,6 +259,9 @@ mod tests {
             name("ㅎ\u{2764}\u{fe0f}"),
             Some("ㅎ\u{2764}\u{fe0f}".to_owned())
         );
+        for seen in ["\u{fffd}", "\u{1bc9f}", "\u{1d172}", "\u{1d17b}"] {
+            assert_eq!(name(seen), Some(seen.to_owned()), "{seen:?}");
+        }
         assert_eq!(name(&"น้".repeat(20)), Some("น้".repeat(20)));
         assert_eq!(name(&"a".repeat(41)), None);
     }
