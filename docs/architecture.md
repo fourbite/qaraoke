@@ -384,7 +384,8 @@ of these, so nothing depends on the order in which the system tells them.
 `system.rs` has what the app asks of the computer apart from sound: its language, the time, whether the user wants
 less motion, what a display is called, and to keep the display on. Tests hand in their own. GPUI does not read the setting for motion, and
 what it has against sleep keeps the computer awake but not the display. The setting is read whenever the
-countdown changes. The display stays on while a song plays, a break counts, the countdown shows or the idle screen has a
+countdown changes. On Linux the desktop answers over D-Bus, which can take a while, so `reduces_motion` gives a task: the last
+answer counts until the new one is there, and the interface never waits. The display stays on while a song plays, a break counts, the countdown shows or the idle screen has a
 song to guess, and may sleep otherwise, also behind the idle screen after its 15 minutes.
 
 ## Language

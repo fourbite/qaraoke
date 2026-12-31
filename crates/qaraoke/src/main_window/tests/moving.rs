@@ -1,5 +1,7 @@
 //! The picture that moves with the instruments, from its row in the settings to the stage.
 
+use std::future::pending;
+
 use qaraoke_engine::Instruments;
 
 use super::{background::said, *};
@@ -10,6 +12,17 @@ use crate::{
 const DRUM: &[u8] = &[0x99, 38, 127];
 
 impl Party {
+    /// Comes back to the window, with a system that answers like this.
+    fn ask_for_motion(&mut self, answer: fn(&App) -> Task<bool>) {
+        let window = self.window.clone();
+        self.cx.update(|_, cx| {
+            window.update(cx, |window, _| window.system.reduces_motion = answer);
+        });
+        self.cx.deactivate_window();
+        self.cx.update(|window, _| window.activate_window());
+        self.cx.run_until_parked();
+    }
+
     fn moves(&mut self) -> bool {
         self.cx.read(Background::moves)
     }
@@ -283,12 +296,33 @@ fn less_motion_is_noticed_when_somebody_comes_back_from_the_settings_of_the_syst
     assert!(party.cx.read(|cx| cx.reduce_motion()));
     let window = party.window.clone();
     party.cx.update(|_, cx| {
-        window.update(cx, |window, _| window.system.reduces_motion = || false);
+        window.update(cx, |window, _| {
+            window.system.reduces_motion = |_| Task::ready(false);
+        });
     });
     party.cx.deactivate_window();
     party.cx.run_until_parked();
     assert!(party.cx.read(|cx| cx.reduce_motion()));
     party.cx.update(|window, _| window.activate_window());
+    party.cx.run_until_parked();
+    assert!(!party.cx.read(|cx| cx.reduce_motion()));
+}
+
+#[test]
+fn a_desktop_that_does_not_answer_holds_nothing_and_a_late_answer_counts_when_it_comes() {
+    let mut party = Party::new(two_songs());
+    party.ask_for_motion(|cx| cx.background_spawn(pending()));
+    assert!(party.cx.read(|cx| cx.reduce_motion()));
+    // The next question does not wait for the one before.
+    party.ask_for_motion(|cx| {
+        let answer = cx.background_executor().timer(ms(100));
+        cx.background_spawn(async move {
+            answer.await;
+            false
+        })
+    });
+    assert!(party.cx.read(|cx| cx.reduce_motion()));
+    party.cx.advance_clock(ms(100));
     party.cx.run_until_parked();
     assert!(!party.cx.read(|cx| cx.reduce_motion()));
 }
