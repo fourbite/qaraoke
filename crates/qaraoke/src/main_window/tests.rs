@@ -889,7 +889,10 @@ fn time_the_end(party: Party, closes_window: bool) -> (Folder, Duration) {
         });
     }
     let left_open = speaker::open_speakers(&room);
-    room.lock().unwrap().left_open = Some(left_open);
+    let mut room = room.lock().unwrap();
+    room.left_open = Some(left_open);
+    room.microphones.left_open = Some(room.microphones.open);
+    drop(room);
     (folder, cx.executor().now() - start)
 }
 
