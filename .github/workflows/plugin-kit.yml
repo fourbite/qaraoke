@@ -1,0 +1,55 @@
+name: Kit for plugins
+
+# Makes the example for WebAssembly and reads its song, and does what docs/plugins.md says from an empty folder. It takes
+# about a minute and a half, and nothing else tests either of them.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - docs/plugins.md
+      - crates/qaraoke-plugin/**
+      - crates/qaraoke-plugins/**
+      - crates/qaraoke-song/**
+      - crates/qaraoke/src/words/reasons.rs
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .github/run_page.py
+      - .github/workflows/plugin-kit.yml
+
+permissions:
+  contents: read
+
+# A draft gets a group of its own, as in ci.yml.
+concurrency:
+  group: plugin-kit-${{ github.event.pull_request.draft && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kit:
+    name: Make plugins with the kit
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Git does not hand out a copy without its history.
+          fetch-depth: 0
+      - run: rustup toolchain install
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo clippy --locked -p qaraoke-lrc --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo build --locked --release -p qaraoke-lrc --target wasm32-unknown-unknown
+      - name: Read the test song through the example
+        shell: bash
+        run: |
+          cargo run --locked --release -p qaraoke-plugin --example try -- \
+            target/wasm32-unknown-unknown/release/qaraoke_lrc.wasm crates/qaraoke-plugin/lrc/song.lrc | tee "$RUNNER_TEMP/read.txt"
+          diff crates/qaraoke-plugin/lrc/song.txt <(grep -Ev '^(Steps|Memory|Time):' "$RUNNER_TEMP/read.txt")
+      # Outside of this checkout, nothing else says which Rust to take.
+      - name: Do what the page says
+        run: RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | cut -d ' ' -f 1) python3 .github/run_page.py

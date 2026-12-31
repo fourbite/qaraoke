@@ -41,6 +41,8 @@ pub enum Problem {
     Missing(Part),
     /// The end is not there.
     CutOff(Part),
+    /// Most of the words of an NCN song have times far behind the end of the music.
+    WordsAfterMusic,
 }
 
 /// What a song has besides its music.
@@ -50,6 +52,43 @@ pub enum Part {
     Words,
     /// The `.cur` file of an NCN song.
     Times,
+}
+
+impl Problem {
+    /// A short code, for the library to keep and for the log. The app has a text for each.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::NotASong => "not-a-song",
+            Self::Unreadable(_) => "unreadable",
+            Self::TooLarge => TOO_LARGE,
+            Self::Midi(error) => midi_code(error),
+            Self::NoLyrics => "no-lyrics",
+            Self::Missing(part) => part.code("words-missing", "times-missing"),
+            Self::CutOff(part) => part.code("words-cut-off", "times-cut-off"),
+            Self::WordsAfterMusic => "words-after-music",
+        }
+    }
+}
+
+const TOO_LARGE: &str = "too-large";
+
+fn midi_code(error: MidiError) -> &'static str {
+    match error {
+        MidiError::TooLarge | MidiError::TooLong => TOO_LARGE,
+        MidiError::CutOff => "music-cut-off",
+        MidiError::NotMidi(_) => "not-midi",
+        MidiError::FrameTiming | MidiError::ManySongs => "midi-kind",
+        MidiError::NoNotes => "no-notes",
+    }
+}
+
+impl Part {
+    fn code(self, words: &'static str, times: &'static str) -> &'static str {
+        match self {
+            Self::Words => words,
+            Self::Times => times,
+        }
+    }
 }
 
 impl fmt::Display for Problem {
@@ -62,6 +101,7 @@ impl fmt::Display for Problem {
             Self::NoLyrics => "the song has no timed words",
             Self::Missing(part) => return write!(f, "the file with the {part} is missing"),
             Self::CutOff(part) => return write!(f, "the end of the {part} is missing"),
+            Self::WordsAfterMusic => "most of the words come after the music",
         })
     }
 }
@@ -82,3 +122,32 @@ impl fmt::Display for SongError {
 }
 
 impl Error for SongError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_problem_has_its_code() {
+        for (problem, code) in [
+            (Problem::NotASong, "not-a-song"),
+            (Problem::Unreadable(io::ErrorKind::NotFound), "unreadable"),
+            (Problem::TooLarge, "too-large"),
+            (Problem::Midi(MidiError::TooLarge), "too-large"),
+            (Problem::Midi(MidiError::TooLong), "too-large"),
+            (Problem::Midi(MidiError::CutOff), "music-cut-off"),
+            (Problem::Midi(MidiError::NotMidi("")), "not-midi"),
+            (Problem::Midi(MidiError::FrameTiming), "midi-kind"),
+            (Problem::Midi(MidiError::ManySongs), "midi-kind"),
+            (Problem::Midi(MidiError::NoNotes), "no-notes"),
+            (Problem::NoLyrics, "no-lyrics"),
+            (Problem::Missing(Part::Words), "words-missing"),
+            (Problem::Missing(Part::Times), "times-missing"),
+            (Problem::CutOff(Part::Words), "words-cut-off"),
+            (Problem::CutOff(Part::Times), "times-cut-off"),
+            (Problem::WordsAfterMusic, "words-after-music"),
+        ] {
+            assert_eq!(problem.code(), code);
+        }
+    }
+}

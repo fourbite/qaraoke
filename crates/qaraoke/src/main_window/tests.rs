@@ -226,7 +226,7 @@ fn system(room: &Arc<Mutex<Room>>) -> System {
     System {
         language: room.lock().unwrap().language,
         clock: Rc::new(move || clock.lock().unwrap().time.clone()),
-        reduces_motion: || true,
+        reduces_motion: |_| Task::ready(true),
         keep_display_on: Rc::new(move || {
             display.lock().unwrap().display_holds += 1;
             Box::new(DisplayHold(display.clone()))

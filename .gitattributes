@@ -1,3 +1,5 @@
 # Bash on Windows cannot read a script with the line ends of Windows.
 *.sh text eol=lf
 crates/qaraoke-plugins/src/script/engine/quickjs.wasm -text
+# The music of a test. Without this, Git can take it for text.
+*.mid binary

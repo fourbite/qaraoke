@@ -9,9 +9,9 @@
 [Sing a few lines in your browser](https://qaraoke.fourbite.dev/en), read the [guide](docs/guide/en.md), or talk to us on
 [Discord](https://discord.gg/EfhAApyK5p).
 
-> **รุ่นแรกมาภายในวันที่ 31 ธันวาคมนี้** สำหรับ Mac ที่ใช้ชิป Apple ตอนนี้ยังไม่มีตัวให้ดาวน์โหลด
+> **[ดาวน์โหลดสำหรับ Mac](https://qaraoke.fourbite.dev)** ที่ใช้ชิป Apple และ macOS 12 ขึ้นไป ส่วน Windows มาในรุ่น 0.2
 >
-> **The first version comes by 31 December 2026,** for a Mac with Apple silicon. There is nothing to download yet.
+> **[Download it for the Mac](https://qaraoke.fourbite.dev/en)** with Apple silicon and macOS 12 or later. Windows comes with 0.2.
 
 ## What it looks like
 
@@ -80,6 +80,7 @@ The documents live here, so that they change together with the app.
 | [Architecture](docs/architecture.md) | Crates, threads, clocks and storage |
 | [File formats](docs/formats.md) | How `.kar` and NCN files are read |
 | [Plugins](docs/plugins.md) | From 0.5 on: how anyone can add a stage, a game, a look or another kind of song file |
+| [Two computers](docs/sync.md) | A proposal: the same favourites on two computers, with a folder or a server |
 | [Decisions](docs/decisions.md) | Choices made and why |
 | [Roadmap](docs/roadmap.md) | What comes in which version |
 | [Release](docs/release.md) | How to make a version that people can download |

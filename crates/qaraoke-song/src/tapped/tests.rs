@@ -1,7 +1,7 @@
 use fastrand::Rng;
 
 use super::*;
-use crate::{LyricLine, Music, NewKar, kar, test_files};
+use crate::{LyricLine, NewKar, kar, test_files};
 
 fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
@@ -703,7 +703,6 @@ fn a_song_that_is_saved_again_has_the_same_times() {
             (0, &end),
         ];
         let midi = test_files::file(1, division, &[&track]);
-        let music = Music::from_midi(&midi).unwrap();
         for case in 0..50 {
             let mut random = Rng::with_seed(case);
             let mut song = TappedLyrics::new(SplitLyrics::new("ขนม-ใน\nla la la\nขนมใน la"));
@@ -716,13 +715,12 @@ fn a_song_that_is_saved_again_has_the_same_times() {
             let save = |song: &TappedLyrics| {
                 let lyrics = song.to_lines().unwrap();
                 let new = NewKar {
-                    music: std::path::Path::new(""),
                     title: "a",
                     artist: None,
                     language: None,
                     lyrics: &lyrics,
                 };
-                new.bytes(&midi, &music, "a").unwrap()
+                new.bytes_that_open(&midi).unwrap()
             };
             let open = |bytes: &[u8]| {
                 TappedLyrics::from_lines(&kar::read(bytes, None, "a").unwrap().lyrics)

@@ -11,6 +11,7 @@ user of it appears.
 | `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output, the microphone, the note of a voice, the score | `qaraoke-song` |
 | `qaraoke-library` | Folder scan, search, favourites, history, queue, singers, per-song settings, storage | `qaraoke-song` |
 | `qaraoke-plugins` | Reads packages with a look and their typeface, runs scripts that draw, and runs plugins that read other kinds of song files in a closed box | nothing of ours |
+| `qaraoke-plugin` | The kit for people who make such plugins, with an example in `lrc`. The app does not have it | `qaraoke-song`, and one file of `qaraoke-plugins` |
 | `qaraoke-remote` | The server for phones on the home network: who may ask, for what, and how much | nothing of ours |
 | `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above |
 
@@ -386,7 +387,8 @@ of these, so nothing depends on the order in which the system tells them.
 `system.rs` has what the app asks of the computer apart from sound: its language, the time, whether the user wants
 less motion, what a display is called, and to keep the display on. Tests hand in their own. GPUI does not read the setting for motion, and
 what it has against sleep keeps the computer awake but not the display. The setting is read whenever the
-countdown changes. The display stays on while a song plays, a break counts, the countdown shows or the idle screen has a
+countdown changes. On Linux the desktop answers over D-Bus, which can take a while, so `reduces_motion` gives a task: the last
+answer counts until the new one is there, and the interface never waits. The display stays on while a song plays, a break counts, the countdown shows or the idle screen has a
 song to guess, and may sleep otherwise, also behind the idle screen after its 15 minutes.
 
 ## Language
@@ -730,9 +732,9 @@ per-song settings, the queue, the names of singers, the favourites and the histo
 how much of the song was heard. It also has the digests of the songs and which ones were made here. The index has the lyrics too. Songs are known by their path everywhere, so the index can always be
 rebuilt from the folders, and what the user chose for a song waits until it comes back.
 
-- Schema changes are numbered and run at start. When a reader understands more than before, a schema
-  change empties the fingerprints, and the next scan reads those files again: every song, or only the files that
-  were skipped when nothing changes for the others.
+- Schema changes are numbered and run at start. When a reader understands more than before, or refuses more, a schema
+  change empties the fingerprints, and the next scan reads those files again: every song, or only the files for
+  which something can change, such as the ones that were skipped or the NCN songs.
 - One Qaraoke at a time can have the database open. A kill loses nothing that was saved. When the power
   fails, the last changes may be lost.
 - Settings cannot be rebuilt, so a damaged database is moved aside with its log, never deleted. The app

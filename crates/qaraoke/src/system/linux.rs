@@ -1,24 +1,13 @@
 //! What the app asks of a Linux desktop. Most of it goes over D-Bus, to the services that GNOME and KDE both have.
 
-use std::{
-    env, fs,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    },
-    thread,
-    time::Duration,
-};
+use std::{env, fs, sync::mpsc, thread};
 
-use gpui::PlatformDisplay;
+use gpui::{App, AppContext, PlatformDisplay, Task};
 use pollster::block_on;
 use serde::Serialize;
 use zbus::{Connection, DynamicType, Message, OwnedVariant};
 
 use crate::{displays::About, language::Language};
-
-/// How long the interface waits for the desktop. An answer that comes later counts the next time.
-const PATIENCE: Duration = Duration::from_millis(100);
 
 /// On Wayland the identifier is made from the connector, such as HDMI-A-1. GPUI does not give its name.
 // untested: only a real desktop has a display
@@ -73,22 +62,8 @@ pub fn is_comma(_: &str) -> bool {
 }
 
 // untested: only a real desktop answers. `packaging/linux/try.sh` runs the app on one
-pub fn reduces_motion() -> bool {
-    static LAST: AtomicBool = AtomicBool::new(false);
-    follow(&LAST, || {
-        block_on(async { ask_for_less_motion(session().await).await })
-    })
-}
-
-/// Gives the answer, or the one before when it does not come in time.
-fn follow(last: &'static AtomicBool, ask: impl FnOnce() -> bool + Send + 'static) -> bool {
-    let (done, is_done) = mpsc::channel();
-    thread::spawn(move || {
-        last.store(ask(), Ordering::Relaxed);
-        let _ = done.send(());
-    });
-    let _ = is_done.recv_timeout(PATIENCE);
-    last.load(Ordering::Relaxed)
+pub fn reduces_motion(cx: &App) -> Task<bool> {
+    cx.background_spawn(async { ask_for_less_motion(session().await).await })
 }
 
 // untested: only a real desktop answers. `packaging/linux/try.sh` runs the app on one
@@ -171,7 +146,7 @@ mod tests {
         collections::HashMap,
         os::unix::net::UnixStream,
         sync::{Arc, Mutex},
-        time::Instant,
+        time::{Duration, Instant},
     };
 
     use zbus::{Guid, connection::Builder, fdo, interface};
@@ -219,17 +194,6 @@ mod tests {
         assert_eq!(version_from(fedora), "Fedora Linux 43");
         assert_eq!(version_from("NAME=\"Arch Linux\"\n"), "Arch Linux");
         assert_eq!(version_from("VERSION_ID=1"), "of unknown version");
-    }
-
-    #[test]
-    fn a_late_answer_counts_the_next_time() {
-        static LAST: AtomicBool = AtomicBool::new(false);
-        let (answer, answered) = mpsc::channel();
-        assert!(!follow(&LAST, move || answered.recv().unwrap()));
-        answer.send(true).unwrap();
-        wait_until(|| LAST.load(Ordering::Relaxed));
-        assert!(!follow(&LAST, || false));
-        assert!(follow(&LAST, || true));
     }
 
     fn wait_until(is_so: impl Fn() -> bool) {

@@ -4,6 +4,7 @@
 use std::{fs, io, sync::mpsc, time::Duration};
 
 use qaraoke_library::{Library, News};
+use qaraoke_song::{MidiError, Part};
 
 use super::*;
 use crate::{language::Language, words};
@@ -161,6 +162,7 @@ fn every_problem_has_words_of_its_own() {
         Problem::Missing(Part::Times),
         Problem::CutOff(Part::Words),
         Problem::CutOff(Part::Times),
+        Problem::WordsAfterMusic,
         Problem::Unreadable(io::ErrorKind::NotFound),
     ];
     let problems = midi.into_iter().map(Problem::Midi).chain(others);
@@ -175,6 +177,26 @@ fn every_problem_has_words_of_its_own() {
         texts.sort_unstable();
         texts.dedup();
         assert_eq!(texts.len(), count);
+    }
+}
+
+/// The try-out of the kit has only the failure, and says the same as the app.
+#[test]
+fn a_failure_has_the_same_code_in_the_try_out() {
+    for failure in [
+        Failure::Cancelled,
+        Failure::TooManySteps,
+        Failure::TooMuchMemory,
+        Failure::Stopped,
+        Failure::OutsideMemory,
+        Failure::TooLong,
+        Failure::WrongParts,
+        Failure::Refused("why".into()),
+    ] {
+        assert_eq!(
+            reason(Unread::Plugin(Fault::from(&failure))),
+            failure.code()
+        );
     }
 }
 

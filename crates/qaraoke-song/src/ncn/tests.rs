@@ -185,6 +185,77 @@ fn the_last_letter_is_sung_in_the_last_fifth_or_a_tenth_behind_the_music() {
     }
 }
 
+/// Ten letters on two lines, of which the last ones have this number.
+fn with_the_last_at(count: usize, number: u16) -> Result<Song, Problem> {
+    let mut numbers: Vec<u16> = (0..12).map(|n| n * 24).collect();
+    // Without the numbers of the two lines.
+    let letters = [1, 2, 3, 4, 5, 7, 8, 9, 10, 11];
+    for at in &letters[letters.len() - count..] {
+        numbers[*at] = number;
+    }
+    read_words("abcde\r\nfghij", &numbers)
+}
+
+#[test]
+fn a_song_with_most_of_its_letters_behind_the_music_is_refused() {
+    // Ten seconds of music, and a tenth more is 11 seconds.
+    for (count, number, is_read) in [
+        (5, 529, true),
+        (6, 529, false),
+        (6, 528, true),
+        (10, 528, true),
+        (10, 65_534, false),
+    ] {
+        let expected = (!is_read).then_some(Problem::WordsAfterMusic);
+        let song = with_the_last_at(count, number);
+        assert_eq!(song.err(), expected, "{count} letters at {number}");
+    }
+}
+
+#[test]
+fn one_number_near_the_largest_takes_all_letters_after_it_along() {
+    let mut numbers: Vec<u16> = (0..12).map(|n| n * 24).collect();
+    numbers[3] = 65_000;
+    let song = read_words("abcdefghijk", &numbers);
+    assert_eq!(song, Err(Problem::WordsAfterMusic));
+}
+
+#[test]
+fn only_letters_that_show_count_and_a_consonant_counts_once_with_its_marks() {
+    // Four letters in time, and six spaces that nobody sees.
+    let numbers = [[24; 5], [900; 5], [900; 5]].concat();
+    assert!(read_words("aaaa\r\n      ", &numbers).is_ok());
+    // Two letters in time, and one behind the music that has three numbers.
+    let song = read_words("กข\r\nที่", &[0, 24, 48, 0, 900, 900, 900]);
+    assert_eq!(song.err(), None);
+}
+
+#[test]
+fn the_last_few_letters_can_be_behind_the_music() {
+    let song = with_the_last_at(3, 4800).unwrap();
+    let first = [
+        ("a", 500),
+        ("b", 1000),
+        ("c", 1500),
+        ("d", 2000),
+        ("e", 2500),
+    ];
+    let second = [
+        ("f", 3500),
+        ("g", 4000),
+        ("h", 100_000),
+        ("i", 100_000),
+        ("j", 100_000),
+    ];
+    assert_eq!(lines(&song), [first, second]);
+}
+
+#[test]
+fn words_behind_the_music_are_not_called_cut_off_when_numbers_are_left_over() {
+    let song = read_words("aaa", &[0, 900, 900, 900, 900, 900, 900, 900]);
+    assert_eq!(song, Err(Problem::WordsAfterMusic));
+}
+
 #[test]
 fn a_few_numbers_can_be_left_over() {
     let numbers: Vec<u16> = (0..12).collect();
