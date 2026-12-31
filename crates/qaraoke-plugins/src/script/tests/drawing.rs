@@ -264,6 +264,8 @@ fn a_saturated_red_is_a_signal_of_its_own() {
     ] {
         assert_eq!(red(none), 0., "{none}");
     }
+    let strength = 1. - linear(f32::from(0x55_u8) / 255.) - linear(f32::from(0x40_u8) / 255.);
+    assert!((red("#ff5540") - strength).abs() < 1e-3);
     // Just four fifths of its light are red.
     assert!(red("#ff8800") > 0.7);
 }

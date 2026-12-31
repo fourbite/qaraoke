@@ -60,6 +60,15 @@ impl Party {
         self.cx.read(|cx| scripts.read(cx).names())
     }
 
+    /// What the settings say about the scripts that are on.
+    fn scripts_kept(&mut self) -> String {
+        let window = self.window.clone();
+        self.cx.read(|cx| {
+            let host = window.read(cx).host.read(cx);
+            host.setting("scripts").unwrap_or_default().to_owned()
+        })
+    }
+
     /// Shows the stage until every script has answered.
     fn settle(&mut self) {
         let scripts = self.scripts();
@@ -139,6 +148,9 @@ fn the_last_one_has_the_stage_and_four_lie_on_top() {
         ["back2", "stage2", "top2", "top3", "top4", "top1"]
     );
 
+    // Those whose place was taken are not wished any more.
+    assert_eq!(party.scripts_kept().split(' ').count(), 6);
+
     // They are there again after a restart, in the same order.
     drop_party(party, |folder| {
         let mut party = Party::new(folder);
@@ -176,15 +188,8 @@ fn what_somebody_turned_on_is_never_lost_on_the_way() {
     party.wait_for_plugins();
     assert_eq!(party.scripts_on(), ["one", "two", "three"]);
     let hash = |name: &str| qaraoke_plugins::hash_of(&package(name, "top"));
-    let kept = |party: &mut Party| {
-        let window = party.window.clone();
-        party.cx.read(|cx| {
-            let host = window.read(cx).host.read(cx);
-            host.setting("scripts").unwrap_or_default().to_owned()
-        })
-    };
     let all = ["one", "two", "three"].map(hash).join(" ");
-    assert_eq!(kept(&mut party), all);
+    assert_eq!(party.scripts_kept(), all);
     drop_party(party, |folder| {
         // The copy of one cannot be read for now.
         let copy = find(&folder.0, &format!("{}.qaraoke", hash("two"))).unwrap();
@@ -204,7 +209,7 @@ fn what_somebody_turned_on_is_never_lost_on_the_way() {
         party.wait_for_plugins();
         assert_eq!(party.scripts_on(), ["one", "four"]);
         let wished = ["one", "two", "four"].map(hash).join(" ");
-        assert_eq!(kept(&mut party), wished);
+        assert_eq!(party.scripts_kept(), wished);
         fs::rename(copy.with_extension("away"), &copy).unwrap();
         drop_party(party, |folder| {
             let mut party = Party::new(folder);
@@ -430,6 +435,10 @@ fn a_background_takes_the_place_of_the_picture_and_a_stage_does_not() {
     let small =
         "function hear() { return {parts: [{name: 'a', shapes: [{rect: [20, 20, 2, 2]}]}]}; }";
     party.add_script(&scripted("s", "stage", small, &[]));
+    let [blue, green, ..] = corner(&mut party, &mut screen);
+    assert!(blue > green + 20, "the picture is still there");
+    // As long as one draws nothing, the picture is there, whatever the stage has.
+    party.add_script(&scripted("n", "background", "function hear() {}", &[]));
     let [blue, green, ..] = corner(&mut party, &mut screen);
     assert!(blue > green + 20, "the picture is still there");
     party.add_script(&scripted("b", "background", small, &[]));

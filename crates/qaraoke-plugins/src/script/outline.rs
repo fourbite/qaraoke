@@ -124,7 +124,7 @@ impl Outline {
         Some(cost.max(LEAST))
     }
 
-    /// Whether a point inside of its bounds is inside of it too. `sides` are those of a path that reach the height of the point.
+    /// Whether a point is inside. `sides` are those of a path that reach the height of the point.
     pub(super) fn holds(&self, [x, y]: Point, sides: &[[Point; 2]]) -> bool {
         match self {
             Self::Circle { at, radius } => is_near([x - at[0], y - at[1]], *radius),

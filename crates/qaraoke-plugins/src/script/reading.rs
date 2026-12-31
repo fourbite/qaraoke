@@ -241,6 +241,7 @@ fn crosses_itself(points: &[Point]) -> bool {
     let is_between = |line, [a, b]: [[f64; 2]; 2]| turn(line, a) * turn(line, b) < 0.;
     (0..points.len()).any(|one| {
         let one_side = side(one);
+        // untested: looking at a side twice only takes time
         (one + 1..points.len()).any(|other| {
             let other_side = side(other);
             is_between(one_side, other_side) && is_between(other_side, one_side)

@@ -86,5 +86,16 @@ mod tests {
         for [x, y] in cut_off {
             assert!((0.0..=100.).contains(&x) && (0.0..=100.).contains(&y));
         }
+        // Edges that are not at 0.
+        let around = vec![[-1e6, -1e6], [1e6, -1e6], [1e6, 1e6], [-1e6, 1e6]];
+        let mut corners = cut(around, [10., 20., 70., 90.]);
+        corners.sort_by(|one, other| one.partial_cmp(other).unwrap());
+        for (one, other) in corners
+            .iter()
+            .zip([[10., 20.], [10., 90.], [70., 20.], [70., 90.]])
+        {
+            assert!((one[0] - other[0]).abs() < 0.1 && (one[1] - other[1]).abs() < 0.1);
+        }
+        assert_eq!(corners.len(), 4);
     }
 }

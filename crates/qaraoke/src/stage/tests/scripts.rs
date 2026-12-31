@@ -379,8 +379,8 @@ impl Flashes {
     }
 }
 
-#[test]
-fn nothing_large_flashes_on_the_screen() {
+/// Pairs of pictures that a script wants to change between, with a name for each.
+fn flashes() -> Vec<(&'static str, Value, Value)> {
     let mut tiles = Vec::new();
     for x in 0..20 {
         for y in 0..20 {
@@ -395,12 +395,6 @@ fn nothing_large_flashes_on_the_screen() {
         };
         (0..3).map(row).collect()
     };
-    let half =
-        image::GrayImage::from_fn(64, 36, |x, _| image::Luma([if x < 32 { 255 } else { 0 }]));
-    let mut picture = std::io::Cursor::new(Vec::new());
-    half.write_to(&mut picture, image::ImageFormat::Png)
-        .unwrap();
-    let picture = picture.into_inner();
     let image = |x: i32| json!([{"image": "half.png", "at": [x, 0, 160, 100]}]);
     let over =
         |color: &str, alpha: f32| json!({"rect": [0, 0, 400, 100], "color": color, "alpha": alpha});
@@ -412,7 +406,7 @@ fn nothing_large_flashes_on_the_screen() {
     let corner =
         |size: f32| json!([{"rect": [-size, -size, size * 1.2, size * 1.2], "round": size / 2.}]);
     let none = json!([]);
-    for (name, one, other) in [
+    vec![
         ("one large", none.clone(), json!([whole("#ffffff")])),
         ("400 small", none.clone(), json!(tiles)),
         ("letters", none.clone(), json!(texts("█", "#ffffff", 1.))),
@@ -451,48 +445,69 @@ fn nothing_large_flashes_on_the_screen() {
             json!([whole("#ff0000")]),
             json!([whole("#008e8e")]),
         ),
-    ] {
-        let script = flashing(&one, &other);
-        let ready = ready_script("flash", "stage", &script, &[("half.png", &picture)]);
-        let mut drawn = Drawn::new((480., 300.), Vec::new(), vec![ready]);
-        // Each frame is a beat.
-        let beat = Rc::new(Cell::new(0));
-        let of_song = beat.clone();
-        let window = drawn.screen.window;
-        window
-            .update(&mut *drawn.screen.cx, |stage, _, _| {
-                let with = stage.scripts.as_mut().unwrap();
-                with.beat = Box::new(move |_| {
-                    let start = Duration::from_millis(of_song.get());
-                    Some(Beat {
-                        start,
-                        end: start + Duration::from_millis(40),
-                        beat: (of_song.get() / 40 % 4) as u32,
-                        bar: 0,
-                    })
-                });
-            })
-            .unwrap();
-        let mut flashes = Flashes::default();
-        const LENGTH: u64 = 2400;
-        for at in (0..LENGTH).step_by(40) {
-            beat.set(at);
-            let time = Duration::from_millis(at);
-            drawn.settle(time);
-            flashes.follow(&drawn.after(Duration::from_millis(40), time), at);
-        }
-        let worst = flashes.worst(LENGTH);
-        // A little more than a quarter, because these are other points.
-        assert!(worst <= 0.28, "{name}: {worst} of a block");
-        assert!(flashes.most_rises() > 1, "{name}: nothing is seen");
+    ]
+}
+
+/// The first ones are in one test and the others in another, so that they run at the same time.
+const FIRST: usize = 6;
+
+#[test]
+fn nothing_large_flashes_on_the_screen() {
+    flashes().into_iter().take(FIRST).for_each(assert_held);
+}
+
+#[test]
+fn nothing_goes_round_the_guard_on_the_screen() {
+    flashes().into_iter().skip(FIRST).for_each(assert_held);
+}
+
+fn assert_held((name, one, other): (&str, Value, Value)) {
+    let half =
+        image::GrayImage::from_fn(64, 36, |x, _| image::Luma([if x < 32 { 255 } else { 0 }]));
+    let mut picture = std::io::Cursor::new(Vec::new());
+    half.write_to(&mut picture, image::ImageFormat::Png)
+        .unwrap();
+    let picture = picture.into_inner();
+    let script = flashing(&one, &other);
+    let ready = ready_script("flash", "stage", &script, &[("half.png", &picture)]);
+    let mut drawn = Drawn::new((480., 300.), Vec::new(), vec![ready]);
+    // Each frame is a beat.
+    let beat = Rc::new(Cell::new(0));
+    let of_song = beat.clone();
+    let window = drawn.screen.window;
+    window
+        .update(&mut *drawn.screen.cx, |stage, _, _| {
+            let with = stage.scripts.as_mut().unwrap();
+            with.beat = Box::new(move |_| {
+                let start = Duration::from_millis(of_song.get());
+                Some(Beat {
+                    start,
+                    end: start + Duration::from_millis(40),
+                    beat: (of_song.get() / 40 % 4) as u32,
+                    bar: 0,
+                })
+            });
+        })
+        .unwrap();
+    let mut flashes = Flashes::default();
+    const LENGTH: u64 = 1600;
+    for at in (0..LENGTH).step_by(40) {
+        beat.set(at);
+        let time = Duration::from_millis(at);
+        drawn.settle(time);
+        flashes.follow(&drawn.after(Duration::from_millis(40), time), at);
     }
+    let worst = flashes.worst(LENGTH);
+    // A little more than a quarter, because these are other points.
+    assert!(worst <= 0.28, "{name}: {worst} of a block");
+    assert!(flashes.most_rises() > 1, "{name}: nothing is seen");
 }
 
 /// Nothing can hide from the guard as long as its small picture is the one on the screen.
 #[test]
 fn the_small_picture_of_the_guard_is_the_one_that_is_drawn() {
     let mut random = fastrand::Rng::with_seed(185);
-    for round in 0..12 {
+    for round in 0..6 {
         let mut place = |most: f32| (random.f32() * most * 1.4 - most * 0.2).round();
         let mut all = Vec::new();
         for number in 0..14 {

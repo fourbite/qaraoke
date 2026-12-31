@@ -94,6 +94,43 @@ fn a_quarter_of_a_block_may_flash_wherever_it_is() {
 }
 
 #[test]
+fn a_block_reaches_from_edge_to_edge() {
+    let together = |points: [[usize; 2]; 2]| {
+        let mut there = vec![false; POINTS];
+        for [column, row] in points {
+            there[row * COLUMNS + column] = true;
+        }
+        most_in_a_block(&there)
+    };
+    let (right, bottom) = (COLUMNS - 1, ROWS - 1);
+    // Two corners of a block that is 43 wide and 36 high, in each corner of the screen.
+    for (near, far, farther) in [
+        ([0, 0], [42, 35], [[43, 35], [42, 36]]),
+        (
+            [right, 0],
+            [right - 42, 35],
+            [[right - 43, 35], [right - 42, 36]],
+        ),
+        (
+            [0, bottom],
+            [42, bottom - 35],
+            [[43, bottom - 35], [42, bottom - 36]],
+        ),
+        (
+            [right, bottom],
+            [right - 42, bottom - 35],
+            [[right - 43, bottom - 35], [right - 42, bottom - 36]],
+        ),
+    ] {
+        assert_eq!(together([near, far]), 2, "{near:?}");
+        for farther in farther {
+            assert_eq!(together([near, farther]), 1, "{near:?} {farther:?}");
+        }
+    }
+    assert_eq!(most_in_a_block(&[true; POINTS]), 43 * 36);
+}
+
+#[test]
 fn parts_that_flash_in_turn_count_together() {
     // Each of them alone would be allowed.
     let one = block([0, 0], [43, 9]);

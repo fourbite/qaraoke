@@ -197,19 +197,15 @@ impl Small {
 
     /// Hands over each point inside of an outline, with its place.
     fn inside(&self, outline: &Outline, mut each: impl FnMut(usize, Point)) {
-        let bounds = outline.bounds();
-        let [left, top, right, bottom] = bounds;
         let high = self.step()[1];
         let mut sides = Vec::new();
-        for spots in self.rows(bounds) {
+        for spots in self.rows(outline.bounds()) {
             let row = (spots.start / COLUMNS) as f32;
             outline.sides_between(row * high, (row + 1.) * high, &mut sides);
             for spot in spots {
-                let [x, y] = self.point(spot);
-                // untested: no point is ever exactly on the edge
-                let is_in_bounds = x >= left && x <= right && y >= top && y <= bottom;
-                if is_in_bounds && outline.holds([x, y], &sides) {
-                    each(spot, [x, y]);
+                let point = self.point(spot);
+                if outline.holds(point, &sides) {
+                    each(spot, point);
                 }
             }
         }

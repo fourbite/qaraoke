@@ -198,7 +198,15 @@ fn the_sides_of_a_path_may_touch() {
         json!([[0, 0], [10, 0], [5, 5], [10, 10], [0, 10], [5, 5]]),
         json!([[1, 1], [1, 1], [1, 1]]),
     ] {
-        assert!(!shapes(json!([{"path": path}])).parts.is_empty());
+        let mut points = path.as_array().unwrap().clone();
+        // Wherever it begins, and in both directions.
+        for _ in 0..2 {
+            for _ in 0..points.len() {
+                points.rotate_left(1);
+                assert!(!shapes(json!([{"path": points}])).parts.is_empty());
+            }
+            points.reverse();
+        }
     }
 }
 
