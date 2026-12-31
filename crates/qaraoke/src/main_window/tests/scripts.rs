@@ -315,6 +315,7 @@ fn each_script_has_its_own_pictures_and_goes_alone() {
     assert_eq!(count(&mut party, &mut screen), [true, true]);
     let scripts = party.scripts();
     assert_eq!(party.cx.read(|cx| scripts.read(cx).stopped()), 0);
+    assert_eq!(party.cx.read(|cx| scripts.read(cx).shapes()), 2);
     let plugins = party.all_plugins();
     let hash = qaraoke_plugins::hash_of(&red);
     party
@@ -323,6 +324,16 @@ fn each_script_has_its_own_pictures_and_goes_alone() {
     party.settle();
     assert_eq!(party.scripts_on(), ["blue"]);
     assert_eq!(count(&mut party, &mut screen), [false, true]);
+    // After the last one, nothing of them is there, also for who asks.
+    let is_seen = |party: &mut Party| party.cx.read(|cx| scripts.read(cx).are_seen());
+    assert!(is_seen(&mut party));
+    let hash = qaraoke_plugins::hash_of(&blue);
+    party
+        .cx
+        .update(|_, cx| plugins.update(cx, |plugins, cx| plugins.turn_script_off(&hash, cx)));
+    party.cx.run_until_parked_with_frame();
+    assert_eq!(count(&mut party, &mut screen), [false, false]);
+    assert!(!is_seen(&mut party));
 }
 
 #[test]

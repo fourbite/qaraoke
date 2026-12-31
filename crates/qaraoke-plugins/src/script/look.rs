@@ -99,10 +99,19 @@ impl Look {
             let coming = wanted.layers.len() - number;
             drawn.push(small.put_on(&shapes, &layer.images, &mut budget, coming));
         }
-        self.used = budget.used(room);
         let owner = wanted.layers.iter().find(|layer| layer.has_lyrics);
         let lyrics = owner.map_or_else(Lyrics::default, |layer| layer.picture.lyrics);
+        if drawn.iter().all(Vec::is_empty) {
+            // Drawing the darkness takes long on a slow computer, and there is nothing below it.
+            self.shown.shaded = Default::default();
+        }
         let shaded = self.shown.shaded_for(words(&lyrics), &small, bearable);
+        let dark = shaded.iter().filter(|(_, shade)| *shade > 0.);
+        let dark = dark
+            .filter_map(|(area, _)| *area)
+            .map(|area| small.part(area));
+        // The dark places take time to draw too, and only the scripts need them.
+        self.used = budget.used(room) + Budget::part(dark.sum());
         if self.guard.allows(&small.seen(&shaded), now) {
             self.shown = Shown {
                 layers: wanted.layers,

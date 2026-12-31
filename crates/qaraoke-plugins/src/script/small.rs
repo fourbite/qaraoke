@@ -37,7 +37,12 @@ impl Budget {
 
     /// What was used of it, as a part of the usual.
     pub fn used(&self, room: f32) -> f32 {
-        room - self.0 / MOST_COVERED
+        room - Self::part(self.0)
+    }
+
+    /// So many covered screens, as a part of the usual.
+    pub fn part(screens: f32) -> f32 {
+        screens / MOST_COVERED
     }
 }
 
@@ -285,6 +290,11 @@ impl Small {
             std::array::from_fn(|way| signals(spot.color(way).map(|value| value * left)))
         });
         seen.collect()
+    }
+
+    /// How much of the screen an area takes, from 0 to 1.
+    pub fn part(&self, [left, top, right, bottom]: Area) -> f32 {
+        (right - left) * (bottom - top) / (self.width * 100.)
     }
 
     /// The brightest light in this part of the screen, or right beside it.

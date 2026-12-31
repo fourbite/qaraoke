@@ -273,9 +273,6 @@ impl Scripts {
         cx: &mut App,
     ) -> Option<Frame> {
         let song = self.song.as_ref()?;
-        if self.on.is_empty() {
-            return None;
-        }
         self.position = seen.position;
         let unit = seen.room.height / 100.;
         let width = seen.room.width / unit;
@@ -345,11 +342,11 @@ impl Scripts {
         steps
     }
 
-    /// The dark places behind the texts of the app.
+    /// The dark places behind the texts of the app. One that is not dark would take as long to draw.
     fn shades(&self, room: Size<Pixels>) -> impl Iterator<Item = gpui::Div> {
         let unit = room.height / 100.;
         let shaded = self.look.shown().shaded.into_iter();
-        let shaded = shaded.filter_map(|(area, shade)| Some((area?, shade)));
+        let shaded = shaded.filter_map(|(area, shade)| Some((area.filter(|_| shade > 0.)?, shade)));
         shaded.map(move |([left, top, right, bottom], shade)| {
             div()
                 .absolute()

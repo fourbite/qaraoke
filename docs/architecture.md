@@ -499,8 +499,9 @@ flowchart LR
   them counts. That is why a third text on the same place is not drawn. A text is cut off at its box.
 - **One budget for a frame.** The limits of a script are for its answers. What takes time in a frame is what all of them cover together,
   so they share that, and the small picture takes no more than about 92,000 tests of a point for it. When three frames in a row come more than 45 ms
-  apart, `Pace` lets them draw half of what they drew. When that does not make the frames a tenth shorter, it goes back to the step before. After a while
-  it tries more again.
+  apart, `Pace` lets them draw half of what they drew. When that does not make the frames a tenth shorter, it tries nothing at all, and stays with that when it takes three tenths of the time away.
+  Otherwise it goes back to the last step that helped. After a while it tries more again. In 4K without a graphics card, the darkness behind the lyrics alone takes
+  about 45 ms, so it is only drawn where something is dark.
 - **`Scripts`** in the app knows which ones are on and what each has heard, and tells it what is new when the stage asks for a frame. Without a
   stage nothing is told. `Plugins` turns them on, and keeps their SHA-256 in the setting `scripts`.
 - **`Shapes`** draws, and knows nothing of plugins. GPUI keeps a picture of every letter in every size and never lets go of it, so texts come

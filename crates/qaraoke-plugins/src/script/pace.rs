@@ -10,6 +10,8 @@ const SAME: Duration = Duration::from_millis(2);
 const SLOW_ONES: u32 = 3;
 /// Who draws no more than this of the usual is not what makes a computer slow.
 const LITTLE: f32 = 0.02;
+/// What comes after nothing at all.
+const FIRST: f32 = 0.125;
 /// How long all goes well before there is more to draw again, or how long nothing is tried after less did not help. It gets
 /// twice as long each time.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -53,7 +55,9 @@ impl Pace {
         }
         self.last = is_moving.then_some(now);
         let has_waited = now.saturating_sub(self.since) >= self.patience;
-        if let Some(gap) = gap.filter(|gap| *gap > SLOW) {
+        // Nothing at all is only a try, which has to be better than something and not only quick enough.
+        let is_try = self.room <= 0. && self.before.is_some();
+        if let Some(gap) = gap.filter(|gap| is_try || *gap > SLOW) {
             if !self.is_other {
                 self.since = now;
                 self.count(gap, used);
@@ -61,14 +65,14 @@ impl Pace {
                 // What the scripts draw can have changed since, so it looks for the right amount from above. This frame still had
                 // the old one.
                 (self.is_other, self.before, self.since) = (false, None, now);
-                self.room = (self.room * 2.).min(1.);
+                self.give_more();
             }
         } else {
             self.slow = (0, Duration::ZERO);
             // untested: when there is room for all, there is nothing to give back
             if has_waited && self.room < 1. {
-                self.room = (self.room * 2.).min(1.);
-                (self.before, self.since) = (None, now);
+                (self.is_other, self.before, self.since) = (false, None, now);
+                self.give_more();
             }
         }
         self.room
@@ -81,18 +85,31 @@ impl Pace {
         }
     }
 
-    /// Less to draw, or as much as before when that did not make the frames a tenth shorter.
+    fn give_more(&mut self) {
+        self.room = (self.room * 2.).clamp(FIRST, 1.);
+    }
+
+    /// Less to draw, as long as that makes the frames a tenth shorter. Some things take the same time however much there is, such as
+    /// the dark place behind the lyrics. So before it goes back to the last step that helped, it tries to draw nothing at all, and
+    /// stays with that when it takes three tenths of the time away.
     fn change(&mut self, time: Duration, used: f32) {
         self.slow = (0, Duration::ZERO);
         self.patience = (self.patience * 2).min(MOST_PATIENCE);
+        let parts = if self.room > 0. { 9 } else { 7 };
+        let has_helped = self
+            .before
+            .is_none_or(|(before, _)| time * 10 <= before * parts);
         match self.before {
-            Some((before, room)) if time * 10 > before * 9 => {
-                (self.before, self.room, self.is_other) = (None, room, true);
+            None if used <= LITTLE => self.is_other = true,
+            Some((_, room)) if self.room <= 0. => {
+                self.room = if has_helped { 0. } else { room };
+                (self.before, self.is_other) = (None, true);
             }
-            _ if used <= LITTLE => self.is_other = true,
+            Some(_) if !has_helped => self.room = 0.,
             _ => {
                 self.before = Some((time, self.room));
-                self.room = used.min(self.room) / 2.;
+                let half = used.min(self.room) / 2.;
+                self.room = if half < LITTLE { 0. } else { half };
             }
         }
     }
@@ -186,7 +203,7 @@ mod tests {
         // One that is far too slow for them draws nearly nothing, and does not go back to all of it.
         let mut far_too_slow = Computer::new(10., 5000., 1.);
         for _ in 0..10 {
-            assert!(far_too_slow.draw(40) <= LITTLE);
+            assert_eq!(far_too_slow.draw(40), 0.);
         }
     }
 
@@ -204,6 +221,7 @@ mod tests {
     fn a_computer_that_is_slow_without_them_too_draws_all() {
         let mut computer = Computer::new(80., 2., 1.);
         assert_eq!(computer.draw(4), 0.5);
+        assert_eq!(computer.draw(3), 0.);
         assert_eq!(computer.draw(3), 1.);
         // It is tried again seldom, and for a moment only.
         let mut less = 0;
@@ -220,7 +238,8 @@ mod tests {
         assert_eq!(computer.draw(4), 0.5);
         assert_eq!(computer.draw(3), 0.25);
         assert_eq!(computer.draw(3), 0.125);
-        // That took only 3 ms away.
+        // That took only 3 ms away, and nothing at all is not much better either.
+        assert_eq!(computer.draw(3), 0.);
         assert_eq!(computer.draw(3), 0.25);
         let (mut slow, mut frames) = (0, 0);
         let end = computer.now + Duration::from_secs(600);
@@ -235,9 +254,24 @@ mod tests {
         assert_eq!(computer.draw_for(600), 1.);
     }
 
+    /// A dark place behind the lyrics takes 47 ms in 4K without a graphics card, whatever a script draws.
+    #[test]
+    fn what_takes_long_however_little_is_drawn_goes_away() {
+        let (mut pace, mut now, mut room) = (Pace::default(), Duration::ZERO, 1.);
+        let (mut slow, mut frames) = (0, 0);
+        while now < Duration::from_secs(300) {
+            let ms = if room > 0. { 100. + 40. * room } else { 44. };
+            now += Duration::from_secs_f32(ms / 1000.);
+            (slow, frames) = (slow + usize::from(room > 0.), frames + 1);
+            room = pace.follow(now, true, room);
+        }
+        assert!((4..=60).contains(&slow), "{slow} of {frames}");
+    }
+
     #[test]
     fn who_draws_little_goes_on_with_that() {
         assert_eq!(Computer::new(10., 500., LITTLE).draw(1000), 1.);
+        assert_eq!(Computer::new(10., 500., LITTLE + 0.001).draw(4), 0.);
     }
 
     /// Half of the room can be too little for the first large shape, and then nothing is drawn.
@@ -245,7 +279,7 @@ mod tests {
     fn it_all_comes_back_when_even_nothing_does_not_help() {
         let (mut pace, mut now) = (Pace::default(), Duration::ZERO);
         let mut room = 1.;
-        for _ in 0..7 {
+        for _ in 0..10 {
             now += Duration::from_millis(100);
             let used = if room < 1. { 0. } else { 0.25 };
             room = pace.follow(now, true, used);

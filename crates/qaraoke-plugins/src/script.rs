@@ -306,24 +306,11 @@ impl Worker {
 
         let mut first = Some(first);
         let mut last = Picture::default();
-        // What it draws only once may be what it lost with a miss, or with the box before.
-        let mut again: VecDeque<Event> = self.start.iter().chain(&self.line).cloned().collect();
-        loop {
-            // Nobody needs the song before again.
-            if shared.lock().song != self.song {
-                again.clear();
-            }
-            let is_again = !again.is_empty();
-            let next = again.pop_front().map(|event| (event, self.song));
-            let Some((event, song)) = next.or_else(|| shared.next()) else {
-                return Ok(());
-            };
-            self.song = song;
+        let mut again = self.to_tell_again();
+        while let Some((event, is_again)) = self.next(&mut again) {
             if event.begins_song() {
-                self.begin_song(song);
                 last = Picture::default();
             }
-            self.remember(&event);
             let before = script.memory();
             let allowed = first.take();
             let allowed = allowed.unwrap_or_else(|| Allowance::new(&clock, ANSWER));
@@ -336,15 +323,16 @@ impl Worker {
                     }
                     if let Some(picture) = picture {
                         last = picture;
-                        self.show(&last, song);
+                        self.show(&last);
                     }
                 }
                 Err(miss) => {
                     self.miss(miss, script.memory() - before)?;
-                    again = self.start.iter().chain(&self.line).cloned().collect();
+                    again = self.to_tell_again();
                 }
             }
         }
+        Ok(())
     }
 
     fn read(
@@ -370,16 +358,45 @@ impl Worker {
     }
 
     fn remember(&mut self, event: &Event) {
-        match event.what {
-            What::Start { .. } => self.start = Some(event.again()),
-            What::Line { .. } => self.line = Some(event.clone()),
+        let mut event = event.clone();
+        match &mut event.what {
+            What::Start { is_new_song, .. } => {
+                // It is no new song when it is told again.
+                *is_new_song = false;
+                self.start = Some(event);
+            }
+            What::Line { .. } => self.line = Some(event),
             _ => {}
         }
     }
 
-    fn show(&self, picture: &Picture, song: u32) {
+    /// What it draws only once may be what it lost with a miss, or with the box before.
+    fn to_tell_again(&self) -> VecDeque<Event> {
+        self.start.iter().chain(&self.line).cloned().collect()
+    }
+
+    /// The next event, and whether it is told again. `None` when nobody needs the script any more.
+    fn next(&mut self, again: &mut VecDeque<Event>) -> Option<(Event, bool)> {
+        // Nobody needs the song before again.
+        if self.shared.lock().song != self.song {
+            again.clear();
+        }
+        if let Some(event) = again.pop_front() {
+            return Some((event, true));
+        }
+        let (event, song) = self.shared.next()?;
+        self.song = song;
+        if event.begins_song() {
+            self.begin_song(song);
+        }
+        self.remember(&event);
+        Some((event, false))
+    }
+
+    /// Unless another song is on by now.
+    fn show(&self, picture: &Picture) {
         let mut state = self.shared.lock();
-        if state.song == song {
+        if state.song == self.song {
             state.picture = Some(Arc::new(picture.clone()));
             drop(state);
             (self.news)();

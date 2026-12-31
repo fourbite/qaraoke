@@ -80,15 +80,6 @@ impl Event {
         )
     }
 
-    /// The same, for one that has heard it already. It is no new song then.
-    pub(super) fn again(&self) -> Self {
-        let mut again = self.clone();
-        if let What::Start { is_new_song, .. } = &mut again.what {
-            *is_new_song = false;
-        }
-        again
-    }
-
     /// Whether nobody needs `other` any more that waits to be heard. Of these, only the last one matters.
     pub(super) fn replaces(&self, other: &Self) -> bool {
         use What::{Beat, Line, Start};

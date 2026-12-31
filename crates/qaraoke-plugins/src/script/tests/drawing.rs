@@ -501,11 +501,17 @@ fn it_is_dark_behind_the_words_where_a_script_is_bright() {
     assert!(left > BEARABLE / 4., "{left} is darker than it has to be");
     let shade = shown.shaded[0].1;
     // It stays for the rest of the song.
-    let shown = look.follow(bright(&json!([])), in_the_middle, BEARABLE, ms(2000));
+    let corner = json!([{"rect": [0, 0, 5, 5]}]);
+    let shown = look.follow(bright(&corner), in_the_middle, BEARABLE, ms(2000));
     assert_eq!(shown.shaded[0].1, shade);
     look.begin_song();
     let shown = look.follow(bright(&json!([])), in_the_middle, BEARABLE, ms(3000));
     assert_eq!(shown.shaded[0].1, 0.);
+    // Nothing of the script is drawn any more, so nothing has to be dark.
+    look.follow(bright(&white), in_the_middle, BEARABLE, ms(3100));
+    assert!(look.shown().shaded[0].1 > 0.);
+    look.follow(bright(&json!([])), in_the_middle, BEARABLE, ms(3700));
+    assert_eq!(look.shown().shaded[0].1, 0.);
     // Beside the words, everything may be as bright as it likes.
     let beside = json!([{"rect": [0, 0, 160, 20]}, {"rect": [0, 80, 160, 20]}]);
     let shown = look.follow(bright(&beside), in_the_middle, BEARABLE, ms(4000));
@@ -736,4 +742,33 @@ fn two_scripts_share_a_frame() {
         assert_eq!(color, [1.; 3]);
     }
     assert_eq!(look.shown().layers.len(), 2);
+}
+
+/// How many shapes are left after so many slow frames.
+fn left_after_slow_frames(all: &Value, words: fn(&Lyrics) -> Words) -> usize {
+    let mut look = Look::default();
+    let picture = layer(shapes(all.clone()), Vec::new(), true);
+    let mut left = 0;
+    for frame in 0..4 {
+        let wanted = Wanted {
+            is_moving: true,
+            ..wanted(vec![picture.clone()])
+        };
+        left = look.follow(wanted, words, BEARABLE, ms(frame * 100)).drawn[0].len();
+    }
+    left
+}
+
+#[test]
+fn a_dark_place_counts_as_something_that_is_drawn() {
+    // It is bright behind the words, which take a quarter of the screen.
+    let dot = json!([{"circle": [80, 50, 3]}]);
+    assert_eq!(left_after_slow_frames(&dot, in_the_middle), 0);
+    // So little alone is not what makes a computer slow.
+    assert_eq!(left_after_slow_frames(&dot, |_| Words::default()), 1);
+    let beside = json!([{"circle": [80, 95, 3]}]);
+    assert_eq!(left_after_slow_frames(&beside, in_the_middle), 1);
+    let small = Small::new(NIGHT, WIDTH);
+    assert_eq!(small.part([40., 20., 120., 70.]), 0.25);
+    assert_eq!(Budget::part(5.), 0.5);
 }

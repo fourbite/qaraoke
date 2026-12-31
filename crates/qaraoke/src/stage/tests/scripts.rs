@@ -301,14 +301,14 @@ fn a_shape_moves_with_the_song_and_is_at_its_end_with_less_motion() {
     }]);
     let mut drawn = Drawn::new((960., 600.), two_lines(), vec![draws(shapes(moves))]);
     let mut at = |time: u64, x: f32| {
-        let picture = drawn.after(secs(1), Duration::from_millis(time));
+        let picture = drawn.after(Duration::from_millis(40), Duration::from_millis(time));
         picture.light(x / 160., 0.95) > 0.9
     };
     assert!(at(0, 5.) && at(2000, 55.) && at(9000, 105.));
     assert!(!at(2000, 5.) && !at(2000, 105.));
     drawn.screen.cx.update(|cx| cx.set_reduce_motion(true));
     let mut at = |time: u64, x: f32| {
-        let picture = drawn.after(secs(1), Duration::from_millis(time));
+        let picture = drawn.after(Duration::from_millis(40), Duration::from_millis(time));
         picture.light(x / 160., 0.95) > 0.9
     };
     assert!(at(500, 5.) && at(1001, 105.) && at(2000, 105.));

@@ -208,4 +208,14 @@ mod tests {
         assert!((NIGHT.brightest_behind() - expected).abs() < 1e-6);
         assert!((0.02..0.05).contains(&expected), "{expected}");
     }
+
+    #[test]
+    fn a_gray_gives_the_light_that_it_was_made_for() {
+        for light in [0., 0.001, 0.0031, 0.0032, 0.035, 0.5, 1.] {
+            let gray = gray_of(light);
+            assert!((linear(gray) - light).abs() < 1e-4, "{light}: {gray}");
+        }
+        assert!((gray_of(1.) - 1.).abs() < 1e-6);
+        assert!((gray_of(0.2140) - 0.5).abs() < 1e-3);
+    }
 }
