@@ -3,6 +3,9 @@
 import AxeBuilder from "@axe-core/playwright"
 import { devices, expect, test } from "@playwright/test"
 import type { Page } from "@playwright/test"
+import { readRelease } from "../build/release"
+import { questionsFor } from "../src/words"
+import release from "./release.json" with { type: "json" }
 
 const pages = ["/", "/en/", "/guide/", "/en/guide/", "/nothing-here"]
 
@@ -12,6 +15,9 @@ const mac = agent("Macintosh; Intel Mac OS X 10_15_7")
 const windows = agent("Windows NT 10.0; Win64; x64")
 const linux = agent("X11; Linux x86_64")
 const { defaultBrowserType: _, ...phone } = devices["Pixel 7"]
+
+/** What the finished pages were built with. */
+const built = readRelease(release)
 
 const first = "#first"
 const midnight = "#midnight"
@@ -156,6 +162,49 @@ for (const [name, hasScript] of [
         expect(text!.y).toBeGreaterThanOrEqual(box!.y)
         expect(box!.height).toBeLessThan(500)
         above = box!.y + box!.height
+      }
+    })
+  })
+}
+
+for (const hasScript of [true, false]) {
+  const how = hasScript ? "with" : "without"
+  test.describe(`the questions ${how} JavaScript`, () => {
+    test.use({ javaScriptEnabled: hasScript })
+
+    test("stand open, and nothing of them is cut off", async ({ page }) => {
+      for (const [language, path] of [
+        ["th", "/"],
+        ["en", "/en/"],
+      ] as const) {
+        await page.goto(path, { waitUntil: "networkidle" })
+        const part = page.locator("section[aria-labelledby=questions]")
+        const items = part.getByRole("listitem")
+        const expected = questionsFor(language, built)
+        await expect(items).toHaveCount(expected.length)
+        for (const [index, { title, text }] of expected.entries()) {
+          const item = items.nth(index)
+          const heading = item.getByRole("heading", { level: 3 })
+          await expect.soft(heading).toHaveText(title)
+          await expect.soft(item.getByText(text, { exact: true })).toBeVisible()
+        }
+        for (const width of [320, 390, 1280]) {
+          await page.setViewportSize({ width, height: 800 })
+          const problems = await part.evaluate((section) => [
+            ...(document.documentElement.scrollWidth > innerWidth
+              ? ["the page is too wide"]
+              : []),
+            ...[...section.querySelectorAll("*")]
+              .filter((it) => getComputedStyle(it).overflow !== "visible")
+              .filter(
+                (it) =>
+                  it.scrollHeight > it.clientHeight + 1 ||
+                  it.scrollWidth > it.clientWidth + 1
+              )
+              .map((it) => `${it.textContent} is cut off`),
+          ])
+          expect.soft(problems, `${path} at ${width}`).toEqual([])
+        }
       }
     })
   })
@@ -601,13 +650,6 @@ test("the keyboard alone is enough", async ({ page }) => {
       })
     await expect.poll(isOnTop).toBe(true)
   }
-
-  await page.getByRole("button", { name: "What does it cost?" }).focus()
-  await page.keyboard.press("Enter")
-  await expect(page.getByText("Nothing. It is open source")).toBeVisible()
-  // The answer knows that the release has a setup.
-  await page.getByRole("button", { name: /Windows and Linux/ }).press("Enter")
-  await expect(page.getByText("It is there for Windows 11")).toBeVisible()
 })
 
 test("a title that does not move with reduced motion, and a song that still fills", async ({
