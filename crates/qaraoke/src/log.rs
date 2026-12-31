@@ -93,9 +93,6 @@ impl Event {
     fn text(&self) -> Option<&'static str> {
         Some(match self {
             Self::PluginLost => "a plugin that was on is missing or damaged",
-            Self::PluginGivenUp => {
-                "a plugin reached a limit on many files, the scan stops asking it"
-            }
             Self::LibraryInUse => "the library is in use by another Qaraoke",
             Self::LibraryIsNewer => "the library is from a newer version",
             Self::LibraryNotOpened => "the library cannot be opened",
@@ -105,6 +102,7 @@ impl Event {
             // Each one is named, so that a new event does not compile without a text.
             Self::Trouble(_)
             | Self::Plugin(_)
+            | Self::PluginGivenUp
             | Self::SpeakerOpened(_)
             | Self::LibraryFolder(_)
             | Self::NoUpdate(_) => return None, // untested: `fmt` has these itself
@@ -117,6 +115,9 @@ impl fmt::Display for Event {
         match self {
             Self::Trouble(trouble) => write!(f, "trouble: {trouble:?}"),
             Self::Plugin(fault) => write!(f, "a plugin did not read a file: {fault:?}"),
+            Self::PluginGivenUp => {
+                f.write_str("a plugin reached a limit on many files, the scan stops asking it")
+            }
             Self::SpeakerOpened(frames) => f.write_str(&speaker_opened(*frames)),
             Self::LibraryFolder(kind) => {
                 write!(f, "the folder of the library cannot be used: {kind:?}")

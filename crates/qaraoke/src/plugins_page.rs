@@ -35,8 +35,8 @@ pub struct PluginsPage {
     open: Option<(String, Selection)>,
     /// The next Enter on the last row of that page takes the plugin away.
     asks: bool,
-    /// Where an answer is written, with its question.
-    field: Option<(Question, Entity<SearchBox>)>,
+    /// Where an answer is written, with its plugin and its question.
+    field: Option<(Added, Question, Entity<SearchBox>)>,
     /// How far the question is read.
     scroll: ScrollHandle,
     /// How many songs each plugin reads.
@@ -192,10 +192,10 @@ impl PluginsPage {
             return;
         }
         self.plugins.update(cx, Plugins::go_on);
-        match self.selected_item(cx) {
-            Some(Item::Remove) => self.remove(cx),
-            Some(Item::Question(question)) if question.kind == Kind::Text => {
-                self.write(question, cx);
+        match self.opened(cx).zip(self.selected_item(cx)) {
+            Some((_, Item::Remove)) => self.remove(cx),
+            Some((added, Item::Question(question))) if question.kind == Kind::Text => {
+                self.write(added, question, cx);
             }
             Some(_) => self.change(1, cx),
             None => match self.selected(cx) {
@@ -211,13 +211,11 @@ impl PluginsPage {
     }
 
     fn remove(&mut self, cx: &mut Context<Self>) {
-        if !std::mem::replace(&mut self.asks, true) {
-            return;
-        }
-        if let Some(added) = self.opened(cx) {
+        let was_asked = std::mem::replace(&mut self.asks, true);
+        if let Some((hash, _)) = self.open.take_if(|_| was_asked) {
             self.close_plugin();
             self.plugins
-                .update(cx, |plugins, cx| plugins.remove(&added.hash, cx));
+                .update(cx, |plugins, cx| plugins.remove(&hash, cx));
         }
     }
 
@@ -230,10 +228,8 @@ impl PluginsPage {
 
     /// Turns the selected plugin on or off, or gives a question or a use another value.
     pub fn change(&mut self, steps: i8, cx: &mut Context<Self>) {
-        if self.has_offer(cx) || self.field.is_some() {
-            return;
-        }
-        let Some(added) = self.current(cx) else {
+        let is_free = !self.has_offer(cx) && self.field.is_none();
+        let Some(added) = self.current(cx).filter(|_| is_free) else {
             return;
         };
         self.asks = false;
@@ -258,37 +254,32 @@ impl PluginsPage {
         cx.notify();
     }
 
-    fn write(&mut self, question: Question, cx: &mut Context<Self>) {
-        let Some(added) = self.opened(cx) else {
-            return;
-        };
+    fn write(&mut self, added: Added, question: Question, cx: &mut Context<Self>) {
         let answer = self.plugins.read(cx).answer(&added, &question, cx);
         let hint = words::NO_ANSWER;
         // A Thai letter has three bytes.
         let room = MOST_IN_ANSWER * 3;
         let field = self.search.read(cx).with_text(hint, &answer, room);
         let field = cx.new(|_| field);
-        self.field = Some((question, field));
+        self.field = Some((added, question, field));
     }
 
     /// Keeps what was written. Gives `false` when nobody wrote.
     fn save_answer(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some((question, field)) = self.field.take() else {
+        let Some((added, question, field)) = self.field.take() else {
             return false;
         };
         let answer = answer_of(field.read(cx).text());
-        if let Some(added) = self.opened(cx) {
-            self.plugins.update(cx, |plugins, cx| {
-                plugins.set_answer(&added, &question, answer, cx);
-            });
-        }
+        self.plugins.update(cx, |plugins, cx| {
+            plugins.set_answer(&added, &question, answer, cx);
+        });
         cx.notify();
         true
     }
 
     /// Where somebody writes an answer now.
     pub fn field(&self) -> Option<&Entity<SearchBox>> {
-        self.field.as_ref().map(|(_, field)| field)
+        self.field.as_ref().map(|(.., field)| field)
     }
 
     /// Goes back by one step: from the field, the question or the page of a plugin. Gives `false` on the list.
@@ -377,24 +368,23 @@ impl PluginsPage {
                 let below = words::below_use(wanted).get(cx);
                 line(words::use_name(wanted).get(cx), end.get(cx), below)
             }
-            Item::Remove => {
-                let (text, end) = if self.asks {
-                    (words::REMOVE_PLUGIN_QUESTION, words::REMOVE_FOLDER)
-                } else {
-                    (words::REMOVE_PLUGIN, words::NO_STATUS)
-                };
-                let below = if added.package().is_some() {
-                    words::ANSWERS_GO
-                } else {
-                    words::SONGS_STAY
-                };
-                line(
-                    text.get(cx).to_owned(),
-                    end.get(cx),
-                    below.get(cx).to_owned(),
-                )
-            }
+            Item::Remove => self.remove_line(added, cx),
         }
+    }
+
+    fn remove_line(&self, added: &Added, cx: &App) -> Line {
+        let (text, end) = if self.asks {
+            (words::REMOVE_PLUGIN_QUESTION, words::REMOVE_FOLDER)
+        } else {
+            (words::REMOVE_PLUGIN, words::NO_STATUS)
+        };
+        let below = if added.package().is_some() {
+            words::ANSWERS_GO
+        } else {
+            words::SONGS_STAY
+        };
+        let [text, end, below] = [text, end, below].map(|text| text.get(cx).to_owned());
+        Line { text, end, below }
     }
 
     /// The rows of the list, or of the page of a plugin.
@@ -428,8 +418,8 @@ impl PluginsPage {
         for wanted in added.uses() {
             let what = words::may_use(wanted);
             let what = match plugins.compare(added, wanted, cx) {
-                Compared::New if is_another => words::new_use(&what),
-                Compared::TakenBack => words::still_no(&what),
+                Compared::New if is_another => words::before(words::NEW_USE, &what),
+                Compared::TakenBack => words::before(words::STILL_NO, &what),
                 _ => what,
             };
             lines.push(what.get(cx));
@@ -447,8 +437,8 @@ impl PluginsPage {
         if let Some(refusal) = plugins.refusal() {
             return Some((words::refused_plugin(refusal).get(cx), true));
         }
-        if let Some([old, new]) = plugins.replaced() {
-            return Some((words::took_place_of(old, new).get(cx), false));
+        if let Some(versions) = plugins.replaced() {
+            return Some((words::took_place_of(versions).get(cx), false));
         }
         let host = self.host.read(cx);
         let current = self.current(cx);
@@ -519,8 +509,8 @@ impl PluginsPage {
 /// What a package says about itself, below what matters more.
 fn more_about(added: &Added, cx: &App) -> Vec<String> {
     if let Some(about) = added.package() {
-        let page = about.page.as_deref().map(words::read_more);
-        let license = words::license(&about.license);
+        let page = about.page.as_deref().map(read_more);
+        let license = words::before(words::LICENSE, &about.license.clone().into());
         let texts = [Some(words::line(&about.about)), Some(license), page];
         return texts
             .into_iter()
@@ -530,9 +520,13 @@ fn more_about(added: &Added, cx: &App) -> Vec<String> {
     }
     let page = added.reader().map(|about| about.page.as_str());
     let page = page.filter(|page| !page.is_empty());
-    page.map(|page| words::read_more(page).get(cx))
+    page.map(|page| read_more(page).get(cx))
         .into_iter()
         .collect()
+}
+
+fn read_more(page: &str) -> Text<String> {
+    words::before(words::READ_MORE, &page.to_owned().into())
 }
 
 /// An answer as people read it.

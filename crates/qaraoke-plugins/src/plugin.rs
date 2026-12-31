@@ -419,6 +419,12 @@ mod memory_tests {
     }
 
     #[test]
+    fn a_file_shows_at_its_start_what_it_is_meant_to_be() {
+        assert!(Plugin::is_one(b"\0asm and more"));
+        assert!(!Plugin::is_one(b"PK\x03\x04") && !Plugin::is_one(b"\0as"));
+    }
+
+    #[test]
     fn a_plugin_that_got_no_memory_and_ends_itself_is_not_blamed() {
         use wasmi::{ResourceLimiter, errors::MemoryError};
 

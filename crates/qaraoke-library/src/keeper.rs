@@ -337,10 +337,7 @@ impl Keeper {
                 is_song,
                 was_available,
             } => {
-                // Writing each of thousands of songs that did not change would take long.
-                if !was_available {
-                    self.set_available(path, true);
-                }
+                self.take_same(path, was_available);
                 self.count(is_song, false);
             }
             Finding::Left => {}
@@ -360,10 +357,17 @@ impl Keeper {
             Finding::Unavailable(path) => self.set_available(path, false),
             Finding::Same {
                 path,
-                was_available: false,
+                was_available,
                 ..
-            } => self.set_available(path, true),
+            } => self.take_same(path, was_available),
             _ => {}
+        }
+    }
+
+    fn take_same(&mut self, path: PathBuf, was_available: bool) {
+        // Writing each of thousands of songs that did not change would take long.
+        if !was_available {
+            self.set_available(path, true);
         }
     }
 

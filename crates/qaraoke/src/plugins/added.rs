@@ -87,10 +87,10 @@ impl Added {
     }
 
     pub fn reader(&self) -> Option<&About> {
-        match &self.what {
-            What::Reader(about) => Some(about),
-            _ => None,
-        }
+        let What::Reader(about) = &self.what else {
+            return None;
+        };
+        Some(about)
     }
 
     pub fn is_damaged(&self) -> bool {
@@ -105,20 +105,17 @@ impl Added {
         }
     }
 
-    pub fn version(&self) -> &str {
+    /// Its version, and who made it. Nobody knows these of a damaged one.
+    pub fn facts(&self) -> [&str; 2] {
         match &self.what {
-            What::Package { about, .. } => &about.version,
-            What::Reader(about) => &about.version,
-            What::Damaged(_) => "",
+            What::Package { about, .. } => [&about.version, &about.by],
+            What::Reader(about) => [&about.version, &about.by],
+            What::Damaged(_) => [""; 2],
         }
     }
 
-    pub fn by(&self) -> &str {
-        match &self.what {
-            What::Package { about, .. } => &about.by,
-            What::Reader(about) => &about.by,
-            What::Damaged(_) => "",
-        }
+    pub fn version(&self) -> &str {
+        self.facts()[0]
     }
 
     pub fn uses(&self) -> &[Use] {

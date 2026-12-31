@@ -142,7 +142,7 @@ pub fn about_plugin(added: &Added, read: Option<usize>) -> Text<String> {
     if added.is_damaged() {
         return kind;
     }
-    let (version, by) = (added.version(), added.by());
+    let [version, by] = added.facts();
     Text {
         thai: format!("{version}  โดย {by}  {}", kind.thai),
         english: format!("{version}  by {by}  {}", kind.english),
@@ -162,33 +162,34 @@ pub fn read_by_another(endings: &[String], other: &Text<String>) -> Text<String>
 }
 
 pub fn takes_place_of(old: &Added) -> Text<String> {
-    let (name, version, by) = (old.name(), old.version(), old.by());
+    let (name, [version, by]) = (old.name(), old.facts());
     Text {
         thai: format!("แทนที่ {} รุ่น {version} โดย {by} ที่มีอยู่", name.thai),
         english: format!("Takes the place of {} {version} by {by}", name.english),
     }
 }
 
-/// After that has happened.
-pub fn took_place_of(old: &str, new: &str) -> Text<String> {
-    Text {
-        thai: format!("รุ่น {new} มาแทนรุ่น {old} แล้ว"),
-        english: format!("Version {new} took the place of {old}"),
-    }
+/// After that has happened. The first version is the old one.
+pub fn took_place_of([old, new]: &[String; 2]) -> Text<String> {
+    let thai = ["รุ่น ", new, " มาแทนรุ่น ", old, " แล้ว"].concat();
+    let english = ["Version ", new, " took the place of ", old].concat();
+    Text { thai, english }
 }
 
-pub fn license(license: &str) -> Text<String> {
-    Text {
-        thai: format!("สัญญาอนุญาต {license}"),
-        english: format!("License: {license}"),
-    }
-}
+/// In front of the license of a plugin.
+pub const LICENSE: Text = text("สัญญาอนุญาต", "License:");
+/// In front of the page of a plugin.
+pub const READ_MORE: Text = text("อ่านเพิ่มที่", "More at");
+/// In front of a use that the version before did not have.
+pub const NEW_USE: Text = text("ใหม่ในรุ่นนี้:", "New in this version:");
+/// In front of one that somebody took back from the version before.
+pub const STILL_NO: Text = text("ยังไม่ให้ใช้เหมือนเดิม:", "Stays off, as you chose before:");
 
-pub fn read_more(page: &str) -> Text<String> {
-    Text {
-        thai: format!("อ่านเพิ่มที่ {page}"),
-        english: format!("More at {page}"),
-    }
+/// These words, and then this.
+pub fn before(words: Text, rest: &Text<String>) -> Text<String> {
+    let [thai, english] =
+        [(words.thai, &rest.thai), (words.english, &rest.english)].map(|(a, b)| [a, b].join(" "));
+    Text { thai, english }
 }
 
 /// The name of what a plugin may use, in its row.
@@ -243,22 +244,6 @@ pub fn below_use(wanted: &Use) -> Text<String> {
     }
 }
 
-/// In front of a use that the version before did not have.
-pub fn new_use(wanted: &Text<String>) -> Text<String> {
-    Text {
-        thai: format!("ใหม่ในรุ่นนี้: {}", wanted.thai),
-        english: format!("New in this version: {}", wanted.english),
-    }
-}
-
-/// In front of one that somebody took back from the version before.
-pub fn still_no(wanted: &Text<String>) -> Text<String> {
-    Text {
-        thai: format!("ยังไม่ให้ใช้เหมือนเดิม: {}", wanted.thai),
-        english: format!("Stays off, as you chose before: {}", wanted.english),
-    }
-}
-
 const TOO_LARGE: Text = text(
     "ไฟล์ใหญ่เกิน 16 MB หรือแตกออกมาแล้วเกิน 32 MB",
     "It has more than 16 MB, or more than 32 MB unpacked",
@@ -279,14 +264,13 @@ const ASK_MAKER: Text = text(
 
 /// Why a plugin is not on, or could not go.
 pub fn refused_plugin(refusal: &Refusal) -> Text<String> {
+    if let Some(trouble) = trouble_of_app(refusal) {
+        return trouble.into();
+    }
     let (why, part) = match refusal {
         Refusal::Package(unfit) => refused_package(unfit),
         Refusal::Reader(why) => refused_reader(why),
         Refusal::TooClose(colors) => return too_close(*colors),
-        Refusal::Damaged => return COPY_LOST.into(),
-        Refusal::NotSaved => return NOT_SAVED.into(),
-        Refusal::NotRemoved => return NOT_REMOVED.into(),
-        Refusal::NoLibrary => return NEEDS_LIBRARY.into(),
         _ => refused_look(refusal),
     };
     let after = |text: &str| match &part {
@@ -296,6 +280,17 @@ pub fn refused_plugin(refusal: &Refusal) -> Text<String> {
     Text {
         thai: format!("ใช้ปลั๊กอินนี้ไม่ได้ {}", after(why.thai)),
         english: format!("This plugin does not fit. {}", after(why.english)),
+    }
+}
+
+/// What is not the fault of the file.
+fn trouble_of_app(refusal: &Refusal) -> Option<Text> {
+    match refusal {
+        Refusal::Damaged => Some(COPY_LOST),
+        Refusal::NotSaved => Some(NOT_SAVED),
+        Refusal::NotRemoved => Some(NOT_REMOVED),
+        Refusal::NoLibrary => Some(NEEDS_LIBRARY),
+        _ => None,
     }
 }
 
@@ -358,24 +353,25 @@ fn refused_look(refusal: &Refusal) -> Why {
 }
 
 fn refused_package(unfit: &Unfit) -> Why {
-    let ask = |part: String| (ASK_MAKER, Some(part));
-    let why = match unfit {
-        Unfit::BadId => return ask("plugin.json, id".to_owned()),
-        Unfit::BadManifest(part) => return ask(part_of("plugin.json", part)),
-        Unfit::BadLook(part) => return ask(part_of("look", part)),
-        Unfit::Missing(name) => {
-            return (
-                text("ขาดไฟล์นี้", "This file is missing in it"),
-                Some(name.clone()),
-            );
-        }
-        Unfit::BadName(name) | Unfit::NoFile(name) | Unfit::SameName(name) => {
-            let why = text("ไฟล์ข้างในนี้ใช้ไม่ได้", "A file in it cannot be used");
-            return (why, Some(name.clone()));
-        }
+    let (why, part) = match unfit {
+        Unfit::BadId => (ASK_MAKER, "plugin.json, id".to_owned()),
+        Unfit::BadManifest(part) => (ASK_MAKER, part_of("plugin.json", part)),
+        Unfit::BadLook(part) => (ASK_MAKER, part_of("look", part)),
+        Unfit::Missing(name) => (text("ขาดไฟล์นี้", "This file is missing in it"), name.clone()),
+        Unfit::BadName(name) | Unfit::NoFile(name) | Unfit::SameName(name) => (
+            text("ไฟล์ข้างในนี้ใช้ไม่ได้", "A file in it cannot be used"),
+            name.clone(),
+        ),
+        _ => return (refused_as_a_whole(unfit), None),
+    };
+    (why, Some(part))
+}
+
+/// The ones that are not about a part.
+fn refused_as_a_whole(unfit: &Unfit) -> Text {
+    match unfit {
         Unfit::TooLarge => TOO_LARGE,
         Unfit::TooManyFiles => text("มีไฟล์ข้างในเกิน 200 ไฟล์", "It has more than 200 files"),
-        Unfit::BrokenZip => NOT_A_PLUGIN,
         Unfit::Unreadable => text(
             "อ่านไฟล์ไม่ได้ ดูว่าไดรฟ์ยังต่ออยู่",
             "The file cannot be read. See if its drive is still connected",
@@ -383,8 +379,8 @@ fn refused_package(unfit: &Unfit) -> Why {
         Unfit::NoManifest => text("ข้างในไม่มีไฟล์ plugin.json", "There is no plugin.json in it"),
         Unfit::OtherApi(_) => NEEDS_NEWER,
         Unfit::Empty => text("ไม่มีทั้งหน้าตาและสคริปต์", "It has neither a look nor a script"),
-    };
-    (why, None)
+        _ => NOT_A_PLUGIN,
+    }
 }
 
 fn part_of(file: &str, part: &str) -> String {
@@ -396,35 +392,42 @@ fn part_of(file: &str, part: &str) -> String {
 }
 
 fn refused_reader(why: &NotAReader) -> Why {
-    let why = match why {
-        NotAReader::OpensOurs(ending) => {
-            let why = text(
+    let (why, part) = match why {
+        NotAReader::OpensOurs(ending) => (
+            text(
                 "Qaraoke อ่านไฟล์แบบนี้เองอยู่แล้ว",
                 "Qaraoke reads this kind of file itself",
-            );
-            return (why, Some(format!(".{ending}")));
-        }
-        NotAReader::Missing(part) => return (ASK_MAKER, Some((*part).to_owned())),
-        NotAReader::BadSection => return (ASK_MAKER, Some("qaraoke".to_owned())),
-        NotAReader::TooLarge => TOO_LARGE,
+            ),
+            format!(".{ending}"),
+        ),
+        NotAReader::Missing(part) => (ASK_MAKER, (*part).to_owned()),
+        NotAReader::BadSection => (ASK_MAKER, "qaraoke".to_owned()),
+        NotAReader::TooLarge => return (TOO_LARGE, None),
+        NotAReader::OtherApi(_) => return (NEEDS_NEWER, None),
+        NotAReader::NotWebAssembly => return (NOT_A_PLUGIN, None),
+        _ => return (refused_code(why), None),
+    };
+    (why, Some(part))
+}
+
+/// The ones about what the code needs.
+fn refused_code(why: &NotAReader) -> Text {
+    match why {
         NotAReader::TooMuchCode => text("มีโค้ดเกิน 1 MB", "It has more than 1 MB of code"),
-        NotAReader::NotWebAssembly => NOT_A_PLUGIN,
         NotAReader::NoSection => text(
             "ไฟล์นี้ไม่ได้ทำมาสำหรับ Qaraoke",
             "The file was not made for Qaraoke",
         ),
-        NotAReader::OtherApi(_) => NEEDS_NEWER,
         NotAReader::Imports => text(
             "ต้องการสิ่งที่ปลั๊กอินใช้ไม่ได้ เช่น ไฟล์หรือเน็ต",
             "It wants something that it cannot get, such as files or the network",
         ),
-        NotAReader::Unsupported => text(
+        NotAReader::CannotStart => text("เริ่มทำงานไม่ได้", "It does not start"),
+        _ => text(
             "ใช้ความสามารถที่ Qaraoke ไม่มี หรือเสียหายข้างใน",
             "It needs something that Qaraoke does not have, or is damaged inside",
         ),
-        NotAReader::CannotStart => text("เริ่มทำงานไม่ได้", "It does not start"),
-    };
-    (why, None)
+    }
 }
 
 fn too_close(colors: [Token; 2]) -> Text<String> {

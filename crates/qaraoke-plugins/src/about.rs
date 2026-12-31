@@ -51,14 +51,21 @@ impl About {
             name: text("name", 40)?,
             version: text("version", 20)?,
             by: text("by", 40)?,
-            page: match section["page"].as_str()? {
-                "" => String::new(),
-                _ => text("page", 200)?,
-            },
+            page: page(&section["page"])?,
             opens: endings(&section["opens"])?,
             with: endings(&section["with"])?,
         };
         (!about.opens.is_empty()).then_some(about)
+    }
+}
+
+/// It can be left empty.
+fn page(value: &Value) -> Option<String> {
+    let page = value.as_str()?;
+    if page.is_empty() {
+        Some(String::new())
+    } else {
+        line(page, 200)
     }
 }
 

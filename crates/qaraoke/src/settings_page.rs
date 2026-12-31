@@ -421,15 +421,13 @@ impl SettingsPage {
         self.background.update(cx, Background::forget_refusal);
         self.go_on_with(choice.as_ref(), cx);
         match choice {
-            Some(Choice::Folder(folder)) if was_asked => self.remove_folder(&folder, cx),
-            Some(Choice::Folder(folder)) => self.asks = Some(Choice::Folder(folder)),
+            Some(Choice::Folder(folder)) => self.remove_folder(folder, was_asked, cx),
             Some(Choice::AddFolder) => self.ask_for_folder(cx),
             Some(Choice::LookAgain) => self.look_again(cx),
             Some(Choice::Version | Choice::System) => self.copy_version(cx),
             Some(Choice::Report) => cx.emit(ReportWanted),
             Some(Choice::OpenLog) => open_folder(self.about.logs.as_deref(), cx),
-            Some(Choice::DeleteLog) if was_asked => self.delete_log(cx),
-            Some(Choice::DeleteLog) => self.asks = Some(Choice::DeleteLog),
+            Some(Choice::DeleteLog) => self.delete_log(was_asked, cx),
             Some(Choice::Licenses) => open_folder(self.about.licenses.as_deref(), cx),
             Some(Choice::Device(kind, id)) => self.use_device(kind, id, cx),
             Some(Choice::LyricDelay) => self.player.update(cx, Player::toggle_test),
@@ -562,9 +560,13 @@ impl SettingsPage {
         }
     }
 
-    fn remove_folder(&mut self, folder: &Path, cx: &mut Context<Self>) {
+    fn remove_folder(&mut self, folder: PathBuf, was_asked: bool, cx: &mut Context<Self>) {
+        if !was_asked {
+            self.asks = Some(Choice::Folder(folder));
+            return;
+        }
         self.host
-            .update(cx, |host, cx| host.remove_folder(folder, cx));
+            .update(cx, |host, cx| host.remove_folder(&folder, cx));
         // The library needs a moment for a large one.
         self.change_rows(|this| this.folders.retain(|one| one.path != folder), cx);
     }
@@ -602,7 +604,11 @@ impl SettingsPage {
         self.has_copied = true;
     }
 
-    fn delete_log(&mut self, cx: &mut Context<Self>) {
+    fn delete_log(&mut self, was_asked: bool, cx: &mut Context<Self>) {
+        if !was_asked {
+            self.asks = Some(Choice::DeleteLog);
+            return;
+        }
         let answer = (self.about.delete_log)();
         cx.spawn(async move |this, cx| {
             let is_gone = answer.recv().await.unwrap_or(false);

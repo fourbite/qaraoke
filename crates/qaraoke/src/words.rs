@@ -1509,7 +1509,7 @@ mod tests {
             NOT_CHECKED.into(),
             all_plugins(true),
             all_plugins(false),
-            took_place_of("1", "2"),
+            took_place_of(&["1", "2"].map(str::to_owned)),
             GIVEN_UP.into(),
             refused_plugin(&crate::plugins::Refusal::Package(
                 qaraoke_plugins::Unfit::BrokenZip,

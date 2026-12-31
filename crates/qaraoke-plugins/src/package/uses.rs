@@ -31,28 +31,29 @@ impl Use {
 
     /// Reads the field `uses`. Nobody can say yes to something that the app does not know, so that is refused.
     pub(super) fn read(uses: &Value) -> Result<Vec<Self>, Unfit> {
-        let bad = || Unfit::BadManifest("uses");
-        if uses.is_null() {
-            return Ok(Vec::new());
-        }
-        let mut all = Vec::new();
-        for (name, value) in uses.as_object().ok_or_else(bad)? {
-            let one = match name.as_str() {
-                "network" => {
-                    all.extend(places(value).ok_or_else(bad)?);
-                    continue;
-                }
-                "home" => Self::Home,
-                "phones" => Self::Phones,
-                "microphone" => Self::Microphone,
-                _ => return Err(bad()),
-            };
-            if value.as_bool().ok_or_else(bad)? {
-                all.push(one);
-            }
-        }
-        Ok(all)
+        let all = match uses {
+            Value::Null => Some(Vec::new()),
+            Value::Object(uses) => uses
+                .iter()
+                .map(|(name, value)| named(name, value))
+                .collect(),
+            _ => None,
+        };
+        let all: Vec<Vec<_>> = all.ok_or(Unfit::BadManifest("uses"))?;
+        Ok(all.concat())
     }
+}
+
+fn named(name: &str, value: &Value) -> Option<Vec<Use>> {
+    let one = match name {
+        "network" => return places(value),
+        "home" => Use::Home,
+        "phones" => Use::Phones,
+        "microphone" => Use::Microphone,
+        _ => return None,
+    };
+    let is_wanted = value.as_bool()?;
+    Some(is_wanted.then_some(one).into_iter().collect())
 }
 
 fn places(value: &Value) -> Option<Vec<Use>> {

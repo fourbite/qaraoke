@@ -142,6 +142,17 @@ mod tests {
     }
 
     #[test]
+    fn a_report_says_how_many_plugins_were_on() {
+        assert!(!report(None).form().contains("plugins"));
+        let report = Report {
+            plugins: 2,
+            ..report(None)
+        };
+        assert!(report.form().ends_with("&plugins=2"));
+        assert!(report.text(Language::Thai).ends_with("ปลั๊กอิน 2"));
+    }
+
+    #[test]
     fn the_email_has_what_the_page_shows() {
         for language in LANGUAGES {
             for code in [None, Some("QK-7F3A")] {

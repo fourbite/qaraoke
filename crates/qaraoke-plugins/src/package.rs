@@ -155,6 +155,7 @@ impl PackageAbout {
             text.ok_or(bad(field))
         };
         let both = |field, most| Line::read(&manifest[field], most).ok_or(bad(field));
+        let (uses, questions) = asks(manifest)?;
         let page = (!manifest["page"].is_null()).then(|| text("page", 200));
         Ok(Self {
             id: id(&manifest["id"])?,
@@ -164,10 +165,16 @@ impl PackageAbout {
             by: text("by", 40)?,
             license: text("license", 40)?,
             page: page.transpose()?,
-            uses: Use::read(&manifest["uses"])?,
-            questions: Question::read_all(&manifest["settings"])?,
+            uses,
+            questions,
         })
     }
+}
+
+/// What needs a word from the person who uses it.
+fn asks(manifest: &Value) -> Result<(Vec<Use>, Vec<Question>), Unfit> {
+    let uses = Use::read(&manifest["uses"])?;
+    Ok((uses, Question::read_all(&manifest["settings"])?))
 }
 
 fn id(value: &Value) -> Result<String, Unfit> {

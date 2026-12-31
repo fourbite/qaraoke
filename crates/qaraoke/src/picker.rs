@@ -238,8 +238,9 @@ impl Picker {
         }
     }
 
+    /// Says that this run started without plugins, when it did.
     pub fn tell_without_plugins(&mut self, cx: &mut Context<Self>) {
-        self.is_without_plugins = true;
+        self.is_without_plugins = self.host.read(cx).is_careful();
         cx.notify();
     }
 

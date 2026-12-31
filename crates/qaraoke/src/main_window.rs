@@ -745,7 +745,7 @@ impl MainWindow {
         self.offer_report(cx);
         // Also when the same crash was told before: this start is another one.
         let has_plugins = self.plugins.read(cx).count(cx) > 0;
-        if self.host.read(cx).is_careful() && has_plugins {
+        if has_plugins {
             self.picker.update(cx, Picker::tell_without_plugins);
         }
         self.place_lyrics(cx);
@@ -1201,13 +1201,15 @@ impl MainWindow {
 
     /// A file that is dropped on the window can only be a plugin. The songs have their folders.
     fn dropped(&mut self, files: &ExternalPaths, cx: &mut Context<Self>) {
-        let Some(file) = files.paths().first().cloned() else {
-            return;
-        };
-        // Nobody would see the question.
-        if self.countdown.read(cx).holds_song() {
-            return;
+        // Nobody would see the question under the countdown.
+        let is_seen = !self.countdown.read(cx).holds_song();
+        let file = files.paths().first().filter(|_| is_seen).cloned();
+        if let Some(file) = file {
+            self.offer_plugin(file, cx);
         }
+    }
+
+    fn offer_plugin(&mut self, file: PathBuf, cx: &mut Context<Self>) {
         self.close_report(cx);
         if self.settings.is_none() {
             self.toggle_settings(cx);

@@ -1,5 +1,6 @@
 //! The plugins in the settings: adding, turning on and off, questions, and taking away.
 
+use gpui::{FileDropEvent, point};
 use serde_json::{Value, json};
 
 use super::{
@@ -114,12 +115,13 @@ impl Party {
         path
     }
 
+    /// As the system does it.
     fn drop_file(&mut self, path: PathBuf) {
-        let window = self.window.clone();
-        self.cx.update(|_, cx| {
-            let files = ExternalPaths(vec![path].into());
-            window.update(cx, |window, cx| window.dropped(&files, cx));
-        });
+        let position = point(px(200.), px(200.));
+        let paths = ExternalPaths(vec![path].into());
+        self.cx
+            .simulate_event(FileDropEvent::Entered { position, paths });
+        self.cx.simulate_event(FileDropEvent::Submit { position });
         self.settle();
     }
 
@@ -384,6 +386,16 @@ fn answers_and_what_it_may_use_are_changed_on_its_page() {
         below(&mut party)[1..5],
         ["Red and white", "10", "Far", "Off"]
     );
+    // Up and down leave what is written too.
+    party.press("up up up enter");
+    party.cx.simulate_input("x");
+    party.press("down right right");
+    assert_eq!(below(&mut party)[1..3], ["Red and white", "10"]);
+    party.press("up enter");
+    party.cx.simulate_input("x");
+    party.press("up");
+    assert_eq!(below(&mut party)[1], "Red and white");
+    party.press("down down down down");
     // What is written goes with Esc, and the page stays.
     party.press("up up up enter");
     party.cx.simulate_input("x");
@@ -399,6 +411,8 @@ fn answers_and_what_it_may_use_are_changed_on_its_page() {
         .position(|text| text == "Microphone")
         .unwrap();
     (1..place).for_each(|_| party.press("down"));
+    party.press("left right");
+    assert_eq!(microphone(&mut party), "Yes");
     party.press("left");
     assert_eq!(microphone(&mut party), "No");
     assert_eq!(party.line_of("Network: example.com").end, "Yes");
@@ -689,6 +703,101 @@ fn a_file_that_does_not_fit_says_why_and_changes_nothing() {
     // The next key has read it.
     party.press("down");
     assert_eq!(party.said_there(), None);
+}
+
+#[test]
+fn answers_stay_with_another_version_when_they_still_fit() {
+    let mut party = Party::start(two_songs(), None, english());
+    party.add_plugin(&package(&json!({"settings": questions()})));
+    party.press("enter down down right down right");
+    let mut newer = questions();
+    newer[1]["to"] = json!(5);
+    party.add_plugin(&package(&json!({"version": "2", "settings": newer})));
+    party.press("enter");
+    // The lamps had 10, which is too much now.
+    assert_eq!(party.line_of("Side").below, "Far");
+    assert_eq!(party.line_of("Lamps").below, "5");
+}
+
+#[test]
+fn keys_that_have_nothing_to_do_change_nothing() {
+    let mut party = Party::start(two_songs(), None, english());
+    party.open_plugins();
+    party.press("left right");
+    assert_eq!(party.plugin_lines().len(), 1);
+    party.offer(&package(&json!({})));
+    party.press("left right");
+    assert_eq!(party.copies(), [""; 0]);
+    party.press("enter");
+    party.settle();
+    party.press("enter down left right");
+    assert_eq!(party.texts(), ["Use this plugin", "Remove this plugin"]);
+    let window = party.window.clone();
+    party.cx.update(|_, cx| {
+        let plugins = window.read(cx).plugins.clone();
+        plugins.update(cx, |plugins, cx| {
+            // Nothing is offered, and nothing has this SHA-256.
+            plugins.accept(cx);
+            plugins.set_on("none", true, cx);
+            plugins.remove("none", cx);
+            assert!(!plugins.is_busy() && plugins.added().len() == 1);
+        });
+    });
+    assert!(party.looks_other());
+}
+
+#[test]
+fn the_page_of_a_plugin_closes_when_it_goes() {
+    let mut party = Party::start(two_songs(), None, english());
+    party.add_plugin(&package(&json!({})));
+    party.press("enter");
+    let window = party.window.clone();
+    party.cx.update(|_, cx| {
+        let plugins = window.read(cx).plugins.clone();
+        plugins.update(cx, |plugins, cx| {
+            let hash = plugins.added()[0].hash.clone();
+            plugins.remove(&hash, cx);
+        });
+    });
+    party.settle();
+    assert_eq!(party.page(PluginsPage::shown_title), "Plugins");
+}
+
+#[test]
+fn a_copy_that_cannot_be_deleted_is_told_and_is_off() {
+    let mut party = Party::start(two_songs(), None, english());
+    party.add_plugin(&package(&json!({})));
+    let copies = party.folder.0.join("data/plugins");
+    let copy = copies.join(party.copies().remove(0));
+    // No system deletes a folder as if it were a file.
+    fs::remove_file(&copy).unwrap();
+    fs::create_dir(&copy).unwrap();
+    // This has the name of a copy and another ending.
+    fs::write(copy.with_extension("txt"), "").unwrap();
+    party.press("enter down enter enter");
+    party.settle();
+    let why = words::refused_plugin(&Refusal::NotRemoved).english;
+    assert_eq!(party.said_there(), Some(why));
+    assert!(!party.looks_other());
+    assert_eq!(
+        party.texts(),
+        [words::DAMAGED_PLUGIN.english, "Add a plugin"]
+    );
+}
+
+#[test]
+fn why_a_reader_is_not_on_is_said_like_everything_else() {
+    use crate::host::NotOn;
+
+    let io = std::io::ErrorKind::StorageFull;
+    let broken = qaraoke_plugins::Refusal::Imports;
+    for (why, refusal) in [
+        (NotOn::NoLibrary, Refusal::NoLibrary),
+        (NotOn::NotSaved(io), Refusal::NotSaved),
+        (NotOn::Refused(broken.clone()), Refusal::Reader(broken)),
+    ] {
+        assert_eq!(Refusal::from(why), refusal);
+    }
 }
 
 #[test]

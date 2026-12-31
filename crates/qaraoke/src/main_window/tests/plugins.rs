@@ -177,6 +177,15 @@ fn what_is_no_plugin_changes_nothing() {
 }
 
 #[test]
+fn without_a_library_no_plugin_is_turned_on() {
+    let folder = two_songs();
+    // A file is where the folder of the library should be.
+    fs::write(folder.0.join("data"), "").unwrap();
+    let mut party = Party::open(folder, None, Arc::default());
+    assert_eq!(party.try_plugin(plugin("1")), Err(NotOn::NoLibrary));
+}
+
+#[test]
 fn a_plugin_without_its_right_copy_is_not_turned_on_and_its_songs_wait() {
     let folder = two_songs();
     let moon = give_to_plugin(&folder, "Moon");

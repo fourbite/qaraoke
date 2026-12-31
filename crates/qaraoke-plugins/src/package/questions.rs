@@ -54,19 +54,12 @@ impl Question {
     }
 
     fn read(question: &Value) -> Option<Self> {
-        let start = &question["start"];
-        let (kind, start) = match question["kind"].as_str()? {
-            "text" => (Kind::Text, start.as_str()?.to_owned()),
-            "number" => (Kind::read_number(question)?, start.as_i64()?.to_string()),
-            "choice" => (Kind::read_choice(question)?, start.as_str()?.to_owned()),
-            "switch" => (Kind::Switch, on_or_off(start.as_bool()?)),
-            _ => return None,
-        };
+        let kind = Kind::read(question)?;
         let question = Self {
             id: name(&question["id"])?,
             name: Line::read(&question["name"], MOST_IN_NAME)?,
+            start: kind.read_start(&question["start"])?,
             kind,
-            start,
         };
         question.fits(&question.start).then_some(question)
     }
@@ -105,6 +98,26 @@ impl Question {
 }
 
 impl Kind {
+    fn read(question: &Value) -> Option<Self> {
+        match question["kind"].as_str()? {
+            "text" => Some(Self::Text),
+            "number" => Self::read_number(question),
+            "choice" => Self::read_choice(question),
+            "switch" => Some(Self::Switch),
+            _ => None,
+        }
+    }
+
+    /// The first answer as a text. In the file it has the type that fits the question.
+    fn read_start(&self, start: &Value) -> Option<String> {
+        match (self, start) {
+            (Self::Text | Self::Choice(_), Value::String(text)) => Some(text.clone()),
+            (Self::Number { .. }, Value::Number(number)) => Some(number.as_i64()?.to_string()),
+            (Self::Switch, Value::Bool(is_on)) => Some(on_or_off(*is_on)),
+            _ => None,
+        }
+    }
+
     fn read_number(question: &Value) -> Option<Self> {
         let number = |field: &str| {
             let number = question[field].as_i64()?;
@@ -222,6 +235,8 @@ mod tests {
             with(number(), "start", json!(4)),
             with(number(), "start", json!(13)),
             with(number(), "start", json!("5")),
+            with(number(), "start", json!(5.5)),
+            with(text(), "start", json!(5)),
             with(number(), "from", json!(10)),
             with(number(), "from", json!(-1_000_001)),
             with(number(), "to", json!(1_000_001)),
