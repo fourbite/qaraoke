@@ -122,6 +122,10 @@ many numbers as letters, most often with the rest behind the end of the music.
 
 `cargo run -p qaraoke-song --example read -- song.mid` prints what is read from a song, for that check.
 
+A song that is refused is in the list of skipped files with its reason, here one with its words after the music:
+
+![A skipped NCN song in Thai and in English, whose words come after the music](images/skipped-late-words.png)
+
 ## Words that somebody types
 
 `SplitLyrics` cuts a text into the pieces that get a time each. A space, or a sign such as `!`, goes with the
