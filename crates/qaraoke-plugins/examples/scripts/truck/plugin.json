@@ -1,0 +1,11 @@
+{
+    "api": 1,
+    "id": "try-truck",
+    "name": {"th": "ลองเวทีรถแห่", "en": "A truck to try"},
+    "about": {"th": "เวทีบนรถสำหรับทดสอบ", "en": "A stage on a truck, for the tests"},
+    "version": "1",
+    "by": "Qaraoke",
+    "license": "Apache-2.0",
+    "script": "script.js",
+    "place": "stage"
+}

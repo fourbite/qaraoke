@@ -711,6 +711,57 @@ fn the_end_can_have_a_comment_and_has_to_be_right() {
     }
 }
 
+/// A package with only a script, for this place.
+fn scripted(place: Value, script: &[u8]) -> Result<Package, Unfit> {
+    let mut manifest: Value = serde_json::from_str(MANIFEST_TEXT).unwrap();
+    manifest["look"] = Value::Null;
+    manifest["script"] = json!("script.js");
+    manifest["place"] = place;
+    read(&[
+        packed("plugin.json", manifest.to_string().as_bytes()),
+        packed("script.js", script),
+        packed("a/cat.PNG", b"cat"),
+        packed("b.webp", b"b"),
+        packed("notes.txt", b"notes"),
+    ])
+}
+
+#[test]
+fn a_script_comes_with_its_place_and_the_pictures_of_the_package() {
+    let package = scripted(json!("stage"), "// คำ".as_bytes()).unwrap();
+    assert!(package.look().is_none());
+    let drawing = package.drawing().unwrap();
+    assert_eq!(drawing.script, "// คำ");
+    let names: Vec<_> = drawing.images.iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["a/cat.PNG", "b.webp"]);
+    assert_eq!(*drawing.images[0].1, *b"cat");
+    for (place, on) in [
+        (json!("stage"), DrawsOn::Stage),
+        (json!("background"), DrawsOn::Background),
+        (json!("top"), DrawsOn::Top),
+        (Value::Null, DrawsOn::Top),
+    ] {
+        let package = scripted(place, b"").unwrap();
+        assert_eq!(package.drawing().unwrap().on, on);
+    }
+    assert!(read(&whole()).unwrap().drawing().is_none());
+}
+
+#[test]
+fn a_script_that_is_no_text_or_too_long_is_refused() {
+    let top = || json!("top");
+    for place in [json!("front"), json!(1), json!([])] {
+        assert_eq!(
+            scripted(place, b"").unwrap_err(),
+            Unfit::BadManifest("place")
+        );
+    }
+    assert!(scripted(top(), &[b' '; 512 * 1024]).is_ok());
+    for script in [&[b' '; 512 * 1024 + 1][..], &[0xFF], b"a\0b"] {
+        assert_eq!(scripted(top(), script).unwrap_err(), Unfit::BadScript);
+    }
+}
+
 #[test]
 fn a_package_says_what_it_asks_and_what_it_may_use() {
     let with = |more: &str| {

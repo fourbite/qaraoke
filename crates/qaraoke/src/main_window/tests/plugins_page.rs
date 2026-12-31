@@ -1694,6 +1694,24 @@ fn a_copy_that_cannot_be_kept_leaves_nothing() {
     assert_eq!(fs::read_dir(folder.0.join("plugins")).unwrap().count(), 1);
 }
 
+/// They come with their own question later. Until then nothing in the app turns one on.
+#[test]
+fn the_script_of_a_package_with_a_look_does_not_run() {
+    let draws = json!({"script": "script.js", "place": "stage"});
+    let mut party = Party::start(two_songs(), None, english());
+    party.open_plugins();
+    party.add_plugin(&package(&draws));
+    let are_on = |party: &mut Party| {
+        let window = party.window.clone();
+        party
+            .cx
+            .read(|cx| window.read(cx).scripts.read(cx).are_on())
+    };
+    assert!(party.looks_other() && !are_on(&mut party));
+    let mut party = again(party, english());
+    assert!(party.looks_other() && !are_on(&mut party));
+}
+
 /// Flashing is dangerous for some people. On X11 a repeat looks like a press.
 #[test]
 fn a_key_that_is_held_down_turns_a_look_on_or_off_once() {

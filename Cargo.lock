@@ -4750,12 +4750,15 @@ version = "0.4.0"
 dependencies = [
  "fastrand",
  "flate2",
+ "qaraoke-song",
+ "rustix",
  "serde_json",
  "sha2",
  "skrifa 0.50.0",
  "unicode-properties",
  "wasmi",
  "wat",
+ "windows",
 ]
 
 [[package]]

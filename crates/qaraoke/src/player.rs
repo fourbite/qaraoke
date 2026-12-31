@@ -14,7 +14,7 @@ use qaraoke_engine::{
     Strengths, Volume,
 };
 use qaraoke_library::SongSettings;
-use qaraoke_song::{Channel, LyricLine, Music, Song, follow_melody};
+use qaraoke_song::{Beat, Channel, LyricLine, Music, Song, follow_melody};
 
 use crate::{
     beat::{self, BeatPlace},
@@ -1032,6 +1032,12 @@ impl Player {
     pub fn melody(&self) -> Option<(Arc<Music>, Channel, Key)> {
         let song = self.song.as_ref()?;
         Some((song.music.clone(), song.tuning.melody?, song.tuning.key))
+    }
+
+    /// Which beat is on at the place that the lyrics show.
+    pub fn beat(&mut self) -> Option<Beat> {
+        let place = self.lyric_place().position;
+        Some(self.song()?.music.beat_at(place))
     }
 
     pub fn played(&self) -> Played {

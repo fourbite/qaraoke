@@ -23,6 +23,7 @@ use gpui::{
 use jiff::{Timestamp, tz::TimeZone};
 use qaraoke_engine::{Key, Speed};
 use qaraoke_library::{SongList, SongSettings};
+use qaraoke_plugins::script::Clock;
 
 use crate::{
     background::Background,
@@ -42,6 +43,7 @@ use crate::{
     report_page::ReportPage,
     score::Score,
     score_page::{self, ScorePage},
+    scripts::{self, Scripts, ScriptsEvent},
     search_box::{Edited, Move, SearchBox, take_typing},
     settings_page::{
         AboutApp, BACKGROUND, COUNTDOWN, LANGUAGE, MOVING, OFF, Parts, ReportWanted, SettingsPage,
@@ -400,6 +402,7 @@ pub struct MainWindow {
     updater: Entity<Updater>,
     phones: Entity<Phones>,
     plugins: Entity<Plugins>,
+    scripts: Entity<Scripts>,
     /// What a key did that works on every screen, with the clock that ends it.
     notice: Option<(Text<String>, Task<()>)>,
     system: System,
@@ -409,7 +412,7 @@ pub struct MainWindow {
     display: Option<Box<dyn Any>>,
     /// Waits for what the system says about motion.
     motion: Task<()>,
-    _subscriptions: [Subscription; 16],
+    _subscriptions: [Subscription; 17],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -485,6 +488,7 @@ impl MainWindow {
         let displays = cx.new(|cx| Displays::new(host.clone(), system.about_display, display, cx));
         let clock = system.clock.clone();
         let countdown = cx.new(|cx| Countdown::new(move || clock(), cx));
+        let scripts = cx.new(|cx| Scripts::new(Clock::default(), scripts::seed(), cx));
         let plugins = {
             let (host, player) = (host.clone(), player.clone());
             cx.new(|cx| Plugins::new(&data_folder, host, player, &countdown, cx))
@@ -531,6 +535,15 @@ impl MainWindow {
             }),
             // The window of the lyrics has the same keys.
             cx.subscribe(&picker, |_, _, _: &NameFieldChanged, cx| cx.notify()),
+            cx.subscribe(&scripts, |this, _, event, cx| {
+                let ScriptsEvent::Stopped { sentence, kind } = event;
+                (this.system.log)(Event::ScriptStopped(kind));
+                on_open(
+                    &this.stage,
+                    |stage, cx| stage.show_sentence(sentence.clone(), cx),
+                    cx,
+                );
+            }),
             cx.observe(&host, |this, _, cx| this.follow_host(cx)),
             cx.observe(&displays, |this, _, cx| this.place_lyrics(cx)),
             // Its sign is in both windows.
@@ -610,6 +623,7 @@ impl MainWindow {
             updater,
             phones,
             plugins,
+            scripts,
             notice: None,
             system,
             licenses: start.licenses,
@@ -743,7 +757,7 @@ impl MainWindow {
                 self.show_score(was_on_stage, cx);
             }
             HostEvent::Failed { trouble, .. } => self.on_failure(*trouble, cx),
-            HostEvent::WordsChanged | HostEvent::SingerForgotten => self.set_stage(cx),
+            HostEvent::WordsChanged | HostEvent::SingerForgotten => self.change_stage(cx),
             // Nothing can be kept, and the line says what may have to do with it.
             HostEvent::LibraryNotOpened => self.offer_report(cx),
             HostEvent::SongsChanged
@@ -841,6 +855,7 @@ impl MainWindow {
         self.close_taps(cx);
         self.end_break(cx);
         self.score_page = None;
+        self.begin_scripts(cx);
         self.set_stage(cx);
         self.song_page = None;
         if self.awaits_stage.take().is_some() {
@@ -857,6 +872,22 @@ impl MainWindow {
         }
     }
 
+    fn begin_scripts(&self, cx: &mut Context<Self>) {
+        let title = self.player.read(cx).song().map(|song| song.title.clone());
+        let singer = self.host.read(cx).singer_on().map(str::to_owned);
+        self.scripts.update(cx, |scripts, cx| {
+            scripts.begin_song(title.unwrap_or_default(), singer, cx);
+        });
+    }
+
+    /// The words of the song are other ones, or somebody deleted a name.
+    fn change_stage(&mut self, cx: &mut Context<Self>) {
+        if self.host.read(cx).singer_on().is_none() {
+            self.scripts.update(cx, Scripts::forget_singer);
+        }
+        self.set_stage(cx);
+    }
+
     /// Makes the stage for the song that is on.
     fn set_stage(&mut self, cx: &mut Context<Self>) {
         let Some(song) = self.player.read(cx).song().cloned() else {
@@ -867,11 +898,15 @@ impl MainWindow {
         let place = move |cx: &mut App| player.update(cx, |player, _| player.lyric_place());
         let player = self.player.clone();
         let strengths = move |cx: &mut App| player.update(cx, |player, _| player.strengths());
-        self.stage = Some(cx.new(|_| {
+        let player = self.player.clone();
+        let beat = move |cx: &mut App| player.update(cx, |player, _| player.beat());
+        let scripts = self.scripts.clone();
+        self.stage = Some(cx.new(|cx| {
             Stage::new(song.title, song.artist, song.lyrics, place)
                 .with_strengths(strengths)
                 .with_singer(singer)
                 .with_hint(words::SONG_SETTINGS_KEY, words::SONG_SETTINGS)
+                .with_scripts(scripts, beat, cx)
         }));
         self.tell_trouble(cx);
         cx.notify();
@@ -926,6 +961,9 @@ impl MainWindow {
     /// picker, and a song that is on its way is not kept waiting.
     fn show_score(&mut self, was_on_stage: bool, cx: &mut Context<Self>) {
         let score = self.score.update(cx, |score, _| score.take());
+        if let Some(points) = score {
+            self.scripts.read(cx).tell_points(points);
+        }
         let Some(score) = score.filter(|_| self.host.read(cx).is_silent()) else {
             return;
         };
@@ -2158,7 +2196,11 @@ impl MainWindow {
         let free = countdown::corner(room) - place.x;
         let sign = listening(text_size, free, window, cx).absolute();
         let half = text_size * theme::LINE_HEIGHT / 2.;
-        sign.right(place.x).top(place.y - half)
+        let sign = sign.right(place.x).top(place.y - half);
+        // A script can draw something bright in this corner, and nothing hides that the app listens.
+        sign.when(self.scripts.read(cx).are_seen(), |sign| {
+            sign.bg(theme::background(cx))
+        })
     }
 
     /// With the lyrics away, the picker is there while the keys are for the stage. A click in it is for the

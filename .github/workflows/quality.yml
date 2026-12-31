@@ -74,6 +74,8 @@ jobs:
     timeout-minutes: 85
     strategy:
       fail-fast: false
+      # GitHub gives us 20 machines, and other pull requests need some of them.
+      max-parallel: 16
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:

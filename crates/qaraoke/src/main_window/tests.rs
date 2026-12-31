@@ -28,6 +28,7 @@ mod plugins;
 mod plugins_page;
 mod report;
 mod score;
+mod scripts;
 mod singers;
 mod speaker;
 mod summary;

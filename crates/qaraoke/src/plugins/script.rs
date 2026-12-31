@@ -1,0 +1,105 @@
+//! Reads the script of a package with its pictures. Nothing here turns one on, and neither do the settings yet.
+
+use std::{path::Path, sync::Arc};
+
+use gpui::RenderImage;
+use image::{Rgba, RgbaImage};
+use qaraoke_plugins::{
+    Package, Unfit,
+    script::{Copies, ImagePixels, Source},
+    shown,
+};
+
+use super::Refusal;
+use crate::{background, scripts, shapes::Images};
+
+/// All pictures of a script together. They take four bytes for each.
+const MOST_PIXELS: u64 = 8_000_000;
+const MOST_PICTURES: usize = 32;
+
+/// Gives `None` for a package without a script.
+pub(super) fn read_script(
+    package: &Package,
+    hash: &str,
+) -> Result<Option<scripts::Ready>, Refusal> {
+    let Some(drawing) = package.drawing() else {
+        return Ok(None);
+    };
+    let mut left = MOST_PIXELS;
+    let (mut names, mut images) = (Vec::new(), Vec::new());
+    for (name, file) in &drawing.images {
+        if images.len() == MOST_PICTURES {
+            return Err(Refusal::Picture(shown(name), background::Refusal::TooLarge));
+        }
+        let image = background::read_plain(file, left)
+            .map_err(|refusal| Refusal::Picture(shown(name), refusal))?;
+        left -= u64::from(image.width()) * u64::from(image.height());
+        // untested: a picture that was read is whole
+        let broken = || Refusal::Picture(shown(name), background::Refusal::Broken);
+        images.push(with_copies(image).ok_or_else(broken)?);
+        names.push(name.clone());
+    }
+    let about = package.about();
+    Ok(Some(scripts::Ready {
+        hash: hash.to_owned(),
+        id: about.id.clone(),
+        name: about.name.clone(),
+        on: drawing.on,
+        source: Source {
+            text: drawing.script.clone(),
+            images: names,
+        },
+        images,
+    }))
+}
+/// All copies together take a third more memory.
+pub(crate) fn with_copies(image: RgbaImage) -> Option<Images> {
+    let mut next = Some(image);
+    let (mut drawn, mut looked_at) = (Vec::new(), Vec::new());
+    while let Some(image) = next {
+        next = (image.width().max(image.height()) > 1).then(|| half(&image));
+        let width = image.width() as usize;
+        let image = background::for_display(image);
+        looked_at.push(ImagePixels::new(width, Arc::new(Frame(image.clone())))?);
+        drawn.push(image);
+    }
+    let looked_at = Copies::new(looked_at)?;
+    Some(Images { drawn, looked_at })
+}
+
+/// The same image, half as wide and half as high.
+fn half(image: &RgbaImage) -> RgbaImage {
+    let [width, height] = [image.width(), image.height()];
+    RgbaImage::from_fn(width.div_ceil(2), height.div_ceil(2), |x, y| {
+        let four = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(right, down)| {
+            // An odd one ends with a pixel that has none beside it.
+            let at = [
+                (2 * x + right).min(width - 1),
+                (2 * y + down).min(height - 1),
+            ];
+            image.get_pixel(at[0], at[1]).0.map(u32::from)
+        });
+        let alpha: u32 = four.iter().map(|pixel| pixel[3]).sum();
+        // One that nobody sees has no part in the colour.
+        let color = |channel: usize| {
+            let sum: u32 = four.iter().map(|pixel| pixel[channel] * pixel[3]).sum();
+            ((sum + alpha / 2) / alpha.max(1)) as u8
+        };
+        Rgba([color(0), color(1), color(2), ((alpha + 2) / 4) as u8])
+    })
+}
+
+/// The bytes of a picture that is there anyway.
+struct Frame(Arc<RenderImage>);
+
+impl AsRef<[u8]> for Frame {
+    fn as_ref(&self) -> &[u8] {
+        self.0.as_bytes(0).unwrap_or_default()
+    }
+}
+
+/// The script of the package in this folder, for a measurement.
+pub fn script_in(folder: &Path) -> Result<scripts::Ready, Refusal> {
+    let script = read_script(&Package::from_folder(folder)?, &"0".repeat(64))?;
+    script.ok_or(Refusal::Package(Unfit::Empty))
+}

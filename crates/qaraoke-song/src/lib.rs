@@ -23,7 +23,7 @@ pub use caught::{Catcher, catch, take_catcher};
 pub use files::{SongBytes, SongFiles, SongFinder, read_part};
 pub use held::follow_melody;
 pub use lyrics::{Character, LyricLine};
-pub use music::{Channel, Event, Message, MidiError, Music, Note};
+pub use music::{Beat, Channel, Event, Message, MidiError, Music, Note};
 pub use music_file::MusicFile;
 pub use new_kar::{Language, NewKar, file_name};
 pub use song::{Part, Problem, Song, SongError};
