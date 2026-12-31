@@ -40,7 +40,7 @@ A look, a script or both are a package: a file that ends in `.qaraoke`. It is a 
 | `uses` | What it [may use](#what-it-may-use) |
 
 Every text is plain and on one line. Marks that nobody sees, or that turn the direction of a text, are refused, and so
-are more than 3 marks above or below one letter. `plugin.json` and
+are more than 5 marks above or below one letter. `plugin.json` and
 the file of the look have up to 64 KB each.
 
 **A question in `settings`** has an `id` (up to 40 small letters, digits and hyphens), a `name` (up to 40 characters, one text or one

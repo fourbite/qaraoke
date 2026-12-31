@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::{
     Unfit, is_id,
-    text::{Line, is_hidden, line},
+    text::{Line, allowed, line},
 };
 
 const MOST_QUESTIONS: usize = 8;
@@ -147,7 +147,7 @@ impl Kind {
 
 /// What somebody typed, as an answer to a question for a text.
 pub fn answer_of(text: &str) -> String {
-    let text: String = text.chars().filter(|letter| !is_hidden(*letter)).collect();
+    let text: String = allowed(text).collect();
     let text: String = text.trim().chars().take(MOST_IN_ANSWER).collect();
     text.trim_end().to_owned()
 }
@@ -322,10 +322,12 @@ mod tests {
     fn what_is_typed_becomes_an_answer_that_fits() {
         let team = one(text());
         let long = format!("{} b", "a".repeat(39));
+        let [most, more] = [5, 6].map(|count| format!("ก{}", "\u{e48}".repeat(count)));
         for (typed, answer) in [
             (" the\u{202e} reds \n", "the reds"),
             ("", ""),
             (&*long, &*"a".repeat(39)),
+            (&*more, &*most),
         ] {
             assert_eq!(answer_of(typed), answer);
             assert!(team.fits(answer));

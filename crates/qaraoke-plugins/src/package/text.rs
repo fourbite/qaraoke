@@ -6,8 +6,8 @@ use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 /// In characters, for a sentence that takes the place of one of the app.
 pub const MOST_IN_WORDS: usize = 60;
 
-/// Above and below one letter. Thai needs two, and dozens of them would cover the lines next to it.
-const MOST_MARKS: usize = 3;
+/// Above and below one letter. Thai needs two and Burmese five, and dozens of them would cover the lines next to it.
+const MOST_MARKS: usize = 5;
 
 /// A text in both languages.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,10 +42,14 @@ pub fn line(text: &str, most: usize) -> Option<String> {
 /// A name out of a package that did not fit, so that the app can say it: without what [`line`] refuses, and not longer than
 /// a sentence.
 pub fn shown(name: &str) -> String {
-    let letters = name.chars().filter(|letter| !is_hidden(*letter));
+    allowed(name).take(MOST_IN_WORDS).collect()
+}
+
+/// The letters of a text without those that [`line`] refuses.
+pub(super) fn allowed(text: &str) -> impl Iterator<Item = char> {
+    let letters = text.chars().filter(|letter| !is_hidden(*letter));
     let mut is_too_much = one_too_many();
-    let letters = letters.filter(|letter| !is_too_much(*letter));
-    letters.take(MOST_IN_WORDS).collect()
+    letters.filter(move |letter| !is_too_much(*letter))
 }
 
 /// Goes through a text, and finds each mark that has too many others below it.
@@ -77,14 +81,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_letter_has_up_to_three_marks() {
-        for good in ["ที่นี่ ปลั๊กอิน", "e\u{301}\u{302}\u{303}e\u{301}"]
+    fn a_letter_has_up_to_five_marks() {
+        // The two Burmese words have four and five on one letter.
+        for good in ["ที่นี่ ปลั๊กอิน", "လျှို့ဝှက်", "လွှို့", "e\u{301}\u{302}\u{303}e\u{301}"]
         {
             assert_eq!(line(good, 40).as_deref(), Some(good));
             assert_eq!(shown(good), good);
         }
         for mark in ["\u{e48}", "\u{301}", "\u{20dd}"] {
-            let [most, more] = [3, 4].map(|count| format!("ก{}ข", mark.repeat(count)));
+            let [most, more] = [5, 6].map(|count| format!("ก{}ข", mark.repeat(count)));
             assert!(line(&most, 40).is_some());
             assert_eq!(line(&more, 40), None);
             assert_eq!(shown(&more), most);

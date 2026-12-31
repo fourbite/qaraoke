@@ -188,7 +188,7 @@ mod tests {
                 "a\u{202e}b",
                 "a\nb",
                 "a\u{200b}",
-                "ก\u{e48}\u{e48}\u{e48}\u{e48}",
+                "ก\u{e48}\u{e48}\u{e48}\u{e48}\u{e48}\u{e48}",
             ] {
                 assert_eq!(with(field, json!(bad)), Err(Refusal::BadSection), "{field}");
             }
