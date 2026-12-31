@@ -324,7 +324,12 @@ impl Making<'_> {
         if !bounds.intersects(&self.area) {
             return None;
         }
-        let image = img(image).size_full().object_fit(gpui::ObjectFit::Fill);
+        // Otherwise the element takes the shape of the file, and is far too high in a flat place.
+        let shape = bounds.size.width / bounds.size.height.max(px(0.01));
+        let image = img(image)
+            .size_full()
+            .aspect_ratio(shape)
+            .object_fit(gpui::ObjectFit::Fill);
         let mut element = div()
             .w(bounds.size.width)
             .h(bounds.size.height)

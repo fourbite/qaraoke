@@ -342,7 +342,7 @@ fn a_script_hears_the_points_before_the_next_song() {
     party.sing("Tune");
     let heard = party.heard("a");
     let points = heard.find("points").expect(&heard);
-    assert!(points < heard.rfind("startTune1").unwrap(), "{heard}");
+    assert!(points < heard.rfind("startTune").unwrap(), "{heard}");
 }
 
 #[test]

@@ -384,3 +384,16 @@ fn a_text_that_cannot_be_drawn_is_not_tried_in_every_frame() {
         .update(&mut *shown.cx, |framed, _, _| framed.letters.known.len());
     assert_eq!(tried.unwrap(), 0);
 }
+
+/// GPUI takes the shape of the file for an element with an image, whatever size it is told.
+#[test]
+fn an_image_that_can_be_seen_through_fills_its_place_and_no_more() {
+    let mut shown = Shown::new();
+    for [wide, high] in [[80., 10.], [10., 80.], [40., 40.]] {
+        for alpha in [1., 0.5] {
+            shown.show(json!([{"image": "cat.png", "at": [10, 5, wide, high], "alpha": alpha}]));
+            let expected = [10., 5., 10. + wide, 5. + high];
+            assert_near(shown.drawn_at(FRAME, 0), expected);
+        }
+    }
+}
