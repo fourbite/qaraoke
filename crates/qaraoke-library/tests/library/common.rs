@@ -115,6 +115,8 @@ pub struct TestReader {
     /// It takes a file that is out of reach for a mistake in the song: without its words a song is
     /// none, and every read that fails is a broken file.
     pub is_careless: bool,
+    /// It refuses every song with a code, as a newer reader may.
+    pub refuses_codes: bool,
 }
 
 impl TestReader {
@@ -205,6 +207,9 @@ impl SongReader for TestReader {
         assert_ne!(text, "panic", "a mistake in the reader");
         let mut lines = text.lines().map(str::to_owned);
         let title = lines.next().ok_or(ReadError::Broken("empty".to_owned()))?;
+        if self.refuses_codes && text.lines().count() > 2 {
+            return Err(ReadError::Broken("refused".to_owned()));
+        }
         Ok(SongDetails {
             title: encoding.map_or(title.clone(), |encoding| format!("{title} ({encoding})")),
             artist: lines.next(),

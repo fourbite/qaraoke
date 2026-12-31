@@ -44,6 +44,11 @@ pub const REASONS: &[(&str, &str, &str)] = &[
         "ไฟล์จังหวะเนื้อเพลงไม่ครบ",
         "A part of the timing is missing",
     ),
+    (
+        "words-after-music",
+        "เนื้อเพลงส่วนใหญ่มาหลังดนตรีจบ",
+        "Most lyrics come after the music",
+    ),
     ("not-a-song", "ไฟล์นี้ไม่ใช่เพลง", "This file is not a song"),
     (
         "name",

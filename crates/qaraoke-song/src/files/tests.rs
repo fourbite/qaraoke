@@ -181,7 +181,12 @@ fn an_error_names_the_file_with_the_problem() {
     let [_, lyr, cursor] = names.map(|name| folder.0.join(name));
 
     folder.add("1.cur", b"");
-    assert_eq!(problem(&mid), (cursor, Problem::CutOff(Part::Times)));
+    assert_eq!(
+        problem(&mid),
+        (cursor.clone(), Problem::CutOff(Part::Times))
+    );
+    folder.add("1.cur", &cur(&[30_000; 40]));
+    assert_eq!(problem(&mid), (cursor, Problem::WordsAfterMusic));
     folder.add("1.lyr", b"Title");
     assert_eq!(problem(&mid), (lyr, Problem::NoLyrics));
     let [kar, mid] = ["1.kar", "1.mid"].map(|name| folder.add(name, b""));
@@ -257,6 +262,10 @@ fn errors_say_what_is_wrong() {
         (
             Problem::CutOff(Part::Times),
             "the end of the times is missing",
+        ),
+        (
+            Problem::WordsAfterMusic,
+            "most of the words come after the music",
         ),
     ] {
         let error = error(Path::new("a.kar"), problem);
