@@ -187,6 +187,7 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
         "times-missing",
         "words-cut-off",
         "times-cut-off",
+        "words-after-music",
         "not-a-song",
         "name",
         "panic",

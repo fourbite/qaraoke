@@ -206,7 +206,7 @@ impl SongFiles {
     fn part_with(&self, problem: Problem) -> &Path {
         match (self, problem) {
             (Self::Kar(path), _) | (Self::Ncn { mid: path, .. }, Problem::Midi(_)) => path,
-            (Self::Ncn { cur, .. }, Problem::CutOff(Part::Times)) => cur,
+            (Self::Ncn { cur, .. }, Problem::CutOff(Part::Times) | Problem::WordsAfterMusic) => cur,
             (Self::Ncn { lyr, .. }, _) => lyr,
         }
     }
