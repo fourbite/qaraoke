@@ -9,9 +9,9 @@
 [Sing a few lines in your browser](https://qaraoke.fourbite.dev/en), read the [guide](docs/guide/en.md), or talk to us on
 [Discord](https://discord.gg/EfhAApyK5p).
 
-> **[ดาวน์โหลดสำหรับ Mac](https://qaraoke.fourbite.dev)** ที่ใช้ชิป Apple และ macOS 12 ขึ้นไป ส่วน Windows มาในรุ่น 0.2
+> **[ดาวน์โหลดสำหรับ Mac และ Windows](https://qaraoke.fourbite.dev)** ใช้กับ Mac ชิป Apple ที่ใช้ macOS 12 ขึ้นไป และ Windows 11
 >
-> **[Download it for the Mac](https://qaraoke.fourbite.dev/en)** with Apple silicon and macOS 12 or later. Windows comes with 0.2.
+> **[Download it for Mac and Windows](https://qaraoke.fourbite.dev/en).** It runs on a Mac with Apple silicon and macOS 12 or later, and on Windows 11.
 
 ## What it looks like
 
@@ -27,12 +27,17 @@
 
 - Plays `.kar` files and NCN songs (`.mid` + `.lyr` + `.cur`). The instruments are in the app
 - Fills Thai lyrics as they are sung: each letter together with its vowels and tone marks
-- Finds a song by title, artist or code, also while somebody sings
+- Finds a song by title, artist, code or a line of its lyrics, also while somebody sings
+- Shows the lyrics on the television while you look for songs on the laptop
+- Knows who sings, lets everybody take turns, and looks back at the night
+- Keeps your favourites, and what you sing most or never sang
 - Changes the key and the speed in the middle of a song, and remembers both for that song
+- Has four themes, a background of your own or one that moves with the music, and a song to guess while nobody sings
 - Counts down to the new year. Whoever was singing goes on after midnight
+- Speaks Thai and English, and updates itself, never during a song
 
-Next, in 0.2: Windows, the lyrics on the television while you look for songs on the laptop, and turns for everybody who
-sings. The [roadmap](docs/roadmap.md) has the rest.
+Next, in 0.3: guests add songs from their own phones, and an experimental score for who sings with a microphone. The
+[roadmap](docs/roadmap.md) has the rest, and the [known problems](docs/known-problems.md) say what does not work yet.
 
 ## Songs
 

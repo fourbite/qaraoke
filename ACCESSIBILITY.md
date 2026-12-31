@@ -2,7 +2,7 @@
 
 Karaoke is for everyone in the room. This page says what we aim for and what is not there yet.
 
-> Qaraoke has no release yet. The aims below come from the [design](docs/design.md) and the
+> The aims below come from the [design](docs/design.md) and the
 > [requirements](docs/SRS.md). We have not tested them with people who use assistive technology.
 
 ## What we aim for
@@ -16,7 +16,7 @@ Karaoke is for everyone in the room. This page says what we aim for and what is 
 ## Known limits
 
 - Screen readers are not tested, and we do not promise that they work.
-- Version 0.1 has one dark look, and its interface is in Thai only.
+- Version 0.2 has four themes, and all of them are dark.
 
 ## Tell us about a barrier
 
