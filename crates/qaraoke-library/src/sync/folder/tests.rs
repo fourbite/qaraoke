@@ -209,6 +209,35 @@ fn a_file_that_cannot_be_deleted_is_told_and_the_others_go() {
 }
 
 #[test]
+fn a_file_that_somebody_else_deletes_just_now_is_no_problem() {
+    let folder = Folder::new();
+    write(&folder.0, 1, &NONE, b"one").unwrap();
+    let is_it = |_| fs::remove_file(folder.0.join("Qaraoke 00000001.sync")).is_ok();
+    remove_all(&folder.0, is_it).unwrap();
+    assert!(folder.names().is_empty());
+}
+
+#[test]
+fn only_a_file_that_is_still_on_its_way_is_away() {
+    let folder = Folder::new();
+    for name in &SET_ASIDE[..4] {
+        fs::write(folder.0.join(name), "").unwrap();
+    }
+    assert_eq!(look(&folder.0).unwrap().troubles, []);
+    fs::write(folder.0.join(SET_ASIDE[4]), "").unwrap();
+    assert_eq!(look(&folder.0).unwrap().troubles, [SyncTrouble::Away]);
+}
+
+#[test]
+fn the_longest_file_is_still_read() {
+    let folder = Folder::new();
+    let path = folder.0.join("Qaraoke 00000001.sync");
+    File::create(&path).unwrap().set_len(LONGEST).unwrap();
+    let bytes = read(&path, &AtomicU64::new(LONGEST_TOGETHER)).unwrap();
+    assert_eq!(bytes.len() as u64, LONGEST);
+}
+
+#[test]
 fn many_large_files_do_not_take_all_memory() {
     let folder = Folder::new();
     for id in 0..5 {

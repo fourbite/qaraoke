@@ -137,7 +137,7 @@ impl Host {
             Step::Asking { contents, .. } => SharingNow::Asking(*contents),
             Step::Beginning => SharingNow::Beginning,
             Step::Stopping => SharingNow::Stopping,
-            Step::Deleting => folder.map_or(SharingNow::Deleted, SharingNow::Deleting),
+            Step::Deleting => folder.map_or(SharingNow::Stopping, SharingNow::Deleting),
             Step::Deleted => SharingNow::Deleted,
         }
     }
@@ -240,7 +240,7 @@ impl Host {
     }
 
     /// Reads the folder when the app starts. Nobody waits for it.
-    pub(super) fn look_at_shared(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn look_at_shared(&mut self, cx: &mut Context<Self>) {
         let folder = self.library().and_then(Library::shared_folder);
         let Some(folder) = folder.map(Path::to_owned) else {
             return;
@@ -258,12 +258,17 @@ impl Host {
         self.work(Step::Idle, read, take, cx);
     }
 
+    /// Whether the look found something that has to wait.
+    #[cfg(test)]
+    pub fn has_found(&self) -> bool {
+        self.sharing.found.is_some()
+    }
+
     /// Takes in what the look found, once no song is on. A song never waits for it.
     pub(super) fn share_when_silent(&mut self, cx: &mut Context<Self>) {
-        if !self.is_silent() || !matches!(self.sharing.step, Step::Idle) || !self.has_library() {
-            return;
-        }
-        if let Some(found) = self.sharing.found.take()
+        if self.is_silent()
+            && self.has_library()
+            && let Some(found) = self.sharing.found.take()
             && let Some(library) = self.library()
         {
             let trouble = first_of(&found.troubles);

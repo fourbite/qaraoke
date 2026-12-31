@@ -228,10 +228,8 @@ pub(super) fn write(
 fn put(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     let unfinished = folder.join(format!("{name}{UNFINISHED}"));
     // Others may write in this folder too. A link under this name must not lead to another file.
-    match fs::remove_file(&unfinished) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-        _ => {}
-    }
+    // When it cannot go, no new file can be made there.
+    let _ = fs::remove_file(&unfinished);
     let written = File::create_new(&unfinished)
         .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()))
         .and_then(|()| fs::rename(&unfinished, folder.join(format!("{name}.sync"))));

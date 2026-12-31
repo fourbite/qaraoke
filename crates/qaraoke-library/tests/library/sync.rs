@@ -15,6 +15,7 @@ use crate::common::{NOW, TestFolder, TestLibrary, TestReader};
 struct Computer {
     folder: TestFolder,
     library: TestLibrary,
+    reader: TestReader,
 }
 
 impl Computer {
@@ -24,8 +25,24 @@ impl Computer {
         for title in ["Moon", "Sun", "Rain"] {
             folder.write_song(title, title);
         }
-        let library = TestLibrary::with_songs(&folder, &TestReader::default());
-        Self { folder, library }
+        let reader = TestReader::default();
+        let library = TestLibrary::with_songs(&folder, &reader);
+        Self {
+            folder,
+            library,
+            reader,
+        }
+    }
+
+    /// One with what is in this folder.
+    fn open(folder: TestFolder) -> Self {
+        let reader = TestReader::default();
+        let library = TestLibrary::open(&folder, &reader);
+        Self {
+            folder,
+            library,
+            reader,
+        }
     }
 
     /// One that shares the folder already.
@@ -78,10 +95,19 @@ impl Computer {
     }
 
     fn reopen(self) -> Self {
-        let Self { folder, library } = self;
+        self.reopen_with("")
+    }
+
+    /// The same after something was done to the database.
+    fn reopen_with(self, sql: &str) -> Self {
+        let Self {
+            folder, library, ..
+        } = self;
         drop(library);
-        let library = TestLibrary::open(&folder, &TestReader::default());
-        Self { folder, library }
+        let connection = Connection::open(folder.data().join("library.db")).unwrap();
+        connection.execute_batch(sql).unwrap();
+        drop(connection);
+        Self::open(folder)
     }
 
     fn list(&self, list: SongList) -> Vec<String> {
@@ -290,8 +316,7 @@ fn a_song_that_comes_later_finds_what_came_in_for_it() {
     one.begin(&shared.path());
     // The library stays open from here on.
     let folder = TestFolder::new();
-    let library = TestLibrary::open(&folder, &TestReader::default());
-    let mut two = Computer { folder, library };
+    let mut two = Computer::open(folder);
     two.begin(&shared.path());
     assert!(two.library.library.has_favourites() && two.library.library.has_history());
     two.folder.write_song("Moon", "Moon");
@@ -510,8 +535,7 @@ fn a_copied_computer_gets_a_file_of_its_own() {
     one.library.library.flush();
     let folder = TestFolder::new();
     copy_folder(&one.folder.data(), &folder.data());
-    let library = TestLibrary::open(&folder, &TestReader::default());
-    let mut copy = Computer { folder, library };
+    let mut copy = Computer::open(folder);
     copy.library.library.remove_folder(&one.folder.songs());
     for title in ["Moon", "Sun", "Rain"] {
         copy.folder.write_song(title, title);
@@ -620,4 +644,41 @@ fn what_is_kept_for_a_file_that_is_gone_goes_to_the_copy_that_is_left() {
         let paths: Vec<_> = paths.map(Result::unwrap).collect();
         assert_eq!(paths, [left.to_str().unwrap()], "{table}");
     }
+}
+
+#[test]
+fn an_entry_goes_between_two_from_before_there_was_room() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.sing("Sun", "Ann", 500);
+    one.begin(&shared.path());
+    let mut two = Computer::new();
+    two.sing("Moon", "Bo", 100);
+    two.sing("Rain", "Bo", 900);
+    // As older versions numbered them.
+    let mut two = two.reopen_with("UPDATE history SET id = id / 4294967296");
+    two.begin(&shared.path());
+    assert_eq!(two.times(), [100, 500, 900]);
+}
+
+#[test]
+fn a_song_is_read_again_only_for_another_encoding() {
+    let shared = Shared::new();
+    let mut one = Computer::sharing(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    let song = one.song("Moon");
+    let settings = SongSettings {
+        key: 2,
+        ..SongSettings::default()
+    };
+    one.library
+        .library
+        .set_song_settings(&song, settings.clone());
+    one.look(&shared.path());
+    two.reader.take_reads();
+    two.look(&shared.path());
+    let song = two.song("Moon");
+    assert_eq!(two.library.library.song_settings(&song), settings);
+    two.library.scan();
+    assert!(two.reader.take_reads().is_empty());
 }

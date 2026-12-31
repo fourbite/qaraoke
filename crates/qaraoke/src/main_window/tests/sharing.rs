@@ -158,6 +158,31 @@ fn a_song_that_is_on_goes_before_what_comes_in() {
 }
 
 #[test]
+fn what_the_look_found_waits_for_the_end_of_the_song() {
+    let folder = shared();
+    let mut one = first(&folder);
+    let mut two = Party::new(short_songs());
+    two.share(&folder.0);
+    two.press("escape");
+    two.sing_through("Sun");
+    end_app(two, true);
+
+    let path = one.folder.songs().join("Rest.kar");
+    one.on_host(|host, cx| {
+        host.sing(&path, cx);
+        host.look_at_shared(cx);
+    });
+    one.wait_until(|party| party.on_host(|host, _| host.has_found()));
+    assert_eq!(one.times_sung(), 1);
+    one.on_host(|host, cx| host.skip(cx));
+    one.wait_until(|party| {
+        party.play(ms(200));
+        party.times_sung() == 2
+    });
+    assert!(!one.on_host(|host, _| host.has_found()));
+}
+
+#[test]
 fn while_the_folder_is_read_the_row_says_so_and_does_nothing() {
     let folder = shared();
     let _one = first(&folder);
@@ -223,9 +248,13 @@ fn stopping_and_deleting_ask_first() {
     assert_eq!(files(&folder).len(), 2);
 
     let row = two.selected_setting().unwrap();
+    let names = words::NAMES_GO_ALONG.thai;
+    assert_eq!(two.about_setting().as_deref(), Some(names));
     two.press("enter");
     let question = words::STOP_SHARING_QUESTION.thai;
     assert_eq!(two.selected_setting().as_deref(), Some(question));
+    let about = words::DELETED_FILES_STAY.thai;
+    assert_eq!(two.about_setting().as_deref(), Some(about));
     two.press("up down");
     assert_eq!(two.selected_setting().unwrap(), row);
     two.press("enter enter");
@@ -269,11 +298,17 @@ fn a_folder_that_is_gone_or_has_a_broken_file_is_a_sentence_in_the_settings_only
     fs::write(folder.0.join("Qaraoke 0000000a.sync"), "broken").unwrap();
     let mut two = Party::new(short_songs());
     two.choose_shared(&folder.0);
+    let broken = NotShared::File(qaraoke_library::SyncTrouble::Broken);
+    // Both have to be read before the next Enter.
+    assert_eq!(two.settings_said(), said(broken));
+    let names = words::NAMES_GO_ALONG.thai;
+    assert_eq!(two.about_setting().as_deref(), Some(names));
     two.press("enter");
     two.wait_until(Party::is_sharing);
-    let broken = NotShared::File(qaraoke_library::SyncTrouble::Broken);
     two.wait_until(|party| party.sharing(|_, why| why == Some(broken)));
     assert_eq!(two.settings_said(), said(broken));
+    // Nothing waits for an answer now, so only the trouble is there.
+    assert_eq!(two.about_setting(), None);
 
     let away = folder.0.with_extension("away");
     fs::rename(&folder.0, &away).unwrap();
@@ -329,4 +364,51 @@ fn the_question_is_in_sight_above_the_sentence_about_it() {
     let row = party.cx.debug_bounds(String::leak(row)).unwrap();
     let foot = party.cx.debug_bounds("foot").unwrap();
     assert!(row.bottom() <= foot.top(), "{row:?} {foot:?}");
+}
+
+/// Somebody looks around in the settings while something goes on in the background.
+#[test]
+fn the_rows_stay_where_somebody_scrolled_them() {
+    let (mut party, mut screen) = drawn_party(two_songs());
+    party.select_setting(SHARE);
+    picture(&mut party, &mut screen);
+    assert!(party.cx.debug_bounds("setting 0").is_none());
+    let position = gpui::point(px(480.), px(300.));
+    party
+        .cx
+        .simulate_mouse_move(position, None, gpui::Modifiers::default());
+    party.cx.simulate_event(gpui::ScrollEvent {
+        position,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(5000.))),
+        ..Default::default()
+    });
+    picture(&mut party, &mut screen);
+    assert!(party.cx.debug_bounds("setting 0").is_some());
+    party.on_host(|_, cx| cx.notify());
+    picture(&mut party, &mut screen);
+    assert!(party.cx.debug_bounds("setting 0").is_some());
+}
+
+#[test]
+fn a_long_path_shows_its_end() {
+    let folder = shared();
+    let (mut party, mut screen) = drawn_party(two_songs());
+    let mut drawn = Vec::new();
+    for end in ["one", "two"] {
+        let long = folder.0.join("a".repeat(150)).join(end);
+        fs::create_dir_all(&long).unwrap();
+        party.share(&long);
+        // The selected row has other colours.
+        party.press("up");
+        let shown = picture(&mut party, &mut screen);
+        party.press("down");
+        let rows = party.rows();
+        let place = rows.iter().position(|row| row.ends_with(end)).unwrap();
+        let row = String::leak(format!("setting {place}"));
+        drawn.push(shown.places(party.cx.debug_bounds(row).unwrap(), TEXT));
+        party.press("enter enter");
+        party.wait_until(|party| party.sharing(|now, _| now == SharingNow::Off));
+    }
+    assert!(drawn[0].iter().any(|row| !row.is_empty()));
+    assert!(drawn[0] != drawn[1]);
 }

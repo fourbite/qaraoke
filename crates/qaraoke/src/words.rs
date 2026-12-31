@@ -1444,6 +1444,16 @@ mod tests {
     }
 
     #[test]
+    fn the_files_for_other_computers_say_what_they_are_in_both_languages() {
+        let about = about_shared();
+        assert_eq!(about.len(), 2 * ABOUT_SHARED.len());
+        assert!(about[1].contains("ชื่อของคนที่ร้อง") && about[4].contains("names of people"));
+        let deleted = about_deleted();
+        assert_eq!(deleted.len(), 2);
+        assert!(deleted[0].contains("ลบ") && deleted[1].contains("deleted"));
+    }
+
+    #[test]
     fn a_backup_says_how_many_songs_were_made_here_when_there_are_some() {
         let made = |made| {
             made_in_backup(&BackupContents {

@@ -131,8 +131,8 @@ pub struct SettingsPage {
     asks: Option<Choice>,
     /// The code for phones is above the rows.
     has_code: bool,
-    /// A sentence is under the rows.
-    has_sentence: bool,
+    /// How many sentences are under the rows.
+    sentences: usize,
     /// The version is on the clipboard.
     has_copied: bool,
     /// Whether the log is gone, after somebody deleted it.
@@ -220,8 +220,8 @@ impl SettingsPage {
         // A question from the last time has no for an answer.
         host.update(cx, |host, _| host.go_on_sharing());
         let subscriptions = [
-            cx.observe(&backups, |this, _, cx| this.follow_sentence(cx)),
-            cx.observe(&host, |this, _, cx| this.follow_sentence(cx)),
+            cx.observe(&backups, |_, _, cx| cx.notify()),
+            cx.observe(&host, |_, _, cx| cx.notify()),
             cx.observe(&player, |_, _, cx| cx.notify()),
             cx.observe(&microphone, |_, _, cx| cx.notify()),
             cx.observe(&countdown, |_, _, cx| cx.notify()),
@@ -286,7 +286,7 @@ impl SettingsPage {
             has_failed: false,
             asks: None,
             has_code,
-            has_sentence: false,
+            sentences: 0,
             has_copied: false,
             is_log_gone: None,
             _looks: looks,
@@ -342,13 +342,13 @@ impl SettingsPage {
         cx.notify();
     }
 
-    /// A sentence takes its place from the rows too, and may be about the one that is selected.
-    fn follow_sentence(&mut self, cx: &mut Context<Self>) {
-        let has_sentence = self.trouble(cx).is_some() || self.about_choice(cx).is_some();
-        if std::mem::replace(&mut self.has_sentence, has_sentence) != has_sentence {
+    /// Each sentence takes its place from the rows too, and may be about the one that is selected. When none came or went,
+    /// somebody may be looking around.
+    fn follow_sentences(&mut self, cx: &App) {
+        let sentences = self.sentences(cx).iter().flatten().count();
+        if std::mem::replace(&mut self.sentences, sentences) != sentences {
             self.selected.show(self.selected.place());
         }
-        cx.notify();
     }
 
     fn choices(&self, cx: &App) -> Vec<Choice> {
@@ -1109,6 +1109,7 @@ impl SettingsPage {
             window.request_animation_frame();
         }
         let light = beat.map(|beat| self.flash.is_on(beat));
+        self.follow_sentences(cx);
         let length = self.choices(cx).len();
         let row =
             move |this: &Self, place, cx: &Context<Self>| this.choice_row(place, text_size, cx);
@@ -1218,9 +1219,8 @@ impl SettingsPage {
                 // The end of a path says which folder it is.
                 wide(text, look.color(color, cx)).text_ellipsis_start()
             }
-            Choice::Share if matches!(self.host.read(cx).sharing(), SharingNow::On(_)) => {
-                wide(text, look.color(theme::text(cx), cx)).text_ellipsis_start()
-            }
+            // It is the folder most of the time.
+            Choice::Share => wide(text, look.color(theme::text(cx), cx)).text_ellipsis_start(),
             Choice::Device(Kind::Microphone, Some(id))
                 if self.microphone.read(cx).chosen() == Some(id) =>
             {
@@ -1321,12 +1321,18 @@ impl SettingsPage {
         about.or_else(|| backup.map(|backup| backup.get(cx)))
     }
 
-    fn render_foot(&self, text_size: Pixels, cx: &App) -> impl IntoElement + use<> {
+    /// What is wrong, and what there is to know about the selected row. Trouble goes first, unless the next Enter needs the
+    /// other one.
+    fn sentences(&self, cx: &App) -> [Option<String>; 2] {
         let trouble = self.trouble(cx);
         let must_know = matches!(self.host.read(cx).sharing(), SharingNow::Asking(_));
-        let about = self
-            .about_choice(cx)
-            .filter(|_| trouble.is_none() || must_know);
+        let about = self.about_choice(cx);
+        let about = about.filter(|_| trouble.is_none() || must_know);
+        [trouble, about]
+    }
+
+    fn render_foot(&self, text_size: Pixels, cx: &App) -> impl IntoElement + use<> {
+        let [trouble, about] = self.sentences(cx);
         let enter = match self.selected_choice(cx) {
             Some(Choice::Folder(_)) => words::REMOVE,
             _ => words::CHOOSE,
@@ -1382,7 +1388,8 @@ impl SettingsPage {
     }
 
     pub fn about_selected(&self, cx: &App) -> Option<String> {
-        self.about_choice(cx)
+        let [_, about] = self.sentences(cx);
+        about
     }
 
     pub fn plugins_page(&self) -> Option<Entity<PluginsPage>> {

@@ -20,7 +20,7 @@ use crate::{
     scan::Known,
     singers::Singers,
     song::{SongDetails, SongSettings},
-    sync::{Member, Moment, Shared, SyncFailure},
+    sync::{Member, Shared, SyncFailure},
     taste::{Sung, Taste, TasteChange},
 };
 
@@ -564,16 +564,14 @@ fn save_kept(db: &Connection, kept: &Kept) -> rusqlite::Result<()> {
     changes.try_for_each(|change| save(db, &change))
 }
 
-/// What to save for all of it, with new ids for the history.
+/// What to save for all of it, with new ids for the history. The library is closed, and [`make_room`] puts them apart
+/// when it opens.
 fn changes(kept: &Kept) -> impl Iterator<Item = Change> {
     let favourites = kept.favourites.iter().cloned();
     let favourites = favourites.map(|path| TasteChange::Favourite(path, true));
     let made_here = kept.made_here.iter().cloned().map(TasteChange::MadeHere);
     let history = (1..).zip(kept.history.iter().cloned());
-    let history = history.map(|(place, song)| {
-        let id = place * ROOM;
-        TasteChange::Sung(SungSong { id, ..song })
-    });
+    let history = history.map(|(id, song)| TasteChange::Sung(SungSong { id, ..song }));
     let singers = kept.singers.iter();
     let singers = singers.map(|(name, at)| TasteChange::Singer(name.clone(), *at));
     let taste = favourites.chain(made_here).chain(history).chain(singers);
@@ -748,24 +746,13 @@ fn song_at(db: &Connection, path: &Path) -> rusqlite::Result<Option<Digest>> {
 /// Leaves the entries with these ids, which came from another computer in this moment.
 fn clear_history(db: &Connection, unseen: &BTreeSet<i64>) -> rusqlite::Result<()> {
     share(db, |shared| {
-        shared.clear_history(&moments(db, unseen)?);
+        // The ones that stay here go in again at the next look.
+        shared.clear_history();
         Ok(())
     })?;
     let ids: Vec<i64> = rows(db, "SELECT id FROM history", |row| row.get(0))?;
     let seen = ids.into_iter().filter(|id| !unseen.contains(id));
     remove_sung(db, seen)
-}
-
-/// The moments of the entries with these ids, as other computers know them.
-fn moments(db: &Connection, ids: &BTreeSet<i64>) -> rusqlite::Result<BTreeSet<Moment>> {
-    if ids.is_empty() {
-        return Ok(BTreeSet::new());
-    }
-    let files = files(db)?;
-    let history: Vec<_> = rows(db, "SELECT * FROM history", sung_song)?;
-    let these = history.iter().filter(|sung| ids.contains(&sung.id));
-    let moments = these.filter_map(|sung| Member::moment(&sung.path, sung.at, &files));
-    Ok(moments.collect())
 }
 
 fn remove_sung(db: &Connection, mut ids: impl Iterator<Item = i64>) -> rusqlite::Result<()> {

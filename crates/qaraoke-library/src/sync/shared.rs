@@ -89,10 +89,11 @@ impl Shared {
             },
         );
         for (song, theirs) in other.settings {
-            let ours = self.settings.entry(song).or_insert_with(|| theirs.clone());
-            if ours.0 < theirs.0 {
-                *ours = theirs;
-            }
+            let last = match self.settings.remove(&song) {
+                Some(ours) => std::cmp::max_by_key(ours, theirs, |(write, _)| *write),
+                None => theirs,
+            };
+            self.settings.insert(song, last);
         }
         self.join_names(other.names, other.gone_names);
         self.seen.extend(other.seen);
@@ -141,11 +142,8 @@ impl Shared {
 
     /// Somebody cleared the history here, without the entries that nobody could see yet. What another computer has and
     /// this one does not know stays there.
-    pub fn clear_history(&mut self, unseen: &BTreeSet<Moment>) {
-        let history = std::mem::take(&mut self.history).into_iter();
-        let (stay, history): (BTreeMap<_, _>, BTreeMap<_, _>) =
-            history.partition(|(moment, _)| unseen.contains(moment));
-        self.history = stay;
+    pub fn clear_history(&mut self) {
+        let history = std::mem::take(&mut self.history);
         let old = history.iter().filter(|(_, entry)| entry.is_old);
         self.cleared.extend(old.map(|(moment, _)| short(moment)));
     }
@@ -212,6 +210,10 @@ pub(crate) fn short((song, at): &Moment) -> u64 {
         .chain_update(song.as_str())
         .chain_update(at.to_le_bytes())
         .finalize();
-    let bytes = sum.iter().take(8);
-    bytes.fold(0, |number, byte| number << 8 | u64::from(*byte))
+    number(&sum)
+}
+
+/// The first bytes of a sum.
+pub(super) fn number(sum: &[u8]) -> u64 {
+    u64::from_be_bytes(std::array::from_fn(|place| sum[place]))
 }

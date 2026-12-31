@@ -12,7 +12,7 @@ const GAP: u64 = 6 * 60 * 60;
 
 /// The ids of two entries that were sung here one after the other lie this far apart. So an entry from another
 /// computer fits between them, and nobody who knows an id has to learn a new one.
-pub(crate) const ROOM: i64 = 1 << 32;
+pub(crate) const ROOM: i64 = 0x1_0000_0000;
 
 /// An entry of the history.
 #[derive(Clone, Debug, PartialEq, Eq)]

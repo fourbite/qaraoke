@@ -10,7 +10,7 @@ use fastrand::Rng;
 
 use super::{
     local::{Random, put_between},
-    shared::{Shared, short},
+    shared::{Name, Shared, short},
 };
 use crate::{
     digest::Digest,
@@ -209,7 +209,7 @@ impl World {
             }
             Clear(_) => {
                 computer.kept.history.clear();
-                computer.shared.clear_history(&BTreeSet::new());
+                computer.shared.clear_history();
             }
             _ => {}
         }
@@ -582,6 +582,34 @@ fn entries_fit_between_others_until_there_is_no_room() {
         (4 * ROOM + ROOM / 2, 500),
     ];
     assert_eq!(all, expected);
+}
+
+#[test]
+fn an_entry_of_the_same_second_goes_after_the_one_that_is_here() {
+    let here = vec![sung(ROOM, 1, 100, "Ann")];
+    let all = put_between(here, vec![sung(0, 2, 100, "Bo")]);
+    let songs: Vec<_> = all.into_iter().map(|sung| sung.path).collect();
+    assert_eq!(songs, [path(1), path(2)]);
+}
+
+#[test]
+fn of_two_texts_for_one_name_every_computer_takes_the_same() {
+    let named = |text: &str| Shared {
+        names: [(
+            1,
+            Name {
+                text: text.into(),
+                at: 5,
+            },
+        )]
+        .into(),
+        ..Shared::default()
+    };
+    for [ours, theirs] in [["Ann", "Bo"], ["Bo", "Ann"]] {
+        let mut shared = named(ours);
+        shared.join(named(theirs));
+        assert_eq!(shared.names[&1].text, "Ann");
+    }
 }
 
 /// A song on a drive that is away has no digest yet.

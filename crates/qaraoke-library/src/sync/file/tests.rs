@@ -169,7 +169,7 @@ fn a_newer_file_and_one_that_is_too_large_say_so() {
     }
     let mut full = with("cleared", numbers(MOST - 2)).unwrap();
     full.gone_names = (100..100 + MOST as u64 - 2).collect();
-    full.clear_history(&BTreeSet::new());
+    full.clear_history();
     full.forget_name("แอน");
     full.forget_name("Bo");
     assert!(full.to_bytes(vec![]).is_ok());

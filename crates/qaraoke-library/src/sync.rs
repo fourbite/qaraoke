@@ -23,10 +23,10 @@ use std::{
 pub use file::SyncTrouble;
 pub use folder::{SyncFound, look};
 pub(crate) use local::Random;
-pub(crate) use shared::{Moment, Shared};
+pub(crate) use shared::Shared;
 
 use crate::{
-    backup::{BackupOnItsWay, time},
+    backup::BackupOnItsWay,
     kept::{Files, Kept},
 };
 
@@ -130,11 +130,6 @@ impl Member {
         let kept = shared.put_into(kept, files);
         self.shared = Some(shared);
         Together { kept, file }
-    }
-
-    /// The moment of an entry as it is shared. `None` when nobody looked into the song.
-    pub fn moment(path: &Path, at: i64, files: &Files) -> Option<Moment> {
-        Some((files.digest(path)?, time(at)))
     }
 }
 

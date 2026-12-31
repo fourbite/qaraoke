@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use sha2::{Digest as _, Sha256};
 
-use super::shared::{Entry, Moment, Name, NameId, Shared, Write, known_as, short};
+use super::shared::{Entry, Moment, Name, NameId, Shared, Write, known_as, number, short};
 use crate::{
     backup,
     digest::Digest,
@@ -30,8 +30,7 @@ impl Random {
             .chain_update(self.seed)
             .chain_update(self.given.to_le_bytes())
             .finalize();
-        let bytes = sum.iter().take(8);
-        bytes.fold(0, |number, byte| number << 8 | u64::from(*byte))
+        number(&sum)
     }
 
     pub fn short(&mut self) -> u32 {
@@ -58,11 +57,7 @@ impl Shared {
         is_first: bool,
         random: &mut Random,
     ) {
-        let write = Write {
-            number: self.last_number() + 1,
-            computer,
-            mark: random.short(),
-        };
+        let write = self.next_write(computer, random);
         let from_before = Write { number: 0, ..write };
         let ids = self.note_names(kept, random);
         let is_changed = [
@@ -77,14 +72,18 @@ impl Shared {
         }
     }
 
-    /// The first time, nothing goes. An old entry that was cleared on another computer before this one came along is
-    /// here as if it was new.
-    pub fn keep_cleared(&mut self, others: &Self, computer: u32, random: &mut Random) {
-        let write = Write {
+    fn next_write(&self, computer: u32, random: &mut Random) -> Write {
+        Write {
             number: self.last_number() + 1,
             computer,
             mark: random.short(),
-        };
+        }
+    }
+
+    /// The first time, nothing goes. An old entry that was cleared on another computer before this one came along is
+    /// here as if it was new.
+    pub fn keep_cleared(&mut self, others: &Self, computer: u32, random: &mut Random) {
+        let write = self.next_write(computer, random);
         let mut is_changed = false;
         for (moment, entry) in &mut self.history {
             if others.cleared.contains(&short(moment)) {
@@ -318,8 +317,7 @@ pub(super) fn put_between(here: Vec<SungSong>, new: Vec<SungSong>) -> Vec<SungSo
     }
     let last = all.last().map_or(0, |last| last.id);
     // An entry that is being saved in this moment has a whole multiple of the room.
-    let ends = (last / ROOM..).map(|place| place * ROOM + ROOM / 2);
-    let ends = ends.filter(|id| *id > last);
+    let ends = ((last + ROOM / 2) / ROOM..).map(|place| place * ROOM + ROOM / 2);
     let rest = late.into_iter().chain(new).zip(ends);
     all.extend(rest.map(|(sung, id)| SungSong { id, ..sung }));
     all
