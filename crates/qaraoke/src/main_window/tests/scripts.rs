@@ -252,10 +252,10 @@ fn a_script_hears_the_points_before_the_next_song() {
     party.sing("Tune");
     let heard = party.heard("a");
     let points = heard.find("points").expect(&heard);
-    assert!(points < heard.rfind("startTune1").unwrap(), "{heard}");
-    // They are about the song that has ended.
-    let (_, number) = heard[points..].split_once("of").unwrap();
-    assert!(number.starts_with("0,"), "{heard}");
+    // They are about the song that has ended, and the next one has the next number.
+    let number = heard[points..].split(['f', ',']).nth(1).unwrap();
+    let next = format!("startTune{}", number.parse::<u32>().unwrap() + 1);
+    assert!(points < heard.rfind(&next).expect(&heard), "{heard}");
 }
 
 #[test]

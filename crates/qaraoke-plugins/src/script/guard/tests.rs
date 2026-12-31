@@ -358,11 +358,11 @@ fn a_light_that_comes_in_parts_is_one_flash() {
     assert_eq!(held_columns(0.15, wipe), 0);
 }
 
-/// Which of these moments may be shown. Each has the elevenths of all columns that are bright then.
-fn allowed(moments: &[(u64, &[std::ops::Range<usize>])]) -> Vec<bool> {
+/// Which of these moments may be shown. Each has a sign for each eleventh of all columns that is bright then.
+fn allowed(moments: &[(u64, &str)]) -> Vec<bool> {
     let mut guard = Guard::default();
     let each = moments.iter().map(|(at, bright)| {
-        let is_bright = |column: usize| bright.iter().any(|it| it.contains(&(column % 11)));
+        let is_bright = |column: usize| bright.as_bytes().get(column % 11) == Some(&b'#');
         let seen = seen(|column, _| [0.12 * f32::from(u8::from(is_bright(column))), 0.]);
         guard.allows(&seen, &[], ms(*at))
     });
@@ -373,11 +373,11 @@ fn allowed(moments: &[(u64, &[std::ops::Range<usize>])]) -> Vec<bool> {
 fn what_gets_brighter_within_a_moment_does_so_together() {
     let second = |apart: u64| {
         allowed(&[
-            (0, &[]),
-            (1000, &[6..10]),
-            (1100, &[]),
-            (1200, &[0..2]),
-            (1200 + apart, &[0..4]),
+            (0, ""),
+            (1000, "      ####"),
+            (1100, ""),
+            (1200, "##"),
+            (1200 + apart, "####"),
         ])
     };
     assert_eq!(second(99), [true, true, true, true, false]);
@@ -386,18 +386,18 @@ fn what_gets_brighter_within_a_moment_does_so_together() {
 
 #[test]
 fn a_block_flashes_again_after_half_a_second() {
-    let second = |at: u64| allowed(&[(0, &[]), (1000, &[0..5]), (1100, &[]), (at, &[5..9])]);
+    let second = |at: u64| allowed(&[(0, ""), (1000, "#####"), (1100, ""), (at, "     ####")]);
     assert_eq!(second(1499), [true, true, true, false]);
     assert_eq!(second(1500), [true; 4]);
     // It counts from the last one that was shown.
     let third = |at: u64| {
-        let moments: [(u64, &[_]); 6] = [
-            (0, &[]),
-            (1000, &[0..5]),
-            (1100, &[]),
-            (1500, &[5..9]),
-            (1600, &[]),
-            (at, &[0..5]),
+        let moments: [(u64, &str); 6] = [
+            (0, ""),
+            (1000, "#####"),
+            (1100, ""),
+            (1500, "     ####"),
+            (1600, ""),
+            (at, "#####"),
         ];
         allowed(&moments)[5]
     };
@@ -409,25 +409,25 @@ fn a_block_flashes_again_after_half_a_second() {
 fn it_has_to_get_dark_between_two_flashes() {
     // What got darker before the last flash is of no matter, and what did so in the same frame is.
     let dark = |at: u64| {
-        let with_the_flash = [(0, &[][..]), (100, &[6..10]), (at, &[0..5])];
-        let before = [(0, &[][..]), (100, &[6..10]), (at, &[]), (1000, &[0..5])];
+        let with_the_flash = [(0, ""), (100, "      ####"), (at, "#####")];
+        let before = [(0, ""), (100, "      ####"), (at, ""), (1000, "#####")];
         let mut moments = if at == 1000 {
             with_the_flash.to_vec()
         } else {
             before.to_vec()
         };
-        moments.push((1200, &[0..5, 6..10]));
+        moments.push((1200, "##### ####"));
         *allowed(&moments).last().unwrap()
     };
     assert!(dark(900));
     assert!(!dark(1000));
     // One colour gets bright a moment before the other one is dark. That is no second flash.
     let fades = allowed(&[
-        (0, &[]),
-        (100, &[6..10]),
-        (1000, &[0..5, 6..10]),
-        (1040, &[0..5]),
-        (1080, &[0..5]),
+        (0, ""),
+        (100, "      ####"),
+        (1000, "##### ####"),
+        (1040, "#####"),
+        (1080, "#####"),
     ]);
     assert_eq!(fades, [true; 5]);
 }
