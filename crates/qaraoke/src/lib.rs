@@ -20,6 +20,8 @@ pub mod microphone;
 pub mod microphones;
 #[cfg(test)]
 mod off_screen;
+#[cfg(test)]
+mod patience;
 pub mod phones;
 pub mod picker;
 pub mod player;

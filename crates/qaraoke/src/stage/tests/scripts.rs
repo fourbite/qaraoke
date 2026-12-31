@@ -6,7 +6,7 @@ use qaraoke_plugins::{DrawsOn, Line, linear, luminance, script::Source};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::{plugins::tests::ready_script, scripts::Ready, theme::Theme};
+use crate::{patience::WAITING, plugins::tests::ready_script, scripts::Ready, theme::Theme};
 
 struct Drawn {
     screen: Screen,
@@ -80,6 +80,7 @@ impl Drawn {
     }
 
     /// Lets the scripts hear all of it, and shows what they answer.
+    #[track_caller]
     fn settle(&mut self, at: Duration) -> Picture {
         let begin = std::time::Instant::now();
         loop {
@@ -92,7 +93,7 @@ impl Drawn {
                 drop(picture);
                 return self.screen.picture_at(at);
             }
-            assert!(begin.elapsed() < secs(60), "a script does not answer");
+            WAITING.check(begin.elapsed());
             std::thread::sleep(Duration::from_millis(2));
         }
     }
