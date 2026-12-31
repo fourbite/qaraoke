@@ -43,6 +43,11 @@ body:
     attributes:
       label: รหัสปัญหา ถ้ามี / Problem code, if there is one
       placeholder: "QK-7F3A"
+  - type: input
+    id: plugins
+    attributes:
+      label: เปิดปลั๊กอินไว้กี่ตัว / How many plugins were on?
+      placeholder: "0"
   - type: checkboxes
     id: agree
     attributes:

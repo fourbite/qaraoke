@@ -74,6 +74,8 @@ pub enum Failure {
     Cancelled,
     TooManySteps,
     TooMuchMemory,
+    /// The computer itself has no memory left. This says nothing about the plugin or the file either.
+    NoFreeMemory,
     /// It ended itself, or calls went too deep.
     Stopped,
     /// The place for the file or the answer is not in its memory.
@@ -92,6 +94,7 @@ impl Failure {
             Self::Cancelled => "plugin-off",
             Self::TooManySteps => "plugin-steps",
             Self::TooMuchMemory => "plugin-memory",
+            Self::NoFreeMemory => "no-free-memory",
             Self::Stopped => "plugin-stopped",
             Self::OutsideMemory | Self::TooLong | Self::WrongParts => "plugin-answer",
             Self::Refused(_) => "plugin-refused",
@@ -144,7 +147,7 @@ impl Plugin {
             return Err(Refusal::TooLarge);
         }
         // This comes first, because a plugin for a later API can hold what is not understood here.
-        let about = About::read(find_section(file)?)?;
+        let about = Self::about_in(file)?;
         check_size_of_code(file)?;
         let module = Module::new(&engine(), file).map_err(|_| Refusal::Unsupported)?;
         if module.imports().len() > 0 {
@@ -154,6 +157,17 @@ impl Plugin {
         let plugin = Self { module, about };
         plugin.start().map_err(|_| Refusal::CannotStart)?;
         Ok(plugin)
+    }
+
+    /// What the content of a `.wasm` file says about itself. Nothing is translated for that, so it says nothing about whether
+    /// the rest fits.
+    pub fn about_in(file: &[u8]) -> Result<About, Refusal> {
+        About::read(find_section(file)?)
+    }
+
+    /// Whether a file is meant to be a plugin of this kind.
+    pub fn is_one(file: &[u8]) -> bool {
+        file.starts_with(&HEAD[..4])
     }
 
     pub fn about(&self) -> &About {
@@ -181,6 +195,7 @@ impl Plugin {
                     cancelled,
                 };
                 let result = run.ask(files);
+                let result = result.map_err(|failure| run.blame(failure));
                 Reading {
                     result,
                     steps: steps - run.left(),
@@ -188,8 +203,8 @@ impl Plugin {
                 }
             }
             // untested: it started when it was added, so only a computer without free memory gets here
-            Err(error) => Reading {
-                result: Err(failure(&error)),
+            Err(_) => Reading {
+                result: Err(Failure::NoFreeMemory),
                 steps: 0,
                 memory: 0,
             },
@@ -198,7 +213,7 @@ impl Plugin {
 
     /// Every file gets a store of its own, so nothing stays from the one before. It has no steps yet.
     fn start(&self) -> Result<(Store<Limits>, Instance), Error> {
-        let mut store = Store::new(self.module.engine(), Limits);
+        let mut store = Store::new(self.module.engine(), Limits::default());
         store.limiter(|limits| limits);
         let linker = Linker::new(self.module.engine());
         let instance = linker.instantiate_and_start(&mut store, &self.module)?;
@@ -267,6 +282,15 @@ impl Run<'_> {
         self.store
             .set_fuel(portion)
             .map_err(|error| failure(&error))
+    }
+
+    /// Without memory on the computer, no other failure says anything about the plugin.
+    fn blame(&self, failure: Failure) -> Failure {
+        match failure {
+            Failure::Cancelled => failure,
+            _ if self.store.data().is_computer_full => Failure::NoFreeMemory,
+            _ => failure,
+        }
     }
 
     fn memory(&self) -> usize {
@@ -366,9 +390,8 @@ fn check_exports(module: &Module) -> Result<(), Refusal> {
 
 fn failure(error: &Error) -> Failure {
     match error.as_trap_code() {
-        Some(TrapCode::GrowthOperationLimited | TrapCode::OutOfSystemMemory) => {
-            Failure::TooMuchMemory
-        }
+        Some(TrapCode::GrowthOperationLimited) => Failure::TooMuchMemory,
+        Some(TrapCode::OutOfSystemMemory) => Failure::NoFreeMemory,
         _ => Failure::Stopped,
     }
 }
@@ -400,5 +423,52 @@ fn read_answer(answer: &[u8]) -> Result<Files, Failure> {
             Err(_) => Failure::WrongParts,
         }),
         _ => Err(Failure::WrongParts),
+    }
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+    use crate::test_plugins::{MEMORY, SPACE, WANTED, read_call, text_with, wasm};
+
+    #[test]
+    fn a_computer_without_free_memory_is_not_the_fault_of_a_plugin() {
+        for (trap, expected) in [
+            (TrapCode::OutOfSystemMemory, Failure::NoFreeMemory),
+            (TrapCode::GrowthOperationLimited, Failure::TooMuchMemory),
+            (TrapCode::UnreachableCodeReached, Failure::Stopped),
+        ] {
+            assert_eq!(failure(&Error::from(trap)), expected);
+        }
+    }
+
+    #[test]
+    fn a_file_shows_at_its_start_what_it_is_meant_to_be() {
+        assert!(Plugin::is_one(b"\0asm and more"));
+        assert!(!Plugin::is_one(b"PK\x03\x04") && !Plugin::is_one(b"\0as"));
+    }
+
+    #[test]
+    fn a_plugin_that_got_no_memory_and_ends_itself_is_not_blamed() {
+        use wasmi::{ResourceLimiter, errors::MemoryError};
+
+        let text = text_with(&[MEMORY, SPACE, &read_call("unreachable")]);
+        let plugin = Plugin::new(&wasm(&text)).unwrap();
+        let blamed = |error: &MemoryError, failure| {
+            let (mut store, instance) = plugin.start().unwrap();
+            store.data_mut().memory_grow_failed(error).unwrap();
+            let run = Run {
+                store,
+                instance,
+                waiting: 0,
+                cancelled: &WANTED,
+            };
+            run.blame(failure)
+        };
+        let full = MemoryError::OutOfSystemMemory;
+        assert_eq!(blamed(&full, Failure::Stopped), Failure::NoFreeMemory);
+        assert_eq!(blamed(&full, Failure::Cancelled), Failure::Cancelled);
+        let too_much = MemoryError::OutOfBoundsGrowth;
+        assert_eq!(blamed(&too_much, Failure::Stopped), Failure::Stopped);
     }
 }

@@ -445,7 +445,7 @@ what somebody chose. So without it everything is as before, whatever happened in
   they are, are refused before that, and all of them together have ten seconds.
 - **`Plugins`** in `plugins.rs` of the app owns what is on. It reads and checks every part in the background, and only then changes anything.
   Its copies are `plugins/<SHA-256>.qaraoke` in the application data folder, and the setting `look` has the SHA-256 of the one that
-  is on. That is all that is kept. A copy with other content is not turned on.
+  is on. A copy with other content is not turned on.
 - **Colours:** `Theme::current` stays the theme that somebody chose, and `theme::colors` is what shows. `LookColors::check` in
   `qaraoke-plugins` has the rules, for our themes in the tests and for a look when it is added.
 - **The background** goes through `picture.rs`. It has its own place in `background.rs`, above the own picture and the one that
@@ -500,6 +500,8 @@ a size, a change time, the list of files or the chosen encoding is not the same 
   and so does a known song that cannot be read this time. Before a song counts as gone or broken, the
   scan looks once more whether its files and folders can be reached, because a drive can go away at any
   moment. Only a file that is missing from a complete list is removed.
+- **A single song goes between two files of a scan** (`Between` in `scan.rs`), because a plugin can take seconds for each file of the
+  folder. It is not counted in what the scan found. The rest of the scan uses the encodings that came with it.
 - **One bad file never stops a scan.** When the reader panics, that file is skipped with the reason
   `panic`, and the scan goes on.
 - **A song can need a helper**, which for the app is a [plugin](#songs-that-a-plugin-reads). The library only knows its name.
@@ -554,6 +556,29 @@ our own files, so there is one set of checks.
 - **What a plugin says** about a file is kept as the reason `plugin-says:` with the text, on one line and without what nobody sees or
   what turns the direction of the text. A song that our own readers refuse is the fault of the plugin and not of the file, and the
   reason says so. The log gets only the kind of the failure, once for each kind while the plugin is on.
+
+### Adding plugins
+
+`Plugins` in `plugins.rs` also adds and removes both kinds, and `plugins_page.rs` shows them. `Host` runs the readers, because the
+library needs them before its first scan.
+
+- **The folder with the copies is the list** of what was added (`plugins/added.rs`). No other list could say something else after the
+  app was ended by force. A copy with other content is listed as damaged, and can only be removed.
+- **An `Offer`** holds the bytes that were read and checked. A yes takes these, whatever is in the file by then, and nothing is written
+  before it. The new version is kept and on before the old copy goes.
+- **What somebody allowed** is in the setting `plugin:<id>`, with the answers and the SHA-256 of the file that they said yes to
+  and its maker (`plugins/consent.rs`). What was taken back stays there, also when a version does not ask for it. A package with the
+  same `id` from another maker gets nothing of it. It is written before the look is on. Another file with the same `id` may use nothing and is offered again before it can be turned on. The setting
+  is not in a backup.
+- **All off** is the setting `plugins`. After an end that was not normal, `Host` starts as if it were set, for this run only. What is on is
+  not touched by either.
+- **`Host::follow_readers`** is the one place that says which readers run: none while all are off, or those in the setting. What has to
+  stop does so at once, the rest is translated in the background, and then the setting is asked again. A copy that cannot be read is
+  not tried again until somebody turns it on.
+- **A reader that reaches a limit** on five files in a row gets no more questions from the scan. These files stay as they are, with no
+  fingerprint, so the next look after it was turned on again reads them.
+- **Without free memory on the computer** a plugin only hears that it got none. `Limits` remembers why, and the file is tried again at
+  the next scan.
 
 ### Favourites and history
 
@@ -762,12 +787,13 @@ They are plain text in the place the system has for logs: `~/Library/Logs/Qaraok
 
 ### A report
 
-`report.rs` makes everything that leaves the app, from three things: the version, the system and the problem code.
+`report.rs` makes everything that leaves the app, from four things: the version, the system, the problem code and how many
+plugins were on.
 The page shows the same text that is in the email, in the QR code and on the clipboard. The app opens a `mailto:` link or
 the form on GitHub with the system, and the mail program or the browser does the rest.
 
 - **Which problem:** the newest problem file of this run, or of the last run when that one did not end normally. An
-  older one is about something else. All three things come from that file, so a crash before an update is
+  older one is about something else. The first three things come from that file, so a crash before an update is
   reported with the version that had it. A value that does not look like ours is not used, because it goes into links.
 - **Told once:** the setting `told_problems` keeps the last 20 codes that the line at the start was about. An end
   without a code, such as a power cut, is told once, because the next start finds no `qaraoke.running` from it.

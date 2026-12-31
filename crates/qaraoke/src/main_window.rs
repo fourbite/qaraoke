@@ -13,10 +13,10 @@ use std::{
 };
 
 use gpui::{
-    AnyView, AnyWindowHandle, App, Bounds, Context, Entity, FocusHandle, KeyBinding, KeyDownEvent,
-    KeyUpEvent, Keystroke, Modifiers, MouseMoveEvent, Pixels, Point, Render, Result, Subscription,
-    Task, TitlebarOptions, Window, WindowAppearance, WindowBounds, WindowHandle, WindowOptions,
-    actions, div, prelude::*, px, size,
+    AnyView, AnyWindowHandle, App, Bounds, Context, Entity, ExternalPaths, FocusHandle, KeyBinding,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseMoveEvent, Pixels, Point, Render, Result,
+    Subscription, Task, TitlebarOptions, Window, WindowAppearance, WindowBounds, WindowHandle,
+    WindowOptions, actions, div, prelude::*, px, size,
 };
 
 use jiff::{Timestamp, tz::TimeZone};
@@ -70,6 +70,9 @@ const LAST_VERSION: &str = "version";
 
 /// The setting with the codes of the crashes that the app has told about, so that it tells each one once.
 const TOLD: &str = "told_problems";
+
+/// How long a screen says what a key did that works everywhere.
+const NOTICE: Duration = Duration::from_secs(3);
 
 /// Rows for one press of Page Up or Page Down.
 const PAGE: isize = 10;
@@ -290,6 +293,7 @@ enum OncePressed {
     Toggle(Page),
     TryCountdown,
     MoveLyrics,
+    TogglePlugins,
     OpenNews,
     ChangeCode,
 }
@@ -314,10 +318,11 @@ impl OncePressed {
     ];
 
     /// Without Shift, these keys look for something and save it in other apps.
-    const KEYS_WITH_SHIFT: [(&str, Self); 3] = [
+    const KEYS_WITH_SHIFT: [(&str, Self); 4] = [
         ("f", Self::MoveLyrics),
         ("s", Self::Toggle(Page::Summary)),
         ("p", Self::ChangeCode),
+        ("x", Self::TogglePlugins),
     ];
 
     fn new(event: &KeyDownEvent, cx: &App) -> Option<Self> {
@@ -394,6 +399,8 @@ pub struct MainWindow {
     updater: Entity<Updater>,
     phones: Entity<Phones>,
     plugins: Entity<Plugins>,
+    /// What a key did that works on every screen, with the clock that ends it.
+    notice: Option<(Text<String>, Task<()>)>,
     system: System,
     licenses: Option<PathBuf>,
     logs: Option<PathBuf>,
@@ -452,7 +459,16 @@ impl MainWindow {
             clock().unwrap_or_else(utc)
         };
         let data_folder = start.data_folder;
-        let host = cx.new(|cx| Host::new(data_folder.clone(), player.clone(), Rc::new(now), cx));
+        let is_careful = start.unfinished.is_some();
+        let host = cx.new(|cx| {
+            Host::new(
+                data_folder.clone(),
+                player.clone(),
+                Rc::new(now),
+                is_careful,
+                cx,
+            )
+        });
         // After the library, so that the app saves that first when it ends.
         let background = cx.new(|cx| Background::new(&data_folder, cx));
         let microphone =
@@ -586,6 +602,7 @@ impl MainWindow {
             updater,
             phones,
             plugins,
+            notice: None,
             system,
             licenses: start.licenses,
             logs: start.logs,
@@ -734,6 +751,11 @@ impl MainWindow {
     /// From now on, everything is as somebody chose it last time.
     fn library_opened(&mut self, cx: &mut Context<Self>) {
         self.offer_report(cx);
+        // Also when the same crash was told before: this start is another one.
+        let has_plugins = self.plugins.read(cx).has_chosen(cx);
+        if has_plugins {
+            self.picker.update(cx, Picker::tell_without_plugins);
+        }
         self.place_lyrics(cx);
         self.use_settings(cx);
         let updates = self.host.read(cx).setting(UPDATES) != Some(OFF);
@@ -1132,6 +1154,80 @@ impl MainWindow {
         }
     }
 
+    /// Turns all plugins off or on again, and says so on whichever screen is there.
+    fn toggle_plugins(&mut self, cx: &mut Context<Self>) {
+        let are_off = self.plugins.update(cx, Plugins::toggle_all);
+        let said = are_off.map_or_else(Text::into, words::all_plugins);
+        self.show_value(said.clone(), cx);
+        self.picker
+            .update(cx, |picker, cx| picker.say_about_plugins(said.clone(), cx));
+        let clock = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(NOTICE).await;
+            let _ = this.update(cx, |this, cx| {
+                this.notice = None;
+                cx.notify();
+            });
+        });
+        self.notice = Some((said, clock));
+        cx.notify();
+    }
+
+    /// What the last key did, on the screens that have no place of their own for it. The stage has one, because nothing
+    /// covers the lyrics.
+    fn notice_here(&self, cx: &App) -> Option<String> {
+        let has_place = match self.keys() {
+            Keys::Picker | Keys::Stage => true,
+            // The page of the plugins says it as long as it is so.
+            Keys::Settings => {
+                let settings = self.settings.as_ref();
+                let has_page = settings.is_some_and(|page| page.read(cx).has_plugins_page());
+                has_page && self.host.read(cx).are_plugins_off()
+            }
+            _ => false,
+        };
+        let is_free = !has_place || self.countdown.read(cx).holds_song();
+        let (said, _) = self.notice.as_ref().filter(|_| is_free)?;
+        Some(said.get(cx))
+    }
+
+    fn render_notice(&self, window: &Window, cx: &App) -> Option<gpui::Div> {
+        let said = self.notice_here(cx)?;
+        let text_size = theme::text_size(title_bar::room(window));
+        let line = div()
+            .debug_selector(|| "notice".to_owned())
+            .absolute()
+            .bottom_0()
+            .w_full()
+            .px(text_size)
+            .py(text_size / 2.)
+            .bg(theme::surface(cx))
+            .text_color(theme::text(cx))
+            .font(theme::text_font(cx))
+            .text_size(text_size)
+            .line_height(gpui::relative(theme::LINE_HEIGHT));
+        Some(line.child(said))
+    }
+
+    /// A file that is dropped on the window can only be a plugin. The songs have their folders.
+    fn dropped(&mut self, files: &ExternalPaths, cx: &mut Context<Self>) {
+        // Nobody would see the question under the countdown.
+        let is_seen = !self.countdown.read(cx).holds_song();
+        let file = files.paths().first().filter(|_| is_seen).cloned();
+        if let Some(file) = file {
+            self.offer_plugin(file, cx);
+        }
+    }
+
+    fn offer_plugin(&mut self, file: PathBuf, cx: &mut Context<Self>) {
+        self.close_report(cx);
+        if self.settings.is_none() {
+            self.toggle_settings(cx);
+        }
+        on_open(&self.settings, SettingsPage::open_plugins, cx);
+        self.plugins
+            .update(cx, |plugins, cx| plugins.look_at(file, cx));
+    }
+
     /// Keys that do nothing while they are held down.
     fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let Some(key) = OncePressed::new(event, cx) else {
@@ -1145,6 +1241,7 @@ impl MainWindow {
             OncePressed::Toggle(page) => self.toggle(page, cx),
             OncePressed::OpenNews => self.open_news(cx),
             OncePressed::ChangeCode => self.change_code(cx),
+            OncePressed::TogglePlugins => self.toggle_plugins(cx),
             OncePressed::TryCountdown => self.countdown.update(cx, Countdown::toggle_try),
             OncePressed::MoveLyrics => {
                 self.displays.update(cx, |it, cx| it.move_lyrics(1, cx));
@@ -1222,6 +1319,7 @@ impl MainWindow {
         let field = match self.keys() {
             Keys::Picker => self.picker.read(cx).name_field(),
             Keys::Taps => self.tap_field(cx),
+            Keys::Settings => self.settings_field(cx),
             _ => None,
         };
         field.unwrap_or(&self.search).clone()
@@ -1230,6 +1328,39 @@ impl MainWindow {
     /// The field on the page for the words of a MIDI file.
     fn tap_field<'a>(&self, cx: &'a App) -> Option<&'a Entity<SearchBox>> {
         self.taps.as_ref()?.read(cx).field()
+    }
+
+    /// The field in the settings, while somebody writes there.
+    fn settings_field<'a>(&self, cx: &'a App) -> Option<&'a Entity<SearchBox>> {
+        self.settings.as_ref()?.read(cx).field(cx)
+    }
+
+    /// The keys while somebody writes in the settings.
+    fn settings_field_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        let rows = |by| {
+            move |this: &mut Self, cx: &mut Context<Self>| {
+                on_open(&this.settings, |page, cx| page.move_selection(by, cx), cx);
+            }
+        };
+        let screen = screen.key_context(NAME);
+        let screen = on_seen::<SelectPrevious>(screen, cx, rows(-1));
+        let screen = on_seen::<SelectNext>(screen, cx, rows(1));
+        let screen = on_press(screen, cx, is_enter, |this, cx| {
+            on_open(&this.settings, SettingsPage::choose, cx);
+        });
+        let screen = on_seen::<LeavePicker>(screen, cx, Self::leave_settings);
+        let screen = on::<WriteNothing>(screen, cx, |_, _| {});
+        // The page can be in the other window, and then it does not take what is typed by itself.
+        let typing = self.settings_field(cx).map(take_typing);
+        self.text_keys(screen.children(typing), cx)
+    }
+
+    /// Goes back by one step in the settings, or closes them.
+    fn leave_settings(&mut self, cx: &mut Context<Self>) {
+        let settings = self.settings.clone();
+        if !settings.is_some_and(|page| page.update(cx, SettingsPage::go_back)) {
+            self.close_settings(cx);
+        }
     }
 
     /// The keys while somebody types into it. The other keys of that page would take letters away from it.
@@ -1386,6 +1517,8 @@ impl MainWindow {
             background: self.background.clone(),
             phones: self.phones.clone(),
             score: self.score.clone(),
+            plugins: self.plugins.clone(),
+            search: self.search.clone(),
         };
         let about = AboutApp {
             updater: self.updater.clone(),
@@ -1398,6 +1531,8 @@ impl MainWindow {
             this.toggle_report(cx);
         })
         .detach();
+        // Other keys work while somebody writes there.
+        cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         self.settings = Some(settings);
         cx.notify();
     }
@@ -1407,6 +1542,8 @@ impl MainWindow {
             self.player.update(cx, Player::end_test);
             self.background.update(cx, Background::forget_refusal);
             self.phones.update(cx, Phones::forget_trouble);
+            // Whoever closes the page did not say yes.
+            self.plugins.update(cx, |plugins, _| plugins.close());
             cx.notify();
         }
     }
@@ -1429,7 +1566,8 @@ impl MainWindow {
         self.picker
             .update(cx, |picker, cx| picker.offer_report(false, cx));
         let find_report = self.system.find_report.clone();
-        self.report = Some(cx.new(|cx| ReportPage::new(find_report, cx)));
+        let plugins = self.plugins.read(cx).count_for_report(cx);
+        self.report = Some(cx.new(|cx| ReportPage::new(find_report, plugins, cx)));
         cx.notify();
     }
 
@@ -1584,8 +1722,8 @@ impl MainWindow {
     }
 
     /// Whether what is typed goes into the search. A wrong key must not end the work on a song.
-    fn takes_typing(&self) -> bool {
-        self.keys() != Keys::Taps
+    fn takes_typing(&self, cx: &App) -> bool {
+        self.keys() != Keys::Taps && self.settings_field(cx).is_none()
     }
 
     fn settings_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
@@ -1599,10 +1737,11 @@ impl MainWindow {
         let screen = on_seen::<SelectPreviousChoice>(screen, cx, moves(-1));
         let screen = on_seen::<SelectNextChoice>(screen, cx, moves(1));
         // One press must not answer its own question.
-        let screen = on_press(screen, cx, is_choice_key, acts(SettingsPage::choose));
+        let screen = on_press(screen, cx, is_enter, acts(SettingsPage::choose));
+        let screen = on_press(screen, cx, is_space, acts(SettingsPage::press_space));
         let screen = on_seen::<Less>(screen, cx, changes(-1));
         let screen = on_seen::<More>(screen, cx, changes(1));
-        on_seen::<LeaveSettings>(screen, cx, Self::close_settings)
+        on_seen::<LeaveSettings>(screen, cx, Self::leave_settings)
     }
 
     fn toggle_pause(&mut self, cx: &mut Context<Self>) {
@@ -1871,6 +2010,9 @@ impl MainWindow {
             Keys::Song => self.song_keys(screen.key_context(SONG), cx),
             Keys::Summary => self.summary_keys(screen.key_context(SUMMARY), cx),
             Keys::Taps if self.tap_field(cx).is_some() => return self.tap_field_keys(screen, cx),
+            Keys::Settings if self.settings_field(cx).is_some() => {
+                return self.settings_field_keys(screen, cx);
+            }
             Keys::Settings | Keys::Report | Keys::Taps => self.page_keys(keys, screen, cx),
             Keys::Break | Keys::Score | Keys::Idle => self.silent_keys(keys, screen, cx),
         };
@@ -1932,7 +2074,7 @@ impl MainWindow {
         let screen = self.with_keys(keys, cx);
         match self.view(keys) {
             Some(view) => {
-                let typing = self.takes_typing().then(|| take_typing(&self.search));
+                let typing = self.takes_typing(cx).then(|| take_typing(&self.search));
                 screen.child(view).children(typing)
             }
             // It has the search box in it.
@@ -1957,6 +2099,10 @@ impl MainWindow {
             this.in_first_window(|window| window.toggle_fullscreen(), cx);
         })
         .on_key_down(cx.listener(|this, event, _, cx| this.key_down(event, cx)))
+        .on_drop(cx.listener(|this, files: &ExternalPaths, _, cx| {
+            this.touched(cx);
+            this.dropped(files, cx);
+        }))
         .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.touched(cx)))
         .on_scroll(cx.listener(|this, _, _, cx| this.touched(cx)))
         .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
@@ -1993,7 +2139,9 @@ impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let screen = self.render_screen(cx);
         let screen = screen.capture_any_mouse_down(cx.listener(|this, _, _, cx| this.clicked(cx)));
-        title_bar::above(self.with_window_keys(screen, window, cx), window, cx)
+        let screen = self.with_window_keys(screen, window, cx);
+        let screen = screen.children(self.render_notice(window, cx));
+        title_bar::above(screen, window, cx)
     }
 }
 

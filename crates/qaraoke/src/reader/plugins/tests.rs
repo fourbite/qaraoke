@@ -333,3 +333,79 @@ fn a_read_ends_when_nobody_wants_it_or_its_plugin_is_off() {
     // That says nothing about the plugin.
     assert_eq!(LOGGED.take(), []);
 }
+
+#[test]
+fn the_scan_stops_asking_a_plugin_that_reaches_its_limit_on_file_after_file() {
+    let folder = Folder::new();
+    // This one wants too much memory, which is quicker than too many steps and counts the same.
+    let bad = folder.add("bad.abc", "m", b"");
+    let good = folder.add("good.abc", "k", &kar("Moon"));
+    let plugins = plugins(&[("a", &WITH_MUSIC)]);
+    let bad_ones = |count| {
+        for _ in 0..count {
+            let read = scan(&bad, &plugins).unwrap();
+            assert_eq!(read, Err(ReadError::Broken("plugin-memory".into())));
+        }
+    };
+    bad_ones(4);
+    // One good file starts the count again.
+    assert!(scan(&good, &plugins).unwrap().is_ok());
+    bad_ones(4);
+    assert!(!plugins.has_given_up("a"));
+    let logged = || LOGGED.with_borrow(|logged| logged.contains(&Event::PluginGivenUp));
+    assert!(!logged());
+    bad_ones(1);
+    assert!(plugins.has_given_up("a") && !plugins.has_given_up("b") && logged());
+    // Nothing is said about the other files, so they are read when it is turned on again.
+    assert_eq!(scan(&good, &plugins).unwrap(), Err(ReadError::Cancelled));
+    // Somebody who wants to sing waits for this one song.
+    assert_eq!(sing(&good, &plugins).as_deref(), Ok("Moon"));
+    plugins.turn_off("a");
+    plugins.turn_on("a".to_owned(), Plugin::new(&WITH_MUSIC).unwrap());
+    assert!(scan(&good, &plugins).unwrap().is_ok());
+}
+
+#[test]
+fn a_computer_without_free_memory_is_tried_again() {
+    let why = Unread::Plugin(Fault::from(&Failure::NoFreeMemory));
+    assert!(why.is_away());
+    let error = read_error(why.into());
+    assert_eq!(error, ReadError::Unreadable("no-free-memory".into()));
+    let plugins = plugins(&[("a", &WITH_MUSIC)]);
+    let one = plugins.reader_of(Path::new("1.abc")).unwrap();
+    for _ in 0..4 {
+        one.count(Some(Unread::Plugin(Fault::TooManySteps)));
+    }
+    // It neither counts nor starts the count again.
+    one.count(Some(why));
+    assert!(!plugins.has_given_up("a"));
+    one.count(Some(Unread::Plugin(Fault::TooManySteps)));
+    assert!(plugins.has_given_up("a"));
+}
+
+#[test]
+fn a_new_list_keeps_what_was_on_and_stops_what_is_not_in_it() {
+    let load = || Plugin::new(&WITH_MUSIC).unwrap();
+    let plugins = plugins(&[("a", &WITH_MUSIC), ("b", &WITH_MUSIC)]);
+    let song = Path::new("1.abc");
+    let [a, b] = ["b", "a"].map(|other| {
+        plugins.turn_on(other.to_owned(), load());
+        plugins.reader_of(song).unwrap()
+    });
+    let list = |hashes: &[&str]| {
+        hashes
+            .iter()
+            .map(|hash| (*hash).to_owned())
+            .collect::<Vec<_>>()
+    };
+    plugins.set(
+        &list(&["c", "b", "lost"]),
+        HashMap::from([("c".to_owned(), load())]),
+    );
+    assert_eq!(plugins.hash_of_reader(song).as_deref(), Some("b"));
+    assert!(plugins.is_on("c") && !plugins.is_on("a") && !plugins.is_on("lost"));
+    assert!(Arc::ptr_eq(&plugins.reader_of(song).unwrap(), &a));
+    assert!(lock(&b.reads).is_none() && lock(&a.reads).is_some());
+    assert!(plugins.set(&[], HashMap::new()));
+    assert_eq!(plugins.hash_of_reader(song), None);
+}

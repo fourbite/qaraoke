@@ -163,7 +163,7 @@ fn our_own_look_fits() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/temple-fair");
     let package = Package::from_folder(&folder).unwrap();
     let ready = Ready::of(&package, "0".repeat(64)).unwrap_or_else(|refusal| panic!("{refusal:?}"));
-    assert_eq!(ready.about.name.english, "Temple fair");
+    assert_eq!(package.about().name.english, "Temple fair");
     assert!(ready.colors.is_some() && ready.background.is_some());
     let Clips {
         start,

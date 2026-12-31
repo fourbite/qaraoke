@@ -68,7 +68,9 @@ impl Party {
         fs::write(&file, package).unwrap();
         let plugins = self.plugins();
         self.cx
-            .update(|_, cx| plugins.update(cx, |plugins, cx| plugins.add(file, cx)));
+            .update(|_, cx| plugins.update(cx, |plugins, cx| plugins.look_at(file, cx)));
+        self.wait_for_look();
+        self.cx.update(|_, cx| plugins.update(cx, Plugins::accept));
         self.wait_for_look();
         self.cx.read(|cx| plugins.read(cx).refusal().cloned())
     }
@@ -80,14 +82,16 @@ impl Party {
 
     fn turn_look_off(&mut self) {
         let plugins = self.plugins();
-        self.cx
-            .update(|_, cx| plugins.update(cx, Plugins::turn_off));
+        let hash = self.setting("look").unwrap();
+        self.cx.update(|_, cx| {
+            plugins.update(cx, |plugins, cx| plugins.set_on(&hash, false, cx));
+        });
         self.cx.run_until_parked();
     }
 
     fn has_look(&mut self) -> bool {
         let plugins = self.plugins();
-        self.cx.read(|cx| plugins.read(cx).on().is_some())
+        self.cx.read(|cx| plugins.read(cx).has_look())
     }
 
     fn setting(&mut self, name: &str) -> Option<String> {
@@ -381,21 +385,43 @@ fn a_copy_that_cannot_be_kept_is_told() {
     assert!(!party.has_look());
 }
 
-#[test]
-fn turning_off_wins_over_a_look_that_is_on_its_way() {
-    let mut party = Party::new(two_songs());
-    let file = party.folder.0.join("some.qaraoke");
-    fs::write(&file, colors_only()).unwrap();
+/// Turns the look on again, does this while it is opening, and gives whether it shows and what is kept about it.
+fn while_opening(
+    party: &mut Party,
+    act: fn(&mut Plugins, &str, &mut Context<Plugins>),
+) -> (bool, String) {
+    let hash = party.setting("look").unwrap();
+    party.turn_look_off();
     let plugins = party.plugins();
     party.cx.update(|_, cx| {
         plugins.update(cx, |plugins, cx| {
-            plugins.add(file, cx);
+            plugins.set_on(&hash, true, cx);
             assert!(plugins.is_busy());
-            plugins.turn_off(cx);
+            act(plugins, &hash, cx);
         });
     });
-    party.play(ms(500));
-    assert!(!party.has_look());
+    party.wait_for_look();
+    (party.has_look(), party.setting("look").unwrap())
+}
+
+#[test]
+fn what_somebody_does_meanwhile_wins_over_a_look_that_is_on_its_way() {
+    let mut party = Party::new(two_songs());
+    party.put_on(&colors_only());
+    let hash = party.setting("look").unwrap();
+    // All are off, and this one comes with the others.
+    let off = while_opening(&mut party, |plugins, _, cx| {
+        assert_eq!(plugins.toggle_all(cx).ok(), Some(true));
+    });
+    assert_eq!(off, (false, hash));
+    let plugins = party.plugins();
+    let _ = party
+        .cx
+        .update(|_, cx| plugins.update(cx, |plugins, cx| plugins.toggle_all(cx)));
+    party.wait_for_look();
+    assert!(party.has_look());
+    let gone = while_opening(&mut party, |plugins, hash, cx| plugins.remove(hash, cx));
+    assert_eq!(gone, (false, String::new()));
 }
 
 /// How strong the picture behind the texts is, when the texts are darker than those of our themes.
@@ -691,9 +717,11 @@ fn our_own_look_goes_on_and_off() {
     let mut party = Party::new(two_songs());
     party.put_on(&our_own());
     let plugins = party.plugins();
-    let id = party
-        .cx
-        .read(|cx| plugins.read(cx).on().map(|(about, _)| about.id.clone()));
+    let id = party.cx.read(|cx| {
+        plugins.read(cx).added()[0]
+            .package()
+            .map(|about| about.id.clone())
+    });
     assert_eq!(id.as_deref(), Some("temple-fair"));
     party.turn_look_off();
     assert_eq!(party.cx.read(theme::text_font), font(theme::FONT));

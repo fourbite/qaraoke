@@ -393,8 +393,9 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
             (["qaraoke-song"] * 181, 2),
             (["qaraoke"] * 11, 1),
             (["qaraoke"] * 12, 2),
-            (["qaraoke"] * 200, 16),
-            (["qaraoke"] * 10_000, 16),
+            (["qaraoke"] * 200, 18),
+            (["qaraoke"] * 270, 24),
+            (["qaraoke"] * 10_000, 24),
         ]:
             self.assertEqual(gate.shards(packages), [f"{number}/{count}" for number in range(count)], len(packages))
             # The usual share of a runner fits into its time.
