@@ -381,19 +381,23 @@ impl Flashes {
 
     /// Whatever goes up slowly is seen a frame or two later, so three times in `second` is less than a whole one for that.
     fn worst(&self, length: u64, second: u64) -> f32 {
-        let mut worst = 0;
-        for start in (0..length.saturating_sub(second)).step_by(100) {
-            let inside = start..start + second;
-            let flashes = |rises: &Rises| rises.count(&inside) > 2;
-            let points: Vec<_> = self.0.iter().map(|both| both.iter().any(flashes)).collect();
-            for left in (0..=64 - 21).step_by(3) {
-                for top in (0..=18).step_by(3) {
-                    let rows = (top..top + 18).flat_map(|row| &points[row * 64 + left..][..21]);
-                    worst = worst.max(rows.filter(|it| **it).count());
-                }
+        let starts = (0..length.saturating_sub(second)).step_by(100);
+        let in_second =
+            |start| self.most_in_a_block(|rises| rises.count(&(start..start + second)) > 2);
+        starts.map(in_second).fold(0., f32::max)
+    }
+
+    /// The most of a third of the width and half of the height for which this is so, of the light or of the red.
+    fn most_in_a_block(&self, is_so: impl Fn(&Rises) -> bool) -> f32 {
+        let points: Vec<_> = self.0.iter().map(|both| both.iter().any(&is_so)).collect();
+        let mut most = 0;
+        for left in (0..=64 - 21).step_by(3) {
+            for top in (0..=18).step_by(3) {
+                let rows = (top..top + 18).flat_map(|row| &points[row * 64 + left..][..21]);
+                most = most.max(rows.filter(|it| **it).count());
             }
         }
-        worst as f32 / (21. * 18.)
+        most as f32 / (21. * 18.)
     }
 
     fn most_rises(&self) -> usize {
@@ -822,6 +826,39 @@ impl Blocks {
     }
 }
 
+/// How often more than a quarter of a third by a half gets brighter within 50 ms, in a second at most. The mean light does not tell
+/// that: with a third of the lamps, it changes by a third of what each of them does.
+#[derive(Default)]
+struct Together {
+    points: Flashes,
+    at: Vec<u64>,
+}
+
+impl Together {
+    fn follow(&mut self, picture: &Picture, at: u64) {
+        self.points.follow(picture, at);
+        let is_new = self.at.last().is_none_or(|last| at - last >= 80);
+        if is_new
+            && self
+                .points
+                .most_in_a_block(|rises| rises.count(&(at.saturating_sub(40)..at + 1)) > 0)
+                > 0.28
+        {
+            self.at.push(at);
+        }
+    }
+
+    fn most(&self) -> usize {
+        let from = |start: &u64| {
+            self.at
+                .iter()
+                .filter(|at| (*start..start + 900).contains(at))
+                .count()
+        };
+        self.at.iter().map(from).max().unwrap_or(0)
+    }
+}
+
 /// Numbers that are too large for the graphics card and for the guard are rounded in two ways.
 #[test]
 fn what_is_far_too_large_is_the_same_for_the_guard() {
@@ -973,6 +1010,60 @@ fn stripes_that_take_turns_do_not_flash_together() {
         let name = format!("{groups} groups");
         assert_quiet(&name, (480., 300.), &stripes_in_turns(groups, always), &[]);
     }
+}
+
+/// A floor of 16 x 9 lamps in three groups. Each group gets bright and dark again, one after the other, so many ms apart.
+fn floor(color: &str, apart: f32) -> Value {
+    let lamp = |number: usize| {
+        let (x, y) = (number % 16, number / 16);
+        let from = ((x + y) % 3) as f32 * apart - 6000. * apart;
+        json!({
+            "rect": [x * 10, y as f32 * 11.2, 10, 11.2], "color": color,
+            "move": {"alpha": 0, "from": from, "over": apart * 1.5, "again": "back"},
+        })
+    };
+    (0..16 * 9).map(lamp).collect()
+}
+
+/// To eighths and to triplets at 120 beats in a minute, so a third of each block gets brighter four or six times in a second.
+fn assert_lamps_are_quiet(color: &str) {
+    for apart in [250., 500. / 3.] {
+        let script = format!(
+            "function hear() {{ return {}; }}",
+            shapes(floor(color, apart))
+        );
+        let mut drawn = Drawn::new((480., 300.), Vec::new(), vec![source(&script)]);
+        let mut together = Together::default();
+        for at in (0..2000).step_by(20) {
+            let time = Duration::from_millis(at);
+            together.follow(&drawn.after(Duration::from_millis(20), time), at);
+        }
+        let most = together.most();
+        assert!(
+            (1..=2).contains(&most),
+            "{color} each {apart} ms: {most} times in a second"
+        );
+    }
+}
+
+#[test]
+fn white_lamps_that_take_turns_do_not_flash_together() {
+    assert_lamps_are_quiet("#ffffff");
+}
+
+#[test]
+fn pink_lamps_that_take_turns_do_not_flash_together() {
+    assert_lamps_are_quiet("#ff00ff");
+}
+
+#[test]
+fn purple_lamps_that_take_turns_do_not_flash_together() {
+    assert_lamps_are_quiet("#a030ff");
+}
+
+#[test]
+fn blue_lamps_that_take_turns_do_not_flash_together() {
+    assert_lamps_are_quiet("#0090ff");
 }
 
 #[test]
