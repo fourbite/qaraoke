@@ -156,6 +156,8 @@ fn the_lyrics_can_be_read_on_a_white_stage_in_every_window() {
             // The dark place reaches around every letter: at the ends of each row and between the rows.
             let bearable = drawn.screen.cx.update(|cx| theme::brightest_behind(cx));
             let rows = drawn.screen.rows();
+            let both = rows.iter().copied().reduce(|one, other| one.union(&other));
+            let [first, last] = both.map(|it| [it.left(), it.right()]).unwrap();
             for bounds in rows {
                 let [x, y] = [
                     [bounds.left(), bounds.center().x, bounds.right()].map(|x| x / px(window.0)),
@@ -168,7 +170,7 @@ fn the_lyrics_can_be_read_on_a_white_stage_in_every_window() {
                 }
                 // Farther away it is as the script wants it.
                 let far = f32::from(bounds.size.height) / window.0;
-                for x in [x[0] - far, x[2] + far] {
+                for x in [first / px(window.0) - far, last / px(window.0) + far] {
                     if (0.0..=1.).contains(&x) {
                         assert_eq!(picture.light(x, y[1]), 1., "{window:?} {x}");
                     }
@@ -474,7 +476,7 @@ fn the_dark_place_at_the_top_has_room_for_what_is_there() {
     let stage = cx.update(|cx| {
         cx.new(|_| Stage::new("title".to_owned(), None, Vec::new(), |_| Place::default()))
     });
-    let mut lines = |act: fn(&mut Stage, &mut Context<Stage>)| {
+    let lines = |act: fn(&mut Stage, &mut Context<Stage>)| {
         cx.update(|cx| {
             stage.update(cx, |stage, cx| {
                 act(stage, cx);
