@@ -766,6 +766,7 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Too much to paste | `ยาวเกินไปสำหรับหนึ่งเพลง คัดลอกมาแค่เนื้อของเพลงนี้` | `That is too long for a song. Copy only the words of this one` |
 | Every piece has its time | `ครบทุกคำแล้ว จังหวะที่จับไว้ไม่หายไปไหน` | `Every word has its time, and all of it is kept` |
 | The work on it cannot be saved | `บันทึกไม่ได้ ถ้าปิดแอปตอนนี้ งานที่ทำไว้จะหาย ลองดูว่าดิสก์ยังมีที่ว่าง` | `Cannot save. Your work is lost if the app closes now. See if the disk still has room` |
+| Another file is in the place of the one with the work | `ไฟล์นี้เป็นเพลงอื่นแล้ว งานของไฟล์เดิมยังอยู่ ถ้าจะทำต่อ ให้เอาไฟล์เดิมกลับมาไว้ที่เดิม` | `This file has other music now. Your work on the old one is kept. Put that file back to go on with it` |
 | Words were changed, and some are new | `คำใหม่ยังไม่มีจังหวะ กด Enter แล้วจับจังหวะตรงที่ขีดเส้นใต้` | `The new words have no time yet. Press Enter, and tap the underlined ones` |
 | Before a song is saved | `ร้องกันเองที่บ้านได้เลย แต่ถ้าจะแบ่งให้คนอื่น ต้องเป็นเพลงที่คุณแต่งเองหรือมีสิทธิ์แบ่งเท่านั้น` | `Sing it at home as you like, and share only what you wrote or may share` |
 | It is saved | `บันทึกแล้ว เพลงนี้อยู่ในรายการเพลงแล้ว` | `Saved. The song is in your list now` |

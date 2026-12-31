@@ -9,7 +9,7 @@ use super::{
 use crate::{host::OwnSong, tap_page::Step};
 
 /// The times of [`Party::tap_all`].
-const TIMES: [u128; 5] = [1000, 2000, 3000, 4000, 5000];
+pub(super) const TIMES: [u128; 5] = [1000, 2000, 3000, 4000, 5000];
 
 impl Party {
     /// The page with every piece of [`WORDS`] in time, open where they are corrected.
@@ -30,7 +30,7 @@ impl Party {
         party
     }
 
-    fn starts(&mut self) -> Vec<u128> {
+    pub(super) fn starts(&mut self) -> Vec<u128> {
         let times = self.tapped_times();
         times.into_iter().map(|(start, _)| start).collect()
     }
@@ -65,13 +65,13 @@ impl Party {
         self.taps(TapPage::texts).unwrap()[0].clone().unwrap()
     }
 
-    fn save_as(&mut self, title: &str) {
+    pub(super) fn save_as(&mut self, title: &str) {
         self.write(title);
         self.press("enter");
         self.wait_until(|party| party.taps(|page, _| page.saved_song()).unwrap().is_some());
     }
 
-    fn has_kept(&mut self, name: &str) -> Option<String> {
+    pub(super) fn has_kept(&mut self, name: &str) -> Option<String> {
         let window = self.window.clone();
         self.cx.read(|cx| {
             let host = window.read(cx).host.read(cx);
