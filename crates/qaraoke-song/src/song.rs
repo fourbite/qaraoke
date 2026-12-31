@@ -43,8 +43,6 @@ pub enum Problem {
     CutOff(Part),
     /// Most of the words of an NCN song have times far behind the end of the music.
     WordsAfterMusic,
-    /// The words were made for music of another length than the file has now.
-    OtherMusic,
 }
 
 /// What a song has besides its music.
@@ -68,7 +66,6 @@ impl Problem {
             Self::Missing(part) => part.code("words-missing", "times-missing"),
             Self::CutOff(part) => part.code("words-cut-off", "times-cut-off"),
             Self::WordsAfterMusic => "words-after-music",
-            Self::OtherMusic => "other-music",
         }
     }
 }
@@ -105,7 +102,6 @@ impl fmt::Display for Problem {
             Self::Missing(part) => return write!(f, "the file with the {part} is missing"),
             Self::CutOff(part) => return write!(f, "the end of the {part} is missing"),
             Self::WordsAfterMusic => "most of the words come after the music",
-            Self::OtherMusic => "the file has other music now",
         })
     }
 }
@@ -150,7 +146,6 @@ mod tests {
             (Problem::CutOff(Part::Words), "words-cut-off"),
             (Problem::CutOff(Part::Times), "times-cut-off"),
             (Problem::WordsAfterMusic, "words-after-music"),
-            (Problem::OtherMusic, "other-music"),
         ] {
             assert_eq!(problem.code(), code);
         }

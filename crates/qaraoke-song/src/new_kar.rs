@@ -4,14 +4,13 @@ use std::{
     fs::{self, File},
     io::{self, Write},
     path::Path,
-    time::Duration,
 };
 
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::{
-    Encoding, LyricLine, Music, Problem, SongError,
-    files::{error, read_file, stem},
+    Encoding, LyricLine, Problem, SongError,
+    files::{error, stem},
     kar,
     music::{MAX_BYTES, TempoMap},
     text::name,
@@ -73,25 +72,17 @@ pub fn file_name(title: &str, artist: Option<&str>) -> String {
 }
 
 impl NewKar<'_> {
-    /// Makes the file from the music of a `.mid` or `.kar` file, whose own words are left out. Without a title, the name of
+    /// Makes the file from the bytes of a `.mid` or `.kar` file, whose own words are left out. Without a title, the name of
     /// the new file is its title.
     ///
     /// It never writes over a file that is there: that gives [`Problem::Unreadable`] with
     /// [`AlreadyExists`](std::io::ErrorKind::AlreadyExists).
     ///
-    /// The words were made for music of this length. When the file has other music by now, there is no new one, and that
-    /// gives [`Problem::OtherMusic`].
-    ///
     /// This is for the app. A plugin has no files, and takes [`bytes`](Self::bytes).
-    pub fn save(&self, music: &Path, length: Duration, path: &Path) -> Result<(), SongError> {
-        let midi = read_file(music, MAX_BYTES)?;
-        let now = Music::from_midi(&midi).map_err(|midi| error(music, Problem::Midi(midi)))?;
-        if now.duration() != length {
-            return Err(error(music, Problem::OtherMusic));
-        }
+    pub fn save(&self, midi: &[u8], path: &Path) -> Result<(), SongError> {
         let title = &name(self.title).unwrap_or_else(|| stem(path));
         let bytes = NewKar { title, ..*self }
-            .bytes_that_open(&midi)
+            .bytes_that_open(midi)
             .map_err(|problem| error(path, problem))?;
 
         let failed = |e: io::Error| error(path, Problem::Unreadable(e.kind()));

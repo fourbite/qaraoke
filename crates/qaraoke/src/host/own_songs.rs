@@ -3,6 +3,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -17,7 +18,9 @@ use crate::tap_page::LAST;
 pub struct OwnSong {
     /// The file that it was made from.
     pub music: PathBuf,
-    /// How long its music was when the words were made.
+    /// The bytes of that, as they were when it was opened. Another file can be there by now.
+    pub midi: Arc<[u8]>,
+    /// How long its music is.
     pub length: Duration,
     pub title: String,
     pub artist: String,
@@ -39,7 +42,7 @@ impl OwnSong {
             language: texts.find_map(Language::of),
             lyrics: &self.lyrics,
         };
-        new.save(&self.music, self.length, &path).map(|()| path)
+        new.save(&self.midi, &path).map(|()| path)
     }
 }
 

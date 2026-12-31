@@ -233,8 +233,8 @@ summary on top let the music wait. A song that starts closes the page.
 
 When another file is under the same path, with music of another length, the page says so over the keys, in the colour for
 trouble, until the next step. A file with words of its own shows those. Another one shows a copy of the old words, for somebody who
-only cut the end of the music. The work on the old file stays as it was, and is there again with that file. When the file was
-replaced while the page was open, nothing is saved, and the page says the same.
+only cut the end of the music. The work on the old file stays as it was, and is there again with that file. A new song
+always gets the music that was opened, also when another file is there by then.
 
 ![The file has other music than before](images/other-music.png)
 

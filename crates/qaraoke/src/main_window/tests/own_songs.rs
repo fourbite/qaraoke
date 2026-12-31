@@ -1,7 +1,5 @@
 //! Somebody corrects the words of a song and saves it, with the keys and a speaker that plays to memory.
 
-use qaraoke_song::Problem;
-
 use super::{
     taps::{WORDS, music, with_music},
     *,
@@ -348,15 +346,6 @@ fn why_a_song_was_not_saved_is_said() {
     assert!(!songs.exists());
     fs::rename(&away, &songs).unwrap();
 
-    let file = music(&party.folder);
-    let kept = fs::read(&file).unwrap();
-    fs::remove_file(&file).unwrap();
-    party.press("enter");
-    let gone = Problem::Unreadable(std::io::ErrorKind::NotFound);
-    let gone = words::trouble(Trouble::Song(gone.into())).thai;
-    party.wait_until(|party| party.said().as_ref() == Some(&gone));
-    fs::write(&file, kept).unwrap();
-
     // Words on the first tick are comments for other players.
     let mut party = Party::with_words(with_music(60_000), "la");
     party.press("enter");
@@ -607,6 +596,7 @@ fn a_song_that_is_saved_while_a_backup_goes_in_is_in_the_library_after_it() {
             assert!(host.bring_back(backup, cx));
             let song = OwnSong {
                 music: PathBuf::from("Wind.mid"),
+                midi: Arc::default(),
                 length: ms(60_000),
                 title: "Wind".into(),
                 artist: String::new(),

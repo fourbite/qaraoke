@@ -1,5 +1,7 @@
 //! Another file is under the path of the one that somebody puts words on.
 
+use qaraoke_song::MusicFile;
+
 use super::{
     own_songs::TIMES,
     taps::{WORDS, add_music, music, with_music},
@@ -100,25 +102,25 @@ fn a_file_with_words_of_its_own_shows_those() {
     assert_eq!(party.pieces(), PIECES);
 }
 
-/// The words would be in a file with music that nobody tapped them for.
+/// The words belong to the music that somebody heard with them.
 #[test]
-fn a_file_that_was_replaced_meanwhile_is_not_saved() {
-    let mut party = Party::with_work();
-    party.press(&command("enter"));
-    party.press(&command("enter"));
-    assert_eq!(party.step(), Some(Step::Save));
-    add_music(&party.folder, LONG);
-    party.press("enter");
-    party.wait_until(|party| party.said().is_some());
-    assert!(party.says_other_music());
-    assert!(!party.folder.songs().join("Wind.kar").exists());
-
-    add_music(&party.folder, SHORT);
-    party.come_back();
-    assert_eq!(party.starts(), TIMES);
-    party.press(&command("enter"));
-    party.save_as("Wind");
-    assert!(party.folder.songs().join("Wind.kar").is_file());
+fn a_song_is_saved_with_its_music_when_the_file_was_replaced_meanwhile() {
+    for is_gone in [false, true] {
+        let mut party = Party::with_work();
+        party.press(&command("enter"));
+        party.press(&command("enter"));
+        assert_eq!(party.step(), Some(Step::Save));
+        add_music(&party.folder, LONG);
+        if is_gone {
+            fs::remove_file(music(&party.folder)).unwrap();
+        }
+        party.save_as("Wind");
+        let new = party.folder.songs().join("Wind.kar");
+        let new = MusicFile::open(&new, None).unwrap();
+        assert_eq!(new.music.duration(), ms(SHORT.into()));
+        party.come_back();
+        assert_eq!(party.starts(), TIMES);
+    }
 }
 
 #[test]

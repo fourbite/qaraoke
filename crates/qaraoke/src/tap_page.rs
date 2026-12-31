@@ -61,6 +61,8 @@ struct Song {
     /// The setting with the words and the times for it.
     setting: String,
     music: Arc<Music>,
+    /// The bytes of the file. The new song is made from them, because another file can be there by then.
+    midi: Arc<[u8]>,
     /// What the file says.
     title: String,
     artist: Option<String>,
@@ -201,6 +203,7 @@ impl TapPage {
             path,
             setting,
             music: Arc::new(music.music),
+            midi: music.midi.into(),
             title: music.title,
             artist: music.artist,
         });

@@ -163,7 +163,6 @@ fn every_problem_has_words_of_its_own() {
         Problem::CutOff(Part::Words),
         Problem::CutOff(Part::Times),
         Problem::WordsAfterMusic,
-        Problem::OtherMusic,
         Problem::Unreadable(io::ErrorKind::NotFound),
     ];
     let problems = midi.into_iter().map(Problem::Midi).chain(others);
