@@ -131,6 +131,8 @@ pub struct SettingsPage {
     asks: Option<Choice>,
     /// The code for phones is above the rows.
     has_code: bool,
+    /// A sentence is under the rows.
+    has_sentence: bool,
     /// The version is on the clipboard.
     has_copied: bool,
     /// Whether the log is gone, after somebody deleted it.
@@ -218,8 +220,8 @@ impl SettingsPage {
         // A question from the last time has no for an answer.
         host.update(cx, |host, _| host.go_on_sharing());
         let subscriptions = [
-            cx.observe(&backups, |_, _, cx| cx.notify()),
-            cx.observe(&host, |_, _, cx| cx.notify()),
+            cx.observe(&backups, |this, _, cx| this.follow_sentence(cx)),
+            cx.observe(&host, |this, _, cx| this.follow_sentence(cx)),
             cx.observe(&player, |_, _, cx| cx.notify()),
             cx.observe(&microphone, |_, _, cx| cx.notify()),
             cx.observe(&countdown, |_, _, cx| cx.notify()),
@@ -284,6 +286,7 @@ impl SettingsPage {
             has_failed: false,
             asks: None,
             has_code,
+            has_sentence: false,
             has_copied: false,
             is_log_gone: None,
             _looks: looks,
@@ -334,6 +337,15 @@ impl SettingsPage {
     fn follow_phones(&mut self, cx: &mut Context<Self>) {
         let has_code = self.phones.read(cx).address().is_some();
         if std::mem::replace(&mut self.has_code, has_code) != has_code {
+            self.selected.show(self.selected.place());
+        }
+        cx.notify();
+    }
+
+    /// A sentence takes its place from the rows too, and may be about the one that is selected.
+    fn follow_sentence(&mut self, cx: &mut Context<Self>) {
+        let has_sentence = self.trouble(cx).is_some() || self.about_choice(cx).is_some();
+        if std::mem::replace(&mut self.has_sentence, has_sentence) != has_sentence {
             self.selected.show(self.selected.place());
         }
         cx.notify();

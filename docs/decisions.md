@@ -306,3 +306,20 @@ is ALSA.
   old connection that a speaker which came later is the default. Its thread also asks our callback for sound, so an answer to a look is read between two calls.
 - **A lock next to the callback.** After each call, `cpal` takes one for a moment, to wake the thread that measures the delay.
   That is outside of our code, and the thread holds it only to read a flag.
+
+## 23. A folder keeps two computers the same, and no server
+
+2026-12-31. [Two computers](sync.md) compares a folder that people sync already with a server of ours. The folder won. It costs
+nothing, we never hold the names of people or what they sang, and nothing breaks for anybody when we stop.
+
+- **Each computer writes one file and reads the others,** so a service has no conflict to solve.
+- **No clock decides.** Each write has a number, its computer and a random mark. With the mark, the writes of two copies of one
+  computer are never taken for each other. The proposal wanted to find out about a copy first and then number its changes
+  again, which would lose something when both copies wrote before either of them noticed.
+- **The list of writes is never cut short.** A computer that was off for a year would otherwise lose what it has. A write
+  takes about ten bytes in the file, and there is at most one for each start and each end of the app.
+- **Taking away is written down when it happens,** and not found by comparing. A song that was edited or a drive that is gone
+  looks like something that was taken away.
+- **The ids of the history lie 2^32 apart.** So an entry from another computer fits between two others while the library is open,
+  and no part of the app has to learn new ids. They are put apart again each time the library opens.
+- **The settings of the app stay out for now.** They matter less, and a theme that changes by itself has to be thought about.

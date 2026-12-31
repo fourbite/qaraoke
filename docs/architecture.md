@@ -623,6 +623,31 @@ it opens in any editor, with some lines for people first and a format number.
 - **A damaged database is not replaced here.** That is an error, and opening the library after it replaces the database and
   says so.
 
+### Other computers
+
+[Two computers](sync.md) says what the folder does and why. The code is in `sync.rs` of the library and the folder `sync` beside it.
+
+- **`Shared` is what one computer knows.** `join` brings two of them together, in any order and any number of times with the same end. It
+  has no file and no clock in it, and a test goes through every order of a few steps on three computers.
+- **`Member`** is this computer: the folder, its id, the notices it has seen, and `Shared` as it was after the last look. It is one row
+  in the database, and is not there without a folder.
+- **What was added** is found by `note`, which compares the database with that row. **What was taken away** is put into the row in the
+  transaction of the change itself, by `share` in `store.rs`. Nothing else ever takes anything away.
+- **One job of the storage thread** does all of it in one transaction while the library is open: note, join, and `put_into`, which gives
+  what the database should have. Only the difference is saved, and not at all when something else is refused by the disk.
+- **The interface gets the new state** as `CameIn`, with the number of changes that are in it. When it has made more, they are
+  still on their way, and it asks again. A history that is cleared in that moment keeps the entries that only just came in,
+  because nobody saw them.
+- **`Host` looks at the folder** when the library opens, on a thread of its own, and hands in what it found once no song is on. The own
+  file is written after that, and again when the library closes. That is the only time that somebody waits, for at most 5
+  seconds. Both ways to end the app go there: the last window, and quitting.
+- **Files are read at once and opened one after the other.** One that never comes holds up none of the others, and the room for all of
+  them together has a limit.
+- **Names** are texts in the database and ids in `Shared`. Two ids whose names differ only in case or spaces are one name here. A name
+  that is deleted elsewhere leaves the queue too, or the next song would bring it back.
+- **Two copies of one file** are one song: a favourite goes when no copy is one, and settings go to every copy that has some. A file
+  that was edited is another song, as in a backup. What the old one had waits for it.
+
 ### The last night
 
 `Night` has the entries of the history since the last six hours without a song. It is in memory, and at the start only

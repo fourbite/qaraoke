@@ -6,7 +6,7 @@ use std::{
     io::{self, Read, Write as _},
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicU64, Ordering::Relaxed},
         mpsc,
     },
@@ -170,7 +170,7 @@ fn read(path: &Path, room: &AtomicU64) -> Result<Vec<u8>, SyncTrouble> {
 }
 
 /// The notices that are there now. It opens no file.
-pub(super) fn notices(folder: &Path) -> io::Result<BTreeSet<u32>> {
+fn notices(folder: &Path) -> io::Result<BTreeSet<u32>> {
     let ours = ours(folder)?.into_iter();
     let notices = ours.filter_map(|(kind, _)| match kind {
         Kind::Notice(id) => Some(id),
@@ -179,8 +179,26 @@ pub(super) fn notices(folder: &Path) -> io::Result<BTreeSet<u32>> {
     Ok(notices.collect())
 }
 
-/// Writes the file of a computer under another name first, so that no service sends half of it.
-pub(super) fn write(folder: &Path, computer: u32, bytes: &[u8]) -> io::Result<()> {
+/// The files that nobody writes any more, by their folder and computer. Whoever changes something in a folder holds it. So
+/// a slow write that was begun before somebody stopped or deleted everything never brings the names back after that.
+static LEFT: Mutex<BTreeSet<(PathBuf, u32)>> = Mutex::new(BTreeSet::new());
+
+fn left() -> MutexGuard<'static, BTreeSet<(PathBuf, u32)>> {
+    LEFT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Writes the file of a computer under another name first, so that no service sends half of it. Does nothing when there is
+/// a notice that is not known, or after [`remove`].
+pub(super) fn write(
+    folder: &Path,
+    computer: u32,
+    known: &BTreeSet<u32>,
+    bytes: &[u8],
+) -> io::Result<()> {
+    let left = left();
+    if left.contains(&(folder.to_owned(), computer)) || !notices(folder)?.is_subset(known) {
+        return Ok(());
+    }
     put(folder, &format!("Qaraoke {computer:08x}"), bytes)
 }
 
@@ -200,8 +218,21 @@ fn put(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     written
 }
 
-/// Deletes the file of one computer, and what a service made of it.
+/// Deletes the file of one computer, and what a service made of it. This computer never writes it again: whoever begins
+/// once more has another number.
 pub(super) fn remove(folder: &Path, computer: u32) -> io::Result<()> {
+    let mut left = left();
+    left.insert((folder.to_owned(), computer));
+    remove_files(folder, computer)
+}
+
+/// The same for the file from before this computer was copied. The other one may still write it.
+pub(super) fn leave(folder: &Path, computer: u32) -> io::Result<()> {
+    let _left = left();
+    remove_files(folder, computer)
+}
+
+fn remove_files(folder: &Path, computer: u32) -> io::Result<()> {
     remove_all(
         folder,
         |kind| matches!(kind, Kind::Known(id) | Kind::Other(id) if id == computer),
@@ -211,6 +242,7 @@ pub(super) fn remove(folder: &Path, computer: u32) -> io::Result<()> {
 /// Deletes the files of all computers. The notice goes in first, so that no other computer goes on when this ends in the
 /// middle.
 pub(super) fn delete_everything(folder: &Path, notice: u32, about: &[u8]) -> io::Result<()> {
+    let _left = left();
     put(folder, &format!("Qaraoke deleted {notice:08x}"), about)?;
     remove_all(folder, |kind| kind != Kind::Notice(notice))
 }

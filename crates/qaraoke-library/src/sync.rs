@@ -164,16 +164,13 @@ impl SyncFile {
     ///
     /// The folder may never answer, so call it on a thread that nobody waits for without a limit.
     pub fn write(&self, about: Vec<String>) -> Result<(), SyncFailure> {
-        if !folder::notices(&self.folder)?.is_subset(&self.notices) {
-            return Ok(());
-        }
         if !self.is_there {
             let bytes = self.shared.to_bytes(about);
             let bytes = bytes.map_err(|_| SyncFailure::TooLarge)?;
-            folder::write(&self.folder, self.id, &bytes)?;
+            folder::write(&self.folder, self.id, &self.notices, &bytes)?;
         }
         if let Some(left) = self.left {
-            folder::remove(&self.folder, left)?;
+            folder::leave(&self.folder, left)?;
         }
         Ok(())
     }

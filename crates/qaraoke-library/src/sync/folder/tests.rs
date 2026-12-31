@@ -39,6 +39,9 @@ fn some(number: u64) -> Shared {
     }
 }
 
+/// No notices are known.
+const NONE: BTreeSet<u32> = BTreeSet::new();
+
 const NOT_OURS: [&str; 9] = [
     // Not next to the same one in small letters: macOS and Windows take the two for one file.
     "Qaraoke 7F3A91C3.sync",
@@ -85,9 +88,9 @@ fn a_file_is_ours_by_its_name() {
 #[test]
 fn what_is_written_is_found_and_the_rest_is_left_alone_with_a_reason() {
     let folder = Folder::new();
-    write(&folder.0, 2, &some(2).to_bytes(vec![]).unwrap()).unwrap();
-    write(&folder.0, 1, b"old").unwrap();
-    write(&folder.0, 1, &some(1).to_bytes(vec![]).unwrap()).unwrap();
+    write(&folder.0, 2, &NONE, &some(2).to_bytes(vec![]).unwrap()).unwrap();
+    write(&folder.0, 1, &NONE, b"old").unwrap();
+    write(&folder.0, 1, &NONE, &some(1).to_bytes(vec![]).unwrap()).unwrap();
     assert_eq!(
         folder.names(),
         ["Qaraoke 00000001.sync", "Qaraoke 00000002.sync"]
@@ -96,7 +99,7 @@ fn what_is_written_is_found_and_the_rest_is_left_alone_with_a_reason() {
     assert_eq!(found.computers, [(1, some(1)), (2, some(2))]);
     assert!(found.troubles.is_empty() && found.notices.is_empty());
 
-    write(&folder.0, 3, b"broken").unwrap();
+    write(&folder.0, 3, &NONE, b"broken").unwrap();
     let huge = File::create(folder.0.join("Qaraoke 00000004.sync")).unwrap();
     huge.set_len(LONGEST + 1).unwrap();
     fs::create_dir(folder.0.join("Qaraoke 00000005.sync")).unwrap();
@@ -121,7 +124,7 @@ fn a_folder_that_is_not_there_is_an_error_and_is_not_made() {
     let folder = Folder::new();
     let none = folder.0.join("none");
     assert!(look(&none).is_err() && notices(&none).is_err());
-    assert!(write(&none, 1, b"").is_err() && remove(&none, 1).is_err());
+    assert!(write(&none, 1, &NONE, b"").is_err() && remove(&none, 1).is_err());
     assert!(delete_everything(&none, 1, b"").is_err());
     assert!(!none.exists());
 }
@@ -130,7 +133,7 @@ fn a_folder_that_is_not_there_is_an_error_and_is_not_made() {
 fn a_file_that_never_comes_holds_up_none_of_the_others() {
     let folder = Folder::new();
     for id in 1..4 {
-        write(&folder.0, id, b"").unwrap();
+        write(&folder.0, id, &NONE, b"").unwrap();
     }
     let found = look_for(&folder.0, Duration::from_millis(300), |path, _| {
         if path.ends_with("Qaraoke 00000001.sync") {
@@ -147,7 +150,7 @@ fn a_file_that_never_comes_holds_up_none_of_the_others() {
 fn only_so_many_files_are_read() {
     let folder = Folder::new();
     for id in 0..=MOST_FILES as u32 {
-        write(&folder.0, id, b"").unwrap();
+        write(&folder.0, id, &NONE, b"").unwrap();
     }
     let read = |_: &Path, _: &AtomicU64| Shared::default().to_bytes(vec![]);
     let found = look_for(&folder.0, PATIENCE, read).unwrap();
@@ -161,7 +164,7 @@ fn a_file_that_cannot_be_put_there_leaves_nothing_behind() {
     let place = folder.0.join("Qaraoke 00000001.sync");
     fs::create_dir(&place).unwrap();
     fs::write(place.join("a file"), "").unwrap();
-    assert!(write(&folder.0, 1, b"new").is_err());
+    assert!(write(&folder.0, 1, &NONE, b"new").is_err());
     assert_eq!(folder.names(), ["Qaraoke 00000001.sync"]);
 }
 
@@ -172,8 +175,8 @@ fn deleting_takes_our_files_and_no_other() {
         for name in NOT_OURS.iter().chain(&SET_ASIDE) {
             fs::write(folder.0.join(name), name).unwrap();
         }
-        write(&folder.0, 0x7f3a_91c2, b"one").unwrap();
-        write(&folder.0, 2, b"two").unwrap();
+        fs::write(folder.0.join("Qaraoke 7f3a91c2.sync"), "one").unwrap();
+        write(&folder.0, 2, &NONE, b"two").unwrap();
     };
     let mut others = NOT_OURS.map(str::to_owned).to_vec();
     others.sort();
@@ -197,7 +200,7 @@ fn deleting_takes_our_files_and_no_other() {
 fn many_large_files_do_not_take_all_memory() {
     let folder = Folder::new();
     for id in 0..5 {
-        write(&folder.0, id, b"").unwrap();
+        write(&folder.0, id, &NONE, b"").unwrap();
     }
     // Each is as large as one may be, and there is room for three.
     let read = |_: &Path, _: &AtomicU64| {
@@ -226,7 +229,7 @@ fn a_link_under_our_name_leads_nowhere() {
     for name in ["Qaraoke 00000001.sync.part", "Qaraoke 00000001.sync"] {
         std::os::unix::fs::symlink(&letter, folder.0.join(name)).unwrap();
     }
-    write(&folder.0, 1, b"new").unwrap();
+    write(&folder.0, 1, &NONE, b"new").unwrap();
     assert_eq!(fs::read_to_string(&letter).unwrap(), "to somebody");
     let file = folder.0.join("Qaraoke 00000001.sync");
     assert_eq!(fs::read(file).unwrap(), b"new");
@@ -241,4 +244,23 @@ fn files_take_their_room_before_they_are_read() {
     assert_eq!(read(&path, &room), Ok(b"12345".to_vec()));
     assert_eq!(read(&path, &room), Err(SyncTrouble::TooLarge));
     assert_eq!(room.into_inner(), 4);
+}
+
+/// A write can be slow, and somebody stops or deletes everything meanwhile.
+#[test]
+fn a_late_write_brings_nothing_back() {
+    let folder = Folder::new();
+    for id in 1..4 {
+        write(&folder.0, id, &NONE, b"").unwrap();
+    }
+    remove(&folder.0, 1).unwrap();
+    write(&folder.0, 1, &NONE, b"late").unwrap();
+    let left = ["Qaraoke 00000002.sync", "Qaraoke 00000003.sync"];
+    assert_eq!(folder.names(), left);
+    delete_everything(&folder.0, 9, b"").unwrap();
+    write(&folder.0, 2, &NONE, b"late").unwrap();
+    assert_eq!(folder.names(), ["Qaraoke deleted 00000009.sync"]);
+    // Somebody who chose the folder after that knows of the notice.
+    write(&folder.0, 4, &[9].into(), b"new").unwrap();
+    assert_eq!(folder.names().len(), 2);
 }

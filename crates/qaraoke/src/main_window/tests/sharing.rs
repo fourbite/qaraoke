@@ -240,3 +240,23 @@ fn every_reason_has_a_sentence() {
     let all: std::collections::BTreeSet<_> = texts.iter().collect();
     assert_eq!(all.len(), texts.len());
 }
+
+/// The sentence about the names takes a row away from the list.
+#[test]
+fn the_question_is_in_sight_above_the_sentence_about_it() {
+    let folder = shared();
+    let (mut party, mut screen) = drawn_party(two_songs());
+    party.select_setting(SHARE);
+    // It is the last one in sight.
+    picture(&mut party, &mut screen);
+    party.choose_shared(&folder.0);
+    picture(&mut party, &mut screen);
+    let place = party
+        .rows()
+        .iter()
+        .position(|row| row.starts_with("จะได้เพิ่ม"));
+    let row = format!("setting {}", place.unwrap());
+    let row = party.cx.debug_bounds(String::leak(row)).unwrap();
+    let foot = party.cx.debug_bounds("foot").unwrap();
+    assert!(row.bottom() <= foot.top(), "{row:?} {foot:?}");
+}
