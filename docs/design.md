@@ -493,12 +493,18 @@ the top goes on with the lyrics. It never flashes more than twice in a second.
 `ปลั๊กอิน` or `Plugins` says how many are on, and Enter opens their page in the place of the settings. Esc goes back by one step.
 
 - **The list** has two lines for each: its name and whether it is on, and below that its version, who made it, and what it is: a look,
-  a look and a script, or the endings that it reads with the number of its songs. Left and right turn it on and off, and Enter
+  a look and a script, or the endings that it reads with the number of its songs. Many endings are cut
+  short, as in `.lrc .txt +3`. Left and right turn it on and off, and Enter
   opens it. A long name gets smaller until all of it is there. Without any plugin, one line says what they are for.
 - **The last row adds one** from a file. A file can be dropped on the window too, on every screen.
-- **Before anything is added,** a page asks. It says what the plugin is, that Qaraoke neither made nor checked it, what it takes the
-  place of, and what it may use, each in a sentence. What the version before did not want is marked as new. Its own words come after
-  that. Up and down read on when it is longer than the window. Enter adds it and turns it on. Esc, another page or a letter means no.
+- **Before anything is added,** a page asks. That Qaraoke neither made nor checked the plugin stands at the top, where nothing moves it.
+  Below that is what the plugin is, what it takes the place of, whether that was from another maker, and what it may use, each in a
+  sentence. For a reader, that includes the files next to a song that it gets, and the endings that it takes from another reader. What
+  the version before did not want is marked as new. Its own words come last, smaller and in a quiet colour, under
+  `ปลั๊กอินบอกเกี่ยวกับตัวเองว่า` or `It says about itself:`. Up and down read on when it is longer than the window. Every question
+  starts at its top.
+- **Only Enter adds it** and turns it on, when it was not pressed for 0.7 seconds. So neither Space, which pauses a song, nor the Enter
+  of the file dialog says yes. Esc, another page or a letter means no.
 - **The page of one** has a row for on and off, each of its questions, each thing that it may use, and the last one takes it away.
   A question looks like a row of ours: left and right change a number, a choice or a switch, and Enter writes a text. A yes to
   something it may use can be taken back there, and given again.
@@ -506,7 +512,7 @@ the top goes on with the lyrics. It never flashes more than twice in a second.
 - **The bottom** says what is wrong with the selected one: it stopped at too many files, its file is lost, or another one reads the same
   files.
 
-**Cmd + Shift + X** turns all of them off, and on again, on every screen. Each keeps what it has, and shows `พักไว้` or `Waits` until
+**Cmd + Shift + X** turns all of them off, and on again, on every screen. Each keeps what it has, and shows `พักไว้` or `Paused` until
 then. The stage says so in the place of the title, the picker at the bottom, and every other screen in one line at the bottom for 3
 seconds. After a run that did not end normally, the app starts like this once, and the picker says so.
 
@@ -730,14 +736,14 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Who sings next | `ถัดไป พี่เอ` | `Next up พี่เอ` |
 | Before a name is deleted | `ลบชื่อ พี่เอ ทุกที่ไหม` | `Delete พี่เอ everywhere?` |
 | After a run that did not end normally | `ครั้งก่อน Qaraoke ไม่ได้ปิดตามปกติ กด Cmd+R เพื่อแจ้งปัญหา` | `Last time, Qaraoke did not close as usual. Cmd+R to report it` |
-| The same with plugins, each time | `ครั้งก่อน Qaraoke ไม่ได้ปิดตามปกติ รอบนี้เลยปิดปลั๊กอินไว้ Cmd+Shift+X เปิดกลับ` | `Last time, Qaraoke did not close as usual, so plugins are off. Cmd+Shift+X turns them on` |
+| The same with plugins, each time | `ครั้งก่อน Qaraoke ไม่ได้ปิดตามปกติ รอบนี้เลยปิดปลั๊กอินไว้ กด Cmd+Shift+X เพื่อเปิดกลับ` | `Last time, Qaraoke did not close as usual, so plugins are off. Cmd+Shift+X turns them on` |
 | No plugin yet | `ปลั๊กอินเพิ่มหน้าตาใหม่ หรือเปิดเพลงจากไฟล์แบบอื่น` | `A plugin adds a new look, or opens songs in other kinds of files` |
 | Before one is added | `Qaraoke ไม่ได้ทำและไม่ได้ตรวจปลั๊กอินนี้ เพิ่มเฉพาะเมื่อเชื่อใจคนที่ให้มา` | `Qaraoke neither made nor checked this plugin. Add it only when you trust where it is from` |
-| All plugins off | `ปิดปลั๊กอินทั้งหมดแล้ว Cmd+Shift+X เปิดกลับ` | `All plugins are off. Cmd+Shift+X turns them on again` |
+| All plugins off | `ปิดปลั๊กอินทั้งหมดแล้ว กด Cmd+Shift+X เพื่อเปิดกลับ` | `All plugins are off. Cmd+Shift+X turns them on again` |
 | All plugins on again | `เปิดปลั๊กอินกลับแล้ว` | `The plugins are on again` |
 | Another version of a plugin | `รุ่น 2 มาแทนรุ่น 1 แล้ว` | `Version 2 took the place of 1` |
-| A plugin that is too slow | `หยุดอ่านแล้ว เพราะช้าเกินไปหลายไฟล์ติดกัน ปิดแล้วเปิดเพื่อลองใหม่` | `It stopped, because it was too slow for many files in a row. Turn it off and on to try again` |
-| A file that is no plugin | `ใช้ปลั๊กอินนี้ไม่ได้ ไฟล์นี้ไม่ใช่ปลั๊กอิน หรือเสียหาย ปลั๊กอินลงท้ายด้วย .qaraoke หรือ .wasm` | `This plugin does not fit. The file is no plugin, or is damaged. Plugins end in .qaraoke or .wasm` |
+| A plugin that takes too much | `หยุดอ่านแล้ว เพราะใช้เวลาหรือหน่วยความจำมากเกินไปหลายไฟล์ติดกัน ปิดแล้วเปิดเพื่อลองใหม่` | `It stopped, because it took too much time or memory for many files in a row. Turn it off and on to try again` |
+| A file that is no plugin | `ใช้ปลั๊กอินนี้ไม่ได้ ไฟล์นี้ไม่ใช่ปลั๊กอิน หรือเสียหาย ปลั๊กอินลงท้ายด้วย .qaraoke หรือ .wasm` | `Cannot use this plugin. The file is no plugin, or is damaged. Plugins end in .qaraoke or .wasm` |
 | Before the log is deleted | `ลบทั้งหมดไหม รหัสปัญหาจะหายไปด้วย` | `Delete all of it? Problem codes go too` |
 | Above a report | `ทั้งหมดที่จะส่ง แอปไม่ส่งเอง คุณเป็นคนส่ง` | `This is all of it. Qaraoke sends nothing, you do` |
 | Idle screen | `พิมพ์ชื่อเพลงเพื่อเริ่มร้อง` | `Type the name of a song to start singing` |

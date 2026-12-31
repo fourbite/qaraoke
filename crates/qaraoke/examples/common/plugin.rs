@@ -68,8 +68,12 @@ pub fn plugin(version: &str, opens: &str, with: &[&str]) -> Vec<u8> {
 pub fn named_plugin(name: &str, version: &str, opens: &str, with: &[&str]) -> Vec<u8> {
     let with = with.iter().map(|ending| format!(r#""{ending}""#));
     let with = with.collect::<Vec<_>>().join(",");
-    let about = format!(
+    described_plugin(&format!(
         r#"{{"api":1,"name":"{name}","version":"{version}","by":"Us","page":"","opens":["{opens}"],"with":[{with}]}}"#
-    );
+    ))
+}
+
+/// One that says this about itself, as JSON without a backslash.
+pub fn described_plugin(about: &str) -> Vec<u8> {
     wat::parse_str(TEXT.replace("ABOUT", &about.replace('"', "\\\""))).expect("a plugin")
 }

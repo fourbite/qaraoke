@@ -1,9 +1,12 @@
 //! The plugins in the settings: the list of them, the question before one is added, and the page of one.
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
 use gpui::{
-    App, Context, Entity, Pixels, Render, ScrollHandle, Stateful, Subscription, Window, div,
+    App, Context, Entity, Pixels, Point, Render, ScrollHandle, Stateful, Subscription, Window, div,
     prelude::*, relative,
 };
 use qaraoke_plugins::{Kind, MOST_IN_ANSWER, Question, Use, answer_of};
@@ -22,8 +25,13 @@ use crate::{
 /// How much smaller a long name gets before it is cut off, and the line below it at first.
 const SMALLEST: f32 = 0.45;
 const BELOW: f32 = 0.75;
+/// The size of what a plugin says about itself.
+const OWN: f32 = 0.85;
 /// The part of a row for what stands at its end.
 const END: f32 = 0.2;
+/// How long Enter has to rest before it says yes. A key that is held down repeats sooner, and on X11 nothing else tells it
+/// from another press. So the Enter of the file dialog is no answer.
+const REST: Duration = Duration::from_millis(700);
 
 pub struct PluginsPage {
     plugins: Entity<Plugins>,
@@ -39,6 +47,10 @@ pub struct PluginsPage {
     field: Option<(Added, Question, Entity<SearchBox>)>,
     /// How far the question is read.
     scroll: ScrollHandle,
+    /// Since when Enter rests, while there is a question.
+    rests_since: Option<Instant>,
+    /// The plugin that is selected in the list, which goes to another place when others come and go.
+    selected: Option<String>,
     /// How many songs each plugin reads.
     songs: HashMap<String, usize>,
     _subscriptions: [Subscription; 3],
@@ -97,6 +109,8 @@ impl PluginsPage {
             asks: false,
             field: None,
             scroll: ScrollHandle::new(),
+            rests_since: None,
+            selected: None,
             _subscriptions: subscriptions,
         }
     }
@@ -106,9 +120,25 @@ impl PluginsPage {
         if self.open.is_some() && self.opened(cx).is_none() {
             self.close_plugin();
         }
-        let length = self.plugins.read(cx).added().len() + 1;
-        self.list.follow(None, length);
+        if !self.has_offer(cx) {
+            self.rests_since = None;
+        } else if self.rests_since.is_none() {
+            self.rests_since = Some(cx.background_executor().now());
+            // The question before this one may have been read to its end.
+            self.scroll.set_offset(Point::default());
+        }
+        let added = self.plugins.read(cx).added();
+        let is_selected = |one: &Added| self.selected.as_ref() == Some(&one.hash);
+        self.list
+            .follow(added.iter().position(is_selected), added.len() + 1);
         cx.notify();
+    }
+
+    /// Whether Enter was let go since the question is there.
+    fn is_fresh(&mut self, cx: &App) -> bool {
+        let now = cx.background_executor().now();
+        let before = self.rests_since.replace(now);
+        before.is_some_and(|before| now - before >= REST)
     }
 
     fn close_plugin(&mut self) {
@@ -176,9 +206,11 @@ impl PluginsPage {
         let length = self.opened(cx).map(|added| Self::items(&added).len());
         match (&mut self.open, length) {
             (Some((_, selected)), Some(length)) => selected.move_by(by, length),
-            _ => self
-                .list
-                .move_by(by, self.plugins.read(cx).added().len() + 1),
+            _ => {
+                self.list
+                    .move_by(by, self.plugins.read(cx).added().len() + 1);
+                self.selected = self.selected(cx).map(|added| added.hash);
+            }
         }
         cx.notify();
     }
@@ -186,8 +218,10 @@ impl PluginsPage {
     /// Does what the selected row is for, or adds what was offered.
     pub fn choose(&mut self, cx: &mut Context<Self>) {
         if self.has_offer(cx) {
-            self.open = None;
-            return self.plugins.update(cx, Plugins::accept);
+            if self.is_fresh(cx) {
+                self.accept(cx);
+            }
+            return;
         }
         if self.save_answer(cx) {
             return;
@@ -211,6 +245,13 @@ impl PluginsPage {
         cx.notify();
     }
 
+    fn accept(&mut self, cx: &mut Context<Self>) {
+        self.open = None;
+        let offer = self.plugins.read(cx).offer();
+        self.selected = offer.map(|offer| offer.added.hash.clone());
+        self.plugins.update(cx, Plugins::accept);
+    }
+
     fn remove(&mut self, cx: &mut Context<Self>) {
         let was_asked = std::mem::replace(&mut self.asks, true);
         if let Some((hash, _)) = self.open.take_if(|_| was_asked) {
@@ -221,9 +262,13 @@ impl PluginsPage {
     }
 
     fn ask_for_plugin(&mut self, cx: &mut Context<Self>) {
-        let plugins = self.plugins.downgrade();
+        // Without the page, nobody would see the question.
+        let page = cx.weak_entity();
         ask_for_file(cx, move |file, cx| {
-            let _ = plugins.update(cx, |plugins, cx| plugins.look_at(file, cx));
+            let _ = page.update(cx, |page, cx| {
+                page.plugins
+                    .update(cx, |plugins, cx| plugins.look_at(file, cx));
+            });
         });
     }
 
@@ -406,12 +451,13 @@ impl PluginsPage {
             return Vec::new();
         };
         let added = &offer.added;
-        let mut lines = vec![
-            words::about_plugin(added, None).get(cx),
-            words::NOT_CHECKED.get(cx).to_owned(),
-        ];
-        let old = plugins.replaced_by(added);
-        lines.extend(old.map(|old| words::takes_place_of(old).get(cx)));
+        let mut lines = vec![words::about_offered(added).get(cx)];
+        for old in plugins.replaced_by(added) {
+            lines.push(words::takes_place_of(old).get(cx));
+            if old.maker() != added.maker() {
+                lines.push(words::other_maker(old, added).get(cx));
+            }
+        }
         if plugins.has(added) {
             lines.push(words::ALREADY_THERE.get(cx).to_owned());
         }
@@ -425,10 +471,26 @@ impl PluginsPage {
             lines.push(what.get(cx));
         }
         if added.uses().is_empty() {
-            lines.push(words::USES_NOTHING.get(cx).to_owned());
+            let with = added.reader().map_or(&[][..], |about| &about.with);
+            lines.push(words::uses_nothing(with).get(cx));
         }
-        lines.extend(more_about(added, cx));
+        let mut on = self.readers_on(cx);
+        on.retain(|one| one.hash != added.hash && !added.is_version_of(one));
+        lines.extend(on.into_iter().filter_map(|other| {
+            let both = added.shares(other);
+            let text = (!both.is_empty()).then(|| words::will_read_instead(&both, &other.name()));
+            text.map(|text| text.get(cx))
+        }));
         lines
+    }
+
+    /// Those that read songs and are on, with the one that was turned on last at the end.
+    fn readers_on<'a>(&self, cx: &'a App) -> Vec<&'a Added> {
+        let added = self.plugins.read(cx).added();
+        let on = self.host.read(cx).readers();
+        on.iter()
+            .filter_map(|hash| added.iter().find(|one| one.hash == *hash))
+            .collect()
     }
 
     /// The sentence at the bottom, and whether it is about trouble.
@@ -458,19 +520,10 @@ impl PluginsPage {
 
     /// Who reads the files of this one, when that is another plugin.
     fn other_reader(&self, added: &Added, cx: &App) -> Option<Text<String>> {
-        let plugins = self.plugins.read(cx);
-        let on = self.host.read(cx).readers();
-        let place = on.iter().position(|hash| *hash == added.hash)?;
-        let opens = &added.reader()?.opens;
-        let later = on[place + 1..].iter().rev();
-        let later = later.filter_map(|hash| plugins.added().iter().find(|one| one.hash == *hash));
-        let mut taken = later.filter_map(|other| {
-            let theirs = &other.reader()?.opens;
-            let both: Vec<_> = opens
-                .iter()
-                .filter(|one| theirs.contains(one))
-                .cloned()
-                .collect();
+        let on = self.readers_on(cx);
+        let place = on.iter().position(|one| one.hash == added.hash)?;
+        let mut taken = on[place + 1..].iter().rev().filter_map(|other| {
+            let both = added.shares(other);
             (!both.is_empty()).then(|| words::read_by_another(&both, &other.name()))
         });
         taken.next()
@@ -506,8 +559,8 @@ impl PluginsPage {
     }
 }
 
-/// What a package says about itself, below what matters more.
-fn more_about(added: &Added, cx: &App) -> Vec<String> {
+/// What a plugin says about itself. None of it is ours, so it stands apart.
+fn own_words(added: &Added, cx: &App) -> Vec<String> {
     if let Some(about) = added.package() {
         let page = about.page.as_deref().map(read_more);
         let license = words::before(words::LICENSE, &about.license.clone().into());
@@ -551,6 +604,11 @@ impl Render for PluginsPage {
         let title = div()
             .debug_selector(|| "plugins title".to_owned())
             .child(self.title(cx));
+        // Here, nothing that a plugin says can move it out of sight.
+        let warning = self.has_offer(cx).then(|| {
+            let warning = div().debug_selector(|| "offer warning".to_owned());
+            warning.child(words::NOT_CHECKED.get(cx))
+        });
         let body = if self.has_offer(cx) {
             self.render_offer(text_size, cx).into_any_element()
         } else {
@@ -571,7 +629,8 @@ impl Render for PluginsPage {
                     .p(text_size)
                     .pr(corner)
                     .bg(theme::surface(cx))
-                    .child(title),
+                    .child(title)
+                    .children(warning),
             )
             .child(div().flex_1().min_h_0().py(text_size / 2.).child(body))
             .child(self.render_foot(text_size, cx))
@@ -586,6 +645,25 @@ impl PluginsPage {
             let line = div().debug_selector(|| format!("offer {place}"));
             line.child(text)
         };
+        let own = offer.map_or_else(Vec::new, |offer| own_words(&offer.added, cx));
+        let own_line = |(place, text): (usize, String)| {
+            let line = div().debug_selector(|| format!("own {place}"));
+            line.child(text)
+        };
+        let own = (!own.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(text_size / 3.)
+                .mt(text_size / 2.)
+                .pl(text_size)
+                .border_l_2()
+                .border_color(theme::muted(cx))
+                .text_color(theme::muted(cx))
+                .text_size(text_size * OWN)
+                .child(words::SAYS_ITSELF.get(cx))
+                .children(own.into_iter().enumerate().map(own_line))
+        });
         div()
             .id("offer")
             .size_full()
@@ -604,6 +682,7 @@ impl PluginsPage {
                     .children(name),
             )
             .children(self.offer_lines(cx).into_iter().enumerate().map(line))
+            .children(own)
     }
 
     /// The lines, each as large as it fits.
@@ -704,6 +783,9 @@ impl PluginsPage {
         if place != selection.place() {
             selection.select(place);
             (self.asks, self.field) = (false, None);
+            if self.open.is_none() {
+                self.selected = self.selected(cx).map(|added| added.hash);
+            }
             self.plugins.update(cx, |plugins, _| plugins.go_on());
         }
         cx.notify();
@@ -737,8 +819,17 @@ impl PluginsPage {
         self.lines(cx)
     }
 
+    /// The question as people read it, or nothing.
     pub fn shown_offer(&self, cx: &App) -> Vec<String> {
-        self.offer_lines(cx)
+        let Some(offer) = self.plugins.read(cx).offer() else {
+            return Vec::new();
+        };
+        let own = own_words(&offer.added, cx);
+        let heading = (!own.is_empty()).then_some(words::SAYS_ITSELF);
+        let [warning, heading] =
+            [Some(words::NOT_CHECKED), heading].map(|text| text.map(|it| it.get(cx).to_owned()));
+        let lines = warning.into_iter().chain(self.offer_lines(cx));
+        lines.chain(heading).chain(own).collect()
     }
 
     pub fn shown_foot(&self, cx: &App) -> Option<(String, bool)> {

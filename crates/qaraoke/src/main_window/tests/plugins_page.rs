@@ -79,7 +79,7 @@ impl Party {
         self.cx.read(|cx| read(page.read(cx), cx))
     }
 
-    /// Until nothing is read or tidied up.
+    /// Until nothing is read or tidied up, and somebody had the time to read a question.
     fn settle(&mut self) {
         let window = self.window.clone();
         self.wait_until(|party| {
@@ -88,6 +88,7 @@ impl Party {
                 !plugins.is_busy() && !plugins.is_tidying()
             })
         });
+        self.cx.advance_clock(ms(700));
     }
 
     fn open_plugins(&mut self) {
@@ -231,9 +232,10 @@ fn a_plugin_is_added_after_somebody_read_what_it_is() {
     assert_eq!(
         offer,
         [
-            "1  by Somebody  A look",
             words::NOT_CHECKED.english,
-            words::USES_NOTHING.english,
+            "1  by Somebody  A look",
+            &words::uses_nothing(&[]).english,
+            words::SAYS_ITSELF.english,
             "Lights of a fair",
             "License: CC0-1.0",
             "More at https://example.com",
@@ -266,7 +268,7 @@ fn a_plugin_is_added_after_somebody_read_what_it_is() {
 #[test]
 fn a_question_that_nobody_answers_is_a_no() {
     let mut party = Party::start(two_songs(), None, english());
-    assert_eq!(party.offer(&package(&json!({}))).len(), 5);
+    assert_eq!(party.offer(&package(&json!({}))).len(), 6);
     // The settings are closed while it is there.
     party.press(&command(","));
     party.press(&command(","));
@@ -327,9 +329,9 @@ fn a_reader_is_there_with_its_songs_and_goes_without_its_files() {
     assert_eq!(
         offer,
         [
-            "1  by Us  Reads .abc",
             words::NOT_CHECKED.english,
-            words::USES_NOTHING.english,
+            "1  by Us  Reads .abc",
+            &words::uses_nothing(&[]).english,
         ]
     );
     party.press("enter");
@@ -390,7 +392,7 @@ fn answers_and_what_it_may_use_are_changed_on_its_page() {
     let uses = json!({"network": ["example.com"], "microphone": true});
     let fields = json!({"settings": questions(), "uses": uses, "script": "script.js"});
     let offer = party.offer(&package(&fields));
-    assert_eq!(offer[0], "1  by Somebody  A look and a script");
+    assert_eq!(offer[1], "1  by Somebody  A look and a script");
     assert!(
         offer[2..4]
             .iter()
@@ -496,9 +498,7 @@ fn another_version_takes_the_place_and_asks_for_what_is_new() {
     party.press("escape");
 
     let uses = json!({"microphone": true, "home": true, "phones": true});
-    let offer = party.offer(&package(
-        &json!({"version": "2", "uses": uses, "by": "Else"}),
-    ));
+    let offer = party.offer(&package(&json!({"version": "2", "uses": uses})));
     assert_eq!(offer[2], "Takes the place of Fair 1 by Somebody");
     let has = |start: &str| offer.iter().filter(|line| line.starts_with(start)).count();
     assert_eq!((has("New in this version: "), has("Stays off")), (1, 1));
@@ -521,7 +521,7 @@ fn another_version_takes_the_place_and_asks_for_what_is_new() {
     assert_eq!(ends, ["No", "Yes", "Yes"]);
     // The very same file only comes on.
     party.press("escape left");
-    let same = json!({"version": "2", "by": "Else", "uses": {"microphone": true, "home": true, "phones": true}});
+    let same = json!({"version": "2", "uses": {"microphone": true, "home": true, "phones": true}});
     let offer = party.offer(&package(&same));
     assert!(offer.contains(&words::ALREADY_THERE.english.to_owned()));
     party.press("enter");
@@ -613,14 +613,14 @@ fn one_key_turns_all_of_them_off_and_on_on_every_screen() {
     assert!(!party.looks_other());
     party.wait_until(|party| !party.songs_there("Moon"));
     for name in ["Fair", "Test"] {
-        assert_eq!(party.line_of(name).end, "Waits");
+        assert_eq!(party.line_of(name).end, "Paused");
     }
     // What is chosen now counts when they are on again.
     party.press("up up left");
     assert_eq!(party.line_of("Fair").end, "Off");
     party.press("right");
     party.settle();
-    assert!(party.line_of("Fair").end == "Waits" && !party.looks_other());
+    assert!(party.line_of("Fair").end == "Paused" && !party.looks_other());
     // The page says it itself, and the rows of the settings do not.
     assert!(party.overlay().is_none());
     party.press("escape");
@@ -681,6 +681,8 @@ fn a_start_after_a_crash_is_without_plugins_each_time() {
         assert_eq!(party.picker(|picker| picker.offers_report()), offers_report);
     }
     party.press(&command("shift-x"));
+    // They are on again, so nothing says any more that they are off.
+    assert_eq!(party.picker_line(), None);
     party.settle();
     assert!(party.looks_other());
     party.wait_until(|party| party.songs_there("Moon"));
@@ -726,7 +728,7 @@ fn a_report_has_the_number_of_plugins_and_no_name() {
 #[test]
 fn a_file_that_does_not_fit_says_why_and_changes_nothing() {
     let mut party = Party::start(two_songs(), None, english());
-    let start = "This plugin does not fit. ";
+    let start = "Cannot use this plugin. ";
     for (file, why) in [
         (
             b"a song".to_vec(),
@@ -750,7 +752,8 @@ fn a_file_that_does_not_fit_says_why_and_changes_nothing() {
     }
     let folder = party.folder.songs();
     party.drop_file(folder);
-    assert!(party.said_there().unwrap().starts_with(start));
+    let why = words::refused_plugin(&Refusal::Folder).english;
+    assert_eq!(party.said_there(), Some(why));
     assert_eq!(party.copies(), [""; 0]);
     // The next key has read it.
     party.press("down");
@@ -1025,9 +1028,9 @@ fn each_part_of_the_page_has_its_place() {
     assert!(same(second.top() - first.bottom(), text / 3.));
     assert!(party.cx.debug_bounds("hint Up/Down").is_some());
     // A key reads on by less than half of what is in sight.
-    let title = part(&mut party, "plugins title");
+    let warning = part(&mut party, "offer warning");
     let foot = part(&mut party, "foot");
-    let seen = foot.top() - title.bottom() - text;
+    let seen = foot.top() - warning.bottom() - text;
     party.press("down");
     picture(&mut party, &mut screen);
     let moved = second.top() - part(&mut party, "offer 1").top();
@@ -1117,6 +1120,7 @@ fn a_damaged_copy_can_only_go() {
         .0
         .join("data/plugins")
         .join(party.copies().remove(0));
+    party.add_plugin(&package(&json!({})));
     fs::write(&copy, "broken").unwrap();
     // A copy next to it that is damaged too.
     let other = copy
@@ -1130,14 +1134,35 @@ fn a_damaged_copy_can_only_go() {
     let line = party.plugin_lines().remove(0);
     assert_eq!(line.text, words::DAMAGED_PLUGIN.english);
     assert_eq!(line.below, words::COPY_LOST.english);
-    party.press("enter");
+    assert_eq!(party.count_on(), 2);
+    let place = |party: &mut Party| party.plugin_lines().iter().position(|it| it.end == "On");
+    // The reader is on, and turning it off leaves the look alone.
+    assert_eq!(party.texts()[2..], ["Fair", "Add a plugin"]);
+    let window = party.window.clone();
+    party.cx.update(|_, cx| {
+        let plugins = window.read(cx).plugins.clone();
+        plugins.update(cx, |plugins, cx| {
+            let reader = plugins
+                .added()
+                .iter()
+                .find(|one| plugins.is_on(&one.hash, cx));
+            let reader = reader.unwrap().clone();
+            assert!(reader.is_damaged());
+            plugins.set_on(&reader.hash, false, cx);
+            assert!(!plugins.is_on(&reader.hash, cx));
+        });
+    });
+    assert!(party.looks_other() && party.count_on() == 1);
+    assert_eq!(place(&mut party), Some(2));
+    party.press("up up enter");
     assert_eq!(party.texts(), ["Remove this plugin"]);
     party.press("enter enter");
     party.settle();
-    party.press("up enter enter enter");
+    party.press("up up enter enter enter");
     party.settle();
-    assert_eq!(party.texts(), ["Add a plugin"]);
-    assert_eq!(party.copies(), ["notes.wasm"]);
+    assert_eq!(party.texts(), ["Fair", "Add a plugin"]);
+    assert_eq!(party.copies().len(), 2);
+    assert!(party.looks_other() && party.count_on() == 1);
 }
 
 #[test]
@@ -1194,8 +1219,8 @@ fn without_a_library_nothing_is_added() {
     let why = words::refused_plugin(&Refusal::NoLibrary).english;
     assert_eq!(party.said_there(), Some(why));
     party.press(&command("shift-x"));
-    let none = words::NO_PLUGINS.english;
-    assert_eq!(party.overlay().as_deref(), Some(none));
+    let why = words::NEEDS_LIBRARY.english;
+    assert_eq!(party.overlay().as_deref(), Some(why));
 }
 
 #[test]
@@ -1237,12 +1262,12 @@ fn nothing_is_cut_off_in_a_small_window() {
         let room = english();
         room.lock().unwrap().language = language;
         let (mut party, mut screen) = drawn_party_in(two_songs(), room);
-        let count = party.offer(&package(&fields)).len();
+        party.offer(&package(&fields));
         // This draws, and only then there are places.
         picture(&mut party, &mut screen);
         let foot = party.cx.debug_bounds("foot").unwrap();
         // What it may use is there first, and the rest comes with the keys.
-        let last: &'static str = format!("offer {}", count - 1).leak();
+        let last = "own 2";
         let mut is_seen = |party: &mut Party, line| {
             picture(party, &mut screen);
             let bounds = party.cx.debug_bounds(line);
@@ -1251,6 +1276,7 @@ fn nothing_is_cut_off_in_a_small_window() {
         assert!(is_seen(&mut party, "offer 1") && !is_seen(&mut party, last));
         (0..30).for_each(|_| party.press("down"));
         assert!(is_seen(&mut party, last) && !is_seen(&mut party, "offer 1"));
+        assert!(is_seen(&mut party, "offer warning"));
         (0..30).for_each(|_| party.press("up"));
         assert!(is_seen(&mut party, "offer 1"));
 
@@ -1325,4 +1351,258 @@ fn the_notice_goes_from_the_screen() {
     let pixels = |shown: &Picture| shown.image.pixels().to_vec();
     assert!(pixels(&before) != pixels(&during));
     assert!(pixels(&before) == pixels(&after));
+}
+
+/// The longest reader fills the window with what it says, and the warning stays.
+#[test]
+fn no_reader_moves_the_warning_out_of_sight() {
+    let endings = |letter: &str| {
+        let ending = |number| format!("{}{number}", letter.repeat(15));
+        (0..8).map(ending).collect::<Vec<_>>()
+    };
+    let about = json!({"api": 1, "name": "W".repeat(40), "version": "8".repeat(20), "by": "W".repeat(40),
+        "page": "w".repeat(200), "opens": endings("w"), "with": endings("m")});
+    let file = made::described_plugin(&about.to_string());
+    for language in [Language::Thai, Language::English] {
+        let room = english();
+        room.lock().unwrap().language = language;
+        let (mut party, mut screen) = drawn_party_in(two_songs(), room);
+        let offer = party.offer(&file);
+        assert!(offer[2].contains(".mmmmmmmmmmmmmmm7"), "{offer:?}");
+        for keys in ["", "down down down down down down down down"] {
+            party.press(keys);
+            picture(&mut party, &mut screen);
+            let part = |party: &mut Party, name| party.cx.debug_bounds(name).unwrap();
+            let [title, warning, name, foot] =
+                ["plugins title", "offer warning", "offer name", "foot"]
+                    .map(|name| part(&mut party, name));
+            assert!(warning.top() >= title.bottom() && warning.bottom() < foot.top());
+            assert!(keys.is_empty() == (name.top() > warning.bottom()));
+        }
+        party.press("enter");
+        party.settle();
+        let page = party.plugins_page().unwrap();
+        let fits = |party: &mut Party| party.cx.update(|window, cx| page.read(cx).fits(window, cx));
+        assert!(fits(&mut party), "the list in {language:?}");
+        party.press("enter");
+        assert!(fits(&mut party), "the page in {language:?}");
+    }
+}
+
+#[test]
+fn each_question_starts_at_its_top() {
+    let (mut party, mut screen) = drawn_party_in(two_songs(), english());
+    let places = ["a", "b", "c", "d", "e"].map(|start| format!("{start}{}.com", "a".repeat(75)));
+    let long = json!({"about": "W ".repeat(100), "page": "w".repeat(200),
+        "uses": {"network": places, "home": true}});
+    let mut name = |party: &mut Party| {
+        picture(party, &mut screen);
+        party.cx.debug_bounds("offer name").unwrap()
+    };
+    party.offer(&package(&long));
+    let top = name(&mut party);
+    (0..30).for_each(|_| party.press("down"));
+    assert!(name(&mut party).top() < top.top());
+    party.press("escape");
+    party.offer(&package(&long));
+    assert_eq!(name(&mut party), top);
+    // Also when nobody answered the first one.
+    (0..30).for_each(|_| party.press("down"));
+    party.offer(&package(&long));
+    assert_eq!(name(&mut party), top);
+}
+
+#[test]
+fn only_a_fresh_enter_says_yes() {
+    let mut party = Party::start(two_songs(), None, english());
+    party.offer(&package(&json!({})));
+    // Somebody wants to pause the song.
+    party.press("space");
+    party.settle();
+    assert!(!party.page(PluginsPage::shown_offer).is_empty());
+    party.press("escape");
+
+    // The Enter of the file dialog goes on, and on X11 each repeat looks like a press.
+    party.press("enter");
+    let file = party.write_plugin("offered", &package(&json!({})));
+    party.choose_file(file);
+    let window = party.window.clone();
+    party.wait_until(|party| {
+        let plugins = |cx: &App| window.read(cx).plugins.read(cx).offer().is_some();
+        party.cx.read(plugins)
+    });
+    for wait in [0, 600, 30, 30, 600, 699] {
+        party.cx.advance_clock(ms(wait));
+        party.press("enter");
+        assert!(!party.page(PluginsPage::shown_offer).is_empty(), "{wait}");
+    }
+    assert_eq!(party.copies(), [""; 0]);
+    party.cx.advance_clock(ms(700));
+    party.press("enter");
+    party.settle();
+    assert_eq!(party.texts(), ["Fair", "Add a plugin"]);
+    // Space goes on choosing where nothing is asked.
+    party.press("space");
+    assert_eq!(party.page(PluginsPage::shown_title), "Fair");
+}
+
+#[test]
+fn a_question_says_which_files_a_reader_gets_and_takes_over() {
+    let mut party = Party::start(two_songs(), None, english());
+    let offer = party.offer(&made::plugin("1", "abc", &["mid", "txt"]));
+    let with = "It uses no network, no microphone and no phones of guests. \
+        It also reads the .mid .txt with the name of a song";
+    assert_eq!(offer[2..], [with]);
+    party.press("enter");
+    party.settle();
+    let takes = "Reads .abc from now on, in the place of Test";
+    let offer = party.offer(&made::named_plugin("Xylo", "1", "abc", &[]));
+    assert_eq!(offer.last().unwrap(), takes);
+    // Its own next version, another ending and one that is off have nothing that it could take.
+    for file in [
+        made::plugin("1", "abc", &["mid", "txt"]),
+        made::plugin("2", "abc", &[]),
+        made::named_plugin("Xylo", "1", "xyz", &[]),
+    ] {
+        let offer = party.offer(&file);
+        assert!(
+            !offer.iter().any(|line| line.contains("from now on")),
+            "{offer:?}"
+        );
+    }
+    party.press("escape left");
+    let offer = party.offer(&made::named_plugin("Xylo", "1", "abc", &[]));
+    assert!(!offer.contains(&takes.to_owned()));
+}
+
+#[test]
+fn a_yes_and_the_answers_stay_with_the_maker() {
+    let mut party = Party::start(two_songs(), None, english());
+    let uses = json!({"microphone": true, "home": true});
+    party.add_plugin(&package(&json!({"uses": uses, "settings": questions()})));
+    party.press("enter down down right down down down left");
+    assert_eq!(party.line_of("Lamps").below, "10");
+    let offer = party.offer(&package(
+        &json!({"by": "Else", "uses": uses, "settings": questions()}),
+    ));
+    assert_eq!(offer[2], "Takes the place of Fair 1 by Somebody");
+    let other =
+        "This one is by Else, not by Somebody. What was set and allowed before does not go along";
+    assert_eq!(offer[3], other);
+    let marked = |line: &&String| line.starts_with("New in") || line.starts_with("Stays off");
+    assert_eq!(offer.iter().find(marked), None);
+    party.press("enter");
+    party.settle();
+    party.press("enter");
+    assert_eq!(party.line_of("Lamps").below, "5");
+    for name in ["Microphone", "Devices at home"] {
+        assert_eq!(party.line_of(name).end, "Yes");
+    }
+}
+
+#[test]
+fn what_was_taken_back_stays_so_after_a_version_that_does_not_ask() {
+    let mut party = Party::start(two_songs(), None, english());
+    let uses = json!({"microphone": true});
+    party.add_plugin(&package(&json!({"uses": uses})));
+    party.press("enter down left escape");
+    party.add_plugin(&package(&json!({"version": "2"})));
+    let offer = party.offer(&package(&json!({"version": "3", "uses": uses})));
+    assert!(
+        offer.iter().any(|line| line.starts_with("Stays off")),
+        "{offer:?}"
+    );
+    party.press("enter");
+    party.settle();
+    party.press("enter");
+    assert_eq!(party.line_of("Microphone").end, "No");
+}
+
+#[test]
+fn a_look_that_is_turned_off_while_it_opens_stays_off() {
+    let mut party = Party::start(two_songs(), None, english());
+    party.add_plugin(&package(&json!({})));
+    party.press(&command("shift-x"));
+    let window = party.window.clone();
+    party.cx.update(|_, cx| {
+        let plugins = window.read(cx).plugins.clone();
+        plugins.update(cx, |plugins, cx| {
+            let hash = plugins.added()[0].hash.clone();
+            assert_eq!(plugins.toggle_all(cx).ok(), Some(false));
+            assert!(plugins.is_busy());
+            plugins.set_on(&hash, false, cx);
+        });
+    });
+    party.settle();
+    assert!(!party.looks_other());
+    assert_eq!(party.line_of("Fair").end, "Off");
+}
+
+#[test]
+fn a_copy_that_is_gone_is_not_counted() {
+    let mut party = Party::start(two_songs(), None, english());
+    party.add_plugin(&package(&json!({})));
+    party.add_plugin(&made::plugin("1", "abc", &[]));
+    let copies = party.folder.0.join("data/plugins");
+    let reader = party
+        .copies()
+        .into_iter()
+        .find(|name| name.ends_with(".wasm"));
+    fs::remove_file(copies.join(reader.unwrap())).unwrap();
+    let mut party = again(party, english());
+    assert_eq!(party.plugins_row(), "1 of 1 on");
+}
+
+#[test]
+fn what_was_added_is_selected() {
+    let mut party = Party::start(two_songs(), None, english());
+    party.add_plugin(&package(&json!({"id": "zoo", "name": "Zoo"})));
+    party.add_plugin(&package(&json!({"id": "ant", "name": "Ant"})));
+    party.press("enter");
+    assert_eq!(party.page(PluginsPage::shown_title), "Ant");
+    party.press("escape down");
+    // It stays with its plugin when another one comes before it.
+    party.add_plugin(&made::named_plugin("Bee", "1", "abc", &[]));
+    assert_eq!(party.texts(), ["Ant", "Bee", "Zoo", "Add a plugin"]);
+    party.press("enter");
+    assert_eq!(party.page(PluginsPage::shown_title), "Bee");
+}
+
+#[test]
+fn a_file_that_is_chosen_after_the_page_is_closed_asks_nobody() {
+    let mut party = Party::start(two_songs(), None, english());
+    party.open_plugins();
+    party.press("enter");
+    party.press(&command(","));
+    let file = party.write_plugin("offered", &package(&json!({})));
+    party.choose_file(file);
+    party.settle();
+    party.open_plugins();
+    assert_eq!(party.page(PluginsPage::shown_offer), [""; 0]);
+}
+
+#[test]
+fn a_reader_that_was_given_up_tries_again_when_its_file_is_added_again() {
+    let folder = two_songs();
+    for number in 0..5 {
+        fs::write(folder.songs().join(format!("{number}.abc")), "m").unwrap();
+    }
+    let mut party = with_reader(folder, english());
+    let file = made::plugin("1", "abc", &[]);
+    party.add_plugin(&file);
+    let given_up = Some(words::GIVEN_UP.english.to_owned());
+    party.wait_until(|party| party.said_there() == given_up);
+    party.add_plugin(&file);
+    party.wait_until(|party| party.songs_there("Moon"));
+    assert_eq!(party.said_there(), None);
+}
+
+#[test]
+fn a_copy_that_cannot_be_kept_leaves_nothing() {
+    let folder = Folder::new();
+    let copy = folder.0.join("plugins/copy.wasm");
+    // No system puts a file in the place of a folder.
+    fs::create_dir_all(copy.join("inside")).unwrap();
+    assert!(crate::plugins::keep(b"plugin", &copy).is_err());
+    assert_eq!(fs::read_dir(folder.0.join("plugins")).unwrap().count(), 1);
 }

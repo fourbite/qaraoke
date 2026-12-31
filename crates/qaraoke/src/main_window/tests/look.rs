@@ -411,11 +411,11 @@ fn what_somebody_does_meanwhile_wins_over_a_look_that_is_on_its_way() {
     let hash = party.setting("look").unwrap();
     // All are off, and this one comes with the others.
     let off = while_opening(&mut party, |plugins, _, cx| {
-        assert_eq!(plugins.toggle_all(cx), Some(true));
+        assert_eq!(plugins.toggle_all(cx).ok(), Some(true));
     });
     assert_eq!(off, (false, hash));
     let plugins = party.plugins();
-    party
+    let _ = party
         .cx
         .update(|_, cx| plugins.update(cx, |plugins, cx| plugins.toggle_all(cx)));
     party.wait_for_look();

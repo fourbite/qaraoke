@@ -94,6 +94,7 @@ impl Failure {
             Self::Cancelled => "plugin-off",
             Self::TooManySteps => "plugin-steps",
             Self::TooMuchMemory => "plugin-memory",
+            Self::NoFreeMemory => "no-free-memory",
             Self::Stopped => "plugin-stopped",
             Self::OutsideMemory | Self::TooLong | Self::WrongParts => "plugin-answer",
             Self::Refused(_) => "plugin-refused",

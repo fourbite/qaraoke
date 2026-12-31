@@ -447,6 +447,13 @@ impl SettingsPage {
         cx.notify();
     }
 
+    /// Space chooses like Enter, but somebody who wants to pause the song must not say yes to a plugin with it.
+    pub fn press_space(&mut self, cx: &mut Context<Self>) {
+        if self.plugins.read(cx).offer().is_none() {
+            self.choose(cx);
+        }
+    }
+
     /// Shows the plugins in the place of the rows.
     pub fn open_plugins(&mut self, cx: &mut Context<Self>) {
         if self.plugins_page.is_none() {

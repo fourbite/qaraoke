@@ -567,7 +567,8 @@ library needs them before its first scan.
 - **An `Offer`** holds the bytes that were read and checked. A yes takes these, whatever is in the file by then, and nothing is written
   before it. The new version is kept and on before the old copy goes.
 - **What somebody allowed** is in the setting `plugin:<id>`, with the answers and the SHA-256 of the file that they said yes to
-  (`plugins/consent.rs`). Another file with the same `id` may use nothing and is offered again before it can be turned on. The setting
+  and its maker (`plugins/consent.rs`). What was taken back stays there, also when a version does not ask for it. A package with the
+  same `id` from another maker gets nothing of it. It is written before the look is on. Another file with the same `id` may use nothing and is offered again before it can be turned on. The setting
   is not in a backup.
 - **All off** is the setting `plugins`. After an end that was not normal, `Host` starts as if it were set, for this run only. What is on is
   not touched by either.
@@ -786,12 +787,13 @@ They are plain text in the place the system has for logs: `~/Library/Logs/Qaraok
 
 ### A report
 
-`report.rs` makes everything that leaves the app, from three things: the version, the system and the problem code.
+`report.rs` makes everything that leaves the app, from four things: the version, the system, the problem code and how many
+plugins were on.
 The page shows the same text that is in the email, in the QR code and on the clipboard. The app opens a `mailto:` link or
 the form on GitHub with the system, and the mail program or the browser does the rest.
 
 - **Which problem:** the newest problem file of this run, or of the last run when that one did not end normally. An
-  older one is about something else. All three things come from that file, so a crash before an update is
+  older one is about something else. The first three things come from that file, so a crash before an update is
   reported with the version that had it. A value that does not look like ours is not used, because it goes into links.
 - **Told once:** the setting `told_problems` keeps the last 20 codes that the line at the start was about. An end
   without a code, such as a power cut, is told once, because the next start finds no `qaraoke.running` from it.

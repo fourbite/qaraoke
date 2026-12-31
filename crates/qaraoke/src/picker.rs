@@ -238,6 +238,12 @@ impl Picker {
         }
     }
 
+    /// Says what a key did with all plugins. What was said about them at the start is not so any more.
+    pub fn say_about_plugins(&mut self, text: Text<String>, cx: &mut Context<Self>) {
+        self.is_without_plugins &= self.host.read(cx).is_careful();
+        self.say(text, cx);
+    }
+
     /// Says that this run started without plugins, when it did.
     pub fn tell_without_plugins(&mut self, cx: &mut Context<Self>) {
         self.is_without_plugins = self.host.read(cx).is_careful();

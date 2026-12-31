@@ -39,7 +39,8 @@ A look, a script or both are a package: a file that ends in `.qaraoke`. It is a 
 | `settings` | Up to 8 questions for the person who uses it, such as the names of two teams. The app asks them in its own way |
 | `uses` | What it [may use](#what-it-may-use) |
 
-Every text is plain and on one line. Marks that nobody sees, or that turn the direction of a text, are refused. `plugin.json` and
+Every text is plain and on one line. Marks that nobody sees, or that turn the direction of a text, are refused, and so
+are more than 3 marks above or below one letter. `plugin.json` and
 the file of the look have up to 64 KB each.
 
 **A question in `settings`** has an `id` (up to 40 small letters, digits and hyphens), a `name` (up to 40 characters, one text or one
@@ -146,7 +147,8 @@ before the first use, for this plugin alone:
 
 `network` names 1 to 5 places, each up to 80 characters: small Latin letters, digits, hyphens and dots, without `https://`, a port or
 an address in numbers. A name that is not in the table is refused, because the app could not say what it means. The yes is for this
-very file. The next version asks again, with what is new in it marked, and a yes that somebody took back stays taken back.
+very file. The next version asks again, with what is new in it marked, and a yes that somebody took back stays taken back,
+also when a version in between did not ask. A package with the same `id` from another `by` starts without any of that.
 
 No plugin gets another file of the computer, another program, or the sound itself. When a new version wants more than the one
 before, the app asks again.
@@ -192,8 +194,8 @@ name. It has
   | `api` | `1` |
   | `name`, `version`, `by` | What it is called, and who makes it, up to 40, 20 and 40 characters |
   | `page` | Where to read more, up to 200 characters, or `""`. The app shows it as text |
-  | `opens` | The endings it reads, such as `["lrc"]` |
-  | `with` | The endings of files with the same name that it needs too, such as `["mid"]`, or `[]`. It gets those that lie next to the file, so it has to say itself when one is missing |
+  | `opens` | The endings it reads, such as `["lrc"]`, 1 to 8 of them |
+  | `with` | Up to 8 endings of files with the same name that it needs too, such as `["mid"]`, or `[]`. It gets those that lie next to the file, so it has to say itself when one is missing |
 
   Every field has to be there. Every text is plain and on one line, as in [a package](#a-package). Another file with the same `name` and
   `by` is another version of it. An ending has up to 16 small letters and digits, without a dot.

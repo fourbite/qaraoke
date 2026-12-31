@@ -11,7 +11,7 @@ use qaraoke_library::Library;
 use qaraoke_plugins::{Plugin, Refusal, hash_of, is_hash};
 use qaraoke_song::{Catcher, catch};
 
-use super::Host;
+use super::{Host, HostEvent};
 use crate::{
     log::{self, Event},
     plugins::keep,
@@ -83,6 +83,10 @@ impl Host {
     pub fn readers(&self) -> Vec<String> {
         let on = self.setting(READERS).unwrap_or_default();
         on.split_whitespace().map(str::to_owned).collect()
+    }
+
+    pub fn has_reader(&self, hash: &str) -> bool {
+        self.readers().iter().any(|one| one == hash)
     }
 
     /// Lets this plugin, the content of a `.wasm` file, read the files with its endings, now and after the next start. The
@@ -202,6 +206,10 @@ impl Host {
         // A library that is closed now looks at everything when it is open again.
         if let Some(library) = self.library().filter(|_| is_changed) {
             library.reader_changed();
+        }
+        // The library may find nothing new, and still another plugin reads the songs now.
+        if is_changed {
+            cx.emit(HostEvent::SongsChanged);
         }
         cx.notify();
     }

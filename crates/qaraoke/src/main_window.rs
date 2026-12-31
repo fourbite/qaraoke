@@ -752,7 +752,7 @@ impl MainWindow {
     fn library_opened(&mut self, cx: &mut Context<Self>) {
         self.offer_report(cx);
         // Also when the same crash was told before: this start is another one.
-        let has_plugins = self.plugins.read(cx).count(cx) > 0;
+        let has_plugins = self.plugins.read(cx).has_chosen(cx);
         if has_plugins {
             self.picker.update(cx, Picker::tell_without_plugins);
         }
@@ -1157,10 +1157,10 @@ impl MainWindow {
     /// Turns all plugins off or on again, and says so on whichever screen is there.
     fn toggle_plugins(&mut self, cx: &mut Context<Self>) {
         let are_off = self.plugins.update(cx, Plugins::toggle_all);
-        let said = are_off.map_or(words::NO_PLUGINS.into(), words::all_plugins);
+        let said = are_off.map_or_else(Text::into, words::all_plugins);
         self.show_value(said.clone(), cx);
         self.picker
-            .update(cx, |picker, cx| picker.say(said.clone(), cx));
+            .update(cx, |picker, cx| picker.say_about_plugins(said.clone(), cx));
         let clock = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(NOTICE).await;
             let _ = this.update(cx, |this, cx| {
@@ -1737,7 +1737,8 @@ impl MainWindow {
         let screen = on_seen::<SelectPreviousChoice>(screen, cx, moves(-1));
         let screen = on_seen::<SelectNextChoice>(screen, cx, moves(1));
         // One press must not answer its own question.
-        let screen = on_press(screen, cx, is_choice_key, acts(SettingsPage::choose));
+        let screen = on_press(screen, cx, is_enter, acts(SettingsPage::choose));
+        let screen = on_press(screen, cx, is_space, acts(SettingsPage::press_space));
         let screen = on_seen::<Less>(screen, cx, changes(-1));
         let screen = on_seen::<More>(screen, cx, changes(1));
         on_seen::<LeaveSettings>(screen, cx, Self::leave_settings)

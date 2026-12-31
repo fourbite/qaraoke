@@ -28,18 +28,20 @@ pub const NOT_CHECKED: Text = text(
     "Qaraoke ไม่ได้ทำและไม่ได้ตรวจปลั๊กอินนี้ เพิ่มเฉพาะเมื่อเชื่อใจคนที่ให้มา",
     "Qaraoke neither made nor checked this plugin. Add it only when you trust where it is from",
 );
-pub const USES_NOTHING: Text = text(
+/// In front of what a plugin says about itself.
+pub const SAYS_ITSELF: Text = text("ปลั๊กอินบอกเกี่ยวกับตัวเองว่า", "It says about itself:");
+const USES_NOTHING: Text = text(
     "ไม่ใช้เน็ต ไมค์ มือถือของแขก หรือไฟล์อื่นในเครื่อง",
     "It uses no network, no microphone, no phones of guests and no other file of this computer",
 );
 pub const ALREADY_THERE: Text = text(
-    "มีไฟล์นี้อยู่แล้ว ถ้าเพิ่มก็แค่เปิดใช้",
+    "มีปลั๊กอินนี้อยู่แล้ว ถ้ากดเพิ่มจะเป็นการเปิดใช้",
     "This very file is there already. Adding it only turns it on",
 );
 pub const USE_PLUGIN: Text = text("เปิดใช้ปลั๊กอินนี้", "Use this plugin");
 pub const REMOVE_PLUGIN: Text = text("เอาปลั๊กอินนี้ออก", "Remove this plugin");
 pub const SONGS_STAY: Text = text(
-    "ไฟล์เพลงยังอยู่ แต่ร้องไม่ได้จนกว่าจะเพิ่มปลั๊กอินใหม่",
+    "ไฟล์เพลงยังอยู่ แต่จะร้องได้อีกเมื่อเพิ่มปลั๊กอินนี้กลับมา",
     "The songs stay as files, and wait until the plugin is added again",
 );
 pub const ANSWERS_GO: Text = text(
@@ -54,15 +56,15 @@ pub const SAVE: Text = text("เก็บ", "Save");
 pub const NO_ANSWER: Text = text("ว่างไว้", "Empty");
 pub const NO_PLUGINS: Text = text("ยังไม่มีปลั๊กอิน", "There are no plugins yet");
 pub const GIVEN_UP: Text = text(
-    "หยุดอ่านแล้ว เพราะช้าเกินไปหลายไฟล์ติดกัน ปิดแล้วเปิดเพื่อลองใหม่",
-    "It stopped, because it was too slow for many files in a row. Turn it off and on to try again",
+    "หยุดอ่านแล้ว เพราะใช้เวลาหรือหน่วยความจำมากเกินไปหลายไฟล์ติดกัน ปิดแล้วเปิดเพื่อลองใหม่",
+    "It stopped, because it took too much time or memory for many files in a row. Turn it off and on to try again",
 );
 pub const COPY_LOST: Text = text(
     "ไฟล์ของปลั๊กอินนี้หายหรือเสียหาย เอาออกแล้วเพิ่มใหม่",
     "The file of this plugin is lost or damaged. Remove it and add it again",
 );
 /// At the end of the row of one that is on, while all are off.
-pub const PAUSED: Text = text("พักไว้", "Waits");
+pub const PAUSED: Text = text("พักไว้", "Paused");
 
 /// A text of a package.
 pub fn line(line: &Line) -> Text<String> {
@@ -89,7 +91,7 @@ pub fn all_plugins(are_off: bool) -> Text<String> {
         return text("เปิดปลั๊กอินกลับแล้ว", "The plugins are on again").into();
     }
     Text {
-        thai: format!("ปิดปลั๊กอินทั้งหมดแล้ว {PLUGINS_KEY} เปิดกลับ"),
+        thai: format!("ปิดปลั๊กอินทั้งหมดแล้ว กด {PLUGINS_KEY} เพื่อเปิดกลับ"),
         english: format!("All plugins are off. {PLUGINS_KEY} turns them on again"),
     }
 }
@@ -97,25 +99,53 @@ pub fn all_plugins(are_off: bool) -> Text<String> {
 /// At the start, when the last run did not end normally. `offers_report` is for a problem that nobody heard about yet.
 pub fn without_plugins(offers_report: bool) -> Text<String> {
     let mut said = Text {
-        thai: format!("ครั้งก่อน Qaraoke ไม่ได้ปิดตามปกติ รอบนี้เลยปิดปลั๊กอินไว้ {PLUGINS_KEY} เปิดกลับ"),
+        thai: format!("ครั้งก่อน Qaraoke ไม่ได้ปิดตามปกติ รอบนี้เลยปิดปลั๊กอินไว้ กด {PLUGINS_KEY} เพื่อเปิดกลับ"),
         english: format!(
             "Last time, Qaraoke did not close as usual, so plugins are off. {PLUGINS_KEY} turns them on"
         ),
     };
     if offers_report {
-        said.thai += &format!(" {REPORT_KEY} แจ้งปัญหา");
+        said.thai += &format!(" กด {REPORT_KEY} เพื่อแจ้งปัญหา");
         said.english += &format!(", {REPORT_KEY} reports it");
     }
     said
 }
+
+/// In letters, for the endings in a row.
+const ROOM_FOR_ENDINGS: usize = 20;
 
 fn endings_of(endings: &[String]) -> String {
     let endings: Vec<_> = endings.iter().map(|one| format!(".{one}")).collect();
     endings.join(" ")
 }
 
-/// What a plugin is, in a few words. `read` is how many songs it reads.
+/// For a row, which has no room for eight long ones: the first of them, and how many more there are.
+fn first_endings(endings: &[String]) -> String {
+    let mut room = ROOM_FOR_ENDINGS;
+    let fits = |one: &&String| {
+        let is_first = room == ROOM_FOR_ENDINGS;
+        let fits = is_first || one.len() <= room;
+        room = room.saturating_sub(one.len());
+        fits
+    };
+    let shown = endings.iter().take_while(fits).count();
+    let text = endings_of(&endings[..shown]);
+    match endings.len() - shown {
+        0 => text,
+        more => format!("{text} +{more}"),
+    }
+}
+
+/// What a plugin is, in a few words for a row. `read` is how many songs it reads.
 pub fn kind_of_plugin(added: &Added, read: Option<usize>) -> Text<String> {
+    kind_with(added, first_endings, read)
+}
+
+fn kind_with(
+    added: &Added,
+    endings_of: fn(&[String]) -> String,
+    read: Option<usize>,
+) -> Text<String> {
     let about = match &added.what {
         What::Package {
             has_script: true, ..
@@ -138,7 +168,15 @@ pub fn kind_of_plugin(added: &Added, read: Option<usize>) -> Text<String> {
 
 /// Below the name of a plugin: its version, who made it, and what it is.
 pub fn about_plugin(added: &Added, read: Option<usize>) -> Text<String> {
-    let kind = kind_of_plugin(added, read);
+    about_with(added, kind_of_plugin(added, read))
+}
+
+/// The same before it is added, with every ending that it reads.
+pub fn about_offered(added: &Added) -> Text<String> {
+    about_with(added, kind_with(added, endings_of, None))
+}
+
+fn about_with(added: &Added, kind: Text<String>) -> Text<String> {
     if added.is_damaged() {
         return kind;
     }
@@ -164,8 +202,45 @@ pub fn read_by_another(endings: &[String], other: &Text<String>) -> Text<String>
 pub fn takes_place_of(old: &Added) -> Text<String> {
     let (name, [version, by]) = (old.name(), old.facts());
     Text {
-        thai: format!("แทนที่ {} รุ่น {version} โดย {by} ที่มีอยู่", name.thai),
+        thai: format!("จะมาแทน {} รุ่น {version} โดย {by} ที่มีอยู่", name.thai),
         english: format!("Takes the place of {} {version} by {by}", name.english),
+    }
+}
+
+/// When a package has the name for computers of one from somebody else.
+pub fn other_maker(old: &Added, new: &Added) -> Text<String> {
+    let [old, new] = [old, new].map(Added::maker);
+    Text {
+        thai: format!("ตัวนี้ทำโดย {new} ไม่ใช่ {old} สิ่งที่เคยตั้งและอนุญาตไว้จะไม่ตามมาด้วย"),
+        english: format!(
+            "This one is by {new}, not by {old}. What was set and allowed before does not go along"
+        ),
+    }
+}
+
+/// For a plugin that asks for nothing. A reader still gets the files `with` a song.
+pub fn uses_nothing(with: &[String]) -> Text<String> {
+    if with.is_empty() {
+        return USES_NOTHING.into();
+    }
+    let endings = endings_of(with);
+    Text {
+        thai: format!("ไม่ใช้เน็ต ไมค์ หรือมือถือของแขก แต่จะอ่านไฟล์ {endings} ที่ชื่อเดียวกับเพลงด้วย"),
+        english: format!(
+            "It uses no network, no microphone and no phones of guests. It also reads the {endings} with the name of a song"
+        ),
+    }
+}
+
+/// Before a plugin is added that reads files which this other one reads now.
+pub fn will_read_instead(endings: &[String], other: &Text<String>) -> Text<String> {
+    let endings = endings_of(endings);
+    Text {
+        thai: format!("จะอ่านไฟล์ {endings} แทน {}", other.thai),
+        english: format!(
+            "Reads {endings} from now on, in the place of {}",
+            other.english
+        ),
     }
 }
 
@@ -210,14 +285,16 @@ pub fn may_use(wanted: &Use) -> Text<String> {
     let text = match wanted {
         Use::Network(place) => {
             return Text {
-                thai: format!("โหลดข้อมูลจาก {place} และส่งไปที่นั่นได้ ทั้งเพลงที่ร้อง ใครร้อง และสิ่งที่แขกเขียน"),
+                thai: format!(
+                    "โหลดข้อมูลจาก {place} และส่งข้อมูลไปที่นั่นได้ ทั้งชื่อเพลง ชื่อคนร้อง และข้อความที่แขกเขียน"
+                ),
                 english: format!(
                     "It can load from {place} and send there: which songs are sung, who sings, and what guests write"
                 ),
             };
         }
         Use::Home => text(
-            "คุยกับอุปกรณ์ในวงเน็ตของบ้านได้ เช่น ไฟ",
+            "สั่งงานและรับข้อมูลจากอุปกรณ์ในเน็ตบ้านได้ เช่น หลอดไฟ",
             "It can talk to devices on the home network, such as lamps",
         ),
         Use::Phones => text(
@@ -236,7 +313,7 @@ pub fn may_use(wanted: &Use) -> Text<String> {
 pub fn below_use(wanted: &Use) -> Text<String> {
     match wanted {
         Use::Network(_) => text(
-            "โหลดข้อมูลจากที่นั่น และส่งไปได้ ทั้งเพลงที่ร้อง ใครร้อง และสิ่งที่แขกเขียน",
+            "โหลดข้อมูลจากที่นั่น และส่งข้อมูลไปได้ ทั้งชื่อเพลง ชื่อคนร้อง และข้อความที่แขกเขียน",
             "It loads from there, and can send which songs are sung, who sings, and what guests write",
         )
         .into(),
@@ -258,7 +335,7 @@ const NEEDS_NEWER: Text = text(
 );
 /// What helps when only the person who made it can do something. The part that is wrong comes after it.
 const ASK_MAKER: Text = text(
-    "ปลั๊กอินทำมาไม่ครบหรือผิด ลองถามคนที่ทำ",
+    "ข้อมูลข้างในไม่ครบหรือไม่ถูกต้อง ลองถามคนที่ทำ",
     "It was not made right. Ask who made it",
 );
 
@@ -279,7 +356,7 @@ pub fn refused_plugin(refusal: &Refusal) -> Text<String> {
     };
     Text {
         thai: format!("ใช้ปลั๊กอินนี้ไม่ได้ {}", after(why.thai)),
-        english: format!("This plugin does not fit. {}", after(why.english)),
+        english: format!("Cannot use this plugin. {}", after(why.english)),
     }
 }
 
@@ -287,6 +364,7 @@ pub fn refused_plugin(refusal: &Refusal) -> Text<String> {
 fn trouble_of_app(refusal: &Refusal) -> Option<Text> {
     match refusal {
         Refusal::Damaged => Some(COPY_LOST),
+        Refusal::Folder => Some(NOT_SONGS),
         Refusal::NotSaved => Some(NOT_SAVED),
         Refusal::NotRemoved => Some(NOT_REMOVED),
         Refusal::NoLibrary => Some(NEEDS_LIBRARY),
@@ -294,6 +372,10 @@ fn trouble_of_app(refusal: &Refusal) -> Option<Text> {
     }
 }
 
+const NOT_SONGS: Text = text(
+    "นี่คือโฟลเดอร์ ถ้าเป็นเพลง ให้ใช้ “เพิ่มโฟลเดอร์” ในหน้าตั้งค่า",
+    "This is a folder. For songs, use “Add a folder” in the settings",
+);
 const NOT_SAVED: Text = text(
     "เก็บปลั๊กอินไม่ได้ ดูว่าดิสก์ยังมีที่ว่าง",
     "Cannot keep the plugin. See if the disk still has room",
@@ -302,7 +384,8 @@ const NOT_REMOVED: Text = text(
     "ลบไฟล์ของปลั๊กอินไม่ได้ ปิดไว้ให้แล้ว ลองเอาออกอีกครั้ง",
     "Cannot delete the file of the plugin. It is off. Try to remove it again",
 );
-const NEEDS_LIBRARY: Text = text(
+/// Also while the library still opens.
+pub const NEEDS_LIBRARY: Text = text(
     "ปลั๊กอินต้องใช้คลังเพลง ซึ่งยังไม่เปิด",
     "Plugins need the library, which is not open",
 );
@@ -314,7 +397,7 @@ fn refused_look(refusal: &Refusal) -> Why {
     match refusal {
         Refusal::Typeface => (
             text(
-                "ตัวอักษรของปลั๊กอินเสียหาย หรือขาดตัวที่ต้องมี",
+                "ฟอนต์ของปลั๊กอินเสียหาย หรือขาดตัวอักษรที่จำเป็น",
                 "Its typeface is damaged, or misses letters that it needs",
             ),
             None,
@@ -436,7 +519,7 @@ fn too_close(colors: [Token; 2]) -> Text<String> {
     Text {
         thai: format!("ใช้ปลั๊กอินนี้ไม่ได้ เพราะจะอ่านตัวอักษรไม่ออก สี {one} กับ {other} ใกล้กันเกินไป"),
         english: format!(
-            "This plugin does not fit. Its texts would be hard to read: {one} is too close to {other}"
+            "Cannot use this plugin. Its texts would be hard to read: {one} is too close to {other}"
         ),
     }
 }
@@ -483,6 +566,7 @@ mod tests {
             Refusal::Sound("start"),
             Refusal::Words("hello".to_owned()),
             Refusal::Damaged,
+            Refusal::Folder,
             Refusal::NotSaved,
             Refusal::NotRemoved,
             Refusal::NoLibrary,
@@ -505,6 +589,19 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_row_has_the_first_endings_and_the_number_of_the_others() {
+        let first = |endings: &[&str]| {
+            let endings: Vec<_> = endings.iter().map(|one| (*one).to_owned()).collect();
+            first_endings(&endings)
+        };
+        assert_eq!(first(&["lrc"]), ".lrc");
+        assert_eq!(first(&["lrc", "txt", "abc"]), ".lrc .txt .abc");
+        let [ten, eleven] = [10, 11].map(|length| "a".repeat(length));
+        assert_eq!(first(&[&ten, &ten]), format!(".{ten} .{ten}"));
+        assert_eq!(first(&[&ten, &eleven, "b"]), format!(".{ten} +2"));
     }
 
     #[test]

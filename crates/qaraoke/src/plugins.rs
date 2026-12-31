@@ -31,8 +31,9 @@ use crate::{
         plugins::{folder, load},
     },
     player::{Player, PlayerEvent},
+    saving,
     theme::{self, OnTop},
-    words::Changed,
+    words::{self, Changed, Text},
 };
 
 use added::copy_of_package;
@@ -60,6 +61,8 @@ pub enum Refusal {
     Words(String),
     /// Our copy is not the file that it was.
     Damaged,
+    /// Somebody dropped a folder, which can only have songs in it.
+    Folder,
     NotSaved,
     NotRemoved,
     /// There is no library, so nothing would be kept.
@@ -233,10 +236,12 @@ impl Plugins {
         self.begin(
             keep,
             move |this, ready, cx| {
-                this.put_on(ready, cx)?;
+                this.add_font_of(&ready, cx)?;
+                // First, so that no look is ever on that nobody said yes to, also when the app is ended in between.
                 this.change_consent(&added, cx, |consent, about| {
                     *consent = consent.for_file(&added.hash, about)
                 });
+                this.put_on(ready, cx);
                 this.take_in(added.clone(), cx);
                 Ok(())
             },
@@ -282,9 +287,6 @@ impl Plugins {
             return;
         };
         self.set_on(hash, false, cx);
-        if self.opening.as_deref() == Some(hash) {
-            self.work = None;
-        }
         let added = self.added.remove(place);
         if let Some(about) = added.package().filter(|_| self.is_accepted(&added, cx)) {
             let setting = setting_of(about);
@@ -346,7 +348,12 @@ impl Plugins {
                 Err(Refusal::Damaged)
             }
         };
-        self.begin(open, Self::put_on, cx);
+        let then = |this: &mut Self, ready, cx: &mut Context<Self>| {
+            this.add_font_of(&ready, cx)?;
+            this.put_on(ready, cx);
+            Ok(())
+        };
+        self.begin(open, then, cx);
         self.opening = opening;
     }
 
@@ -355,11 +362,15 @@ impl Plugins {
         let Some(added) = self.added.iter().find(|one| one.hash == hash).cloned() else {
             return;
         };
+        if !is_on && self.opening.as_deref() == Some(hash) {
+            self.work = None;
+        }
         if is_on == self.is_on(hash, cx) || (is_on && added.is_damaged()) {
             return;
         }
         (self.refusal, self.replaced) = (None, None);
-        if added.reader().is_some() {
+        // Nobody knows any more what a damaged one is, but the setting does.
+        if added.reader().is_some() || self.host.read(cx).has_reader(hash) {
             self.host
                 .update(cx, |host, cx| host.set_reader(hash, is_on, cx));
         } else if !is_on {
@@ -375,14 +386,19 @@ impl Plugins {
     /// Whether it is on, or would be if not all were off.
     pub fn is_on(&self, hash: &str, cx: &App) -> bool {
         let host = self.host.read(cx);
-        host.setting(LOOK) == Some(hash) || host.readers().iter().any(|one| one == hash)
+        host.setting(LOOK) == Some(hash) || host.has_reader(hash)
     }
 
-    /// How many are on, also while all are off.
+    /// How many of those that were added are on, also while all are off.
     pub fn count(&self, cx: &App) -> usize {
+        let on = self.added.iter().filter(|one| self.is_on(&one.hash, cx));
+        on.count()
+    }
+
+    /// Whether the settings have one that is on. They know it at the start, before anybody looked into the folder.
+    pub fn has_chosen(&self, cx: &App) -> bool {
         let host = self.host.read(cx);
-        let has_look = host.setting(LOOK).is_some_and(is_hash);
-        host.readers().len() + usize::from(has_look)
+        host.setting(LOOK).is_some_and(is_hash) || !host.readers().is_empty()
     }
 
     /// How many were at work when something went wrong. After an end that was not normal, those of the run before.
@@ -395,11 +411,14 @@ impl Plugins {
         }
     }
 
-    /// Turns all of them off, or on again as they were. Gives whether they are off now, or `None` when there is none.
-    pub fn toggle_all(&mut self, cx: &mut Context<Self>) -> Option<bool> {
+    /// Turns all of them off, or on again as they were. Gives whether they are off now, or why nothing changed.
+    pub fn toggle_all(&mut self, cx: &mut Context<Self>) -> Result<bool, Text> {
         let host = self.host.read(cx);
-        if !host.keeps_choices() || (self.added.is_empty() && self.count(cx) == 0) {
-            return None;
+        if !host.keeps_choices() {
+            return Err(words::NEEDS_LIBRARY);
+        }
+        if self.added.is_empty() && !self.has_chosen(cx) {
+            return Err(words::NO_PLUGINS);
         }
         let are_off = !host.are_plugins_off();
         self.host
@@ -411,7 +430,7 @@ impl Plugins {
             self.show_look(cx);
         }
         cx.notify();
-        Some(are_off)
+        Ok(are_off)
     }
 
     /// Shows everything again as somebody chose it.
@@ -430,7 +449,13 @@ impl Plugins {
     fn consent(&self, added: &Added, cx: &App) -> Consent {
         let setting = added.package().map(setting_of);
         let kept = setting.and_then(|setting| self.host.read(cx).setting(&setting));
-        Consent::read(kept)
+        let consent = Consent::read(kept);
+        // Anybody can use the name of a package, so what was said to one maker says nothing to another.
+        if consent.by == added.maker() {
+            consent
+        } else {
+            Consent::default()
+        }
     }
 
     fn change_consent(
@@ -521,14 +546,11 @@ impl Plugins {
         cx.notify();
     }
 
-    fn put_on(&mut self, ready: Ready, cx: &mut Context<Self>) -> Result<(), Refusal> {
+    fn put_on(&mut self, ready: Ready, cx: &mut Context<Self>) {
         if self.host.read(cx).are_plugins_off() {
             self.host
                 .update(cx, |host, _| host.set_setting(LOOK, &ready.hash));
-            return Ok(());
-        }
-        if let Some(typeface) = &ready.typeface {
-            self.add_font(typeface, cx)?;
+            return;
         }
         let on_top = OnTop {
             colors: ready.colors,
@@ -540,7 +562,13 @@ impl Plugins {
         // A sound of the look before would go on.
         self.player.update(cx, |player, _| player.play_sound(None));
         self.on = Some(ready.clips);
-        Ok(())
+    }
+
+    /// The only part of a look that can still fail. While all are off, nothing of it is needed.
+    fn add_font_of(&mut self, ready: &Ready, cx: &App) -> Result<(), Refusal> {
+        let is_off = self.host.read(cx).are_plugins_off();
+        let typeface = ready.typeface.as_ref().filter(|_| !is_off);
+        typeface.map_or(Ok(()), |typeface| self.add_font(typeface, cx))
     }
 
     fn add_font(&mut self, typeface: &Typeface, cx: &App) -> Result<(), Refusal> {
@@ -641,6 +669,9 @@ fn read_in_background<T: Send + 'static>(
 
 impl Offer {
     fn read(file: &Path) -> Result<Self, Refusal> {
+        if file.is_dir() {
+            return Err(Refusal::Folder);
+        }
         let file = Package::read_file(file)?;
         let hash = hash_of(&file);
         let added = if Plugin::is_one(&file) {
@@ -716,11 +747,8 @@ impl Clips {
     }
 }
 
-/// Writes our copy of a file, in a folder that may not be there yet. It gets its name last, so that one with a name is whole.
-/// The same file again changes nothing.
+/// Writes our copy of a file as a whole, in a folder that may not be there yet. The same file again changes nothing.
 pub(crate) fn keep(file: &[u8], copy: &Path) -> io::Result<()> {
     copy.parent().map_or(Ok(()), fs::create_dir_all)?;
-    let unfinished = copy.with_extension("new");
-    fs::write(&unfinished, file)?;
-    fs::rename(unfinished, copy)
+    saving::write(copy, file)
 }

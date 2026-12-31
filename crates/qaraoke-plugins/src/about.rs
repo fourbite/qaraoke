@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::{
     Refusal,
-    api::{API, is_ending, is_ours},
+    api::{API, MOST_ENDINGS, is_ending, is_ours},
     package::line,
 };
 
@@ -68,7 +68,8 @@ fn page(value: &Value) -> Option<String> {
 }
 
 fn endings(list: &Value) -> Option<Vec<String>> {
-    let list = list.as_array()?.iter();
+    let list = list.as_array().filter(|list| list.len() <= MOST_ENDINGS)?;
+    let list = list.iter();
     list.map(|ending| ending.as_str().filter(|e| is_ending(e)).map(str::to_owned))
         .collect()
 }
@@ -144,6 +145,16 @@ mod tests {
     }
 
     #[test]
+    fn a_plugin_has_up_to_eight_endings() {
+        let endings: Vec<_> = (0..9).map(|number| format!("e{number}")).collect();
+        for field in ["opens", "with"] {
+            assert!(with(field, json!(endings[..8])).is_ok(), "{field}");
+            let result = with(field, json!(endings));
+            assert_eq!(result, Err(Refusal::BadSection), "{field}");
+        }
+    }
+
+    #[test]
     fn another_api_is_told_apart_from_a_broken_section() {
         let section = json!({"api": 2, "name": {"th": "ชื่อ"}});
         assert_eq!(read(&section), Err(Refusal::OtherApi(2)));
@@ -172,7 +183,13 @@ mod tests {
     fn a_text_is_short_and_hides_nothing() {
         for (field, most) in [("name", 40), ("version", 20), ("by", 40), ("page", 200)] {
             assert!(with(field, json!("ก".repeat(most))).is_ok(), "{field}");
-            for bad in [&*"ก".repeat(most + 1), "a\u{202e}b", "a\nb", "a\u{200b}"] {
+            for bad in [
+                &*"ก".repeat(most + 1),
+                "a\u{202e}b",
+                "a\nb",
+                "a\u{200b}",
+                "ก\u{e48}\u{e48}\u{e48}\u{e48}",
+            ] {
                 assert_eq!(with(field, json!(bad)), Err(Refusal::BadSection), "{field}");
             }
         }

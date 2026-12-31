@@ -118,6 +118,19 @@ impl Added {
         self.facts()[0]
     }
 
+    pub fn maker(&self) -> &str {
+        self.facts()[1]
+    }
+
+    /// The endings that both of them read.
+    pub fn shares(&self, other: &Self) -> Vec<String> {
+        let opens = |one: &Self| one.reader().map_or(Vec::new(), |about| about.opens.clone());
+        let theirs = opens(other);
+        let mut both = opens(self);
+        both.retain(|ending| theirs.contains(ending));
+        both
+    }
+
     pub fn uses(&self) -> &[Use] {
         self.package().map_or(&[], |about| &about.uses)
     }

@@ -97,25 +97,25 @@ impl Plugins {
             .for_each(|one| one.stop());
     }
 
-    /// From now on exactly these are on, in this order. `new` has the ones that are not on yet, and one that is in neither is
-    /// left out. What goes on being on goes on reading. Gives whether anything is different now.
+    /// From now on exactly these are on, in this order. `new` has the ones that are not on yet, or that start afresh. One that
+    /// is in neither is left out. What goes on being on goes on reading. Gives whether anything is different now.
     pub fn set(&self, wanted: &[String], mut new: HashMap<String, Plugin>) -> bool {
         let mut on = lock(&self.on);
         let hashes = |on: &[Arc<On>]| on.iter().map(|one| one.hash.clone()).collect::<Vec<_>>();
         let mut before = std::mem::take(&mut *on);
         let was = hashes(&before);
+        let mut is_changed = false;
         for hash in wanted {
             let same = before.iter().position(|one| one.hash == *hash);
-            let one = match same {
-                Some(place) => Some(before.remove(place)),
-                None => new
-                    .remove(hash)
-                    .map(|plugin| Arc::new(On::new(hash.clone(), plugin, self.log))),
-            };
-            on.extend(one);
+            if let Some(plugin) = new.remove(hash) {
+                is_changed = true;
+                on.push(Arc::new(On::new(hash.clone(), plugin, self.log)));
+            } else if let Some(place) = same {
+                on.push(before.remove(place));
+            }
         }
         before.iter().for_each(|one| one.stop());
-        hashes(&on) != was
+        is_changed || hashes(&on) != was
     }
 
     pub fn is_on(&self, hash: &str) -> bool {

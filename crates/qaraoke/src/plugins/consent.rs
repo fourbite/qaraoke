@@ -10,9 +10,11 @@ use serde_json::{Value, json};
 pub struct Consent {
     /// The SHA-256 of the file that somebody said yes to.
     pub hash: String,
+    /// Who made that file.
+    pub by: String,
     /// The codes of what it may use.
     yes: Vec<String>,
-    /// The codes of what was asked, and taken back since then.
+    /// The codes of what was asked, and taken back since then. They stay when a version does not ask, for the next one that does.
     no: Vec<String>,
     /// By the id of each question.
     answers: BTreeMap<String, String>,
@@ -34,11 +36,13 @@ impl Consent {
             let list = list.filter_map(Value::as_str);
             list.map(str::to_owned).collect()
         };
+        let text_of = |name: &str| value[name].as_str().unwrap_or_default().to_owned();
         let answers = value["answers"].as_object().into_iter().flatten();
         let answers =
             answers.filter_map(|(id, answer)| Some((id.clone(), answer.as_str()?.into())));
         Self {
-            hash: value["hash"].as_str().unwrap_or_default().to_owned(),
+            hash: text_of("hash"),
+            by: text_of("by"),
             yes: list("yes"),
             no: list("no"),
             answers: answers.collect(),
@@ -48,25 +52,27 @@ impl Consent {
     pub fn write(&self) -> String {
         let Self {
             hash,
+            by,
             yes,
             no,
             answers,
         } = self;
-        json!({"hash": hash, "yes": yes, "no": no, "answers": answers}).to_string()
+        json!({"hash": hash, "by": by, "yes": yes, "no": no, "answers": answers}).to_string()
     }
 
     /// The one for this file, after a yes to all that was shown. What somebody took back before stays that way.
     pub fn for_file(&self, hash: &str, about: &PackageAbout) -> Self {
         let codes = about.uses.iter().map(Use::code);
-        let (no, yes) = codes.partition(|code| self.no.contains(code));
+        let yes = codes.filter(|code| !self.no.contains(code)).collect();
         let of_question = |question: &Question| {
             let answer = self.answers.get(&question.id)?;
             Some((question.id.clone(), answer.clone()))
         };
         Self {
             hash: hash.to_owned(),
+            by: about.by.clone(),
             yes,
-            no,
+            no: self.no.clone(),
             answers: about.questions.iter().filter_map(of_question).collect(),
         }
     }
