@@ -1521,11 +1521,13 @@ fn what_a_plugin_says_about_itself_stands_apart() {
     let text = party
         .cx
         .update(|window, _| theme::text_size(crate::title_bar::room(window)));
-    let [last, own, first, second] =
-        ["offer 1", "own", "own 0", "own 1"].map(|name| party.cx.debug_bounds(name).expect(name));
+    let [ours, last, own, first, second] = ["offer 0", "offer 1", "own", "own 0", "own 1"]
+        .map(|name| party.cx.debug_bounds(name).expect(name));
     let same = |one: Pixels, other: Pixels| (one - other).abs() < px(1.);
     assert!(same(own.top() - last.bottom(), text * (1. / 3. + 1. / 2.)));
     assert!(same(second.top() - first.bottom(), text / 3.));
+    // Each is one line, and its own are smaller.
+    assert!(first.size.height < ours.size.height);
 }
 
 #[test]
