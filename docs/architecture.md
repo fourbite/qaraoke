@@ -511,10 +511,11 @@ flowchart LR
   same points on every computer, an image could be black only there. The tests always have the same ones.
 - **Many points together** are followed too: the mean light of tiles of 8 x 8 points, and of blocks of 5 x 4 tiles. When lamps take turns, each point is quiet and
   all of them flash. A tile that flashes counts whole, unless its points that flash themselves are enough to say why. The points lie anywhere, so a mean is a
-  little rough, and only a tenth of the light of white counts there.
+  little rough, and only a tenth of the light of white counts there. So the points that get brighter within a tenth of a second are counted
+  as well, in blocks of 44 x 36: `lights_up_again` in `guard.rs` holds a second time within half a second, when as many got darker in between.
 - **Texts:** nobody knows where in its box a text has ink. So a point keeps a colour for every choice of the texts on it, there or not, and a flash in one of
   them counts. That is why a third text on the same place is not drawn. A text is cut off at its box. A text that
-  changes its letters, or goes more than half a letter farther, may have ink at each of its points now where there was none. So there the darkest and the brightest
+  changes its letters, or goes more than half a letter farther than when it last counted at a point, may have ink at each of its points now where there was none. So there the darkest and the brightest
   choice count as if both had been seen.
 - **One budget for a frame.** The limits of a script are for its answers. What takes time in a frame is what all of them cover together,
   so they share that, and the small picture takes no more than about 92,000 tests of a point for it. When three frames in a row come more than 45 ms

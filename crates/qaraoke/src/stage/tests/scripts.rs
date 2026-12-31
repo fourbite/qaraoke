@@ -97,6 +97,29 @@ impl Drawn {
         }
     }
 
+    /// Gives the song a beat each so many ms. The number that comes back is the start of the one that is on.
+    fn with_beats(&mut self, every: u64) -> Rc<Cell<u64>> {
+        let on = Rc::new(Cell::new(0));
+        let of_song = on.clone();
+        let window = self.screen.window;
+        window
+            .update(&mut *self.screen.cx, |stage, _, _| {
+                let with = stage.scripts.as_mut().unwrap();
+                with.beat = Box::new(move |_| {
+                    let start = Duration::from_millis(of_song.get());
+                    let number = (of_song.get() / every) as u32;
+                    Some(Beat {
+                        start,
+                        end: start + Duration::from_millis(every),
+                        beat: number % 4,
+                        bar: number / 4,
+                    })
+                });
+            })
+            .unwrap();
+        on
+    }
+
     /// The picture after so much real time.
     fn after(&mut self, time: Duration, at: Duration) -> Picture {
         self.screen.cx.advance_clock(time);
@@ -517,23 +540,7 @@ fn assert_held((name, one, other): (&str, Value, Value)) {
     let ready = ready_script("flash", "stage", &script, &[("half.png", &picture)]);
     let mut drawn = Drawn::new((480., 300.), Vec::new(), vec![ready]);
     // Each frame is a beat.
-    let beat = Rc::new(Cell::new(0));
-    let of_song = beat.clone();
-    let window = drawn.screen.window;
-    window
-        .update(&mut *drawn.screen.cx, |stage, _, _| {
-            let with = stage.scripts.as_mut().unwrap();
-            with.beat = Box::new(move |_| {
-                let start = Duration::from_millis(of_song.get());
-                Some(Beat {
-                    start,
-                    end: start + Duration::from_millis(40),
-                    beat: (of_song.get() / 40 % 4) as u32,
-                    bar: 0,
-                })
-            });
-        })
-        .unwrap();
+    let beat = drawn.with_beats(40);
     let mut flashes = Flashes::default();
     const LENGTH: u64 = 1600;
     for at in (0..LENGTH).step_by(40) {
@@ -1173,22 +1180,49 @@ fn it_is_dark_behind_the_lyrics_whatever_hides_between_the_points() {
     }
 }
 
-/// The scripts to try do nothing that has to wait.
-#[test]
-fn our_own_scripts_are_never_held() {
+/// The scripts to try do nothing that has to wait, for two songs with beats and points.
+fn assert_ours_are_never_held(seed: u64) {
+    const BEAT: u64 = 500;
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../qaraoke-plugins/examples/scripts");
     let ready =
         ["truck", "teams"].map(|name| crate::plugins::script_in(&folder.join(name)).unwrap());
-    let mut drawn = Drawn::new((960., 600.), two_lines(), ready.to_vec());
-    let mut held = 0;
-    for step in 0..150 {
-        drawn.after(Duration::from_millis(20), Duration::from_millis(step * 20));
-        held += usize::from(
-            drawn
-                .scripts
-                .read_with(&*drawn.screen.cx, |it, _| it.shown().is_held),
-        );
+    let mut drawn = Drawn::with_seed(seed, (960., 600.), two_lines(), ready.to_vec());
+    let beat = drawn.with_beats(BEAT);
+    let mut lamps = std::collections::HashSet::new();
+    for song in 0..2 {
+        for at in (0..2500).step_by(20) {
+            let time = Duration::from_millis(at);
+            if at % BEAT == 0 {
+                beat.set(at);
+                drawn.settle(time);
+            }
+            let picture = drawn.after(Duration::from_millis(20), time);
+            // The first lamp of the truck.
+            lamps.insert((picture.light(36. / 160., 0.23) * 10.) as u32);
+            let is_held = |it: &Scripts, _: &App| it.shown().is_held;
+            let is_held = drawn.scripts.read_with(&*drawn.screen.cx, is_held);
+            assert!(!is_held, "song {song} at {at} with seed {seed}");
+        }
+        drawn.scripts.update(&mut *drawn.screen.cx, |scripts, cx| {
+            scripts.tell_points(80);
+            scripts.begin_song("เพลง".to_owned(), None, cx);
+        });
     }
-    assert_eq!(held, 0);
+    assert!(lamps.len() > 1, "the beats are heard");
+}
+
+#[test]
+fn our_own_scripts_are_never_held() {
+    assert_ours_are_never_held(0);
+}
+
+#[test]
+fn our_own_scripts_are_not_held_after_another_start_either() {
+    assert_ours_are_never_held(1);
+}
+
+#[test]
+fn our_own_scripts_are_not_held_after_a_third_start() {
+    assert_ours_are_never_held(2);
 }

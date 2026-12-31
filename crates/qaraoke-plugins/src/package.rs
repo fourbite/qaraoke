@@ -120,7 +120,10 @@ impl Package {
             return Err(Unfit::Empty);
         }
         let look = look.map(|look| Look::read(&look, files)).transpose()?;
-        let read = |script: std::sync::Arc<[u8]>| Drawing::read(&script, &manifest["place"], files);
+        let background = look.as_ref().and_then(|look| look.background.as_ref());
+        let read = |script: std::sync::Arc<[u8]>| {
+            Drawing::read(&script, &manifest["place"], files, background)
+        };
         let drawing = script.map(read).transpose()?;
         Ok(Self {
             about,

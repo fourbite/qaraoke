@@ -168,6 +168,7 @@ impl Script {
         };
         let thread = thread::Builder::new().name("script".to_owned());
         let of_thread = shared.clone();
+        let of_start = news.clone();
         let run = move || {
             if catch(Catcher::Background, || worker.run()).is_none() {
                 of_thread.end(Miss::Broken);
@@ -176,7 +177,9 @@ impl Script {
         };
         if thread.spawn(run).is_err() {
             // untested: only a computer without room for a thread gets here
-            shared.lock().end = Some(Miss::Broken);
+            shared.end(Miss::Broken);
+            // untested: the same
+            of_start();
         }
         Self { shared }
     }

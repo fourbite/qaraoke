@@ -748,6 +748,26 @@ fn a_script_comes_with_its_place_and_the_pictures_of_the_package() {
 }
 
 #[test]
+fn the_background_of_a_look_is_no_picture_of_the_script() {
+    let mut files = whole();
+    let more = r#""look": "own.json", "script": "script.js""#;
+    files[0].content = MANIFEST_TEXT.replace(r#""look": "look.json""#, more).into();
+    files.push(packed("own.json", br#"{"background": "a/large.png"}"#));
+    files.push(packed("script.js", b""));
+    // Another file with the same content is one.
+    files.push(packed("a/large.png", b"large"));
+    files.push(packed("same.png", b"large"));
+    let package = read(&files).unwrap();
+    assert_eq!(
+        package.look().unwrap().background.as_deref(),
+        Some(&b"large"[..])
+    );
+    let images = &package.drawing().unwrap().images;
+    let has = |name: &str| images.iter().any(|(it, _)| it == name);
+    assert!(has("same.png") && !has("a/large.png"));
+}
+
+#[test]
 fn a_script_that_is_no_text_or_too_long_is_refused() {
     let top = || json!("top");
     for place in [json!("front"), json!(1), json!([])] {

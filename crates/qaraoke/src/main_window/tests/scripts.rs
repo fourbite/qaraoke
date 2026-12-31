@@ -14,7 +14,8 @@ fn listens(color: &str, x: u32) -> String {
     format!(
         "const heard = [];
          function hear(event) {{
-             heard.push(event.what + (event.title ? event.title + event.number : event.text ?? event.points ?? ''));
+             const points = () => event.points + 'of' + event.number;
+             heard.push(event.what + (event.what === 'points' ? points() : event.title ? event.title + event.number : event.text ?? ''));
              return {{parts: [{{name: 'a', shapes: [
                  {{rect: [{x}, 0, 10, 10], color: '{color}'}},
                  {{text: heard.filter((it) => !it.startsWith('beat')).slice(-5).join(','), at: [0, -50]}},
@@ -251,7 +252,10 @@ fn a_script_hears_the_points_before_the_next_song() {
     party.sing("Tune");
     let heard = party.heard("a");
     let points = heard.find("points").expect(&heard);
-    assert!(points < heard.rfind("startTune").unwrap(), "{heard}");
+    assert!(points < heard.rfind("startTune1").unwrap(), "{heard}");
+    // They are about the song that has ended.
+    let (_, number) = heard[points..].split_once("of").unwrap();
+    assert!(number.starts_with("0,"), "{heard}");
 }
 
 #[test]

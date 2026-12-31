@@ -92,6 +92,22 @@ fn line(line: usize) -> Event {
     }
 }
 
+fn points(points: u8, number: u32) -> Event {
+    Event {
+        at: ms(9000),
+        what: What::Points { points, number },
+    }
+}
+
+/// The start of the song with this number.
+fn song(number: u32) -> Event {
+    let mut event = begin(true);
+    if let What::Start { number: it, .. } = &mut event.what {
+        *it = number;
+    }
+    event
+}
+
 fn key(key: &str) -> Event {
     let key = key.to_owned();
     Event {
@@ -255,9 +271,12 @@ fn a_script_hears_each_thing_with_its_words() {
         (
             Event {
                 at,
-                what: What::Points { points: 87 },
+                what: What::Points {
+                    points: 87,
+                    number: 2,
+                },
             },
-            json!({"what": "points", "at": 1500, "points": 87}),
+            json!({"what": "points", "at": 1500, "points": 87, "number": 2}),
         ),
         (key("1"), json!({"what": "key", "at": 0, "key": "1"})),
     ];
@@ -612,11 +631,7 @@ fn a_new_song_takes_the_picture_and_leaves_the_points() {
     tell(&script, [begin(true)]);
     assert!(script.picture().is_some());
     hold.while_it_works_on(&script, key("a"), || {
-        let points = Event {
-            at: ms(9000),
-            what: What::Points { points: 80 },
-        };
-        for event in [points, key("b"), begin(true)] {
+        for event in [points(80, 2), key("b"), begin(true)] {
             script.tell(event);
         }
         assert!(script.picture().is_none());
@@ -707,6 +722,50 @@ fn the_truck_keeps_its_night_and_draws_the_rest_again() {
         ("people", false),
     ];
     assert_eq!(stays, expected);
+}
+
+#[test]
+fn the_songs_of_the_two_teams_take_turns() {
+    let script = start(TEAMS, patient());
+    let means = |script: &Script| {
+        let all = texts(script);
+        [all[1].clone(), all[3].clone()]
+    };
+    tell(&script, [song(0)]);
+    assert_eq!(means(&script), ["0", "0"]);
+    tell(&script, [points(80, 0), song(1)]);
+    assert_eq!(means(&script), ["80", "0"]);
+    // The stage was on no screen during song 2, so nobody heard its start.
+    tell(&script, [points(60, 1), points(40, 2), song(3)]);
+    assert_eq!(means(&script), ["60", "60"]);
+    // The bars go on from where they were, also when the window gets another shape.
+    let picture = script.picture();
+    let mut again = song(3);
+    if let What::Start { is_new_song, .. } = &mut again.what {
+        *is_new_song = false;
+    }
+    tell(&script, [again]);
+    assert_eq!(script.picture(), picture);
+    // The sign of the team that sings has its colour.
+    let color_of = |script: &Script, sign: usize| {
+        let picture = script.picture().unwrap();
+        picture.at(Moment::default())[sign].color
+    };
+    let colors = [color_of(&script, 0), color_of(&script, 5)];
+    tell(&script, [song(4)]);
+    assert_ne!(color_of(&script, 0), colors[0]);
+    assert_ne!(color_of(&script, 5), colors[1]);
+}
+
+/// A later version can say more, and a script for that one still draws in this one.
+#[test]
+fn what_nobody_knows_is_left_out() {
+    let more = "function hear() { return {later: 1, lyrics: {y: 40, later: 1}, parts: [{name: 'a', later: 1, shapes: [
+        {text: 'there', at: [0, 0], later: 1, move: {by: [1, 1], later: 1}}]}]}; }";
+    let script = start(more, patient());
+    tell(&script, [begin(true)]);
+    assert_eq!(script.end(), None);
+    assert_eq!(texts(&script), ["there"]);
 }
 
 /// Every example on the page is taken, with each event of the page and after another one.

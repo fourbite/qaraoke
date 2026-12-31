@@ -319,3 +319,191 @@ fn a_rise_is_known_when_what_flashes_by_itself_is_as_bright() {
     };
     assert_eq!([after(0.), after(0.28), after(0.3)], [530, 530, 0]);
 }
+
+/// How many frames of two seconds are held when these elevenths of all columns are bright, and how bright. A block of pieces has
+/// four times eleven columns, wherever it is.
+fn held_columns(light: f32, is_bright: impl Fn(u64, usize) -> bool) -> usize {
+    held(|at, column, _| light * f32::from(u8::from(is_bright(at, column % 11))))
+}
+
+/// The mean light of a block changes by a twentieth at most here, which nobody follows.
+#[test]
+fn dark_lamps_that_take_turns_flash_together() {
+    let in_turns = |groups: usize, wide: usize, every: u64| {
+        held_columns(0.15, move |at, column| {
+            (at / every) as usize % groups == column / wide
+        })
+    };
+    assert!(in_turns(3, 3, 200) > 10);
+    // A quarter of a block may do what it likes, and more of it twice in a second.
+    assert_eq!(in_turns(5, 2, 200), 0);
+    assert_eq!(in_turns(3, 3, 500), 0);
+    let red = |every: u64| {
+        let mut guard = Guard::default();
+        let frames = (0..2000).step_by(20).map(|at| {
+            let is_red = |column: usize| (at / every) as usize % 3 == column % 3;
+            let seen = seen(|column, _| [0., 0.15 * f32::from(u8::from(is_red(column)))]);
+            !guard.allows(&seen, &[], ms(at))
+        });
+        frames.filter(|is_held| *is_held).count()
+    };
+    assert!(red(200) > 10);
+    assert_eq!(red(500), 0);
+}
+
+#[test]
+fn a_light_that_comes_in_parts_is_one_flash() {
+    // A third more each 150 ms, and all of it gets dark together, once in a second.
+    let wipe = |at: u64, column: usize| at % 1000 >= 100 + column as u64 / 4 * 150;
+    assert_eq!(held_columns(0.15, wipe), 0);
+}
+
+/// Which of these moments may be shown. Each has the elevenths of all columns that are bright then.
+fn allowed(moments: &[(u64, &[std::ops::Range<usize>])]) -> Vec<bool> {
+    let mut guard = Guard::default();
+    let each = moments.iter().map(|(at, bright)| {
+        let is_bright = |column: usize| bright.iter().any(|it| it.contains(&(column % 11)));
+        let seen = seen(|column, _| [0.12 * f32::from(u8::from(is_bright(column))), 0.]);
+        guard.allows(&seen, &[], ms(*at))
+    });
+    each.collect()
+}
+
+#[test]
+fn what_gets_brighter_within_a_moment_does_so_together() {
+    let second = |apart: u64| {
+        allowed(&[
+            (0, &[]),
+            (1000, &[6..10]),
+            (1100, &[]),
+            (1200, &[0..2]),
+            (1200 + apart, &[0..4]),
+        ])
+    };
+    assert_eq!(second(99), [true, true, true, true, false]);
+    assert_eq!(second(100), [true; 5]);
+}
+
+#[test]
+fn a_block_flashes_again_after_half_a_second() {
+    let second = |at: u64| allowed(&[(0, &[]), (1000, &[0..5]), (1100, &[]), (at, &[5..9])]);
+    assert_eq!(second(1499), [true, true, true, false]);
+    assert_eq!(second(1500), [true; 4]);
+    // It counts from the last one that was shown.
+    let third = |at: u64| {
+        let moments: [(u64, &[_]); 6] = [
+            (0, &[]),
+            (1000, &[0..5]),
+            (1100, &[]),
+            (1500, &[5..9]),
+            (1600, &[]),
+            (at, &[0..5]),
+        ];
+        allowed(&moments)[5]
+    };
+    assert!(!third(1999));
+    assert!(third(2000));
+}
+
+#[test]
+fn it_has_to_get_dark_between_two_flashes() {
+    // What got darker before the last flash is of no matter, and what did so in the same frame is.
+    let dark = |at: u64| {
+        let with_the_flash = [(0, &[][..]), (100, &[6..10]), (at, &[0..5])];
+        let before = [(0, &[][..]), (100, &[6..10]), (at, &[]), (1000, &[0..5])];
+        let mut moments = if at == 1000 {
+            with_the_flash.to_vec()
+        } else {
+            before.to_vec()
+        };
+        moments.push((1200, &[0..5, 6..10]));
+        *allowed(&moments).last().unwrap()
+    };
+    assert!(dark(900));
+    assert!(!dark(1000));
+    // One colour gets bright a moment before the other one is dark. That is no second flash.
+    let fades = allowed(&[
+        (0, &[]),
+        (100, &[6..10]),
+        (1000, &[0..5, 6..10]),
+        (1040, &[0..5]),
+        (1080, &[0..5]),
+    ]);
+    assert_eq!(fades, [true; 5]);
+}
+
+/// So many points from the left in rows as wide as a block of pieces, from this one on. Too dark for the light of a tile.
+fn first_points(sets: &[(usize, usize)]) -> Frame {
+    seen(|column, row| {
+        let is_in = |(top, count): &(usize, usize)| {
+            row >= *top && column < 44 && (row - top) * 44 + column < *count
+        };
+        [0.09 * f32::from(u8::from(sets.iter().any(is_in))), 0.]
+    })
+}
+
+#[test]
+fn a_block_flashes_with_more_than_a_quarter_of_its_points() {
+    let last = |frames: [Frame; 4]| {
+        let mut guard = Guard::default();
+        let allowed = frames.iter().zip([0, 1000, 1100, 1200]);
+        let allowed = allowed.map(|(frame, at)| guard.allows(frame, &[], ms(at)));
+        allowed.last().unwrap()
+    };
+    let none = || first_points(&[]);
+    let two = |one: usize, other: usize| {
+        last([
+            none(),
+            first_points(&[(0, one)]),
+            none(),
+            first_points(&[(18, other)]),
+        ])
+    };
+    // A quarter of 44 x 36.
+    assert!(two(396, 397));
+    assert!(two(397, 396));
+    assert!(!two(397, 397));
+    // The same for those that get dark in between.
+    let dark = |count: usize| {
+        let all = first_points(&[(0, 500)]);
+        let rest: Vec<_> = all
+            .iter()
+            .enumerate()
+            .map(|(spot, point)| {
+                let is_dark = spot / COLUMNS * 44 + spot % COLUMNS < count && spot % COLUMNS < 44;
+                Seen {
+                    ways: if is_dark { [[0.; 2]; WAYS] } else { point.ways },
+                    inks: point.inks,
+                }
+            })
+            .collect();
+        let with_more: Vec<_> = rest
+            .iter()
+            .zip(first_points(&[(18, 450)]))
+            .map(|(rest, more)| Seen {
+                ways: if more.ways[0][0] > 0. {
+                    more.ways
+                } else {
+                    rest.ways
+                },
+                inks: rest.inks,
+            })
+            .collect();
+        last([none(), all, rest, with_more])
+    };
+    assert!(dark(396));
+    assert!(!dark(397));
+}
+
+#[test]
+fn a_block_of_points_is_found_wherever_it_is() {
+    let (right, bottom) = (COLUMNS - 44, ROWS - 36);
+    for [left, top] in [[0, 0], [right, 0], [0, bottom], [right, bottom], [40, 16]] {
+        let lamps = |at: u64, column: usize, row: usize| {
+            let is_in = (left..left + 44).contains(&column) && (top..top + 36).contains(&row);
+            let group = (at / 160) as usize % 3;
+            0.15 * f32::from(u8::from(is_in && (column - left) % 11 / 3 == group))
+        };
+        assert!(held(lamps) > 10, "{left} {top}");
+    }
+}
