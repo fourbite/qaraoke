@@ -10,6 +10,7 @@ mod displays;
 mod first_run;
 mod folders;
 mod guess;
+mod held_keys;
 mod language;
 mod look;
 mod lyrics;
