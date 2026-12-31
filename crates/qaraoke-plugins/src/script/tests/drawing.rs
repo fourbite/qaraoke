@@ -208,6 +208,21 @@ fn the_edge_of_an_image_is_its_last_pixel() {
 }
 
 #[test]
+fn a_pixel_of_an_image_is_where_a_rectangle_of_its_size_is() {
+    let is_white = |column: usize| column % 2 == 1;
+    let columns = (0..400).map(|column| [[0, 0, 0, 255], [255; 4]][usize::from(is_white(column))]);
+    let striped = shapes(json!([{"image": "cat.png", "at": [0, 0, 50, 100]}]));
+    let striped = drawn_on(&striped, &[alone(image(400, columns))], [0.; 3]);
+    let columns = (0..400).filter(|column| is_white(*column));
+    let rects = columns.map(|column| json!({"rect": [column as f32 * 0.125, 0, 0.125, 100]}));
+    let rects = drawn_on(&shapes(rects.collect()), NO_IMAGES, [0.; 3]);
+    for (row, column) in (0..ROWS).flat_map(|row| (0..COLUMNS).map(move |column| (row, column))) {
+        let colors = [&striped, &rects].map(|small| small.color(column, row, 0));
+        assert_near(colors[0][0], colors[1][0]);
+    }
+}
+
+#[test]
 fn only_a_whole_image_is_one() {
     let is_there =
         |width: usize, bytes: usize| ImagePixels::new(width, Arc::new(vec![0_u8; bytes])).is_some();
@@ -1005,6 +1020,9 @@ fn what_is_outside_of_the_screen_is_cut_off_and_corners_stay_round() {
     assert_eq!(image, is([-100., -10., 100., 40.], 0.));
     for outside in [
         json!({"image": "cat.png", "at": [160, 0, 20, 50]}),
+        json!({"image": "cat.png", "at": [0, 100, 20, 50]}),
+        json!({"image": "cat.png", "at": [-20, 0, 20, 50]}),
+        json!({"image": "cat.png", "at": [0, -50, 20, 50]}),
         json!({"rect": [160, 0, 20, 50]}),
         json!({"rect": [0, 100, 20, 50]}),
         json!({"rect": [-20, 0, 20, 50]}),
