@@ -45,7 +45,7 @@ choose the folder with your songs. Folders inside it are read too, and a song ca
 | KAR | One `.kar` file |
 | NCN | A `.mid`, a `.lyr` and a `.cur` file with the same name, in one folder or in folders called `Song`, `Lyrics` and `Cursor`. Choose the folder that has these three inside |
 
-- A song is not there? Cmd + E shows the files that were skipped, and why. From 0.2 on, fewer NCN songs are skipped: one with a few times too few or too many is read when its words go on to the end of the music.
+- A song is not there? Cmd + E shows the files that were skipped, and why. From 0.2 on, fewer NCN songs are skipped: one with a few times too few or too many is read when its words go on to the end of the music. From 0.4 on, an NCN song is skipped when most of its words come after the music, because they would never show.
 - After you put a new file in the folder, close the app and open it again.
 - Qaraoke never changes, moves or deletes a song file.
 

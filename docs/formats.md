@@ -102,6 +102,11 @@ writes the end mark as `0xFFFF`, so that is read too.
 - Too many numbers: leave the rest. When more than a quarter of the numbers are left over, the song is read
   only if its last letter lies in the last fifth of the music, or up to a tenth of the music behind the last
   note. Otherwise the end of the lyrics is missing, and the song is refused.
+- More than half of the letters later than a tenth of the music behind the last note: the words would never come, and
+  the song is refused. A letter is what a singer sees as one, with its vowel and tone marks, and a space inside a line
+  counts too. This is looked at before the rule for too many numbers. A song with fewer letters behind the music is
+  read, and they keep their times. Many of the refused songs have numbers near the largest one, 65535, from early in the
+  song on, and every letter after such a number gets at least its time.
 - The end mark ends the numbers when it is there. Nothing depends on it, because many whole songs have none.
 - A number lower than the one before it: use the one before.
 - Fill a consonant and its marks together, at the time of the last of them.
