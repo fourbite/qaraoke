@@ -35,7 +35,7 @@ use crate::package::shown;
 use engine::{Allowance, ScriptBox};
 pub use event::{Event, What};
 pub use look::{Area, Layer, Look, Shown, Wanted, Words, colors};
-pub use outline::{Outline, Screen};
+pub use outline::{Outline, Screen, text_size};
 pub use picture::{Drawn, Form, Lyrics, Moment, Part, Picture, Place, Point, Rgb};
 pub use small::{Copies, ImagePixels};
 pub use work_time::Clock;

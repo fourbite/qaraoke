@@ -97,6 +97,17 @@ pub enum Outline {
 /// How high a text is at most, as a part of its size, with the marks above and below. What reaches farther is cut off.
 const HIGH: f32 = 1.5;
 
+/// The largest text, for a screen that is 100 high, also after it has grown.
+const LARGEST_TEXT: f32 = 20.;
+/// Texts come in this many sizes between one and twice as large. GPUI keeps a picture of each letter in each size.
+const SIZES: f32 = 4.;
+
+/// The size in which a text is drawn, with its number: the next smaller one of those that there are.
+pub fn text_size(size: f32) -> (i32, f32) {
+    let step = (size.min(LARGEST_TEXT).log2() * SIZES).floor();
+    (step as i32, (step / SIZES).exp2())
+}
+
 /// The largest that an image is drawn.
 const LARGEST: f32 = 800.;
 

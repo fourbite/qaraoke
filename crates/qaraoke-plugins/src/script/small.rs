@@ -12,7 +12,7 @@ use std::{
 
 use super::{
     look::Area,
-    outline::{Outline, Screen},
+    outline::{Outline, Screen, text_size},
     picture::{Drawn, Form, Point, Rgb},
 };
 use crate::{linear, luminance};
@@ -158,7 +158,8 @@ impl Ink {
         Some(Self {
             text: hasher.finish(),
             at: shape.place.of(*at),
-            size: size * shape.place.scale,
+            // As it is drawn. Its letters jump when it comes to the next size.
+            size: text_size(size * shape.place.scale).1,
             letters: text.chars().count() as f32,
         })
     }

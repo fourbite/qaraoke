@@ -33,6 +33,8 @@ struct Cell {
     rose: u32,
     /// When it last got brighter too soon after the time before.
     too_soon: u32,
+    /// By how much it got brighter the last time.
+    swing: f32,
 }
 
 /// What is followed at one place: the light and the red, for each choice of the texts.
@@ -163,50 +165,49 @@ impl Followed {
         self.write(inks);
         let mut means = Means::default();
         let mut flashes = Vec::with_capacity(POINTS);
+        // The light of what flashes by itself, in each tile.
+        let mut known = vec![Ways::default(); self.tiles.len()];
         let mut points = std::mem::take(&mut self.points);
         for (spot, (point, seen)) in points.iter_mut().zip(seen).enumerate() {
             let (is_flash, way) = point.follow(seen, self.texts_of(seen), now);
             means.add(spot, &way);
             flashes.push(is_flash);
+            if is_flash {
+                add(&mut known[tile_of(spot)], &swings(&point.cells), 1.);
+            }
         }
         self.points = points;
         let together = [NOTICED_TOGETHER; 2];
+        let all = (TILE * TILE) as f32;
         for (tile, (cells, way)) in self.tiles.iter_mut().zip(means.tiles()).enumerate() {
+            if !follow(cells, &way, together, &scaled(&known[tile], 1. / all), now) {
+                continue;
+            }
+            known[tile] = scaled(&swings(cells), all);
             let rows = (0..TILE).map(|row| {
                 let start =
                     (tile / TILE_COLUMNS * TILE + row) * COLUMNS + tile % TILE_COLUMNS * TILE;
                 start..start + TILE
             });
-            let count = rows
-                .clone()
-                .flat_map(|row| &flashes[row])
-                .filter(|it| **it)
-                .count();
-            let known = count as f32 / (TILE * TILE) as f32;
-            if follow(cells, &way, together, known, now) {
-                rows.for_each(|row| flashes[row].fill(true));
-            }
+            rows.for_each(|row| flashes[row].fill(true));
         }
         // Tiles can take turns too.
         let mut is_quiet = most_in_a_block(&flashes) <= MOST;
         for (block, (cells, way)) in self.blocks.iter_mut().zip(means.blocks()).enumerate() {
-            let [left, top] = corner_of_block(block).map(|tile| tile * TILE);
-            let [wide, high] = TILES.map(|tiles| tiles * TILE);
-            let rows = (top..top + high).flat_map(|row| &flashes[row * COLUMNS + left..][..wide]);
-            let known = rows.filter(|it| **it).count() as f32 / (wide * high) as f32;
-            is_quiet &= !follow(cells, &way, together, known, now);
+            let known = in_block(block, &known);
+            is_quiet &= !follow(cells, &way, together, &known, now);
         }
         is_quiet
     }
 }
 
-/// Whether one of them flashes. What gets brighter by no more than the part of it that is `known` to flash is counted already.
-fn follow(cells: &mut Cells, steps: &[Ways], noticed: Signals, known: f32, now: u32) -> bool {
+/// Whether one of them flashes. What gets brighter by no more than what is `known` to flash in it is counted already.
+fn follow(cells: &mut Cells, steps: &[Ways], noticed: Signals, known: &Ways, now: u32) -> bool {
     let mut is_flash = false;
     for (way, cells) in cells.iter_mut().enumerate() {
         for (which, cell) in cells.iter_mut().enumerate() {
             for step in steps {
-                cell.follow(step[way][which], noticed[which], known, now);
+                cell.follow(step[way][which], noticed[which], known[way][which], now);
             }
             is_flash |= recently(cell.too_soon, now);
         }
@@ -225,7 +226,7 @@ impl Point {
         let changed: Vec<_> = both.filter(|(before, text)| before != text).collect();
         if changed.is_empty() {
             return (
-                follow(&mut self.cells, &still[..1], NOTICED, 0., now),
+                follow(&mut self.cells, &still[..1], NOTICED, &Ways::default(), now),
                 still,
             );
         }
@@ -235,7 +236,7 @@ impl Point {
             [seen.ways.into_iter().reduce(both).unwrap_or_default(); WAYS]
         };
         let way = [of_all(f32::min), of_all(f32::max), seen.ways];
-        let is_flash = follow(&mut self.cells, &way, NOTICED, 0., now);
+        let is_flash = follow(&mut self.cells, &way, NOTICED, &Ways::default(), now);
         // A text that only moves takes its light along, so the one of many points stays about the same.
         let has_only_moved = changed
             .iter()
@@ -255,49 +256,62 @@ impl Default for Means {
 
 impl Means {
     fn add(&mut self, spot: usize, way: &Way) {
-        let tile = spot / COLUMNS / TILE * TILE_COLUMNS + spot % COLUMNS / TILE;
-        add(&mut self.0[tile], way);
+        let sum = &mut self.0[tile_of(spot)];
+        sum.iter_mut()
+            .zip(way)
+            .for_each(|(sum, ways)| add(sum, ways, 1.));
     }
 
     fn tiles(&self) -> Vec<Way> {
         let part = 1. / (TILE * TILE) as f32;
-        self.0.iter().map(|sum| scaled(sum, part)).collect()
+        self.0
+            .iter()
+            .map(|sum| sum.map(|ways| scaled(&ways, part)))
+            .collect()
     }
 
     fn blocks(&self) -> Vec<Way> {
+        let steps = |step: usize| self.0.iter().map(|way| way[step]).collect::<Vec<_>>();
+        let steps: [_; 3] = std::array::from_fn(steps);
+        let block = |block: usize| std::array::from_fn(|step| in_block(block, &steps[step]));
         let [wide, high] = TILES;
-        let block = |block: usize| {
-            let [left, top] = corner_of_block(block);
-            let mut sum = Way::default();
-            for row in top..top + high {
-                self.0[row * TILE_COLUMNS + left..][..wide]
-                    .iter()
-                    .for_each(|tile| add(&mut sum, tile));
-            }
-            scaled(&sum, 1. / (wide * high * TILE * TILE) as f32)
-        };
         (0..(TILE_COLUMNS - wide + 1) * (TILE_ROWS - high + 1))
             .map(block)
             .collect()
     }
 }
 
-/// Its first column and row, in tiles.
-fn corner_of_block(block: usize) -> [usize; 2] {
-    let columns = TILE_COLUMNS - TILES[0] + 1;
-    [block % columns, block / columns]
+fn tile_of(spot: usize) -> usize {
+    spot / COLUMNS / TILE * TILE_COLUMNS + spot % COLUMNS / TILE
 }
 
-fn add(sum: &mut Way, way: &Way) {
-    let values = way.as_flattened().as_flattened();
-    let sums = sum.as_flattened_mut().as_flattened_mut();
-    sums.iter_mut()
-        .zip(values)
-        .for_each(|(sum, value)| *sum += value);
+/// The mean of a point in a block, from the sums of all tiles.
+fn in_block(block: usize, tiles: &[Ways]) -> Ways {
+    let [wide, high] = TILES;
+    let columns = TILE_COLUMNS - wide + 1;
+    let [left, top] = [block % columns, block / columns];
+    let part = 1. / (wide * high * TILE * TILE) as f32;
+    let mut mean = Ways::default();
+    for row in top..top + high {
+        for tile in &tiles[row * TILE_COLUMNS + left..][..wide] {
+            add(&mut mean, tile, part);
+        }
+    }
+    mean
 }
 
-fn scaled(sum: &Way, part: f32) -> Way {
-    sum.map(|ways| ways.map(|way| way.map(|value| value * part)))
+fn add(sum: &mut Ways, ways: &Ways, part: f32) {
+    let sums = sum.as_flattened_mut().iter_mut();
+    sums.zip(ways.as_flattened())
+        .for_each(|(sum, value)| *sum += value * part);
+}
+
+fn scaled(ways: &Ways, part: f32) -> Ways {
+    ways.map(|way| way.map(|value| value * part))
+}
+
+fn swings(cells: &Cells) -> Ways {
+    cells.map(|way| way.map(|cell| cell.swing))
 }
 
 fn recently(time: u32, now: u32) -> bool {
@@ -334,29 +348,33 @@ impl Cell {
             rises: false,
             rose: 0,
             too_soon: 0,
+            swing: 0.,
         }
     }
 
     fn follow(&mut self, value: f32, noticed: f32, known: f32, now: u32) {
         // One that goes on in the same direction moves its turn along.
-        self.turn = if self.rises {
-            self.turn.max(value)
+        let before = self.turn;
+        if self.rises {
+            self.turn = before.max(value);
+            self.swing += self.turn - before;
         } else {
-            self.turn.min(value)
-        };
+            self.turn = before.min(value);
+        }
         if (value - self.turn).abs() <= noticed {
             return;
         }
         // A mean is never exactly the part of what it is made of.
         let is_known = known > 0. && (value - self.turn).abs() <= known + 0.01;
         self.rises = !self.rises;
-        self.turn = value;
         if self.rises {
+            self.swing = value - self.turn;
             if recently(self.rose, now) && !is_known {
                 self.too_soon = now;
             }
             self.rose = now;
         }
+        self.turn = value;
     }
 }
 

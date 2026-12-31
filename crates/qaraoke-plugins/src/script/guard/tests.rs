@@ -191,3 +191,48 @@ fn it_goes_on_after_seven_weeks() {
     let count = allowed.iter().filter(|it| !**it).count();
     assert!((3..=8).contains(&count), "{allowed:?}");
 }
+
+/// How many of the frames of two seconds are held, 50 in a second.
+fn held(frame: impl Fn(u64, usize, usize) -> f32) -> usize {
+    let mut guard = Guard::default();
+    let frames = (0..2000).step_by(20).map(|at| {
+        let seen = seen(|column, row| [frame(at, column, row), 0.]);
+        !guard.allows(&seen, &[], ms(at))
+    });
+    frames.filter(|is_held| *is_held).count()
+}
+
+/// One of four groups of columns is bright, and then none, about seven times in a second.
+fn lamp(at: u64, group: usize) -> f32 {
+    0.8 * f32::from(u8::from((at + group as u64 * 140) % 560 < 70))
+}
+
+#[test]
+fn a_faint_flicker_does_not_hide_lamps_that_take_turns() {
+    let lamps = |at: u64, column: usize, _: usize| lamp(at, column % 4);
+    assert!(held(lamps) > 10);
+    // A fifth of all points flash by themselves, which is allowed, and so little that it is not what is seen.
+    let faint = |at: u64| 0.06 * f32::from(u8::from(at.is_multiple_of(40)));
+    let is_faint = |column: usize, row: usize| (column + row * 2).is_multiple_of(5);
+    let flicker = |at, column, row| if is_faint(column, row) { faint(at) } else { 0. };
+    assert_eq!(held(flicker), 0);
+    let both = |at, column, row| {
+        if is_faint(column, row) {
+            faint(at)
+        } else {
+            lamp(at, column % 4)
+        }
+    };
+    let count = held(both);
+    assert!(count > 10, "{count}");
+}
+
+/// What flashes by itself is counted once, and not again for the tile and the block that it is in.
+#[test]
+fn a_part_that_may_flash_may_do_so_in_a_tile_too() {
+    let part = |at: u64, column: usize, row: usize| {
+        let is_there = column.is_multiple_of(5) && row < 60;
+        f32::from(u8::from(is_there && at % 80 < 40))
+    };
+    assert_eq!(held(part), 0);
+}

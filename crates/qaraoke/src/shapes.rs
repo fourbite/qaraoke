@@ -15,14 +15,12 @@ use gpui::{
     PaintQuad, Path, PathBuilder, Pixels, Point, RenderImage, Rgba, ShapedLine, Size, TextAlign,
     TextRun, Window, div, fill, img, point, prelude::*, px, size, transparent_black,
 };
-use qaraoke_plugins::script::{Copies, Drawn, Form, Outline, Part, Picture, Place, Screen};
+use qaraoke_plugins::script::{
+    Copies, Drawn, Form, Outline, Part, Picture, Place, Screen, text_size,
+};
 
 use crate::theme;
 
-/// The largest text, for a screen that is 100 high, also after it has grown.
-const LARGEST: f32 = 20.;
-/// Texts come in this many sizes between one and twice as large. GPUI keeps a picture of each letter in each size.
-const SIZES: f32 = 4.;
 /// The bytes that those pictures may take together, for one size of the window.
 const MOST_IN_LETTERS: f32 = 64. * 1024. * 1024.;
 /// What a letter takes, for a square as high as its text. There are up to four pictures of it, for places between two pixels.
@@ -303,7 +301,7 @@ impl Making<'_> {
         window: &Window,
         cx: &App,
     ) -> (Pixels, Option<Arc<ShapedLine>>) {
-        let (step, size) = step_of(size);
+        let (step, size) = text_size(size);
         let size = self.unit * size;
         // untested: a text in another size is tested, and one that is made again without need only takes time
         if let Some(Made::Text(of, line)) = known
@@ -350,12 +348,6 @@ impl Making<'_> {
         element.prepaint_as_root(bounds.origin, room, window, cx);
         Some(Step::Faded(element))
     }
-}
-
-/// The next smaller one of the sizes that there are, with its number.
-fn step_of(size: f32) -> (i32, f32) {
-    let step = (size.min(LARGEST).log2() * SIZES).floor();
-    (step as i32, (step / SIZES).exp2())
 }
 
 fn shape_text(text: &str, size: Pixels, font: Font, window: &Window) -> ShapedLine {

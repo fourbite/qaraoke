@@ -881,6 +881,18 @@ fn a_text_that_changes_can_flash_and_one_that_moves_slowly_cannot() {
     assert!(goes(3, 200.) > 10);
 }
 
+/// Its letters jump when it is drawn in the next size, however little the text itself grows.
+#[test]
+fn a_long_text_between_two_sizes_cannot_flash() {
+    let rows = |size: f32| {
+        let text = "ab ".repeat(10);
+        let row = |row: i32| json!({"text": text, "at": [80, row * 10 + 15], "size": size});
+        layer(shapes((0..8).map(row).collect()), Vec::new(), true)
+    };
+    assert!(changes(100, &rows(4.75), &rows(4.76)) <= 10);
+    assert_eq!(changes(100, &rows(4.76), &rows(4.9)), 19);
+}
+
 #[test]
 fn a_text_is_another_one_after_half_a_letter() {
     let ink = |text: &str, at: [f32; 2], size: f32| {
@@ -895,10 +907,11 @@ fn a_text_is_another_one_after_half_a_letter() {
         ("abcdefgh", [84., 46.], 10., false),
         ("abcdefgh", [86., 50.], 10., true),
         ("abcdefgh", [80., 44.], 10., true),
-        // The letters at both ends go four times as far as the text grows.
+        // It is drawn in the next smaller size, and the one after 9.5 is 11.3. Then the letters at both ends go four times as far.
         ("abcdefgh", [80., 50.], 11., false),
         ("abcdefgh", [80., 50.], 12., true),
-        ("abcdefgh", [77., 50.], 11., true),
+        ("abcdefgh", [76., 50.], 11., false),
+        ("abcdefgh", [75., 50.], 11., true),
     ] {
         let other = ink(text, at, size);
         assert_eq!(other.is_other(&first), is_other, "{text} {at:?} {size}");

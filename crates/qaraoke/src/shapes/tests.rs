@@ -249,7 +249,7 @@ fn texts_come_in_four_sizes_between_one_and_twice_as_large() {
         (400., 17, 19.027),
         (0.5, -4, 0.5),
     ] {
-        let (number, of) = step_of(size);
+        let (number, of) = text_size(size);
         assert!(
             number == step && (of - is).abs() < 0.001,
             "{size}: {number} {of}"
