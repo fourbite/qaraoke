@@ -420,6 +420,20 @@ fn refused_look(refusal: &Refusal) -> Why {
             ),
             Some(name.clone()),
         ),
+        Refusal::Picture(name, background::Refusal::TooLarge) => (
+            text(
+                "ภาพของสคริปต์มีมากหรือใหญ่เกินไป",
+                "The pictures of its script are too many or too big",
+            ),
+            Some(name.clone()),
+        ),
+        Refusal::Picture(name, _) => (
+            text(
+                "เปิดภาพของสคริปต์นี้ไม่ได้",
+                "This picture of its script does not open",
+            ),
+            Some(name.clone()),
+        ),
         // The others have a sentence of their own.
         _ => (
             text(
@@ -457,6 +471,10 @@ fn refused_as_a_whole(unfit: &Unfit) -> Text {
         ),
         Unfit::NoManifest => text("ข้างในไม่มีไฟล์ plugin.json", "There is no plugin.json in it"),
         Unfit::OtherApi(_) => NEEDS_NEWER,
+        Unfit::BadScript => text(
+            "สคริปต์ไม่ใช่ข้อความ หรือใหญ่เกิน 512 KB",
+            "Its script is no text, or has more than 512 KB",
+        ),
         Unfit::Empty => text("ไม่มีทั้งหน้าตาและสคริปต์", "It has neither a look nor a script"),
         _ => NOT_A_PLUGIN,
     }
@@ -541,6 +559,7 @@ mod tests {
             Unfit::Empty,
             Unfit::BadLook("words"),
             Unfit::BadLook(""),
+            Unfit::BadScript,
             Unfit::Missing(name()),
         ];
         let readers = [
@@ -559,6 +578,8 @@ mod tests {
             Refusal::Typeface,
             Refusal::Background(background::Refusal::TooLarge),
             Refusal::Background(background::Refusal::Broken),
+            Refusal::Picture(name(), background::Refusal::TooLarge),
+            Refusal::Picture(name(), background::Refusal::Broken),
             Refusal::Sound("start"),
             Refusal::Words("hello".to_owned()),
             Refusal::Damaged,
@@ -615,6 +636,10 @@ mod tests {
             (Refusal::Package(Unfit::SameName("a.png".into())), "a.png"),
             (Refusal::Reader(NotAReader::OpensOurs("kar".into())), ".kar"),
             (Refusal::Reader(NotAReader::Missing("memory")), "memory"),
+            (
+                Refusal::Picture("a.png".into(), background::Refusal::Broken),
+                "a.png",
+            ),
             (Refusal::Sound("end"), "end"),
             (Refusal::Words("hello".into()), "hello"),
         ] {

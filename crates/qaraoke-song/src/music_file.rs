@@ -13,6 +13,8 @@ use crate::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MusicFile {
     pub music: Music,
+    /// The bytes of the file, for [`NewKar`](crate::NewKar).
+    pub midi: Vec<u8>,
     /// The name of the file when it has no title.
     pub title: String,
     pub artist: Option<String>,
@@ -53,6 +55,7 @@ mod tests {
         assert_eq!(file.title, "เพลง");
         assert_eq!(file.artist.as_deref(), Some("Somebody"));
         assert_eq!(file.lyrics[0].text(), "สวัสดี");
+        assert_eq!(file.midi, bytes);
         let file = open("a.kar", &bytes, Some(Encoding::Utf8)).unwrap();
         assert_ne!(file.lyrics[0].text(), "สวัสดี");
     }
@@ -69,6 +72,7 @@ mod tests {
         assert_eq!(file.artist.as_deref(), Some("Somebody"));
         assert_eq!(file.lyrics, []);
         assert_eq!(file.music, Music::from_midi(&bytes).unwrap());
+        assert_eq!(file.midi, bytes);
 
         let file = open("Wind.mid", &song(QUARTER, &[]), None).unwrap();
         assert_eq!((&file.title[..], file.artist), ("Wind", None));

@@ -5,6 +5,7 @@
 
 mod added;
 mod consent;
+mod script;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -39,6 +40,10 @@ use crate::{
 use added::copy_of_package;
 pub use added::{Added, What};
 use consent::{Consent, setting_of};
+use script::read_script;
+pub use script::script_in;
+#[cfg(test)]
+pub(crate) use script::with_copies;
 
 /// The setting with the SHA-256 of the package whose look is on, or nothing.
 const LOOK: &str = "look";
@@ -49,8 +54,10 @@ pub enum Refusal {
     Package(Unfit),
     /// It reads songs, and does not fit.
     Reader(qaraoke_plugins::Refusal),
-    /// It has a script only, which nothing runs yet.
+    /// It has a script only, which nobody can turn on yet.
     NoLook,
+    /// The picture with this name, for the script.
+    Picture(String, background::Refusal),
     /// These two of its colours are too close to each other, or the text is the darker one.
     TooClose([Token; 2]),
     Typeface,
@@ -696,6 +703,8 @@ impl Offer {
         } else {
             let package = Package::from_zip(&file)?;
             Ready::of(&package, hash.clone())?;
+            // It does not run yet, but nothing that is broken is taken.
+            read_script(&package, &hash)?;
             Added::of_package(&package, hash)
         };
         let file = file.into();

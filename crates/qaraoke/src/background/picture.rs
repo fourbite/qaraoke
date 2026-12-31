@@ -46,16 +46,22 @@ const DECIDES: f32 = 0.95;
 
 /// Reads a picture for behind the lyrics. One that was kept comes out as it is.
 pub fn read(file: &Path) -> Result<RgbaImage, Refusal> {
-    prepared(|| decode(open(file)?))
+    prepared(|| decode(open(file)?, MOST_PIXELS))
 }
 
 /// The same for one that is in memory.
 pub fn read_bytes(picture: &[u8]) -> Result<RgbaImage, Refusal> {
-    prepared(|| {
-        decode(known(
-            ImageReader::new(Cursor::new(picture)).with_guessed_format(),
-        )?)
-    })
+    prepared(|| decode(in_memory(picture)?, MOST_PIXELS))
+}
+
+/// The same without making it darker, and with what can be seen through.
+pub fn read_plain(picture: &[u8], most_pixels: u64) -> Result<RgbaImage, Refusal> {
+    let read = || Ok(decode(in_memory(picture)?, most_pixels)?.into_rgba8());
+    catch(Catcher::Background, read).unwrap_or(Err(Refusal::Broken))
+}
+
+fn in_memory(picture: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>, Refusal> {
+    known(ImageReader::new(Cursor::new(picture)).with_guessed_format())
 }
 
 fn prepared(decode: impl FnOnce() -> Result<DynamicImage, Refusal>) -> Result<RgbaImage, Refusal> {
@@ -91,11 +97,14 @@ fn known<R: BufRead + Seek>(reader: io::Result<ImageReader<R>>) -> Result<ImageR
     }
 }
 
-fn decode<R: BufRead + Seek>(reader: ImageReader<R>) -> Result<DynamicImage, Refusal> {
+fn decode<R: BufRead + Seek>(
+    reader: ImageReader<R>,
+    most_pixels: u64,
+) -> Result<DynamicImage, Refusal> {
     let mut decoder = reader.into_decoder().map_err(refusal)?;
     let (width, height) = decoder.dimensions();
     let pixels = u64::from(width) * u64::from(height);
-    if pixels > MOST_PIXELS || decoder.total_bytes() > MOST_IN_MEMORY {
+    if pixels > most_pixels || decoder.total_bytes() > MOST_IN_MEMORY {
         return Err(Refusal::TooLarge);
     }
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
