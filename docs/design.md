@@ -385,7 +385,9 @@ picture, countdown, the song to guess, phones, [plugins](#plugins), what was sun
 
 Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
 by 5%, the lyric timing by 0.05 seconds, the display of the lyrics between `จอเดียวกัน` or
-`The same display` and the names of the others, and the language between `ไทย` and `English`.
+`The same display` and the names of the others, and the language between `ไทย` and `English`. Held down, they go on
+changing it. A row that is on or off changes once for each press, however long it is held down, because flashing is
+dangerous for some people. That goes for the background that moves and for the plugins too.
 
 Each folder has a row with its path and the number of its songs. A path that is too long loses its start, because
 its end says which folder it is. A folder inside another one has its own songs in its own row. One that cannot be

@@ -224,8 +224,6 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new(command!("i"), LeaveSongPage, Some(SONG)),
         KeyBinding::new("up", SelectPreviousChoice, Some(SETTINGS)),
         KeyBinding::new("down", SelectNextChoice, Some(SETTINGS)),
-        KeyBinding::new("left", Less, Some(SETTINGS)),
-        KeyBinding::new("right", More, Some(SETTINGS)),
         KeyBinding::new("escape", LeaveSettings, Some(SETTINGS)),
         KeyBinding::new("up", SelectPreviousChoice, Some(REPORT)),
         KeyBinding::new("down", SelectNextChoice, Some(REPORT)),
@@ -383,6 +381,8 @@ pub struct MainWindow {
     /// Waits for the idle screen, while no song is on and none waits.
     idling: Option<Task<()>>,
     mouse: Option<Point<Pixels>>,
+    /// The arrow that is down in the settings, until it is let go.
+    arrow_down: Option<&'static str>,
     /// On top of the screen, which is the same when they close. Made again each time they open.
     settings: Option<Entity<SettingsPage>>,
     /// On top of the settings too, because they lead to it.
@@ -567,6 +567,8 @@ impl MainWindow {
                     this.follow_motion(cx);
                     this.host.update(cx, |host, cx| host.look_everywhere(cx));
                 } else {
+                    // Nobody hears here that it is let go.
+                    this.arrow_down = None;
                     this.pause_taps(cx);
                 }
             }),
@@ -604,6 +606,7 @@ impl MainWindow {
             has_wish: false,
             idling: None,
             mouse: None,
+            arrow_down: None,
             settings: None,
             report: None,
             unfinished: start.unfinished,
@@ -1771,14 +1774,13 @@ impl MainWindow {
             move |this, cx| on_open(&this.settings, &act, cx)
         }
         let moves = |by| acts(move |page, cx| page.move_selection(by, cx));
-        let changes = |steps| acts(move |page, cx| page.change(steps, cx));
         let screen = on_seen::<SelectPreviousChoice>(screen, cx, moves(-1));
         let screen = on_seen::<SelectNextChoice>(screen, cx, moves(1));
         // One press must not answer its own question.
         let screen = on_press(screen, cx, is_enter, acts(SettingsPage::choose));
         let screen = on_press(screen, cx, is_space, acts(SettingsPage::press_space));
-        let screen = on_seen::<Less>(screen, cx, changes(-1));
-        let screen = on_seen::<More>(screen, cx, changes(1));
+        let screen = on_change(screen, cx, "left", -1);
+        let screen = on_change(screen, cx, "right", 1);
         on_seen::<LeaveSettings>(screen, cx, Self::leave_settings)
     }
 
@@ -1902,6 +1904,33 @@ fn on_first_press(
         cx.stop_propagation();
         if !event.is_held {
             act(this, cx);
+        }
+    }))
+}
+
+/// Changes the selected row of the settings with an arrow. The page has to know which presses are repeats, and an
+/// action does not. On X11 GPUI does not mark them, but it leaves out the release before each, so there a repeat is
+/// a press of a key that was not let go.
+fn on_change(
+    screen: gpui::Div,
+    cx: &Context<MainWindow>,
+    name: &'static str,
+    steps: i8,
+) -> gpui::Div {
+    screen.on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+        let key = &event.keystroke;
+        if key.key != name || key.modifiers.modified() {
+            return;
+        }
+        cx.stop_propagation();
+        let was_down = this.arrow_down.replace(name) == Some(name);
+        let is_repeat = event.is_held || was_down;
+        if !this.countdown.read(cx).holds_song() {
+            on_open(
+                &this.settings,
+                |page, cx| page.change(steps, is_repeat, cx),
+                cx,
+            );
         }
     }))
 }
@@ -2137,6 +2166,11 @@ impl MainWindow {
             this.in_first_window(|window| window.toggle_fullscreen(), cx);
         })
         .on_key_down(cx.listener(|this, event, _, cx| this.key_down(event, cx)))
+        // On every screen, because the settings can close before the key is let go.
+        .on_key_up(cx.listener(|this, event: &KeyUpEvent, _, _| {
+            let key = event.keystroke.key.as_str();
+            this.arrow_down.take_if(|down| *down == key);
+        }))
         .on_drop(cx.listener(|this, files: &ExternalPaths, _, cx| {
             this.touched(cx);
             this.dropped(files, cx);
