@@ -1,0 +1,153 @@
+use super::*;
+
+const fn ms(ms: u64) -> Duration {
+    Duration::from_millis(ms)
+}
+
+type Seen = Vec<[Signals; WAYS]>;
+
+/// The same for every choice of the texts.
+fn seen(signals: impl Fn(usize, usize) -> Signals) -> Seen {
+    let point = |point: usize| [signals(point % COLUMNS, point / COLUMNS); WAYS];
+    (0..POINTS).map(point).collect()
+}
+
+fn even(light: f32) -> Seen {
+    seen(|_, _| [light, 0.])
+}
+
+/// A block of the screen that is bright, with its first column and row, on a dark one.
+fn block([left, top]: [usize; 2], [wide, high]: [usize; 2]) -> Seen {
+    seen(|column, row| {
+        let is_inside = (left..left + wide).contains(&column) && (top..top + high).contains(&row);
+        [f32::from(u8::from(is_inside)), 0.]
+    })
+}
+
+/// When it got brighter in so many ms, while the second one is wanted in every second one of these times.
+fn rises(every: u64, length: u64, dark: &Seen, bright: &Seen) -> Vec<u64> {
+    let mut guard = Guard::default();
+    let (mut was_bright, mut rises) = (false, Vec::new());
+    for at in (0..length).step_by(10) {
+        let is_bright = at / every % 2 == 1;
+        if guard.allows(if is_bright { bright } else { dark }, ms(at)) {
+            if is_bright && !was_bright {
+                rises.push(at);
+            }
+            was_bright = is_bright;
+        }
+    }
+    rises
+}
+
+fn is_held(dark: &Seen, bright: &Seen) -> bool {
+    rises(50, 600, dark, bright).len() < 6
+}
+
+#[test]
+fn a_screen_gets_brighter_twice_in_a_second_at_most() {
+    let (dark, bright) = (even(0.1), even(1.));
+    assert_eq!(rises(1000, 4000, &dark, &bright).len(), 2);
+    assert_eq!(rises(250, 2000, &dark, &bright), [250, 750, 1250, 1750]);
+    for every in [100, 50, 30, 10] {
+        let rises = rises(every, 2000, &dark, &bright);
+        assert!(rises.len() >= 3, "{every}: {rises:?}");
+        for pair in rises.windows(2) {
+            assert!(pair[1] - pair[0] >= 500, "{every}: {pair:?}");
+        }
+    }
+}
+
+#[test]
+fn what_nobody_notices_may_flash() {
+    assert!(!is_held(&even(0.1), &even(0.14)));
+    assert!(is_held(&even(0.1), &even(0.16)));
+    let red = |strength| seen(move |_, _| [0.2, strength]);
+    assert!(!is_held(&red(0.), &red(0.06)));
+    assert!(is_held(&red(0.), &red(0.07)));
+}
+
+#[test]
+fn a_quarter_of_a_block_may_flash_wherever_it_is() {
+    let dark = even(0.);
+    let [wide, high] = BLOCK;
+    assert_eq!([wide, high], [43, 36]);
+    let (last, lowest) = (COLUMNS - wide, ROWS - high);
+    for corner in [[0, 0], [last, lowest], [last, 0], [0, lowest], [30, 20]] {
+        // Nine rows of the block are a quarter of it.
+        assert!(!is_held(&dark, &block(corner, [wide, 9])), "{corner:?}");
+        assert!(is_held(&dark, &block(corner, [wide, 10])), "{corner:?}");
+    }
+    // Two that are farther apart than a block do not count together.
+    let two = |apart: usize| {
+        let there = move |column: usize, row: usize| {
+            row < 7 && (column < 43 || (column >= apart && column < apart + 43))
+        };
+        seen(move |column, row| [f32::from(u8::from(there(column, row))), 0.])
+    };
+    assert!(!is_held(&dark, &two(80)));
+    let below = seen(|column, row| {
+        let is_there = column < 43 && (row < 7 || (20..27).contains(&row));
+        [f32::from(u8::from(is_there)), 0.]
+    });
+    assert!(is_held(&dark, &below));
+}
+
+#[test]
+fn parts_that_flash_in_turn_count_together() {
+    // Each of them alone would be allowed.
+    let one = block([0, 0], [43, 9]);
+    let other = block([0, 9], [43, 9]);
+    assert!(is_held(&one, &other));
+}
+
+#[test]
+fn a_point_that_flashes_with_one_choice_of_the_texts_counts() {
+    for way in 0..WAYS {
+        let mut bright = even(0.5);
+        for ways in &mut bright {
+            ways[way][0] = 1.;
+        }
+        assert!(is_held(&even(0.5), &bright), "{way}");
+    }
+}
+
+#[test]
+fn a_light_that_goes_up_in_small_steps_is_one_rise() {
+    let mut guard = Guard::default();
+    for step in 0..100 {
+        assert!(
+            guard.allows(&even(step as f32 / 100.), ms(step * 10)),
+            "{step}"
+        );
+    }
+}
+
+#[test]
+fn small_steps_down_and_up_add_up() {
+    let mut guard = Guard::default();
+    let mut held = 0;
+    for step in 0..120_u64 {
+        // From dark to bright and back in 200 ms, 0.04 at a time at the most.
+        let part = (step % 40) as f32 / 20.;
+        let light = even(0.8 * (1. - (part - 1.).abs()));
+        held += usize::from(!guard.allows(&light, ms(step * 5)));
+    }
+    assert!(held > 0);
+}
+
+/// The time in milliseconds has room for seven weeks.
+#[test]
+fn it_goes_on_after_seven_weeks() {
+    let (dark, bright) = (even(0.), even(1.));
+    let mut guard = Guard::default();
+    let start = u64::from(u32::MAX) - 700;
+    let allowed: Vec<_> = (0..14)
+        .map(|step| {
+            let seen = if step % 2 == 1 { &bright } else { &dark };
+            guard.allows(seen, ms(start + step * 100))
+        })
+        .collect();
+    let count = allowed.iter().filter(|it| !**it).count();
+    assert!((3..=8).contains(&count), "{allowed:?}");
+}

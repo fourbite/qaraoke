@@ -355,3 +355,32 @@ fn a_picture_letter_is_left_out_and_the_rest_is_drawn() {
     let (steps, ..) = shown.draw(picture(&answer("")).unwrap());
     assert_eq!(steps, 1);
 }
+
+#[test]
+fn a_text_that_cannot_be_drawn_is_not_tried_in_every_frame() {
+    let mut shown = Shown::new();
+    let answer =
+        json!({"parts": [{"name": "a", "shapes": [{"text": "\u{1F63A}", "at": [50, 50]}]}]});
+    shown.draw(picture(&answer).unwrap());
+    let known = |shown: &mut Shown| {
+        let known = shown.window.update(&mut *shown.cx, |framed, _, _| {
+            let (_, made) = &framed.shapes.parts[0];
+            matches!(made.get(&0), Some(Made::Text(_, None)))
+        });
+        known.unwrap()
+    };
+    assert!(known(&mut shown));
+    // What is known of it stays when the letters have no room any more.
+    shown
+        .window
+        .update(&mut *shown.cx, |framed, _, cx| {
+            framed.letters.known.clear();
+            cx.notify();
+        })
+        .unwrap();
+    shown.cx.run_until_parked();
+    let tried = shown
+        .window
+        .update(&mut *shown.cx, |framed, _, _| framed.letters.known.len());
+    assert_eq!(tried.unwrap(), 0);
+}

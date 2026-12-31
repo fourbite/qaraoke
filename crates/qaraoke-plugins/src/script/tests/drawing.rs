@@ -1,159 +1,305 @@
-//! The light of a picture, what is held back, and the darkness behind the lyrics.
+//! The small picture, what is held back, and the darkness behind the lyrics.
 
 use serde_json::{Value, json};
 
 use super::{
-    light::{Budget, COLUMNS, Light, ROWS, brightest, corners, darken, put_on},
-    pictures::shapes,
+    outline::corners,
+    pictures::{shapes, upright},
+    small::{Budget, COLUMNS, ROWS, Small},
     *,
 };
 use crate::{linear, luminance};
 
 const WIDTH: f32 = 160.;
-const NIGHT: f32 = 0.004;
+const NIGHT: Rgb = [0.04, 0.04, 0.07];
 /// What the darkest text of our themes bears.
 const BEARABLE: f32 = 0.035;
-const NO_IMAGES: &[ImageLight] = &[];
+const NO_IMAGES: &[Pixels] = &[];
 
-fn light_of(picture: &Picture, images: &[ImageLight], below: f32) -> Light {
-    let mut light = Light::even(below);
+fn drawn_on(picture: &Picture, images: &[Pixels], below: Rgb) -> Small {
+    let mut small = Small::new(below, WIDTH);
     let shapes = picture.at(Moment::default());
-    put_on(
-        &mut light,
-        &shapes,
-        images,
-        WIDTH,
-        &mut Budget::new(100.),
-        1,
-    );
-    light
+    small.put_on(&shapes, images, &mut Budget::new(100.), 1);
+    small
 }
 
-/// The part of the screen that gets as bright as white.
+/// The mean light of the screen, with white shapes on black.
 fn covered(all: Value) -> f32 {
-    let light = light_of(&shapes(all), NO_IMAGES, 0.);
-    light.mean.iter().sum::<f32>() / light.mean.len() as f32
+    let seen = drawn_on(&shapes(all), NO_IMAGES, [0.; 3]).seen(&[]);
+    seen.iter().map(|ways| ways[0][0]).sum::<f32>() / seen.len() as f32
 }
 
 #[track_caller]
 fn assert_near(one: f32, other: f32) {
-    assert!((one - other).abs() < 0.004, "{one} is not {other}");
+    assert!((one - other).abs() < 0.01, "{one} is not {other}");
 }
 
 #[test]
-fn each_shape_counts_with_what_it_covers() {
-    assert_near(covered(json!([{"rect": [0, 0, 160, 100]}])), 1.);
-    assert_near(covered(json!([{"rect": [-50, -50, 300, 300]}])), 1.);
+fn each_shape_covers_what_it_covers_on_the_screen() {
+    assert_eq!(covered(json!([{"rect": [0, 0, 160, 100]}])), 1.);
+    assert_eq!(covered(json!([{"rect": [-50, -50, 300, 300]}])), 1.);
     assert_near(covered(json!([{"rect": [40, 25, 80, 50]}])), 0.25);
-    assert_near(covered(json!([{"rect": [160, 0, 50, 100]}])), 0.);
-    assert_near(covered(json!([{"rect": [-50, 0, 50, 100]}])), 0.);
-    assert_near(covered(json!([{"rect": [0, 100, 160, 50]}])), 0.);
+    for outside in [
+        [160, 0, 50, 100],
+        [-50, 0, 50, 100],
+        [0, 100, 160, 50],
+        [0, -50, 160, 50],
+    ] {
+        assert_eq!(covered(json!([{"rect": outside}])), 0., "{outside:?}");
+    }
     let circle = std::f32::consts::PI * 30. * 30. / 16_000.;
     assert_near(covered(json!([{"circle": [80, 50, 30]}])), circle);
     assert_near(
         covered(json!([{"path": [[0, 0], [160, 0], [0, 100]]}])),
         0.5,
     );
-    // Where two sides cross, it is empty again: a square inside of a square.
     let ring = json!([{"path": [
         [40, 20], [120, 20], [120, 80], [40, 80], [40, 20], [60, 35], [100, 35], [100, 65], [60, 65], [60, 35],
     ]}]);
     assert_near(covered(ring), (80. * 60. - 40. * 30.) / 16_000.);
 }
 
+/// Each point against what a formula says about it.
 #[test]
-fn small_shapes_and_thin_ones_count_too() {
-    // Each is between the middles of the places.
-    let mut squares = Vec::new();
-    for x in 0..20 {
-        for y in 0..20 {
-            squares.push(json!({"rect": [x as f32 * 8. + 0.3, y as f32 * 5. + 0.2, 4, 2]}));
+fn every_point_is_on_the_right_side_of_each_edge() {
+    let half = drawn_on(
+        &shapes(json!([{"rect": [0, 0, 80, 50]}])),
+        NO_IMAGES,
+        [0.; 3],
+    );
+    for row in 0..ROWS {
+        for column in 0..COLUMNS {
+            let is_inside = column < COLUMNS / 2 && row < ROWS / 2;
+            let expected = [f32::from(u8::from(is_inside)); 3];
+            assert_eq!(half.color(column, row, 0), expected, "{column} {row}");
         }
     }
-    let small = covered(json!(squares));
-    assert!((0.18..=0.2).contains(&small), "{small}");
-    assert_near(covered(json!([{"rect": [0, 50.1, 160, 0.2]}])), 0.002);
-    let stripes: Vec<_> = (0..160)
-        .map(|x| json!({"rect": [x, 0, 0.5, 100]}))
-        .collect();
-    let half = covered(json!(stripes));
-    assert!((0.4..=0.5).contains(&half), "{half}");
+    let count = |round: f32| covered(json!([{"rect": [30, 0, 100, 100], "round": round}]));
+    let corners = |round: f32| (4. - std::f32::consts::PI) * round * round / 16_000.;
+    for round in [0., 20., 50.] {
+        assert_near(count(round), 10_000. / 16_000. - corners(round));
+    }
+    // A long pill, in each direction, with the ends of a circle.
+    let pill = std::f32::consts::PI * 900. / 16_000.;
+    assert_near(
+        covered(json!([{"rect": [10, 20, 140, 60], "round": 100}])),
+        80. * 60. / 16_000. + pill,
+    );
+    assert_near(
+        covered(json!([{"rect": [50, 5, 60, 90], "round": 100}])),
+        30. * 60. / 16_000. + pill,
+    );
 }
 
 #[test]
-fn what_can_be_seen_through_counts_with_that() {
-    let gray = json!([{"rect": [0, 0, 160, 100], "alpha": 0.25}]);
-    assert_near(covered(gray), 0.25);
-    let black = json!([
-        {"rect": [0, 0, 160, 100]}, {"rect": [0, 0, 160, 100], "color": "#000000", "alpha": 0.5},
-    ]);
-    assert_near(covered(black), 0.5);
-}
-
-#[test]
-fn the_brightest_thing_in_a_place_is_known_apart_from_its_mean() {
-    let dot = shapes(json!([{"circle": [80, 50, 0.5]}]));
-    let light = light_of(&dot, NO_IMAGES, NIGHT);
-    let near = [70., 40., 90., 60.];
-    assert_eq!(brightest(&light, near, WIDTH), 1.);
-    assert_eq!(brightest(&light, [0., 0., 60., 40.], WIDTH), NIGHT);
-    assert!(light.mean.iter().all(|mean| *mean < 0.2));
-    // Something that covers all of it takes it away, and something beside it does not.
-    let below = |over: Value| {
-        let both = shapes(json!([{"circle": [80, 50, 0.5]}, over]));
-        brightest(&light_of(&both, NO_IMAGES, NIGHT), near, WIDTH)
+fn what_lies_side_by_side_is_not_what_lies_on_each_other() {
+    let stripes = |step: f32| -> Vec<_> {
+        (0..144)
+            .map(|at| json!({"rect": [at as f32 * step, 0, 160. / 144., 100]}))
+            .collect()
     };
-    assert!(below(json!({"rect": [60, 30, 40, 40], "color": "#000000"})) < 0.01);
-    assert_eq!(
-        below(json!({"rect": [82, 30, 1, 40], "color": "#000000"})),
-        1.
-    );
-    // Nothing is outside of a round corner.
-    assert_eq!(
-        below(json!({"rect": [79, 49, 40, 40], "round": 20, "color": "#000000"})),
-        1.
-    );
-    // The gaps between dark letters stay bright.
-    let text = shapes(json!([
-        {"rect": [0, 0, 160, 100]}, {"text": "กกกกกกกกกกกก", "at": [80, 50], "size": 20, "color": "#000000"},
-    ]));
-    assert_eq!(brightest(&light_of(&text, NO_IMAGES, 0.), near, WIDTH), 1.);
-}
-
-/// White on the left and black on the right, or the other way round.
-fn halves(is_left_bright: bool) -> ImageLight {
-    let light = |x: usize| if (x < 32) == is_left_bright { 255 } else { 0 };
-    let pixels: Vec<_> = (0..64 * 36)
-        .map(|at| {
-            let light = light(at % 64);
-            [light, light, light, 255]
-        })
-        .collect();
-    ImageLight::new(64, &pixels)
+    assert_eq!(covered(json!(stripes(160. / 144.))), 1.);
+    assert!(covered(json!(stripes(0.))) < 0.02);
 }
 
 #[test]
-fn an_image_is_bright_where_it_is_bright() {
-    let picture = shapes(json!([{"image": "cat.png", "at": [40, 0, 80, 100], "alpha": 0.5}]));
-    let light = light_of(&picture, &[halves(true)], 0.);
-    assert_near(brightest(&light, [45., 10., 75., 90.], WIDTH), 0.5);
-    assert_eq!(brightest(&light, [85., 10., 115., 90.], WIDTH), 0.);
+fn nothing_hides_between_the_points() {
+    let flat: Vec<_> = (0..72)
+        .map(|row| json!({"rect": [0, row as f32 * 100. / 72. + 0.05, 160, 0.6]}))
+        .collect();
+    assert_near(covered(json!(flat)), 0.6 * 0.72);
+    let high: Vec<_> = (0..128)
+        .map(|column| json!({"rect": [column as f32 * 1.25 + 0.1, 0, 0.5, 100]}))
+        .collect();
+    assert_near(covered(json!(high)), 0.4);
+    // Teeth of a comb.
+    let mut points = vec![json!([0, 0])];
+    for tooth in 0..24 {
+        let y = tooth as f32 * 100. / 24.;
+        points.extend(
+            [
+                [0.1, y + 0.05],
+                [160., y + 0.05],
+                [160., y + 1.],
+                [0.1, y + 1.],
+            ]
+            .map(|it| json!(it)),
+        );
+    }
+    points.push(json!([0, 100]));
+    assert_near(covered(json!([{"path": points}])), 0.95 * 0.24);
 }
 
-/// How many shapes of each script are drawn at a moment.
-fn counts(room: f32, pictures: &[Picture]) -> Vec<usize> {
+/// The graphics card mixes red, green and blue as they are written, and not their light.
+#[test]
+fn what_can_be_seen_through_is_mixed_as_on_the_screen() {
+    let whole =
+        |color: &str, alpha: f32| json!({"rect": [0, 0, 160, 100], "color": color, "alpha": alpha});
+    let color = |all: Value| drawn_on(&shapes(all), NO_IMAGES, [0.; 3]).color(64, 36, 0);
+    assert_eq!(color(json!([whole("#ffffff", 0.5)])), [0.5; 3]);
+    assert_eq!(
+        color(json!([whole("#ffffff", 1.), whole("#000000", 0.25)])),
+        [0.75; 3]
+    );
+    assert_eq!(
+        color(json!([whole("#ff0000", 1.), whole("#0000ff", 0.25)])),
+        [0.75, 0., 0.25]
+    );
+    // What lies on it hides it.
+    assert_eq!(
+        color(json!([whole("#ffffff", 1.), whole("#000000", 1.)])),
+        [0.; 3]
+    );
+}
+
+/// An image in blue, green, red and alpha.
+fn image(width: usize, pixels: impl IntoIterator<Item = [u8; 4]>) -> Pixels {
+    let bytes: Vec<u8> = pixels.into_iter().flatten().collect();
+    Pixels::new(width, Arc::new(bytes)).unwrap()
+}
+
+#[test]
+fn an_image_is_drawn_pixel_by_pixel() {
+    let four = image(
+        2,
+        [
+            [255, 0, 0, 255],
+            [0, 255, 0, 255],
+            [0, 0, 255, 255],
+            [255, 255, 255, 0],
+        ],
+    );
+    let picture = shapes(json!([{"image": "cat.png", "at": [40, 0, 80, 100], "alpha": 0.5}]));
+    let small = drawn_on(&picture, &[four], [0.; 3]);
+    let colors = [[50, 20], [80, 20], [50, 50], [80, 50], [10, 20], [110, 50]];
+    let colors = colors.map(|[column, row]| small.color(column, row, 0));
+    let expected = [
+        [0., 0., 0.5],
+        [0., 0.5, 0.],
+        [0.5, 0., 0.],
+        [0.; 3],
+        [0.; 3],
+        [0.; 3],
+    ];
+    assert_eq!(colors, expected);
+}
+
+#[test]
+fn only_a_whole_image_is_one() {
+    let is_there =
+        |width: usize, bytes: usize| Pixels::new(width, Arc::new(vec![0_u8; bytes])).is_some();
+    assert!(is_there(2, 8) && is_there(2, 16) && is_there(1, 4));
+    assert!(!is_there(2, 12) && !is_there(2, 0) && !is_there(0, 8) && !is_there(2, 9));
+}
+
+#[test]
+fn a_point_has_a_colour_for_every_choice_of_its_texts() {
+    let text = |color: &str| json!({"text": "aaaaaaaa", "at": [80, 50], "size": 20, "color": color, "alpha": 0.5});
+    let ways = |all: Value| {
+        let small = drawn_on(&shapes(all), NO_IMAGES, [0.; 3]);
+        [0, 1, 2, 3].map(|way| small.color(64, 36, way)[0])
+    };
+    assert_eq!(ways(json!([])), [0.; 4]);
+    assert_eq!(ways(json!([text("#ffffff")])), [0., 0.5, 0., 0.5]);
+    assert_eq!(
+        ways(json!([text("#ffffff"), text("#000000")])),
+        [0., 0.5, 0., 0.25]
+    );
+    let over = json!({"rect": [0, 0, 160, 100], "alpha": 0.5});
+    assert_eq!(
+        ways(json!([text("#ffffff"), text("#000000"), over])),
+        [0.5, 0.75, 0.5, 0.625]
+    );
+    // A third one is not drawn there, and beside the others it is.
+    let drawn = |third: [i32; 2]| {
+        let small = json!({"text": "a", "at": third, "size": 20});
+        let picture =
+            shapes(json!([text("#ffffff"), text("#ffffff"), small, {"rect": [0, 0, 1, 1]}]));
+        Small::new([0.; 3], WIDTH).put_on(
+            &picture.at(Moment::default()),
+            NO_IMAGES,
+            &mut Budget::new(1.),
+            1,
+        )
+    };
+    assert_eq!(drawn([80, 50]), [0, 1, 3]);
+    assert_eq!(drawn([80, 10]), [0, 1, 2, 3]);
+}
+
+#[test]
+fn the_brightest_point_of_a_part_of_the_screen_is_known() {
+    let small = drawn_on(&shapes(json!([{"circle": [80, 50, 3]}])), NO_IMAGES, NIGHT);
+    let night = luminance(NIGHT.map(linear));
+    assert_eq!(small.brightest([70., 40., 90., 60.]), 1.);
+    assert_eq!(small.brightest([79., 49., 80., 50.]), 1.);
+    for beside in [
+        [0., 0., 60., 100.],
+        [100., 0., 160., 100.],
+        [0., 0., 160., 40.],
+        [0., 60., 160., 100.],
+    ] {
+        assert!((small.brightest(beside) - night).abs() < 1e-3, "{beside:?}");
+    }
+    // The gaps between dark letters stay bright, and bright letters are seen.
+    let text =
+        |color: &str| json!({"text": "aaaaaaaa", "at": [80, 50], "size": 20, "color": color});
+    let on_white = shapes(json!([{"rect": [0, 0, 160, 100]}, text("#000000")]));
+    let on_black = shapes(json!([text("#ffffff"), text("#000000")]));
+    for picture in [on_white, on_black] {
+        let small = drawn_on(&picture, NO_IMAGES, [0.; 3]);
+        assert_eq!(small.brightest([70., 40., 90., 60.]), 1.);
+    }
+}
+
+#[test]
+fn a_saturated_red_is_a_signal_of_its_own() {
+    let red = |color: &str| {
+        let picture = shapes(json!([{"rect": [0, 0, 160, 100], "color": color}]));
+        drawn_on(&picture, NO_IMAGES, [0.; 3]).seen(&[])[0][0][1]
+    };
+    assert_eq!(red("#ff0000"), 1.);
+    assert!((red("#800000") - 0.2159).abs() < 1e-3);
+    for none in [
+        "#000000", "#ffffff", "#008e8e", "#00ff00", "#ff8a00", "#ff0089",
+    ] {
+        assert_eq!(red(none), 0., "{none}");
+    }
+    // Just four fifths of its light are red.
+    assert!(red("#ff8800") > 0.7);
+}
+
+#[test]
+fn a_dark_place_takes_light_only_where_it_is() {
+    let white = drawn_on(&shapes(json!([])), NO_IMAGES, [1.; 3]);
+    let half: Area = [0., 0., 80., 50.];
+    let seen = white.seen(&[
+        (Some(half), 0.5),
+        (None, 1.),
+        (Some([0., 0., 160., 25.]), 1.),
+    ]);
+    let light = |column: usize, row: usize| seen[row * COLUMNS + column][3][0];
+    assert_eq!([light(10, 10), light(100, 10)], [0., 0.]);
+    assert!((light(10, 30) - linear(0.5)).abs() < 0.003);
+    assert_eq!([light(100, 30), light(10, 50)], [1., 1.]);
+}
+
+/// Which shapes of each script are drawn at a moment.
+fn numbers(room: f32, pictures: &[Picture]) -> Vec<Vec<usize>> {
     let mut budget = Budget::new(room);
-    let mut light = Light::even(0.);
+    let mut small = Small::new([0.; 3], WIDTH);
     let moment = Moment {
         at: ms(50),
         is_still: false,
     };
-    let count = |(number, picture): (usize, &Picture)| {
+    let drawn = |(number, picture): (usize, &Picture)| {
         let coming = pictures.len() - number;
-        let shapes = picture.at(moment);
-        put_on(&mut light, &shapes, NO_IMAGES, WIDTH, &mut budget, coming)
+        small.put_on(&picture.at(moment), NO_IMAGES, &mut budget, coming)
     };
-    pictures.iter().enumerate().map(count).collect()
+    pictures.iter().enumerate().map(drawn).collect()
+}
+
+fn counts(room: f32, pictures: &[Picture]) -> Vec<usize> {
+    numbers(room, pictures).iter().map(Vec::len).collect()
 }
 
 #[test]
@@ -182,12 +328,25 @@ fn all_scripts_share_what_can_be_covered() {
     let turned =
         json!({"rect": [-200, -200, 600, 600], "move": {"turn": 45, "over": 50, "again": "back"}});
     assert_eq!(counts(1., &[many(turned, 500)]), [6]);
-    // What is outside of the screen costs nothing.
-    let outside = many(json!({"rect": [200, 0, 300, 300]}), 500);
-    assert_eq!(counts(1., &[outside]), [500]);
+    // The smallest one takes something too: 0.003 of the 10 screens.
+    let tiny = || many(json!({"rect": [1, 1, 0.001, 5]}), 500);
+    assert_eq!(counts(0.0301, &[tiny()]), [100]);
+    // What is outside of the screen, or has no size, is left out and costs nothing.
+    let nowhere = [
+        json!({"rect": [200, 0, 300, 300]}),
+        json!({"rect": [-20, 0, 20, 30]}),
+        json!({"rect": [0, 100, 9, 9]}),
+        json!({"rect": [0, -9, 9, 9]}),
+        json!({"rect": [5, 5, 0, 9]}),
+        json!({"circle": [5, 5, 0]}),
+    ];
+    let mut all = vec![json!({"rect": [-9, -9, 300, 300]})];
+    all.extend(nowhere);
+    all.push(json!({"rect": [-9, -9, 300, 300]}));
+    assert_eq!(numbers(0.2, &[shapes(json!(all))]), [[0, 7]]);
 }
 
-fn layer(picture: Picture, images: Vec<ImageLight>, has_lyrics: bool) -> Layer {
+fn layer(picture: Picture, images: Vec<Pixels>, has_lyrics: bool) -> Layer {
     Layer {
         owner: 0,
         picture: Arc::new(picture),
@@ -217,64 +376,115 @@ fn in_the_middle(lyrics: &Lyrics) -> Words {
     lyrics_at([20., lyrics.y - 10., 140., lyrics.y + 20.])
 }
 
-/// When one of these comes after the other every so many ms, for ten seconds: the times at which one takes the place of the
-/// other.
-fn changes(every: u64, one: Layer, other: Layer) -> Vec<u64> {
+/// How often one of these takes the place of the other in two seconds, when they come in turn every so many ms.
+fn changes(every: u64, one: &Layer, other: &Layer) -> usize {
     let mut look = Look::default();
-    let mut changes = Vec::new();
-    let mut last = None;
-    for at in (0..10_000).step_by(10) {
+    let (mut changes, mut last) = (0, false);
+    for at in (0..2000).step_by(25) {
         let is_other = at / every % 2 == 1;
-        let now = if is_other { &other } else { &one };
+        let now = if is_other { other } else { one };
         let words = |_: &Lyrics| Words::default();
         let shown = look.follow(wanted(vec![now.clone()]), words, BEARABLE, ms(at));
         let shows_other = Arc::ptr_eq(&shown.layers[0].picture, &other.picture);
         assert_eq!(shown.is_held, shows_other != is_other);
-        if last
-            .replace(shows_other)
-            .is_some_and(|last| last != shows_other)
-        {
-            changes.push(at);
-        }
+        changes += usize::from(shows_other != last);
+        last = shows_other;
     }
     changes
 }
 
-#[test]
-fn nothing_large_flashes_whatever_it_is_made_of() {
+/// Pairs that would flash over most of the screen.
+fn flashes() -> Vec<(&'static str, Layer, Layer)> {
+    let bright = |all: Value| layer(shapes(all), Vec::new(), true);
+    let dark = || bright(json!([]));
+    let whole =
+        |color: &str, alpha: f32| json!({"rect": [0, 0, 160, 100], "color": color, "alpha": alpha});
     let mut tiles = Vec::new();
     for x in 0..20 {
         for y in 0..20 {
             tiles.push(json!({"rect": [x * 8, y * 5, 5.4, 4.8]}));
         }
     }
-    let letters: Vec<_> = (0..10)
-        .map(|row| json!({"text": "█".repeat(23), "at": [80, row * 10 + 5], "size": 10}))
-        .collect();
-    let dark = || layer(shapes(json!([])), Vec::new(), true);
-    let image = |is_left_bright| {
-        let whole = json!([{"image": "cat.png", "at": [0, 0, 160, 100]}]);
-        layer(shapes(whole), vec![halves(is_left_bright)], true)
+    let texts = |text: &str, color: &str, alpha: f32| -> Vec<Value> {
+        // As many as cover the screen, and no two of them on each other.
+        let row = |row: i32| {
+            json!({
+                "text": text.repeat(8), "at": [80, row * 30 + 20], "size": 20, "color": color, "alpha": alpha,
+            })
+        };
+        (0..3).map(row).collect()
     };
-    let bright = |all: Value| layer(shapes(all), Vec::new(), true);
-    for (name, one, other) in [
-        ("one", dark(), bright(json!([{"rect": [0, 0, 160, 100]}]))),
-        ("small", dark(), bright(json!(tiles))),
-        ("letters", dark(), bright(json!(letters))),
-        ("image", image(true), image(false)),
-    ] {
-        assert_eq!(changes(500, one.clone(), other.clone()).len(), 19, "{name}");
-        for every in [100, 50, 30, 10] {
-            let changes = changes(every, one.clone(), other.clone());
-            // Two in a second, and each is there and gone again.
-            assert!(
-                (10..=41).contains(&changes.len()),
-                "{name} {every}: {changes:?}"
-            );
+    let both = |one: Vec<Value>, other: Vec<Value>| bright(json!([one, other].concat()));
+    let stripes = |step: f32| -> Value {
+        (0..144)
+            .map(|at| json!({"rect": [at as f32 * step, 0, 160. / 144., 100]}))
+            .collect()
+    };
+    let halves = |is_left_bright: bool| {
+        let light = move |at: usize| {
+            if (at % 64 < 32) == is_left_bright {
+                255
+            } else {
+                0
+            }
+        };
+        let pixels = (0..64 * 36).map(move |at| [light(at), light(at), light(at), 255]);
+        let whole = json!([{"image": "cat.png", "at": [0, 0, 160, 100]}]);
+        layer(shapes(whole), vec![image(64, pixels)], true)
+    };
+    let corner =
+        |size: f32| json!([{"rect": [-size, -size, size * 1.2, size * 1.2], "round": size / 2.}]);
+    let pill = json!([{"rect": [0, 0, 160, 100], "round": 100}]);
+    vec![
+        ("one", dark(), bright(json!([whole("#ffffff", 1.)]))),
+        ("small ones", dark(), bright(json!(tiles))),
+        ("letters", dark(), bright(json!(texts("█", "#ffffff", 1.)))),
+        ("an image", halves(true), halves(false)),
+        (
+            "black letters over white ones",
+            both(texts("█", "#ffffff", 1.), texts("█", "#000000", 0.)),
+            both(texts("█", "#ffffff", 1.), texts("█", "#000000", 1.)),
+        ),
+        (
+            "white letters under black dots",
+            both(texts("█", "#ffffff", 0.), texts(".", "#000000", 1.)),
+            both(texts("█", "#ffffff", 1.), texts(".", "#000000", 1.)),
+        ),
+        (
+            "all of it under dots",
+            both(vec![], texts(".", "#000000", 1.)),
+            both(vec![whole("#ffffff", 1.)], texts(".", "#000000", 1.)),
+        ),
+        ("stripes", bright(stripes(160. / 144.)), bright(stripes(0.))),
+        ("a pill", dark(), bright(pill)),
+        ("a round corner", bright(corner(1.)), bright(corner(1000.))),
+        (
+            "gray over half white",
+            bright(json!([whole("#ffffff", 0.5)])),
+            bright(json!([whole("#ffffff", 0.5), whole("#bbbbbb", 1.)])),
+        ),
+        (
+            "red and a blue that is as bright",
+            bright(json!([whole("#ff0000", 1.)])),
+            bright(json!([whole("#008e8e", 1.)])),
+        ),
+    ]
+}
+
+#[test]
+fn nothing_large_flashes_whatever_it_is_made_of() {
+    for (name, one, other) in flashes() {
+        // There and back each second is allowed.
+        assert_eq!(changes(500, &one, &other), 3, "{name}");
+        for every in [100, 50, 25] {
+            let changes = changes(every, &one, &other);
+            // Two times brighter in a second, and darker again after each.
+            assert!((2..=10).contains(&changes), "{name} {every}: {changes}");
         }
     }
-    let small = bright(json!([{"rect": [0, 0, 40, 40]}]));
-    assert_eq!(changes(50, dark(), small).len(), 199);
+    let small = layer(shapes(json!([{"rect": [0, 0, 25, 24]}])), Vec::new(), true);
+    let dark = layer(shapes(json!([])), Vec::new(), true);
+    assert_eq!(changes(50, &dark, &small), 39);
 }
 
 #[test]
@@ -389,65 +599,17 @@ fn colors_that_cannot_be_read_or_told_apart_are_not_taken() {
 }
 
 #[test]
-fn what_is_fine_in_a_path_or_an_image_is_seen_too() {
-    // A comb whose teeth are between the lines of four in each place.
-    let mut points = vec![json!([0, 0])];
-    let high = 100. / 18.;
-    for tooth in 0..18 {
-        let y = tooth as f32 * high;
-        points.extend([
-            json!([0.1, y + 0.05]),
-            json!([160, y + 0.05]),
-            json!([160, y + high * 0.12]),
-            json!([0.1, y + high * 0.12]),
-        ]);
-    }
-    points.push(json!([0, 100]));
-    let comb = covered(json!([{"path": points}]));
-    assert!(comb > 0.08, "{comb}");
-    // A small image that is only bright away from the middle.
-    let pixels: Vec<_> = (0..100)
-        .map(|at| {
-            if at % 10 == 0 {
-                [255; 4]
-            } else {
-                [0, 0, 0, 255]
-            }
-        })
-        .collect();
-    let edge = ImageLight::new(10, &pixels);
-    let picture = shapes(json!([{"image": "cat.png", "at": [70, 40, 5, 5]}]));
-    let light = light_of(&picture, &[edge], 0.);
-    assert_eq!(brightest(&light, [60., 30., 90., 60.], WIDTH), 1.);
-}
-
-#[test]
-fn a_text_never_hides_a_flash() {
-    let dots: Vec<_> = (0..8)
-        .flat_map(|_| {
-            (0..5).map(|row| json!({"text": ".".repeat(8), "at": [80, row * 20 + 10], "size": 20}))
-        })
-        .collect();
-    let with = |more: Value| {
-        let mut all = vec![more];
-        all.extend(dots.clone());
-        layer(shapes(json!(all)), Vec::new(), true)
+fn a_color_that_can_just_be_read_is_taken() {
+    let usual = [[1., 0.7, 0.1], [0.96, 0.95, 1.]];
+    let sung = |gray: f32| {
+        let lyrics = Lyrics {
+            sung: Some([gray; 3]),
+            ..Lyrics::default()
+        };
+        look::colors(&lyrics, usual, BEARABLE)[0]
     };
-    let nothing = json!({"rect": [0, 0, 0, 0]});
-    let changes = changes(50, with(nothing), with(json!({"rect": [0, 0, 160, 100]})));
-    assert!(changes.len() <= 41, "{changes:?}");
-    // One that turns from bright to dark on gray flashes too.
-    let text = |color: &str| {
-        let rows = (0..5).map(|row| json!({"text": "█".repeat(9), "at": [80, row * 20 + 10], "size": 20, "color": color}));
-        let gray = json!({"rect": [0, 0, 160, 100], "color": "#bbbbbb"});
-        layer(
-            shapes(std::iter::once(gray).chain(rows).collect()),
-            Vec::new(),
-            true,
-        )
-    };
-    let changes = self::changes(50, text("#ffffff"), text("#000000"));
-    assert!(changes.len() <= 41, "{changes:?}");
+    assert_eq!(sung(0.6), usual[0]);
+    assert_eq!(sung(0.63), [0.63; 3]);
 }
 
 #[test]
@@ -467,9 +629,6 @@ fn a_bright_thing_behind_the_title_does_not_darken_the_lyrics() {
     assert_eq!(shown.shaded[1], (None, 0.));
     assert_eq!(look.shown().shaded[1], (None, 0.));
 }
-
-const HIGH: f32 = 100. / ROWS as f32;
-const WIDE: f32 = WIDTH / COLUMNS as f32;
 
 #[test]
 fn a_round_corner_has_points_around_its_middle() {
@@ -493,17 +652,9 @@ fn a_round_corner_has_points_around_its_middle() {
             near(points[at], expected);
         }
     }
-    // Never rounder than half of the shorter side.
-    near(corners([0., 0., 10., 6.], 50.)[4], [3., 0.]);
-    near(corners([0., 0., 6., 10.], 50.)[4], [3., 0.]);
     assert_eq!(
         corners([1., 2., 3., 4.], 0.),
         [[1., 2.], [4., 2.], [4., 6.], [1., 6.]]
-    );
-    let round = covered(json!([{"rect": [30, 0, 100, 100], "round": 50}]));
-    assert!(
-        (round - std::f32::consts::PI * 2500. / 16_000.).abs() < 0.015,
-        "{round}"
     );
 }
 
@@ -522,134 +673,30 @@ fn each_shape_has_its_outline() {
     let image = grown(json!({"image": "cat.png", "at": [10, 20, 30, 40]}));
     assert_eq!(
         image,
-        [[10., 20., 40., 60.], [-5., 0., 55., 80.]].map(Outline::Area)
+        [[10., 20., 40., 60.], [-5., 0., 55., 80.]].map(upright)
     );
     // It never gets larger than 800.
     let image = grown(json!({"image": "cat.png", "at": [0, 0, 1000, 600]}));
     assert_eq!(
         image,
-        [[100., 0., 900., 600.], [100., -100., 900., 700.]].map(Outline::Area)
+        [[100., 0., 900., 600.], [100., -100., 900., 700.]].map(upright)
     );
     let text = grown(json!({"text": "กข", "at": [50, 40], "size": 10}));
     assert_eq!(
         text,
-        [[40., 32.5, 60., 47.5], [30., 25., 70., 55.]].map(Outline::Area)
+        [[40., 32.5, 60., 47.5], [30., 25., 70., 55.]].map(upright)
     );
     let rect = grown(json!({"rect": [10, 20, 30, 40]}));
     assert_eq!(
         rect,
-        [[10., 20., 40., 60.], [-5., 0., 55., 80.]].map(Outline::Area)
+        [[10., 20., 40., 60.], [-5., 0., 55., 80.]].map(upright)
     );
-}
-
-#[test]
-fn a_place_beside_a_shape_is_not_touched() {
-    let half = shapes(json!([{"rect": [0, 0, 80, 50]}]));
-    let light = light_of(&half, NO_IMAGES, 0.);
-    for (cell, (mean, peak)) in light.mean.iter().zip(&light.peak).enumerate() {
-        let is_inside = cell % COLUMNS < COLUMNS / 2 && cell / COLUMNS < ROWS / 2;
-        let expected = f32::from(u8::from(is_inside));
-        assert!(
-            (mean - expected).abs() < 1e-3 && *peak == expected,
-            "{cell}: {mean} {peak}"
-        );
-    }
-}
-
-/// Each pixel is as large as a place, and each has another light.
-#[test]
-fn an_image_gives_each_place_its_own_light() {
-    let light = |cell: usize| (cell * 7 % 256) as u8;
-    let pixels: Vec<_> = (0..COLUMNS * ROWS)
-        .map(|cell| [light(cell), light(cell), light(cell), 255])
-        .collect();
-    let images = [ImageLight::new(COLUMNS as u32, &pixels)];
-    let value = |cell: usize| linear(f32::from(light(cell)) / 255.);
-    let whole = shapes(json!([{"image": "cat.png", "at": [0, 0, 160, 100]}]));
-    let seen = light_of(&whole, &images, 0.);
-    for (cell, mean) in seen.mean.iter().enumerate() {
-        assert_near(*mean, value(cell));
-    }
-    // Twice as large, and moved: the part at the right and at the bottom of it.
-    let moved = shapes(json!([{"image": "cat.png", "at": [-160, -100, 320, 200]}]));
-    let seen = light_of(&moved, &images, 0.);
-    for (cell, mean) in seen.mean.iter().enumerate() {
-        let (column, row) = (
-            COLUMNS / 2 + cell % COLUMNS / 2,
-            ROWS / 2 + cell / COLUMNS / 2,
-        );
-        assert_near(*mean, value(row * COLUMNS + column));
-    }
-}
-
-#[test]
-fn only_an_image_that_hides_all_takes_the_brightest_thing_away() {
-    let black = ImageLight::new(1, &[[0, 0, 0, 255]]);
-    let peak = |over: Value| {
-        let both = shapes(json!([{"rect": [0, 0, 160, 100]}, over]));
-        light_of(&both, std::slice::from_ref(&black), 0.).peak[COLUMNS * 9 + 16]
-    };
-    let image = |alpha: f32| json!({"image": "cat.png", "at": [0, 0, 160, 100], "alpha": alpha});
-    assert_eq!(peak(image(1.)), 0.);
-    assert_eq!(peak(image(0.5)), 1.);
-    let rect = json!({"rect": [0, 0, 160, 100], "alpha": 0.5, "color": "#000000"});
-    assert_eq!(peak(rect), 0.5);
-}
-
-#[test]
-fn a_text_counts_for_itself_as_bright_or_as_dark() {
-    let all = |color: &str, alpha: f32, over: Value| {
-        // Its box is 160 wide and 30 high, so it covers whole places in the middle.
-        let text = json!({"text": "a".repeat(8), "at": [80, 50], "size": 20, "color": color, "alpha": alpha});
-        let picture = shapes(json!([text, over]));
-        let light = light_of(&picture, NO_IMAGES, 0.25);
-        let cell = COLUMNS * 9 + 16;
-        [light.texts[0][cell], light.texts[1][cell], light.mean[cell]]
-    };
-    let nothing = || json!({"rect": [0, 0, 0, 0]});
-    let near = |one: [f32; 3], other: [f32; 3]| {
-        let far = one
-            .iter()
-            .zip(&other)
-            .any(|(one, other)| (one - other).abs() > 1e-3);
-        assert!(!far, "{one:?} {other:?}");
-    };
-    near(all("#ffffff", 1., nothing()), [0.45, 0., 0.25]);
-    near(all("#ffffff", 0.5, nothing()), [0.225, 0., 0.25]);
-    near(all("#000000", 1., nothing()), [0., 0.15, 0.25]);
-    // What lies on it hides a part of it.
-    let over = json!({"rect": [0, 0, 160, 100], "alpha": 0.5, "color": "#000000"});
-    near(all("#ffffff", 1., over), [0.225, 0., 0.125]);
-    let light = Light {
-        texts: [[0.25; 576], [0.125; 576]],
-        ..Light::even(0.5)
-    };
-    assert_eq!(light.seen().map(|grid| grid[7]), [0.5, 0.75, 0.375]);
-}
-
-#[test]
-fn a_dark_place_takes_light_only_where_it_is() {
-    let mut light = Light {
-        texts: [[1.; 576], [0.5; 576]],
-        ..Light::even(1.)
-    };
-    // One place and a half in each direction, from the second one on.
-    darken(&mut light, [WIDE, HIGH, 2.5 * WIDE, 2.5 * HIGH], WIDTH, 0.2);
-    for (column, row, expected) in [
-        (0, 1, 1.),
-        (1, 0, 1.),
-        (1, 1, 0.2),
-        (2, 1, 0.6),
-        (1, 2, 0.6),
-        (2, 2, 0.8),
-        (3, 1, 1.),
-        (1, 3, 1.),
-    ] {
-        let cell = row * COLUMNS + column;
-        assert_near(light.mean[cell], expected);
-        assert_near(light.texts[0][cell], expected);
-        assert_near(light.texts[1][cell], expected / 2.);
-    }
+    let round = grown(json!({"rect": [10, 20, 30, 40], "round": 4}));
+    let expected = [([10., 20., 40., 60.], 4.), ([-5., 0., 55., 80.], 8.)];
+    assert_eq!(
+        round,
+        expected.map(|(area, round)| Outline::Rect { area, round })
+    );
 }
 
 #[test]
@@ -658,14 +705,7 @@ fn a_budget_knows_what_was_used_of_it() {
         let mut budget = Budget::new(room);
         let whole = shapes(json!(vec![json!({"rect": [0, 0, 160, 100]}); count]));
         let shapes = whole.at(Moment::default());
-        put_on(
-            &mut Light::even(0.),
-            &shapes,
-            NO_IMAGES,
-            WIDTH,
-            &mut budget,
-            1,
-        );
+        Small::new([0.; 3], WIDTH).put_on(&shapes, NO_IMAGES, &mut budget, 1);
         budget.used(room)
     };
     assert_near(used(1., 0), 0.);
@@ -675,13 +715,10 @@ fn a_budget_knows_what_was_used_of_it() {
 }
 
 #[test]
-fn two_scripts_share_a_frame_and_the_light_below_a_dark_place_is_known() {
+fn two_scripts_share_a_frame() {
     let many = || {
-        layer(
-            shapes(json!(vec![json!({"rect": [0, 0, 160, 100]}); 9])),
-            Vec::new(),
-            false,
-        )
+        let whole = json!({"rect": [0, 0, 160, 100]});
+        layer(shapes(json!(vec![whole; 9])), Vec::new(), false)
     };
     let mut look = Look::default();
     let shown = look.follow(
@@ -690,22 +727,13 @@ fn two_scripts_share_a_frame_and_the_light_below_a_dark_place_is_known() {
         BEARABLE,
         ms(0),
     );
-    assert_eq!(shown.counts, [5, 5]);
+    assert_eq!(shown.drawn, [[0, 1, 2, 3, 4], [0, 1, 2, 3, 4]]);
+    let points = shown.points();
+    assert_eq!(points.len(), COLUMNS * ROWS);
+    for (number, ([x, y], color)) in points.into_iter().enumerate() {
+        let place = [(x / 1.25) as usize, (y * 0.72) as usize];
+        assert_eq!(place, [number % COLUMNS, number / COLUMNS]);
+        assert_eq!(color, [1.; 3]);
+    }
     assert_eq!(look.shown().layers.len(), 2);
-    assert_eq!([0., 1.].map(look::left_over), [1., 0.]);
-    assert_near(look::left_over(0.5), 0.287);
-}
-
-#[test]
-fn a_color_that_can_just_be_read_is_taken() {
-    let usual = [[1., 0.7, 0.1], [0.96, 0.95, 1.]];
-    let sung = |gray: f32| {
-        let lyrics = Lyrics {
-            sung: Some([gray; 3]),
-            ..Lyrics::default()
-        };
-        look::colors(&lyrics, usual, BEARABLE)[0]
-    };
-    assert_eq!(sung(0.6), usual[0]);
-    assert_eq!(sung(0.63), [0.63; 3]);
 }

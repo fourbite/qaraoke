@@ -99,6 +99,15 @@ pub fn linear(channel: f32) -> f32 {
     }
 }
 
+/// The gray that gives this much light, as a channel from 0 to 1.
+pub fn gray_of(light: f32) -> f32 {
+    if light <= 0.04045 / 12.92 {
+        light * 12.92
+    } else {
+        1.055 * light.powf(1. / 2.4) - 0.055
+    }
+}
+
 /// How bright red, green and blue light look together, as in WCAG 2.
 pub fn luminance([red, green, blue]: Channels) -> f32 {
     0.2126 * red + 0.7152 * green + 0.0722 * blue

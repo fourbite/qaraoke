@@ -113,7 +113,7 @@ EXPORT("open") int32_t open_engine(void) {
     JS_SetMaxStackSize(runtime, SCRIPT_STACK);
     JS_SetInterruptHandler(runtime, is_late, NULL);
     context = JS_NewContextRaw(runtime);
-    // Everything but `Date`, `performance`, `WeakRef` and what a browser adds. The same list is in `in_app.rs`.
+    // Everything but `Date`, `performance`, `WeakRef` and what a browser adds.
     return context && !JS_AddIntrinsicBaseObjects(context) && !JS_AddIntrinsicEval(context) &&
            (JS_AddIntrinsicRegExpCompiler(context), !JS_AddIntrinsicRegExp(context)) &&
            !JS_AddIntrinsicJSON(context) && !JS_AddIntrinsicProxy(context) && !JS_AddIntrinsicMapSet(context) &&

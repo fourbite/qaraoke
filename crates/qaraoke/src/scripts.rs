@@ -10,9 +10,9 @@ use gpui::{
     div, prelude::*, px,
 };
 use qaraoke_plugins::{
-    DrawsOn, Line, linear, luminance,
+    DrawsOn, Line, gray_of,
     script::{
-        self, Area, Clock, Event, ImageLight, Layer, Look, Lyrics, Moment, Script, Source, Wanted,
+        self, Area, Clock, Event, Layer, Look, Lyrics, Moment, Pixels, Rgb, Script, Source, Wanted,
         What, Words,
     },
 };
@@ -39,8 +39,8 @@ pub struct Ready {
     pub on: DrawsOn,
     pub source: Source,
     pub images: Vec<Arc<RenderImage>>,
-    /// How bright each of them is.
-    pub light: Arc<[ImageLight]>,
+    /// The same ones, for the guard against flashes.
+    pub pixels: Arc<[Pixels]>,
 }
 
 pub enum ScriptsEvent {
@@ -209,15 +209,30 @@ impl Scripts {
         on.script.as_ref()?.picture()
     }
 
+    #[cfg(test)]
+    pub fn shown(&self) -> &script::Shown {
+        self.look.shown()
+    }
+
     /// Every script has answered all that it was told. For tests and measurements.
     pub fn are_idle(&self) -> bool {
         let mut scripts = self.on.iter().map(|on| on.script.as_ref());
         scripts.all(|script| script.is_some_and(Script::is_idle))
     }
 
+    pub fn are_on(&self) -> bool {
+        !self.on.is_empty()
+    }
+
     /// Something of them is on the stage.
     pub fn are_seen(&self) -> bool {
-        !self.look.shown().layers.is_empty()
+        // Nobody asks for what is shown after the last one was turned off.
+        self.are_on() && !self.look.shown().layers.is_empty()
+    }
+
+    /// How many shapes were drawn in the last frame. For measurements.
+    pub fn shapes(&self) -> usize {
+        self.look.shown().drawn.iter().map(Vec::len).sum()
     }
 
     /// How many are stopped until the next song.
@@ -273,7 +288,7 @@ impl Scripts {
             background.is_some_and(|on| layers.iter().any(|layer| layer.owner == on.owner))
         };
         let bearable = theme::brightest_behind(cx);
-        let below = light_below(has_background(&layers), cx);
+        let below = color_below(has_background(&layers), cx);
         let wanted = Wanted {
             layers,
             moment: Moment {
@@ -310,16 +325,17 @@ impl Scripts {
     ) -> Vec<Step> {
         let shown = self.look.shown();
         let mut steps = Vec::new();
-        for (layer, count) in shown.layers.iter().zip(&shown.counts) {
+        for (layer, drawn) in shown.layers.iter().zip(&shown.drawn) {
             // Somebody may have turned it off since.
             let Some(on) = self.on.iter_mut().find(|on| on.owner == layer.owner) else {
                 // untested: another frame comes before anybody sees that
                 continue;
             };
-            let drawn = layer.picture.at(shown.moment);
+            let all = layer.picture.at(shown.moment);
+            let drawn: Vec<_> = drawn.iter().map(|number| all[*number]).collect();
             let sheet = shapes::Sheet {
                 picture: &layer.picture,
-                drawn: &drawn[..*count],
+                drawn: &drawn,
                 images: &on.ready.images,
                 area,
             };
@@ -370,13 +386,13 @@ pub fn layers(
         .children(shades)
 }
 
-/// The light of what is behind all scripts. A picture there is dark enough for every text, and nobody knows more of it here.
-fn light_below(has_background: bool, cx: &App) -> f32 {
+/// What is behind all scripts. A picture there is dark enough for every text, and nobody knows more of it here.
+fn color_below(has_background: bool, cx: &App) -> Rgb {
     if background::has_picture_behind(cx) && !has_background {
-        return theme::brightest_behind(cx);
+        return [gray_of(theme::brightest_behind(cx)); 3];
     }
     let Rgba { r, g, b, .. } = theme::background(cx);
-    luminance([r, g, b].map(linear))
+    [r, g, b]
 }
 
 fn area(bounds: Bounds<Pixels>, unit: Pixels) -> Area {
@@ -414,21 +430,18 @@ impl On {
         };
         let tell = |at, what| script.tell(Event { at, what });
         if is_new_song || self.width != width {
-            let title = song.title.clone();
-            tell(
-                at,
-                What::Start {
-                    width,
-                    title,
-                    is_new_song,
-                },
-            );
+            let what = What::Start {
+                width,
+                title: song.title.clone(),
+                number: song.number,
+                singer: song.singer.clone(),
+                is_new_song,
+            };
+            tell(at, what);
             self.width = width;
         }
         if is_new_song {
-            let (number, singer) = (song.number, song.singer.clone());
-            tell(at, What::Next { number, singer });
-            (self.song, self.line, self.beat) = (Some(number), None, None);
+            (self.song, self.line, self.beat) = (Some(song.number), None, None);
         }
         let known = self
             .line
@@ -457,7 +470,7 @@ impl On {
         Some(Layer {
             owner: self.owner,
             picture: self.script.as_ref()?.picture()?,
-            images: self.ready.light.clone(),
+            images: self.ready.pixels.clone(),
             has_lyrics: self.ready.on == DrawsOn::Stage,
         })
     }
@@ -466,6 +479,7 @@ impl On {
 #[cfg(test)]
 mod tests {
     use gpui::TestAppContext;
+    use qaraoke_plugins::{linear, luminance};
 
     use super::*;
 
@@ -473,15 +487,17 @@ mod tests {
     fn a_picture_is_as_bright_as_a_text_bears_unless_a_script_is_in_its_place() {
         let cx = TestAppContext::single();
         cx.update(|cx| {
-            let night = light_below(false, cx);
+            let light = |has_background| luminance(color_below(has_background, cx).map(linear));
+            let night = light(false);
             assert!(night < 0.01, "{night}");
-            assert_eq!(light_below(true, cx), night);
+            assert_eq!(light(true), night);
             let picture = image::RgbaImage::new(1, 1);
             background::show_look(Some(background::for_display(picture)), cx);
-            let bright = light_below(false, cx);
-            assert_eq!(bright, theme::brightest_behind(cx));
+            let light = |has_background| luminance(color_below(has_background, cx).map(linear));
+            let bright = light(false);
+            assert!((bright - theme::brightest_behind(cx)).abs() < 1e-4);
             assert!(bright > night);
-            assert_eq!(light_below(true, cx), night);
+            assert_eq!(light(true), night);
         });
     }
 }

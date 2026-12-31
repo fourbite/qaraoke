@@ -487,16 +487,20 @@ flowchart LR
   as one that wants all of it when each late answer took at least 1 MB more than ever before.
 - **An answer is read once,** with all limits, in `reading.rs`, and trusted after that. A part that stays is the same object in the next picture.
   By that, `Shapes` knows that its texts and paths are still good.
-- **`Look`** follows what is seen. For each frame it reckons the light of all shapes in 32 x 18 places: the mean of each, which flashes, and the
-  brightest thing in it, which makes words hard to read. When the guard says no, the pictures, the moment and the place of the lyrics
-  from before stay together. The time is real time, and there is one guard for the whole app, as for the picture that moves.
+- **`Look`** follows what is seen. For each frame it draws all shapes into `Small`, a picture of 128 x 72 points. The guard gets the light and the saturated
+  red of each point, and the brightest points say how dark it has to be behind the texts of the app. When the guard says no, the pictures, the
+  moment and the place of the lyrics from before stay together. The time is real time, and there is one guard for the whole app, as for the
+  picture that moves.
 - **What the guard sees has to be what is drawn.** Otherwise a script could flash where the guard looks at something else. So both take the
-  same `Outline` of a shape, an image has its light in several sizes, a path is looked at between all of its corners, and
-  one whose sides cross is refused. Nobody knows how much of its box a text fills. So a text is cut off at its box and counts for itself, but never as
-  something that hides what is below.
+  same `Outline` of a shape, `Small` mixes colours in sRGB in the same order as GPUI, and an image is looked at pixel by pixel.
+  `the_small_picture_of_the_guard_is_the_one_that_is_drawn` compares the two. Nothing is a mean, and each point lies somewhere else in its place, so that no
+  even pattern goes between them.
+- **Texts:** nobody knows where in its box a text has ink. So a point keeps a colour for every choice of the texts on it, there or not, and a flash in one of
+  them counts. That is why a third text on the same place is not drawn. A text is cut off at its box.
 - **One budget for a frame.** The limits of a script are for its answers. What takes time in a frame is what all of them cover together,
-  so they share that. When three frames in a row come more than 45 ms apart, `Pace` lets them draw half of what they drew. When that does
-  not help, something else is slow, and they get all of it back. After a while it tries more again.
+  so they share that, and the small picture takes no more than about 92,000 tests of a point for it. When three frames in a row come more than 45 ms
+  apart, `Pace` lets them draw half of what they drew. When that does not make the frames a tenth shorter, it goes back to the step before. After a while
+  it tries more again.
 - **`Scripts`** in the app knows which ones are on and what each has heard, and tells it what is new when the stage asks for a frame. Without a
   stage nothing is told. `Plugins` turns them on, and keeps their SHA-256 in the setting `scripts`.
 - **`Shapes`** draws, and knows nothing of plugins. GPUI keeps a picture of every letter in every size and never lets go of it, so texts come

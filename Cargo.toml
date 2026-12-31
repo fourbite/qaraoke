@@ -92,6 +92,10 @@ gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "9b5c8f9
 unused_dependencies = "allow"
 
 # The tests run plugins and scripts until their limits, which takes far too long without this.
+# It draws a small picture of the stage for each frame of a script.
+[profile.dev.package.qaraoke-plugins]
+opt-level = 2
+
 [profile.dev.package.wasmi]
 opt-level = 3
 # It has a check of its own that a damaged plugin can fail, and that a release does not have. Such a file is refused anyway.

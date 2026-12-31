@@ -84,8 +84,13 @@ impl Layout {
     }
 
     /// The same with the middle of the current line at another place, a part of the height. It goes only so far that both lines
-    /// are whole.
-    pub fn place_at(&self, line: usize, middle: f32) -> (Vec<PlacedRow>, Vec<PlacedRow>) {
+    /// are whole, and not above `highest` when there is room for them below that.
+    pub fn place_at(
+        &self,
+        line: usize,
+        middle: f32,
+        highest: Pixels,
+    ) -> (Vec<PlacedRow>, Vec<PlacedRow>) {
         let current = &self.lines[line];
         let next = self.lines.get(line + 1);
         let below = next.map_or(px(0.), |next| {
@@ -95,7 +100,7 @@ impl Layout {
         let edge = height * EDGE;
         let top = height * middle - current.height() / 2.;
         let lowest = height - edge - current.height() - below;
-        self.place_from(line, top.min(lowest).max(edge))
+        self.place_from(line, top.max(highest).min(lowest).max(edge))
     }
 
     fn place_from(&self, line: usize, top: Pixels) -> (Vec<PlacedRow>, Vec<PlacedRow>) {

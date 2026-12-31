@@ -8,12 +8,12 @@ mod cut;
 mod engine;
 mod event;
 mod guard;
-mod image_light;
-mod light;
 mod look;
+mod outline;
 mod pace;
 mod picture;
 mod reading;
+mod small;
 #[cfg(test)]
 mod tests;
 mod values;
@@ -26,21 +26,26 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use crate::package::shown;
 pub use cut::cut;
 use engine::{Allowance, ScriptBox};
 pub use event::{Event, What};
-pub use image_light::ImageLight;
-pub use light::Outline;
 pub use look::{Area, Layer, Look, Shown, Wanted, Words, colors};
+pub use outline::Outline;
 pub use picture::{Drawn, Form, Lyrics, Moment, Part, Picture, Place, Point, Rgb};
+pub use small::Pixels;
 pub use work_time::Clock;
 
 /// So many answers in a row that are late or wrong, and the script is stopped.
 const MISSES: usize = 3;
+
+/// So many in a minute, also when there are good answers between them, and it is stopped too. Otherwise one that is slow every
+/// third time keeps a part of the computer busy for the whole song.
+const MISSES_IN_A_MINUTE: usize = 10;
+const MINUTE: Duration = Duration::from_secs(60);
 
 /// How long a script may work on one answer.
 const ANSWER: Duration = Duration::from_millis(50);
@@ -101,7 +106,7 @@ pub struct Source {
 impl Source {
     /// The picture that an answer is, when nothing is wrong with it. For tests: the thread of a script reads its own answers.
     pub fn read(&self, answer: &serde_json::Value) -> Option<Picture> {
-        Picture::read(answer, &Picture::default(), &self.images).ok()
+        Picture::read(answer, &Picture::default(), &self.images, false).ok()
     }
 }
 
@@ -119,7 +124,8 @@ struct Shared {
 
 #[derive(Default)]
 struct State {
-    to_hear: VecDeque<Event>,
+    /// Each with the number of the song that it is about.
+    to_hear: VecDeque<(Event, u32)>,
     picture: Option<Arc<Picture>>,
     is_busy: bool,
     end: Option<Miss>,
@@ -140,7 +146,9 @@ impl Script {
             start: None,
             line: None,
             has_fresh_box: true,
+            song: 0,
             misses: 0,
+            missed: VecDeque::new(),
             is_greedy: true,
         };
         let thread = thread::Builder::new().name("script".to_owned());
@@ -157,23 +165,20 @@ impl Script {
         if state.end.is_some() {
             return;
         }
-        if matches!(
-            event.what,
-            What::Start {
-                is_new_song: true,
-                ..
-            }
-        ) {
+        if event.begins_song() {
             // Its picture is about the song before, and so is what it did not hear yet of that.
             state.picture = None;
             state.song += 1;
             state
                 .to_hear
-                .retain(|it| matches!(it.what, What::Points { .. }));
+                .retain(|(it, _)| matches!(it.what, What::Points { .. }));
         }
-        state.to_hear.retain(|waiting| !event.replaces(waiting));
+        state
+            .to_hear
+            .retain(|(waiting, _)| !event.replaces(waiting));
         if state.to_hear.len() < MOST_WAITING || matches!(event.what, What::Start { .. }) {
-            state.to_hear.push_back(event);
+            let song = state.song;
+            state.to_hear.push_back((event, song));
             self.shared.news.notify_one();
         }
     }
@@ -214,13 +219,13 @@ impl Shared {
         self.is_over.load(Ordering::Relaxed)
     }
 
-    /// Waits for the next event, and gives the song that it is from. `None` when nobody needs the script any more.
+    /// Waits for the next event, and gives the song that it is about. `None` when nobody needs the script any more.
     fn next(&self) -> Option<(Event, u32)> {
         let mut state = self.lock();
         while !self.is_over() {
-            if let Some(event) = state.to_hear.pop_front() {
+            if let Some(next) = state.to_hear.pop_front() {
                 state.is_busy = true;
-                return Some((event, state.song));
+                return Some(next);
             }
             state.is_busy = false;
             state = self
@@ -240,40 +245,57 @@ struct Worker {
     /// The last ones that it heard, for a fresh box and after a miss.
     start: Option<Event>,
     line: Option<Event>,
+    /// The song of the last thing that it heard. Another one can be on by now.
+    song: u32,
     /// Once in a song.
     has_fresh_box: bool,
     /// In a row.
     misses: usize,
+    /// When it missed in the last minute, on the clock on the wall.
+    missed: VecDeque<Instant>,
     /// Each of them took much more memory.
     is_greedy: bool,
 }
 
 impl Worker {
     fn run(mut self) {
-        let end = loop {
+        loop {
             match self.work() {
                 Ok(()) => return,
                 Err(miss) if miss.needs_fresh_box() && self.has_fresh_box => {
                     self.has_fresh_box = false;
                     self.misses = 0;
                 }
-                Err(miss) => break miss,
+                Err(miss) if self.end(&miss) => break,
+                // A new song has begun, and it goes on with that.
+                Err(_) => {}
             }
             if self.shared.is_over() {
                 return;
             }
-        };
-        let mut state = self.shared.lock();
-        (state.end, state.picture) = (Some(end), None);
-        state.to_hear.clear();
-        drop(state);
+        }
         (self.news)();
+    }
+
+    /// Stops it for the song in which it missed. Gives `false` when that one is over.
+    fn end(&self, miss: &Miss) -> bool {
+        let mut state = self.shared.lock();
+        let is_on = state.song == self.song;
+        if is_on {
+            (state.end, state.picture) = (Some(miss.clone()), None);
+            state.to_hear.clear();
+        }
+        is_on
     }
 
     /// Runs the script in one box, until nobody needs it any more or it cannot go on.
     fn work(&mut self) -> Result<(), Miss> {
         engine::module();
         let shared = self.shared.clone();
+        let song = shared.lock().song;
+        if song != self.song {
+            self.begin_song(song);
+        }
         let clock = self.clock.clone();
         let first = Allowance::new(&clock, FIRST_ANSWER);
         let mut script = ScriptBox::new(&clock, &shared.is_over, &first)?;
@@ -287,17 +309,26 @@ impl Worker {
         // What it draws only once may be what it lost with a miss, or with the box before.
         let mut again: VecDeque<Event> = self.start.iter().chain(&self.line).cloned().collect();
         loop {
+            // Nobody needs the song before again.
+            if shared.lock().song != self.song {
+                again.clear();
+            }
             let is_again = !again.is_empty();
-            let next = again.pop_front().map(|event| (event, shared.lock().song));
+            let next = again.pop_front().map(|event| (event, self.song));
             let Some((event, song)) = next.or_else(|| shared.next()) else {
                 return Ok(());
             };
+            self.song = song;
+            if event.begins_song() {
+                self.begin_song(song);
+                last = Picture::default();
+            }
             self.remember(&event);
             let before = script.memory();
             let allowed = first.take();
             let allowed = allowed.unwrap_or_else(|| Allowance::new(&clock, ANSWER));
             let answer = script.hear(&event.to_json(), &allowed);
-            let picture = answer.and_then(|answer| self.read(answer, &last));
+            let picture = answer.and_then(|answer| self.read(answer, &last, &event));
             match picture {
                 Ok(picture) => {
                     if !is_again {
@@ -320,32 +351,27 @@ impl Worker {
         &self,
         answer: Option<serde_json::Value>,
         before: &Picture,
+        event: &Event,
     ) -> Result<Option<Picture>, Miss> {
-        let read = |answer| Picture::read(&answer, before, &self.source.images);
+        // The words would jump with every beat.
+        let stay = !matches!(event.what, What::Start { .. } | What::Line { .. });
+        let read = |answer| Picture::read(&answer, before, &self.source.images, stay);
         answer
             .map(read)
             .transpose()
             .map_err(|text| Miss::Wrong(shown(&text)))
     }
 
+    /// Nothing from the song before counts any more.
+    fn begin_song(&mut self, song: u32) {
+        (self.song, self.start, self.line) = (song, None, None);
+        (self.has_fresh_box, self.misses) = (true, 0);
+        self.missed.clear();
+    }
+
     fn remember(&mut self, event: &Event) {
-        match &event.what {
-            What::Start {
-                width,
-                title,
-                is_new_song,
-            } => {
-                if *is_new_song {
-                    (self.has_fresh_box, self.line) = (true, None);
-                }
-                // It is no new song when it is told again.
-                let what = What::Start {
-                    width: *width,
-                    title: title.clone(),
-                    is_new_song: false,
-                };
-                self.start = Some(Event { at: event.at, what });
-            }
+        match event.what {
+            What::Start { .. } => self.start = Some(event.again()),
             What::Line { .. } => self.line = Some(event.clone()),
             _ => {}
         }
@@ -363,7 +389,13 @@ impl Worker {
     /// Gives the reason when this was one too many.
     fn miss(&mut self, miss: Miss, grown: usize) -> Result<(), Miss> {
         self.misses += 1;
-        let is_last = self.misses >= MISSES || miss.needs_fresh_box();
+        let now = (self.clock.wall)();
+        self.missed.push_back(now);
+        self.missed
+            .retain(|missed| now.saturating_duration_since(*missed) < MINUTE);
+        let is_last = self.misses >= MISSES
+            || self.missed.len() >= MISSES_IN_A_MINUTE
+            || miss.needs_fresh_box();
         let miss = self.named(miss, grown);
         if is_last { Err(miss) } else { Ok(()) }
     }

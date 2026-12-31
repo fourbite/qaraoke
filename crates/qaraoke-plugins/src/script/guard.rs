@@ -2,185 +2,124 @@
 
 use std::time::Duration;
 
-use super::light::{CELLS, Grid};
+use super::small::{COLUMNS, POINTS, ROWS, Signals, WAYS};
 
-/// The part of the screen that may flash.
-const MOST: usize = CELLS / 4;
-/// The least time between two moments at which a place gets brighter: twice in a second.
-const PAUSE: Duration = Duration::from_millis(500);
-/// A smaller difference is no flash. The rules for the web count from a tenth of the light of white on, and the light is only
-/// reckoned here.
-const NOTICED: f32 = 0.05;
+/// In no block that is this wide and high may more than a quarter flash: a third of the width and half of the height. The rules for
+/// the web mean a quarter of what one sees at once, and from the sofa a television is little more than that.
+const BLOCK: [usize; 2] = [COLUMNS.div_ceil(3), ROWS / 2];
+const MOST: usize = BLOCK[0] * BLOCK[1] / 4;
+/// The least time between two moments at which a point gets brighter, in milliseconds: twice in a second.
+const PAUSE: u32 = 500;
+/// A smaller difference is no flash. The rules for the web count from a tenth of the light of white on, and from a sixteenth of
+/// the strongest red.
+const NOTICED: Signals = [0.05, 0.0625];
 
+/// Times are in milliseconds, and the first moment is [`PAUSE`]. So a 0 is long ago.
 #[derive(Clone, Copy)]
 struct Cell {
     /// The darkest since it last got brighter, or the brightest since it last got darker.
     turn: f32,
     rises: bool,
-    rose: Option<Duration>,
+    rose: u32,
     /// When it last got brighter too soon after the time before.
-    too_soon: Option<Duration>,
+    too_soon: u32,
 }
+
+/// What is followed at one point: the light and the red, for each choice of the texts.
+type Point = [[Cell; 2]; WAYS];
 
 /// Follows what was shown. Time is real time and not a place in the song, because a flash is as quick as people see it.
 #[derive(Default)]
 pub struct Guard {
-    /// For each of the grids that it gets.
-    grids: Vec<[Cell; CELLS]>,
+    points: Vec<Point>,
+    /// Only kept for its memory.
+    next: Vec<Point>,
 }
 
 impl Guard {
-    /// Whether this may be shown now. If not, what was shown before has to stay, and that is always allowed. The grids are
-    /// different ways to look at the same picture. A place flashes when it does so in one of them.
-    pub fn allows(&mut self, grids: &[Grid], now: Duration) -> bool {
-        if self.grids.is_empty() {
+    /// Whether this may be shown now. If not, what was shown before has to stay, and that is always allowed.
+    pub fn allows(&mut self, seen: &[[Signals; WAYS]], now: Duration) -> bool {
+        // After seven weeks it begins again at 0, and only what is between two times matters.
+        let now = (now.as_millis() as u32).wrapping_add(PAUSE);
+        if self.points.is_empty() {
             let begin = |light| Cell {
                 turn: light,
                 rises: false,
-                rose: None,
-                too_soon: None,
+                rose: 0,
+                too_soon: 0,
             };
-            self.grids = grids.iter().map(|grid| grid.map(begin)).collect();
+            let points = seen.iter().map(|ways| ways.map(|way| way.map(begin)));
+            self.points = points.collect();
             return true;
         }
-        let mut next = self.grids.clone();
-        for (cells, grid) in next.iter_mut().zip(grids) {
-            for (cell, light) in cells.iter_mut().zip(grid) {
-                cell.follow(*light, now);
+        self.next.clone_from(&self.points);
+        let mut flashes = Vec::with_capacity(POINTS);
+        for (point, ways) in self.next.iter_mut().zip(seen) {
+            let mut is_flash = false;
+            for (cells, signals) in point.iter_mut().zip(ways) {
+                for ((cell, value), noticed) in cells.iter_mut().zip(signals).zip(NOTICED) {
+                    cell.follow(*value, noticed, now);
+                    is_flash |= recently(cell.too_soon, now);
+                }
             }
+            flashes.push(is_flash);
         }
-        let flashes = |cell: &usize| next.iter().any(|it| recently(it[*cell].too_soon, now));
-        let is_allowed = (0..CELLS).filter(flashes).count() <= MOST;
+        let is_allowed = most_in_a_block(&flashes) <= MOST;
         if is_allowed {
-            self.grids = next;
+            std::mem::swap(&mut self.points, &mut self.next);
         }
         is_allowed
     }
 }
 
-fn recently(time: Option<Duration>, now: Duration) -> bool {
-    time.is_some_and(|time| now < time + PAUSE)
+fn recently(time: u32, now: u32) -> bool {
+    now.wrapping_sub(time) < PAUSE
+}
+
+/// How many of these are in the block with the most of them, wherever it is.
+fn most_in_a_block(points: &[bool]) -> usize {
+    const WIDE: usize = COLUMNS + 1;
+    let [wide, high] = BLOCK;
+    // For each corner between the points, how many are above and to the left of it.
+    let mut sums = vec![0; WIDE * (ROWS + 1)];
+    let mut most = 0;
+    for (row, points) in points.chunks(COLUMNS).enumerate() {
+        let mut count = 0;
+        for (column, is_there) in points.iter().enumerate() {
+            count += usize::from(*is_there);
+            let corner = (row + 1) * WIDE + column + 1;
+            sums[corner] = sums[corner - WIDE] + count;
+            if row + 1 >= high && column + 1 >= wide {
+                let above = corner - high * WIDE;
+                most =
+                    most.max(sums[corner] + sums[above - wide] - sums[above] - sums[corner - wide]);
+            }
+        }
+    }
+    most
 }
 
 impl Cell {
-    fn follow(&mut self, light: f32, now: Duration) {
+    fn follow(&mut self, value: f32, noticed: f32, now: u32) {
         // One that goes on in the same direction moves its turn along.
         self.turn = if self.rises {
-            self.turn.max(light)
+            self.turn.max(value)
         } else {
-            self.turn.min(light)
+            self.turn.min(value)
         };
-        if (light - self.turn).abs() <= NOTICED {
+        if (value - self.turn).abs() <= noticed {
             return;
         }
         self.rises = !self.rises;
-        self.turn = light;
+        self.turn = value;
         if self.rises {
             if recently(self.rose, now) {
-                self.too_soon = Some(now);
+                self.too_soon = now;
             }
-            self.rose = Some(now);
+            self.rose = now;
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const fn ms(ms: u64) -> Duration {
-        Duration::from_millis(ms)
-    }
-
-    /// When so many places got brighter in ten seconds, while they want to be bright in every second one of these times.
-    fn rises(every: u64, places: usize, bright: f32) -> Vec<u64> {
-        let mut guard = Guard::default();
-        let (mut was_bright, mut rises) = (false, Vec::new());
-        for at in (0..10_000).step_by(10) {
-            let is_bright = at / every % 2 == 1;
-            let mut light = [0.1; CELLS];
-            if is_bright {
-                light[..places].fill(bright);
-            }
-            if guard.allows(&[light], ms(at)) {
-                if is_bright && !was_bright {
-                    rises.push(at);
-                }
-                was_bright = is_bright;
-            }
-        }
-        rises
-    }
-
-    #[test]
-    fn more_than_a_quarter_gets_brighter_twice_in_a_second_at_most() {
-        assert_eq!(rises(1000, CELLS, 1.).len(), 5);
-        let twice: Vec<_> = (0..20).map(|rise| 250 + rise * 500).collect();
-        assert_eq!(rises(250, CELLS, 1.), twice);
-        for every in [100, 50, 30, 10] {
-            for places in [CELLS, MOST + 1] {
-                let rises = rises(every, places, 1.);
-                assert!(rises.len() >= 10, "{every}: {rises:?}");
-                for pair in rises.windows(2) {
-                    assert!(pair[1] - pair[0] >= 500, "{every}: {pair:?}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_quarter_may_flash_and_so_may_what_nobody_notices() {
-        assert_eq!(rises(50, MOST, 1.).len(), 100);
-        assert_eq!(rises(50, CELLS, 0.14).len(), 100);
-        assert!(rises(50, CELLS, 0.16).len() <= 20);
-    }
-
-    #[test]
-    fn two_halves_that_flash_in_turn_count_together() {
-        let mut guard = Guard::default();
-        let (mut changes, mut last) = (0, 0);
-        for step in 0..100 {
-            let mut light = [0.; CELLS];
-            // Each of them alone would be allowed.
-            let half = step % 2 * MOST;
-            light[half..half + MOST].fill(1.);
-            if guard.allows(&[light], ms(step as u64 * 50)) && last != half {
-                (changes, last) = (changes + 1, half);
-            }
-        }
-        assert!(changes < 35, "{changes}");
-    }
-
-    #[test]
-    fn a_light_that_goes_up_in_small_steps_is_one_rise() {
-        let mut guard = Guard::default();
-        for step in 0..100 {
-            let light = [step as f32 / 100.; CELLS];
-            assert!(guard.allows(&[light], ms(step * 10)), "{step}");
-        }
-    }
-
-    #[test]
-    fn small_steps_down_and_up_add_up() {
-        let mut guard = Guard::default();
-        let mut held = 0;
-        for step in 0..200_u64 {
-            // From dark to bright and back in 200 ms, 0.04 at a time at the most.
-            let part = (step % 40) as f32 / 20.;
-            let light = [0.8 * (1. - (part - 1.).abs()); CELLS];
-            held += usize::from(!guard.allows(&[light], ms(step * 5)));
-        }
-        assert!(held > 0);
-    }
-
-    #[test]
-    fn a_place_that_flashes_in_one_way_to_look_at_it_counts() {
-        let mut guard = Guard::default();
-        let mut held = 0;
-        for step in 0..100 {
-            let light = [[0.5; CELLS], [f32::from(step % 2 == 0); CELLS]];
-            held += usize::from(!guard.allows(&light, ms(step * 50)));
-        }
-        assert!(held > 30, "{held}");
-    }
-}
+mod tests;

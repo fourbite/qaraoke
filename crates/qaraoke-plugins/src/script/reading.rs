@@ -48,10 +48,15 @@ impl Load {
 
 impl Picture {
     /// Takes over from the picture before what the answer does not say. `images` has the names of the pictures in the
-    /// package.
-    pub(super) fn read(answer: &Value, before: &Self, images: &[String]) -> Result<Self, String> {
+    /// package. The lyrics do not count when they `stay`.
+    pub(super) fn read(
+        answer: &Value,
+        before: &Self,
+        images: &[String],
+        stay: bool,
+    ) -> Result<Self, String> {
         let answer = answer.as_object().ok_or("the answer is not an object")?;
-        let lyrics = answer.get("lyrics").map(read_lyrics);
+        let lyrics = answer.get("lyrics").filter(|_| !stay).map(read_lyrics);
         let parts = answer.get("parts");
         let parts = parts.map(|parts| read_parts(parts, before, images));
         Ok(Self {
@@ -66,7 +71,7 @@ fn read_lyrics(from: &Value) -> Result<Lyrics, String> {
     let usual = Lyrics::default();
     let color = |name| from.get(name).map(read_color).transpose();
     Ok(Lyrics {
-        y: number(from, "y", usual.y, 15.0..=85.)?,
+        y: number(from, "y", usual.y, 30.0..=85.)?,
         size: number(from, "size", usual.size, 0.5..=1.)?,
         sung: color("sung")?,
         rest: color("rest")?,
@@ -214,9 +219,12 @@ fn kind_of(from: &Object) -> Result<(&'static str, &Value), String> {
 }
 
 fn read_rect(at: &Value, from: &Object) -> Result<Form, String> {
+    let at = area(at)?;
+    // GPUI draws nothing at all when a corner is rounder than that.
+    let most = at[2].min(at[3]) / 2.;
     Ok(Form::Rect {
-        at: area(at)?,
-        round: number(from, "round", 0., 0.0..=100.)?,
+        at,
+        round: number(from, "round", 0., 0.0..=most)?,
     })
 }
 
@@ -242,10 +250,10 @@ fn crosses_itself(points: &[Point]) -> bool {
 
 fn read_circle(from: &Value) -> Result<Form, String> {
     let [x, y, radius] = numbers(from)?;
-    if radius < 0. {
-        return Err("a circle is smaller than nothing".to_owned());
-    }
-    Ok(Form::Circle { at: [x, y], radius })
+    Ok(Form::Circle {
+        at: [x, y],
+        radius: radius.max(0.),
+    })
 }
 
 fn read_move(from: &Value) -> Result<Move, String> {
@@ -255,9 +263,10 @@ fn read_move(from: &Value) -> Result<Move, String> {
         alpha: number(from, "alpha", 1., 0.0..=1.)?,
         turn: number(from, "turn", 0., -FAR..=FAR)?,
         grow: number(from, "grow", 1., 0.0..=20.)?,
-        from: number(from, "from", 0., 0.0..=1e8)?,
+        // One that began before the song is on its way with the first beat.
+        from: number(from, "from", 0., -1e8..=1e8)?,
         // What is quicker than that is no movement for the eye.
-        over: number(from, "over", 1000., 1.0..=1e7)?.max(50.),
+        over: number(from, "over", 1000., 50.0..=1e7)?,
         again: read_again(from.get("again"))?,
     })
 }
@@ -287,35 +296,35 @@ fn line<'a>(from: &'a Value, what: &str) -> Result<&'a str, String> {
     from.as_str().filter(is_line).ok_or_else(wrong)
 }
 
+/// A number that goes too far is cut to the limit, so that a small mistake in reckoning does not cost the whole answer.
 fn number(from: &Object, name: &str, usual: f32, room: RangeInclusive<f32>) -> Result<f32, String> {
     let Some(value) = from.get(name) else {
         return Ok(usual);
     };
-    let value = value.as_f64().map(|value| value as f32);
-    value.filter(|value| room.contains(value)).ok_or_else(|| {
-        let (least, most) = (room.start(), room.end());
-        format!("{name} is not a number from {least} to {most}")
-    })
+    let value = value
+        .as_f64()
+        .ok_or_else(|| format!("{name} is not a number"))?;
+    Ok(cut_to(value, room))
 }
 
-/// A number that is none, or is infinite, came as `null`.
+fn cut_to(value: f64, room: RangeInclusive<f32>) -> f32 {
+    value.clamp(f64::from(*room.start()), f64::from(*room.end())) as f32
+}
+
+/// The same for a place. A number that is none, or is infinite, came as `null`.
 fn numbers<const COUNT: usize>(from: &Value) -> Result<[f32; COUNT], String> {
-    let wrong = || format!("a place has {COUNT} numbers up to {FAR}");
+    let wrong = || format!("a place has {COUNT} numbers");
     let from = from.as_array().filter(|from| from.len() == COUNT);
     let mut numbers = [0.; COUNT];
     for (number, from) in numbers.iter_mut().zip(from.ok_or_else(wrong)?) {
-        let value = from.as_f64().map(|value| value as f32);
-        *number = value.filter(|value| value.abs() <= FAR).ok_or_else(wrong)?;
+        *number = cut_to(from.as_f64().ok_or_else(wrong)?, -FAR..=FAR);
     }
     Ok(numbers)
 }
 
 fn area(from: &Value) -> Result<[f32; 4], String> {
-    let area: [f32; 4] = numbers(from)?;
-    if area[2] < 0. || area[3] < 0. {
-        return Err("a width or a height is smaller than nothing".to_owned());
-    }
-    Ok(area)
+    let [x, y, width, height] = numbers(from)?;
+    Ok([x, y, width.max(0.), height.max(0.)])
 }
 
 fn read_color(from: &Value) -> Result<Rgb, String> {

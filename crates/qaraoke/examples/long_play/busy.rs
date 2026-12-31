@@ -75,6 +75,8 @@ fn start() -> Script {
     let what = What::Start {
         width: 178.,
         title: String::new(),
+        number: 0,
+        singer: String::new(),
         is_new_song: true,
     };
     script.tell(Event {

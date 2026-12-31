@@ -6,7 +6,7 @@ use super::*;
 use crate::random_tests::run;
 
 pub fn read(answer: &Value) -> Result<Picture, String> {
-    Picture::read(answer, &Picture::default(), &["cat.png".to_owned()])
+    Picture::read(answer, &Picture::default(), &["cat.png".to_owned()], false)
 }
 
 /// A picture with these shapes in one part.
@@ -40,13 +40,8 @@ fn a_picture_with_something_wrong_is_not_taken() {
             "two parts are called a",
         ),
         (json!({"lyrics": 1}), "not an object"),
-        (
-            json!({"lyrics": {"y": 14}}),
-            "y is not a number from 15 to 85",
-        ),
-        (json!({"lyrics": {"y": 86}}), "y is not a number"),
-        (json!({"lyrics": {"size": 1.1}}), "size is not a number"),
-        (json!({"lyrics": {"size": 0.4}}), "size is not a number"),
+        (json!({"lyrics": {"y": null}}), "y is not a number"),
+        (json!({"lyrics": {"size": "1"}}), "size is not a number"),
         (json!({"lyrics": {"sung": "red"}}), "a color"),
         (json!({"lyrics": {"rest": 7}}), "a color"),
     ] {
@@ -71,12 +66,7 @@ fn a_shape_with_something_wrong_is_not_taken() {
             "one of",
         ),
         (json!([{"rect": [1, 2, 3]}]), "4 numbers"),
-        (json!([{"rect": [1, 2, 3, 1e30]}]), "4 numbers"),
-        (json!([{"rect": [1, 2, -3, 1]}]), "smaller than nothing"),
-        (json!([{"rect": [1, 2, 3, -1]}]), "smaller than nothing"),
-        (json!([{"rect": [1, 2, 3, 1], "round": -1}]), "round"),
         (json!([{"circle": [1, 2, null]}]), "3 numbers"),
-        (json!([{"circle": [1, 2, -1]}]), "smaller than nothing"),
         (json!([{"path": 1}]), "not a list"),
         (json!([{"path": [[1, 2], [3, 4]]}]), "3 to 100 points"),
         (json!([{"path": vec![[1, 2]; 101]}]), "3 to 100 points"),
@@ -88,7 +78,6 @@ fn a_shape_with_something_wrong_is_not_taken() {
         (json!([{"text": "a\nb", "at": [1, 2]}]), "one line"),
         (json!([{"text": "a".repeat(101), "at": [1, 2]}]), "one line"),
         (json!([{"text": "a"}]), "no place"),
-        (json!([{"text": "a", "at": [1, 2], "size": 21}]), "size"),
         (
             json!([{"image": "../cat.png", "at": [1, 2, 3, 4]}]),
             "no picture",
@@ -97,19 +86,96 @@ fn a_shape_with_something_wrong_is_not_taken() {
         (json!([circle("color", json!("red"))]), "a color"),
         (json!([circle("color", json!("#ก12"))]), "a color"),
         (json!([circle("color", json!("#+12345"))]), "a color"),
-        (json!([circle("alpha", json!(2))]), "alpha"),
         (json!([circle("alpha", json!("1"))]), "alpha"),
         (json!([circle("move", json!(1))]), "not an object"),
-        (json!([circle("move", json!({"over": 0}))]), "over"),
+        (json!([circle("move", json!({"over": null}))]), "over"),
         (json!([circle("move", json!({"by": [1]}))]), "2 numbers"),
-        (json!([circle("move", json!({"grow": -1}))]), "grow"),
-        (json!([circle("move", json!({"turn": 1e9}))]), "turn"),
-        (json!([circle("move", json!({"from": -1}))]), "from"),
+        (json!([circle("move", json!({"grow": "2"}))]), "grow"),
+        (json!([circle("move", json!({"turn": [1]}))]), "turn"),
+        (json!([circle("move", json!({"from": true}))]), "from"),
         (json!([circle("move", json!({"again": 3}))]), "again"),
     ] {
         let error = error_of_shapes(wrong);
         assert!(error.contains(reason), "{error}");
     }
+}
+
+/// A small mistake in reckoning does not cost the whole answer.
+#[test]
+fn a_number_that_goes_too_far_is_cut_to_the_limit() {
+    let same = |one: Value, other: Value| {
+        let [first, second] = [&one, &other].map(|shape| shapes(json!([shape])));
+        assert_eq!(first, second, "{one}");
+        assert_ne!(first, shapes(json!([])));
+    };
+    let rect = |rect: Value, round: f32| json!({"rect": rect, "round": round});
+    same(
+        rect(json!([1e30, -1e30, 3, 1]), 0.),
+        rect(json!([10000, -10000, 3, 1]), 0.),
+    );
+    same(
+        rect(json!([1, 2, -3, 1]), 0.),
+        rect(json!([1, 2, 0, 1]), 0.),
+    );
+    same(
+        rect(json!([1, 2, 3, -1]), 0.),
+        rect(json!([1, 2, 3, 0]), 0.),
+    );
+    // The usual way to write a pill.
+    same(
+        rect(json!([1, 2, 22, 12]), 100.),
+        rect(json!([1, 2, 22, 12]), 6.),
+    );
+    same(
+        rect(json!([1, 2, 12, 22]), 100.),
+        rect(json!([1, 2, 12, 22]), 6.),
+    );
+    same(
+        rect(json!([1, 2, 12, 22]), -1.),
+        rect(json!([1, 2, 12, 22]), 0.),
+    );
+    same(json!({"circle": [1, 2, -1]}), json!({"circle": [1, 2, 0]}));
+    let text = |size: f32| json!({"text": "a", "at": [1, 2], "size": size});
+    same(text(21.), text(20.));
+    same(text(0.5), text(1.));
+    let with = |field: &str, value: f64| {
+        let mut shape = json!({"circle": [1, 2, 3], "move": {}});
+        if field == "alpha" {
+            shape[field] = json!(value);
+        } else {
+            shape["move"][field] = json!(value);
+        }
+        shape
+    };
+    for (field, too_little, least, most, too_much) in [
+        ("alpha", -1., 0., 1., 2.),
+        ("grow", -1., 0., 20., 21.),
+        ("turn", -1e9, -10_000., 10_000., 1e9),
+        ("over", 1., 50., 1e7, 1e8),
+        ("from", -1e9, -1e8, 1e8, 1e9),
+    ] {
+        same(with(field, too_little), with(field, least));
+        same(with(field, too_much), with(field, most));
+    }
+    let lyrics = |y: f32, size: f32| read(&json!({"lyrics": {"y": y, "size": size}})).unwrap();
+    assert_eq!(lyrics(15., 0.1), lyrics(30., 0.5));
+    assert_eq!(lyrics(99., 2.), lyrics(85., 1.));
+}
+
+#[test]
+fn a_movement_can_begin_before_the_song() {
+    let moves = json!({"by": [10, 0], "from": -500, "over": 1000});
+    let picture = shapes(json!([{"circle": [0, 0, 1], "move": moves}]));
+    assert_eq!(picture.at(at(0))[0].place.by[0], 5.);
+}
+
+#[test]
+fn the_lyrics_can_stay_where_they_are() {
+    let answer = json!({"lyrics": {"y": 40}, "parts": [{"name": "a", "shapes": []}]});
+    let read = |stay| Picture::read(&answer, &Picture::default(), &[], stay).unwrap();
+    assert_eq!(read(false).lyrics.y, 40.);
+    assert_eq!(read(true).lyrics, Lyrics::default());
+    assert_eq!(read(true).parts.len(), 1);
 }
 
 #[test]
@@ -185,7 +251,8 @@ fn an_answer_can_be_read_without_a_script() {
 
 #[test]
 fn what_an_answer_leaves_out_stays() {
-    let after = |before: &Picture, answer: Value| Picture::read(&answer, before, &[]).unwrap();
+    let after =
+        |before: &Picture, answer: Value| Picture::read(&answer, before, &[], false).unwrap();
     let shape = json!([{"circle": [1, 2, 3]}]);
     let first = after(
         &Picture::default(),
@@ -285,6 +352,10 @@ fn a_shape_turns_and_grows_around_its_middle() {
     assert_near(points(group, at(1000))[0], [9., 10.]);
 }
 
+pub fn upright(area: [f32; 4]) -> Outline {
+    Outline::Rect { area, round: 0. }
+}
+
 fn pictures_outline(picture: &Picture, moment: Moment) -> Outline {
     picture.at(moment)[0].outline()
 }
@@ -302,10 +373,8 @@ fn a_text_and_an_image_stay_upright_and_go_round_with_their_group() {
     }]));
     let outlines: Vec<_> = picture.at(at(1000)).iter().map(Drawn::outline).collect();
     // The middle of the group is 50, 50.
-    assert_eq!(outlines[0], Outline::Area([70., 65., 75., 75.]));
-    let Outline::Area([left, top, right, bottom]) = outlines[1] else {
-        panic!("an area");
-    };
+    assert_eq!(outlines[0], upright([70., 65., 75., 75.]));
+    let [left, top, right, bottom] = outlines[1].bounds();
     assert_near([(left + right) / 2., (top + bottom) / 2.], [55., 50.]);
     assert!((bottom - top - 7.5).abs() < 1e-3);
 }
@@ -387,17 +456,18 @@ fn random_pictures_never_panic() {
         let Ok(picture) = read(&answer) else {
             return false;
         };
-        let images = [ImageLight::new(2, &[[255; 4], [9, 9, 9, 99]])];
+        let image: Vec<u8> = vec![255, 255, 255, 255, 9, 9, 9, 99];
+        let images = [Pixels::new(2, Arc::new(image)).unwrap()];
         for moment in [at(0), at(1234), still(4999)] {
             let shapes = picture.at(moment);
-            let mut light = light::Light::even(0.1);
-            let mut budget = light::Budget::new(1.);
-            let count = light::put_on(&mut light, &shapes, &images, 160., &mut budget, 1);
-            assert!(count <= shapes.len());
-            let all = light.mean.iter().chain(&light.peak);
-            assert!(light.texts.iter().flatten().all(|text| *text >= 0.));
-            for cell in all {
-                assert!((-1e-3..=1.001).contains(cell), "{cell}");
+            let mut small = small::Small::new([0.1; 3], 160.);
+            let drawn = small.put_on(&shapes, &images, &mut small::Budget::new(1.), 1);
+            assert!(drawn.is_sorted() && drawn.iter().all(|number| *number < shapes.len()));
+            for signals in small.seen(&[]).iter().flatten() {
+                assert!(
+                    signals.iter().all(|it| (0.0..=1.).contains(it)),
+                    "{signals:?}"
+                );
             }
         }
         true

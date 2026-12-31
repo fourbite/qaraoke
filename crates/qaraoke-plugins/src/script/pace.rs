@@ -20,8 +20,8 @@ pub struct Pace {
     /// How many slow frames came in a row, and how long they took together.
     slow: (u32, Duration),
     last: Option<Duration>,
-    /// How long the slow frames took before there was less to draw.
-    before: Option<Duration>,
+    /// How long the slow frames took before there was less to draw, and how much there was.
+    before: Option<(Duration, f32)>,
     /// When the last thing was tried, or the last slow frame came.
     since: Duration,
     /// Less to draw did not help, so something else makes the computer slow.
@@ -54,10 +54,14 @@ impl Pace {
         self.last = is_moving.then_some(now);
         let has_waited = now.saturating_sub(self.since) >= self.patience;
         if let Some(gap) = gap.filter(|gap| *gap > SLOW) {
-            if has_waited || !self.is_other {
-                self.is_other = false;
+            if !self.is_other {
                 self.since = now;
                 self.count(gap, used);
+            } else if has_waited {
+                // What the scripts draw can have changed since, so it looks for the right amount from above. This frame still had
+                // the old one.
+                (self.is_other, self.before, self.since) = (false, None, now);
+                self.room = (self.room * 2.).min(1.);
             }
         } else {
             self.slow = (0, Duration::ZERO);
@@ -77,18 +81,19 @@ impl Pace {
         }
     }
 
-    /// Less to draw, or all of it again when the last time did not make the frames a tenth shorter.
+    /// Less to draw, or as much as before when that did not make the frames a tenth shorter.
     fn change(&mut self, time: Duration, used: f32) {
         self.slow = (0, Duration::ZERO);
         self.patience = (self.patience * 2).min(MOST_PATIENCE);
-        let has_helped = self.before.is_none_or(|before| time * 10 <= before * 9);
-        if !has_helped {
-            (self.before, self.room, self.is_other) = (None, 1., true);
-        } else if used <= LITTLE {
-            self.is_other = true;
-        } else {
-            self.before = Some(time);
-            self.room = used.min(self.room) / 2.;
+        match self.before {
+            Some((before, room)) if time * 10 > before * 9 => {
+                (self.before, self.room, self.is_other) = (None, room, true);
+            }
+            _ if used <= LITTLE => self.is_other = true,
+            _ => {
+                self.before = Some((time, self.room));
+                self.room = used.min(self.room) / 2.;
+            }
         }
     }
 }
@@ -206,6 +211,28 @@ mod tests {
             less += usize::from(computer.draw(1) < 1.);
         }
         assert!((3..=30).contains(&less), "{less}");
+    }
+
+    /// The frames of an empty stage in 4K without a graphics card take nearly all of the time.
+    #[test]
+    fn it_goes_back_to_the_last_step_that_helped() {
+        let mut computer = Computer::new(42., 27., 1.);
+        assert_eq!(computer.draw(4), 0.5);
+        assert_eq!(computer.draw(3), 0.25);
+        assert_eq!(computer.draw(3), 0.125);
+        // That took only 3 ms away.
+        assert_eq!(computer.draw(3), 0.25);
+        let (mut slow, mut frames) = (0, 0);
+        let end = computer.now + Duration::from_secs(600);
+        while computer.now < end {
+            let part = computer.draw(1);
+            (slow, frames) = (slow + usize::from(part > 0.25), frames + 1);
+        }
+        // It tries more now and then, for a moment.
+        assert!((1..=15).contains(&slow), "{slow} of {frames}");
+        // When the scripts have less to do, all of it comes back.
+        computer.scripts = 2.;
+        assert_eq!(computer.draw_for(600), 1.);
     }
 
     #[test]

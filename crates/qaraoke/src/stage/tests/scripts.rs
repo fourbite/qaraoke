@@ -27,7 +27,7 @@ fn source(script: &str) -> Ready {
             images: Vec::new(),
         },
         images: Vec::new(),
-        light: Arc::new([]),
+        pixels: Arc::new([]),
     }
 }
 
@@ -111,16 +111,19 @@ impl Picture {
         light(self.pixels[at(y, self.height()) * self.width + at(x, self.width)])
     }
 
-    /// The mean light of each place in a grid of 16 x 9.
-    fn places(&self) -> Vec<f32> {
-        let mut sums = vec![(0., 0.); 16 * 9];
-        for (index, pixel) in self.pixels.iter().enumerate().step_by(3) {
-            let (x, y) = (index % self.width, index / self.width);
-            let place = y * 9 / self.height() * 16 + x * 16 / self.width;
-            sums[place].0 += light(*pixel);
-            sums[place].1 += 1.;
-        }
-        sums.into_iter().map(|(sum, count)| sum / count).collect()
+    /// The light and the saturated red of single pixels, in a grid of 64 x 36.
+    fn signals(&self) -> Vec<[f32; 2]> {
+        let at = |number: usize, count: usize, size: usize| (number * 2 + 1) * size / count / 2;
+        let pixel = |x: usize, y: usize| {
+            self.pixels[at(y, 36, self.height()) * self.width + at(x, 64, self.width)]
+        };
+        let signals = (0..64 * 36).map(|number| {
+            let pixel = pixel(number % 64, number / 64);
+            let [blue, green, red] = [0, 1, 2].map(|it| linear(f32::from(pixel[it]) / 255.));
+            let is_red = red >= 0.8 * (red + green + blue);
+            [light(pixel), if is_red { red - green - blue } else { 0. }]
+        });
+        signals.collect()
     }
 }
 
@@ -209,14 +212,14 @@ fn a_script_puts_the_lyrics_somewhere_else_and_smaller() {
         let small = bottom - top;
         let (top, bottom) = sung_rows(&shown(30., 1.));
         assert!((bottom - top) > small * 1.8, "{window:?}");
-        // At the edge there is still room for the next line.
-        for y in [15., 85.] {
+        // At the edge there is still room for the next line, and for all that can be at the top.
+        for y in [30., 85.] {
             let picture = shown(y, 1.);
             let muted = |[b, g, r, _]: [u8; 4]| b > 0x90 && b < 0xD0 && g > 0x80 && r > 0x80;
             let (_, last) = picture.rows_with(muted).unwrap();
             let (first, _) = sung_rows(&picture);
             assert!(
-                first > 0.02 && last < 0.98,
+                first > 0.25 && last < 0.98,
                 "{window:?} {y}: {first} {last}"
             );
         }
@@ -323,19 +326,75 @@ fn flashing(one: &Value, other: &Value) -> String {
     )
 }
 
-/// The most that a quarter of the places gets brighter in one second of ten, measured on the drawn picture.
+/// The most of a third of the width and half of the height that gets brighter, or more red, a third time in a second. It is
+/// measured on the drawn picture, frame by frame.
+#[derive(Default)]
+struct Flashes {
+    turns: Vec<[f32; 2]>,
+    rises: Vec<[Vec<u64>; 2]>,
+}
+
+impl Flashes {
+    fn follow(&mut self, picture: &Picture, at: u64) {
+        let signals = picture.signals();
+        self.turns.resize(signals.len(), [1.; 2]);
+        self.rises.resize(signals.len(), Default::default());
+        for (point, values) in signals.into_iter().enumerate() {
+            for (which, value) in values.into_iter().enumerate() {
+                let turn = &mut self.turns[point][which];
+                // By a tenth more than it was at its lowest since the last time.
+                if value > *turn + 0.1 {
+                    self.rises[point][which].push(at);
+                    *turn = 1.;
+                } else {
+                    *turn = turn.min(value);
+                }
+            }
+        }
+    }
+
+    fn worst(&self, length: u64) -> f32 {
+        let mut worst = 0;
+        for second in (0..length.saturating_sub(1000)).step_by(100) {
+            let inside = second..second + 1000;
+            let flashes =
+                |rises: &Vec<u64>| rises.iter().filter(|at| inside.contains(at)).count() > 2;
+            let points: Vec<_> = self
+                .rises
+                .iter()
+                .map(|both| both.iter().any(flashes))
+                .collect();
+            for left in (0..=64 - 21).step_by(3) {
+                for top in (0..=18).step_by(3) {
+                    let rows = (top..top + 18).flat_map(|row| &points[row * 64 + left..][..21]);
+                    worst = worst.max(rows.filter(|it| **it).count());
+                }
+            }
+        }
+        worst as f32 / (21. * 18.)
+    }
+
+    fn most_rises(&self) -> usize {
+        self.rises.iter().flatten().map(Vec::len).max().unwrap_or(0)
+    }
+}
+
 #[test]
 fn nothing_large_flashes_on_the_screen() {
     let mut tiles = Vec::new();
     for x in 0..20 {
         for y in 0..20 {
-            // Between the middles of the places that the guard looks at.
             tiles.push(json!({"rect": [x * 8 + 1, y * 5, 6.5, 4.8]}));
         }
     }
-    let rows: Vec<_> = (0..8)
-        .map(|row| json!({"text": "█".repeat(20), "at": [80, row * 12 + 6], "size": 12}))
-        .collect();
+    let texts = |text: &str, color: &str, alpha: f32| -> Vec<Value> {
+        let row = |row: i32| {
+            json!({
+                "text": text.repeat(8), "at": [80, row * 30 + 20], "size": 20, "color": color, "alpha": alpha,
+            })
+        };
+        (0..3).map(row).collect()
+    };
     let half =
         image::GrayImage::from_fn(64, 36, |x, _| image::Luma([if x < 32 { 255 } else { 0 }]));
     let mut picture = std::io::Cursor::new(Vec::new());
@@ -343,21 +402,57 @@ fn nothing_large_flashes_on_the_screen() {
         .unwrap();
     let picture = picture.into_inner();
     let image = |x: i32| json!([{"image": "half.png", "at": [x, 0, 160, 100]}]);
+    let over =
+        |color: &str, alpha: f32| json!({"rect": [0, 0, 400, 100], "color": color, "alpha": alpha});
+    let stripes = |step: f32| -> Value {
+        (0..144)
+            .map(|at| json!({"rect": [at as f32 * step, 0, 1.12, 100]}))
+            .collect()
+    };
+    let corner =
+        |size: f32| json!([{"rect": [-size, -size, size * 1.2, size * 1.2], "round": size / 2.}]);
     let none = json!([]);
     for (name, one, other) in [
-        ("one large", &none, json!([whole("#ffffff")])),
-        ("400 small", &none, json!(tiles)),
-        ("letters", &none, json!(rows)),
-        ("an image that jumps", &image(0), image(80)),
+        ("one large", none.clone(), json!([whole("#ffffff")])),
+        ("400 small", none.clone(), json!(tiles)),
+        ("letters", none.clone(), json!(texts("█", "#ffffff", 1.))),
+        ("an image that jumps", image(0), image(80)),
         (
             "something that grows",
-            &none,
+            none.clone(),
             json!([
                 {"rect": [70, 40, 20, 20], "move": {"grow": 9, "over": 60, "again": true}},
             ]),
         ),
+        (
+            "black letters over white ones",
+            json!([texts("█", "#ffffff", 1.), texts("█", "#000000", 0.)].concat()),
+            json!([texts("█", "#ffffff", 1.), texts("█", "#000000", 1.)].concat()),
+        ),
+        (
+            "white letters under black dots",
+            json!([texts("█", "#ffffff", 0.), texts(".", "#000000", 1.)].concat()),
+            json!([texts("█", "#ffffff", 1.), texts(".", "#000000", 1.)].concat()),
+        ),
+        ("stripes", stripes(1.11), stripes(0.)),
+        (
+            "a pill",
+            none.clone(),
+            json!([{"rect": [0, 0, 160, 100], "round": 100}]),
+        ),
+        ("a round corner", corner(1.), corner(1000.)),
+        (
+            "gray over half white",
+            json!([over("#ffffff", 0.5)]),
+            json!([over("#ffffff", 0.5), over("#bbbbbb", 1.)]),
+        ),
+        (
+            "red and a blue that is as bright",
+            json!([whole("#ff0000")]),
+            json!([whole("#008e8e")]),
+        ),
     ] {
-        let script = flashing(one, &other);
+        let script = flashing(&one, &other);
         let ready = ready_script("flash", "stage", &script, &[("half.png", &picture)]);
         let mut drawn = Drawn::new((480., 300.), Vec::new(), vec![ready]);
         // Each frame is a beat.
@@ -378,40 +473,81 @@ fn nothing_large_flashes_on_the_screen() {
                 });
             })
             .unwrap();
-        let mut rises: Vec<Vec<u64>> = vec![Vec::new(); 16 * 9];
-        let mut turns: Vec<f32> = vec![1.; 16 * 9];
-        for at in (0..4000).step_by(40) {
+        let mut flashes = Flashes::default();
+        const LENGTH: u64 = 2400;
+        for at in (0..LENGTH).step_by(40) {
             beat.set(at);
             let time = Duration::from_millis(at);
             drawn.settle(time);
-            let picture = drawn.after(Duration::from_millis(40), time);
-            for ((light, turn), rises) in picture.places().iter().zip(&mut turns).zip(&mut rises) {
-                // Brighter by a tenth than it was at its darkest since the last time.
-                if *light > *turn + 0.1 {
-                    rises.push(at);
-                    *turn = 1.;
-                } else {
-                    *turn = turn.min(*light);
-                }
-            }
+            flashes.follow(&drawn.after(Duration::from_millis(40), time), at);
         }
-        for second in (0..3000).step_by(100) {
-            let flashes = rises.iter().filter(|rises| {
-                let inside = rises
-                    .iter()
-                    .filter(|at| (second..second + 1000).contains(*at));
-                inside.count() > 2
+        let worst = flashes.worst(LENGTH);
+        // A little more than a quarter, because these are other points.
+        assert!(worst <= 0.28, "{name}: {worst} of a block");
+        assert!(flashes.most_rises() > 1, "{name}: nothing is seen");
+    }
+}
+
+/// Nothing can hide from the guard as long as its small picture is the one on the screen.
+#[test]
+fn the_small_picture_of_the_guard_is_the_one_that_is_drawn() {
+    let mut random = fastrand::Rng::with_seed(185);
+    for round in 0..12 {
+        let mut place = |most: f32| (random.f32() * most * 1.4 - most * 0.2).round();
+        let mut all = Vec::new();
+        for number in 0..14 {
+            let [x, y, wide, high] = [place(160.), place(100.), place(90.).abs(), place(70.).abs()];
+            let mut shape = match number % 5 {
+                0 => json!({"rect": [x, y, wide, high]}),
+                1 => json!({"rect": [x, y, wide, high], "round": place(60.)}),
+                2 => json!({"circle": [x, y, high / 2.]}),
+                3 => {
+                    json!({"path": [[x, y], [x + wide, y + high / 3.], [x + wide / 3., y + high]]})
+                }
+                _ => json!({"image": "cat.png", "at": [x, y, wide, high]}),
+            };
+            shape["color"] = json!(format!("#{:06x}", (place(4000.) as i32 * 7919) & 0xFF_FFFF));
+            shape["alpha"] = json!(1. - (number % 3) as f32 * 0.3);
+            shape["move"] = json!({
+                "by": [place(60.), place(40.)], "turn": (number % 2) as f32 * place(180.), "grow": 1.4,
+                "alpha": 0.7, "over": 700 + number * 90, "again": "back",
             });
-            let count = flashes.count();
+            all.push(shape);
+        }
+        // Each quarter has another colour, and one can be seen through.
+        let cat = image::RgbaImage::from_fn(8, 8, |x, y| match (x < 4, y < 4) {
+            (true, true) => image::Rgba([255, 0, 0, 255]),
+            (true, false) => image::Rgba([0, 200, 90, 255]),
+            (false, true) => image::Rgba([250, 250, 250, 255]),
+            (false, false) => image::Rgba([0, 0, 255, 90]),
+        });
+        let mut file = std::io::Cursor::new(Vec::new());
+        cat.write_to(&mut file, image::ImageFormat::Png).unwrap();
+        let script = format!("function hear() {{ return {}; }}", shapes(json!(all)));
+        let ready = ready_script(
+            "random",
+            "stage",
+            &script,
+            &[("cat.png", &file.into_inner())],
+        );
+        let mut drawn = Drawn::new((960., 600.), Vec::new(), vec![ready]);
+        for at in [secs(50), Duration::from_millis(50_370)] {
+            let picture = drawn.settle(at);
+            let points = drawn
+                .scripts
+                .read_with(&*drawn.screen.cx, |it, _| it.shown().points());
+            let count = points.len();
+            let is_other = |([x, y], color): &([f32; 2], [f32; 3])| {
+                let light = luminance(color.map(linear));
+                (light - picture.light(x / 160., y / 100.)).abs() > 0.02
+            };
+            let others = points.iter().filter(|point| is_other(point)).count();
+            // At the edge of a shape a pixel is mixed, and an image is smooth between two of its pixels.
             assert!(
-                count <= 16 * 9 / 4 + 4,
-                "{name}: {count} places after {second} ms"
+                others * 100 < count * 6,
+                "{round} {at:?}: {others} of {count}"
             );
         }
-        assert!(
-            rises.iter().any(|rises| rises.len() > 1),
-            "{name}: nothing is seen"
-        );
     }
 }
 
@@ -527,7 +663,7 @@ fn both_lines_stay_whole_at_the_edge() {
     drawn.settle(secs(50));
     drawn.screen.with_layout(|layout| {
         let bounds = |middle: f32| {
-            let (rows, next) = layout.place_at(0, middle);
+            let (rows, next) = layout.place_at(0, middle, px(60.));
             let last = &next[next.len() - 1];
             (
                 rows[0].origin.y,
@@ -535,8 +671,13 @@ fn both_lines_stay_whole_at_the_edge() {
             )
         };
         let near = |one: Pixels, other: f32| (one - px(other)).abs() < px(0.01);
-        assert!(near(bounds(0.).0, 30.));
+        assert!(near(bounds(0.).0, 60.));
         assert!(near(bounds(1.).1, 570.));
+        // When there is no room below what is at the top, both lines are still whole.
+        let (rows, _) = layout.place_at(0, 0., px(590.));
+        assert!(near(rows[0].origin.y, bounds(1.).0.into()));
+        let (rows, _) = layout.place_at(0, 0., px(0.));
+        assert!(near(rows[0].origin.y, 30.));
         let (top, _) = bounds(0.4);
         let middle = top + layout.lines[0].row_height() / 2.;
         assert!(near(middle, 240.), "{middle:?}");

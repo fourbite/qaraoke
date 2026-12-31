@@ -159,7 +159,7 @@ top, in the place of the title, and so does a song that becomes a favourite: `�
 
 From 0.5 on, [scripts](plugins.md#a-script) of plugins can draw around the lyrics. The lyrics stay above all of it. Where that is too bright
 behind them or behind the texts at the top, something dark is put there. When a script is stopped, one sentence says so for 6 seconds
-in the place of the title: `หยุด รถแห่ จนกว่าจะถึงเพลงหน้า เพราะวาดช้าเกินไป` or `Parade truck is off until the next song: it draws too slowly`.
+in the place of the title: `ปิด รถแห่ ไว้จนกว่าจะถึงเพลงหน้า เพราะวาดช้าเกินไป` or `Parade truck is off until the next song: it draws too slowly`.
 
 ![Two scripts around the lyrics](images/scripts.png)
 

@@ -18,7 +18,7 @@ fn listens(color: &str, x: u32) -> String {
     format!(
         "const heard = [];
          function hear(event) {{
-             heard.push(event.what + (event.title ?? event.singer ?? event.text ?? event.points ?? ''));
+             heard.push(event.what + (event.title ? event.title + event.number : event.text ?? event.points ?? ''));
              return {{parts: [{{name: 'a', shapes: [
                  {{rect: [{x}, 0, 10, 10], color: '{color}'}},
                  {{text: heard.filter((it) => !it.startsWith('beat')).slice(-5).join(','), at: [0, -50]}},
@@ -197,12 +197,12 @@ fn a_script_hears_the_song() {
     party.add_script(&package("a", "top"));
     party.sing("Moon");
     let heard = party.heard("a");
-    assert!(heard.contains("startMoon,next,line"), "{heard}");
+    assert!(heard.contains("startMoon0,line"), "{heard}");
     // The next song goes on with the same script.
     party.sing("Sun");
     let heard = party.heard("a");
     assert!(
-        heard.contains("line") && heard.contains("startSun"),
+        heard.contains("line") && heard.contains("startSun1"),
         "{heard}"
     );
 }
@@ -277,7 +277,7 @@ fn a_script_hears_the_points_before_the_next_song() {
     party.sing("Tune");
     let heard = party.heard("a");
     let points = heard.find("points").expect(&heard);
-    assert!(points < heard.rfind("startTune").unwrap(), "{heard}");
+    assert!(points < heard.rfind("startTune1").unwrap(), "{heard}");
 }
 
 #[test]
@@ -295,7 +295,7 @@ fn one_that_was_stopped_is_named_and_is_there_again_with_the_next_song() {
         party.cx.run_until_parked_with_frame();
         party.value_there().is_some()
     });
-    let expected = "หยุด ไทย bad จนกว่าจะถึงเพลงหน้า เพราะมีข้อผิดพลาด Error: lost the words";
+    let expected = "ปิด ไทย bad ไว้จนกว่าจะถึงเพลงหน้า เพราะมีข้อผิดพลาด Error: lost the words";
     assert_eq!(party.value_there().as_deref(), Some(expected));
     // The words of the song go on.
     let before = party.position();

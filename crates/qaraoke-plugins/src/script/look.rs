@@ -5,10 +5,9 @@ use std::{sync::Arc, time::Duration};
 
 use super::{
     guard::Guard,
-    image_light::ImageLight,
-    light::{Budget, Light, brightest, darken, put_on},
     pace::Pace,
-    picture::{Lyrics, Moment, Picture},
+    picture::{Lyrics, Moment, Picture, Point, Rgb},
+    small::{Budget, Pixels, Small},
 };
 use crate::{
     colors::{CONTRAST, SUNG_CONTRAST},
@@ -32,19 +31,19 @@ impl Words {
     }
 }
 
-/// The picture of a script, and how bright the images of its package are.
-#[derive(Clone, Debug)]
+/// The picture of a script, and the images of its package.
+#[derive(Clone)]
 pub struct Layer {
     /// The same one for the same script.
     pub owner: usize,
     pub picture: Arc<Picture>,
-    pub images: Arc<[ImageLight]>,
+    pub images: Arc<[Pixels]>,
     /// This one says where the lyrics are.
     pub has_lyrics: bool,
 }
 
 /// What the scripts want to show now.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct Wanted {
     /// From the lowest to the highest.
     pub layers: Vec<Layer>,
@@ -52,19 +51,19 @@ pub struct Wanted {
     /// The song goes on, so frames come one after the other.
     pub is_moving: bool,
     pub width: f32,
-    /// The light of what is below all of them.
-    pub below: f32,
+    /// The colour of what is below all of them.
+    pub below: Rgb,
 }
 
 /// What is there.
-#[derive(Clone, Debug, Default)]
+#[derive(Default)]
 pub struct Shown {
     pub layers: Vec<Layer>,
-    /// How many shapes of each layer are drawn.
-    pub counts: Vec<usize>,
+    /// For each layer the numbers of the shapes that are drawn, among those that its picture has at this moment.
+    pub drawn: Vec<Vec<usize>>,
     pub moment: Moment,
     pub lyrics: Lyrics,
-    light: Box<Light>,
+    small: Small,
     /// Where it is dark behind the texts of the app, the lyrics first, and how dark, from 0 to 1.
     pub shaded: [(Option<Area>, f32); 2],
     /// Something else is wanted, and has to wait for a moment.
@@ -91,37 +90,26 @@ impl Look {
         bearable: f32,
         now: Duration,
     ) -> &Shown {
-        let width = wanted.width;
-        let mut light = Light::even(wanted.below);
-        let mut counts = Vec::with_capacity(wanted.layers.len());
+        let mut small = Small::new(wanted.below, wanted.width);
+        let mut drawn = Vec::with_capacity(wanted.layers.len());
         let room = self.pace.follow(now, wanted.is_moving, self.used);
         let mut budget = Budget::new(room);
         for (number, layer) in wanted.layers.iter().enumerate() {
             let shapes = layer.picture.at(wanted.moment);
             let coming = wanted.layers.len() - number;
-            let images = &layer.images;
-            let count = put_on(&mut light, &shapes, images, width, &mut budget, coming);
-            counts.push(count);
+            drawn.push(small.put_on(&shapes, &layer.images, &mut budget, coming));
         }
         self.used = budget.used(room);
         let owner = wanted.layers.iter().find(|layer| layer.has_lyrics);
         let lyrics = owner.map_or_else(Lyrics::default, |layer| layer.picture.lyrics);
-        let shaded = self
-            .shown
-            .shaded_for(words(&lyrics), &light, width, bearable);
-        let mut seen = light.clone();
-        for (area, shade) in shaded {
-            if let Some(area) = area {
-                darken(&mut seen, area, width, left_over(shade));
-            }
-        }
-        if self.guard.allows(&seen.seen(), now) {
+        let shaded = self.shown.shaded_for(words(&lyrics), &small, bearable);
+        if self.guard.allows(&small.seen(&shaded), now) {
             self.shown = Shown {
                 layers: wanted.layers,
-                counts,
+                drawn,
                 moment: wanted.moment,
                 lyrics,
-                light: Box::new(light),
+                small,
                 shaded,
                 is_held: false,
             };
@@ -129,9 +117,7 @@ impl Look {
             self.shown.is_held = true;
             // The next line can be longer than the one before.
             let words = words(&self.shown.lyrics);
-            self.shown.shaded = self
-                .shown
-                .shaded_for(words, &self.shown.light, width, bearable);
+            self.shown.shaded = self.shown.shaded_for(words, &self.shown.small, bearable);
         }
         &self.shown
     }
@@ -147,19 +133,18 @@ impl Look {
 }
 
 impl Shown {
+    /// Each point of the small picture, with the colour that is there without any text. For tests of what draws the shapes.
+    pub fn points(&self) -> Vec<(Point, Rgb)> {
+        self.small.points()
+    }
+
     /// How dark it has to be behind these texts. As long as one of them is there it only gets darker, because the way back
     /// would be seen.
-    fn shaded_for(
-        &self,
-        words: Words,
-        light: &Light,
-        width: f32,
-        bearable: f32,
-    ) -> [(Option<Area>, f32); 2] {
+    fn shaded_for(&self, words: Words, small: &Small, bearable: f32) -> [(Option<Area>, f32); 2] {
         let areas = words.areas();
         std::array::from_fn(|text| match areas[text] {
             Some(area) => {
-                let needed = shade(brightest(light, area, width), bearable);
+                let needed = shade(small.brightest(area), bearable);
                 (Some(area), needed.max(self.shaded[text].1))
             }
             None => (None, 0.),
@@ -173,11 +158,6 @@ pub(super) fn shade(bright: f32, limit: f32) -> f32 {
         return 0.;
     }
     1. - (limit / bright).max(0.).powf(1. / GAMMA)
-}
-
-/// The part of the light that is left below it.
-pub(super) fn left_over(shade: f32) -> f32 {
-    (1. - shade).powf(GAMMA)
 }
 
 /// A channel with a part of its value gives less than that part of its light, by about 2.2. In the dark it is less.

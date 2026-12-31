@@ -1061,7 +1061,7 @@ pub fn script_stopped(name: &Line, why: &Miss) -> Text<String> {
         },
     };
     Text {
-        thai: format!("หยุด {} จนกว่าจะถึงเพลงหน้า เพราะ{}", name.thai, why.thai),
+        thai: format!("ปิด {} ไว้จนกว่าจะถึงเพลงหน้า เพราะ{}", name.thai, why.thai),
         english: format!(
             "{} is off until the next song: {}",
             name.english, why.english

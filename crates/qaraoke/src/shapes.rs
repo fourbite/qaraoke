@@ -47,7 +47,8 @@ pub enum Step {
 /// What was made for one shape.
 enum Made {
     Path(Place, Option<Path>),
-    Text(Pixels, Arc<ShapedLine>),
+    /// Without a line when it cannot be drawn in this size.
+    Text(Pixels, Option<Arc<ShapedLine>>),
 }
 
 /// Keeps what was made for one picture after the other.
@@ -234,18 +235,16 @@ impl Making<'_> {
                 made.insert(shape.number, Made::Path(shape.place, path.clone()));
                 path.map(|path| Step::Path(path, color))
             }
-            (Outline::Area(area), Form::Text { size, text, .. }) => {
+            (Outline::Rect { area, .. }, Form::Text { size, text, .. }) => {
                 let known = made.remove(&shape.number);
-                let (size, line) = self.text(text, size * shape.place.scale, known, window, cx)?;
+                let (size, line) = self.text(text, size * shape.place.scale, known, window, cx);
                 made.insert(shape.number, Made::Text(size, line.clone()));
-                Some(self.written(line, self.bounds(area), color))
+                line.map(|line| self.written(line, self.bounds(area), color))
             }
-            (Outline::Area(area), Form::Image { number, .. }) => {
+            (Outline::Rect { area, .. }, Form::Image { number, .. }) => {
                 self.image(self.bounds(area), *number, shape.alpha, window, cx)
             }
-            (Outline::Area(area), form) => {
-                Some(self.quad(area, round_of(form) * shape.place.scale, color))
-            }
+            (Outline::Rect { area, round }, _) => Some(self.quad(area, round, color)),
         }
     }
 
@@ -289,25 +288,25 @@ impl Making<'_> {
         known: Option<Made>,
         window: &Window,
         cx: &App,
-    ) -> Option<(Pixels, Arc<ShapedLine>)> {
+    ) -> (Pixels, Option<Arc<ShapedLine>>) {
         let (step, size) = step_of(size);
         let size = self.unit * size;
         // untested: a text in another size is tested, and one that is made again without need only takes time
         if let Some(Made::Text(of, line)) = known
             && of == size
         {
-            return Some((size, line));
+            return (size, line);
         }
         let pixels = f32::from(size) * window.scale_factor();
         let has_room = !text.is_empty() && self.letters.take(text, step, pixels);
         if !has_room {
-            return None;
+            return (size, None);
         }
         let line = shape_text(text, size, theme::text_font(cx), window);
         // A picture letter has colours of its own, whatever the script says, and could flash.
         let mut glyphs = line.runs.iter().flat_map(|run| run.glyphs.iter());
         let has_picture = glyphs.any(|glyph| glyph.is_emoji);
-        (!has_picture).then(|| (size, Arc::new(line)))
+        (size, (!has_picture).then(|| Arc::new(line)))
     }
 
     fn image(
@@ -342,14 +341,6 @@ impl Making<'_> {
 fn step_of(size: f32) -> (i32, f32) {
     let step = (size.min(LARGEST).log2() * SIZES).floor();
     (step as i32, (step / SIZES).exp2())
-}
-
-fn round_of(form: &Form) -> f32 {
-    match form {
-        Form::Rect { round, .. } => *round,
-        // untested: only a rectangle is an area without letters or a picture
-        _ => 0.,
-    }
 }
 
 fn shape_text(text: &str, size: Pixels, font: Font, window: &Window) -> ShapedLine {

@@ -187,15 +187,15 @@ fn frames(count: usize, screen: (f32, f32), length: Duration) {
         .map(|(at, time)| format!("{} ms after frame {at}", time.as_millis()))
         .take(10)
         .collect();
-    let ends = show
+    let (ends, shapes) = show
         .scripts
-        .read_with(&show.cx, |scripts, _| scripts.stopped());
+        .read_with(&show.cx, |scripts, _| (scripts.stopped(), scripts.shapes()));
     times.sort();
     ours.sort();
     let of_ours = |part: f64| ours[((ours.len() - 1) as f64 * part) as usize].as_secs_f64() * 1000.;
     let part = |part: f64| times[((times.len() - 1) as f64 * part) as usize].as_secs_f64() * 1000.;
     println!(
-        "{count} scripts, {} x {}: median {:.1} ms, 99% {:.1} ms, longest {:.1} ms, {over} of {} over 50 ms, {missed} missed, stopped: {ends}",
+        "{count} scripts, {} x {}: median {:.1} ms, 99% {:.1} ms, longest {:.1} ms, {over} of {} over 50 ms, {missed} missed, stopped: {ends}, {shapes} shapes in the last one",
         screen.0,
         screen.1,
         part(0.5),

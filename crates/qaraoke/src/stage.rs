@@ -291,6 +291,9 @@ impl Stage {
         cx: &mut App,
     ) -> Option<Frame> {
         let with = self.scripts.as_ref()?;
+        if !with.scripts.read(cx).are_on() {
+            return None;
+        }
         let line = moment.map(|moment| {
             let line = &self.lyrics[moment.line];
             (moment.line, line.first_start(), line.text())
@@ -361,7 +364,9 @@ impl Stage {
         let rows = if is_usual {
             layout.place(0)
         } else {
-            layout.place_at(0, lyrics.y / 100.)
+            let room = whole.window;
+            let top = top_area(room, theme::text_size(room), MOST_LINES).bottom();
+            layout.place_at(0, lyrics.y / 100., top)
         };
         read(layout, rows)
     }
@@ -472,6 +477,9 @@ impl Stage {
         self.value.as_ref().map(|(value, _)| value.get(cx))
     }
 }
+
+/// The most that is ever at the top: the singer, the title, the artist and the key for more.
+const MOST_LINES: f32 = 4.;
 
 /// The place of so many lines at the top, as [`at_the_top`] puts them there.
 fn top_area(room: Size<Pixels>, text_size: Pixels, lines: f32) -> Bounds<Pixels> {

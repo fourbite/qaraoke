@@ -18,6 +18,10 @@ pub enum What {
         /// The height is always 100.
         width: f32,
         title: String,
+        /// How many songs there were before this one.
+        number: u32,
+        /// Who sings it, or nothing.
+        singer: String,
         is_new_song: bool,
     },
     Line {
@@ -35,11 +39,6 @@ pub enum What {
     Points {
         points: u8,
     },
-    /// Who sings now, and how many songs there were before.
-    Next {
-        number: u32,
-        singer: String,
-    },
     Key {
         key: String,
     },
@@ -48,9 +47,15 @@ pub enum What {
 impl Event {
     pub fn to_json(&self) -> String {
         let (name, mut event) = match &self.what {
-            What::Start { width, title, .. } => (
+            What::Start {
+                width,
+                title,
+                number,
+                singer,
+                is_new_song: _,
+            } => (
                 "start",
-                json!({"width": width, "title": title, "settings": {}}),
+                json!({"width": width, "title": title, "number": number, "singer": singer, "settings": {}}),
             ),
             What::Line { line, text } => ("line", json!({"line": line, "text": text})),
             What::Beat { beat, bar, every } => (
@@ -58,12 +63,30 @@ impl Event {
                 json!({"beat": beat, "bar": bar, "every": milliseconds(*every)}),
             ),
             What::Points { points } => ("points", json!({"points": points})),
-            What::Next { number, singer } => ("next", json!({"number": number, "singer": singer})),
             What::Key { key } => ("key", json!({"key": key})),
         };
         event["what"] = name.into();
         event["at"] = milliseconds(self.at);
         event.to_string()
+    }
+
+    pub(super) fn begins_song(&self) -> bool {
+        matches!(
+            self.what,
+            What::Start {
+                is_new_song: true,
+                ..
+            }
+        )
+    }
+
+    /// The same, for one that has heard it already. It is no new song then.
+    pub(super) fn again(&self) -> Self {
+        let mut again = self.clone();
+        if let What::Start { is_new_song, .. } = &mut again.what {
+            *is_new_song = false;
+        }
+        again
     }
 
     /// Whether nobody needs `other` any more that waits to be heard. Of these, only the last one matters.

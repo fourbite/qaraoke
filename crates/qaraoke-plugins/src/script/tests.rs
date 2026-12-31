@@ -65,6 +65,8 @@ pub fn begin(is_new_song: bool) -> Event {
     let what = What::Start {
         width: 160.,
         title: "เพลง".to_owned(),
+        number: 2,
+        singer: "แนน".to_owned(),
         is_new_song,
     };
     Event {
@@ -234,14 +236,13 @@ fn a_script_hears_each_thing_with_its_words() {
         patient(),
     );
     let at = ms(1500);
-    let next = What::Next {
-        number: 2,
-        singer: "แนน".to_owned(),
-    };
     let said = [
         (
             begin(true),
-            json!({"what": "start", "at": 0, "width": 160.0, "title": "เพลง", "settings": {}}),
+            json!({
+                "what": "start", "at": 0, "width": 160.0, "title": "เพลง", "number": 2, "singer": "แนน",
+                "settings": {},
+            }),
         ),
         (
             line(3),
@@ -257,10 +258,6 @@ fn a_script_hears_each_thing_with_its_words() {
                 what: What::Points { points: 87 },
             },
             json!({"what": "points", "at": 1500, "points": 87}),
-        ),
-        (
-            Event { at, what: next },
-            json!({"what": "next", "at": 1500, "number": 2, "singer": "แนน"}),
         ),
         (key("1"), json!({"what": "key", "at": 0, "key": "1"})),
     ];
@@ -424,6 +421,111 @@ fn two_misses_are_forgiven_and_the_third_in_a_row_is_not() {
     assert!(script.picture().is_none() && script.is_idle());
 }
 
+/// How many answers it takes until one is stopped that misses every third one, with so much time between two.
+fn end_of_every_third(apart: Duration) -> Option<usize> {
+    let now = Arc::new(Mutex::new(Instant::now()));
+    let of_clock = now.clone();
+    let clock = Clock {
+        wall: Arc::new(move || *of_clock.lock().unwrap()),
+        worked: Arc::new(|| Duration::ZERO),
+    };
+    let text = LISTENS.to_owned() + "globalThis.fails = (event) => event.key === 'bad';";
+    let script = start(&text, clock);
+    tell(&script, [begin(true)]);
+    (1..=60).find(|number| {
+        *now.lock().unwrap() += apart;
+        tell(&script, [key(if number % 3 == 0 { "bad" } else { "good" })]);
+        script.end().is_some()
+    })
+}
+
+#[test]
+fn one_that_misses_now_and_then_is_stopped_when_it_does_so_often() {
+    // The tenth in less than a minute.
+    assert_eq!(end_of_every_third(ms(500)), Some(30));
+    assert_eq!(end_of_every_third(ms(2200)), Some(30));
+    // The first one is a minute ago when the tenth comes.
+    assert_eq!(end_of_every_third(Duration::from_micros(2_222_223)), None);
+}
+
+/// Holds the thread of a script at its next look at the clock.
+#[derive(Clone, Default)]
+struct Hold {
+    holds: Arc<AtomicBool>,
+    is_held: Arc<AtomicBool>,
+}
+
+impl Hold {
+    fn clock(&self) -> Clock {
+        let hold = self.clone();
+        Clock {
+            wall: Arc::new(Instant::now),
+            worked: Arc::new(move || {
+                while hold.holds.load(Ordering::Relaxed) {
+                    hold.is_held.store(true, Ordering::Relaxed);
+                    thread::sleep(ms(1));
+                }
+                hold.is_held.store(false, Ordering::Relaxed);
+                Duration::ZERO
+            }),
+        }
+    }
+
+    /// Tells it this, and the start of a new song while it works on that.
+    fn tell_with_a_new_song(&self, script: &Script, event: Event) {
+        self.holds.store(true, Ordering::Relaxed);
+        script.tell(event);
+        wait("it is held", || self.is_held.load(Ordering::Relaxed));
+        script.tell(begin(true));
+        self.holds.store(false, Ordering::Relaxed);
+        wait("the new song", || script.is_idle());
+    }
+}
+
+#[test]
+fn a_miss_in_the_song_before_takes_nothing_from_the_new_one() {
+    let text = LISTENS.to_owned() + "globalThis.fails = (event) => event.key === 'bad';";
+    let hold = Hold::default();
+    let script = start(&text, hold.clock());
+    tell(&script, [begin(true), line(1)]);
+    hold.tell_with_a_new_song(&script, key("bad"));
+    // Nothing of the song before is told again.
+    assert_eq!(texts(&script), ["start line1 keybad start"]);
+    // The third in a row would have been the end of it.
+    tell(&script, [key("bad"), key("bad")]);
+    hold.tell_with_a_new_song(&script, key("bad"));
+    assert_eq!(script.end(), None);
+    assert_eq!(texts(&script), ["start"]);
+    // It has all three again.
+    tell(&script, [key("bad"), key("bad")]);
+    assert_eq!(script.end(), None);
+    tell(&script, [key("bad")]);
+    assert!(script.end().is_some());
+}
+
+#[test]
+fn a_new_song_begins_with_an_empty_picture() {
+    let text = "let count = 0;
+        function hear(event) {
+            count++;
+            if (event.what !== 'start') return {lyrics: {y: 70}};
+            return count === 1
+                ? {lyrics: {y: 40}, parts: [{name: 'a', shapes: [{circle: [1, 1, 1]}]}]}
+                : {};
+        }";
+    let script = start(text, patient());
+    tell(&script, [begin(true), begin(false)]);
+    let picture = script.picture().unwrap();
+    assert_eq!((picture.parts.len(), picture.lyrics.y), (1, 40.));
+    // Only a start and a line move the words.
+    tell(&script, [beat(0), key("a")]);
+    assert_eq!(script.picture().unwrap().lyrics.y, 40.);
+    tell(&script, [line(1)]);
+    assert_eq!(script.picture().unwrap().lyrics.y, 70.);
+    tell(&script, [begin(true)]);
+    assert_eq!(*script.picture().unwrap(), Picture::default());
+}
+
 #[test]
 fn after_a_miss_it_can_draw_everything_again() {
     // Its hills are in the answer that gets lost.
@@ -522,31 +624,13 @@ fn a_new_song_takes_the_picture_and_leaves_the_points() {
 
 #[test]
 fn an_answer_about_the_song_before_comes_too_late() {
-    // Holds the thread at its next look at the clock.
-    let [holds, is_held] = [(); 2].map(|()| Arc::new(AtomicBool::new(false)));
-    let (hold, held) = (holds.clone(), is_held.clone());
-    let clock = Clock {
-        wall: Arc::new(Instant::now),
-        worked: Arc::new(move || {
-            while hold.load(Ordering::Relaxed) {
-                held.store(true, Ordering::Relaxed);
-                thread::sleep(ms(1));
-            }
-            Duration::ZERO
-        }),
-    };
+    let hold = Hold::default();
     let count = Arc::new(AtomicUsize::new(0));
     let news = count.clone();
     let count_up = move || _ = news.fetch_add(1, Ordering::Relaxed);
-    let script = Script::start(source(LISTENS), clock, count_up);
+    let script = Script::start(source(LISTENS), hold.clock(), count_up);
     tell(&script, [begin(true)]);
-    holds.store(true, Ordering::Relaxed);
-    script.tell(key("a"));
-    wait("it is held", || is_held.load(Ordering::Relaxed));
-    script.tell(begin(true));
-    assert!(script.picture().is_none());
-    holds.store(false, Ordering::Relaxed);
-    wait("the new song", || script.is_idle());
+    hold.tell_with_a_new_song(&script, key("a"));
     assert_eq!(texts(&script), ["start keya start"]);
     assert_eq!(count.load(Ordering::Relaxed), 2, "one for each song");
 }
@@ -631,15 +715,7 @@ fn the_examples_on_the_page_work() {
     for example in page.split("```js\n").skip(1) {
         let (example, _) = example.split_once("```").unwrap();
         let script = start(example, patient());
-        let next = What::Next {
-            number: 0,
-            singer: String::new(),
-        };
-        let next = Event {
-            at: Duration::ZERO,
-            what: next,
-        };
-        tell(&script, [begin(true), next, line(0), beat(0), beat(500)]);
+        tell(&script, [begin(true), line(0), beat(0), beat(500)]);
         assert_eq!(script.end(), None, "{example}");
         let picture = script.picture().unwrap_or_else(|| panic!("{example}"));
         assert!(!picture.at(Moment::default()).is_empty(), "{example}");
@@ -662,4 +738,5 @@ fn the_page_has_these_limits() {
     assert!(row("Until the first picture").contains(&format!("{} ms", FIRST_ANSWER.as_millis())));
     assert!(row("Shapes").contains("500 in a picture, in up to 16 parts"));
     assert!(row("Paths and texts").contains("5,000 points and 2,000 letters"));
+    assert!(page.contains(&format!("{MISSES_IN_A_MINUTE} times in a minute")));
 }

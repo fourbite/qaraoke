@@ -24,7 +24,7 @@ mod typeface;
 
 pub use about::About;
 pub use api::Part;
-pub use colors::{SELECTED, Token, contrast, linear, luminance, veil};
+pub use colors::{SELECTED, Token, contrast, gray_of, linear, luminance, veil};
 pub use package::{
     Color, Drawing, DrawsOn, Line, Look, LookColors, MOST_IN_WORDS, Package, PackageAbout, Sounds,
     Unfit, hash_of, is_hash, is_hidden, shown,
