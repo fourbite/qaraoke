@@ -1734,6 +1734,7 @@ fn only_numbers_and_choices_repeat_on_the_page_of_a_plugin() {
         ("Place", 12),
         ("Lamps", 1),
         ("Microphone", 1),
+        (words::REMOVE_PLUGIN.english, 0),
     ];
     for (row, changes) in rows {
         for marks_repeats in [true, false] {
@@ -1779,5 +1780,20 @@ fn a_key_that_is_still_down_after_another_window_had_the_keyboard_changes_nothin
         is_held: true,
         prefer_character_input: false,
     });
+    assert!(!party.looks_other());
+}
+
+/// Nobody sees the settings then.
+#[test]
+fn left_and_right_change_nothing_under_the_countdown() {
+    let mut party = Party::start(two_songs(), None, room_at(eve("22:00:00")));
+    party.add_plugin(&package(&json!({})));
+    party.press(&command("t"));
+    assert!(party.is_held());
+    party.press("left");
+    assert!(party.looks_other());
+    party.press(&command("t"));
+    assert!(!party.is_held());
+    party.press("left");
     assert!(!party.looks_other());
 }
