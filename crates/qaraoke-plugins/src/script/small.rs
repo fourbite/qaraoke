@@ -19,8 +19,9 @@ pub const POINTS: usize = COLUMNS * ROWS;
 
 /// So many texts can lie on the same place.
 const MOST_TEXTS: usize = 2;
-/// Nobody knows here where in its box a text has ink. So each point has a colour for every choice of the texts that are on it.
-pub const WAYS: usize = 1 << MOST_TEXTS;
+/// Nobody knows here where in its box a text has ink. So each point has a colour for every choice of the two texts that can be on
+/// it, there or not.
+pub const WAYS: usize = 4;
 
 /// How often all scripts together can cover the screen. More takes the graphics card too long, above all in 4K.
 const MOST_COVERED: f32 = 10.;

@@ -20,9 +20,7 @@ pub enum Outline {
     },
 }
 
-/// How wide a letter is at most, as a part of the size of its text.
-const LETTER: f32 = 1.;
-/// The same for how high a text is, with the marks above and below. What reaches farther is cut off.
+/// How high a text is at most, as a part of its size, with the marks above and below. What reaches farther is cut off.
 const HIGH: f32 = 1.5;
 
 /// The largest that an image is drawn.
@@ -61,7 +59,8 @@ impl Drawn<'_> {
                 upright(middle(at), at[2].min(most), at[3].min(most), 0.)
             }
             Form::Text { at, size, text } => {
-                let width = text.chars().count() as f32 * size * LETTER;
+                // No letter is wider than it is high.
+                let width = text.chars().count() as f32 * size;
                 upright(*at, width, size * HIGH, 0.)
             }
             // untested: a group is never drawn, only what is in it

@@ -678,6 +678,10 @@ fn both_lines_stay_whole_at_the_edge() {
         assert!(near(rows[0].origin.y, bounds(1.).0.into()));
         let (rows, _) = layout.place_at(0, 0., px(0.));
         assert!(near(rows[0].origin.y, 30.));
+        // Below the last line there is nothing that needs room.
+        let (rows, next) = layout.place_at(1, 1., px(60.));
+        assert!(next.is_empty());
+        assert!(near(rows[0].origin.y + layout.lines[1].row_height(), 570.));
         let (top, _) = bounds(0.4);
         let middle = top + layout.lines[0].row_height() / 2.;
         assert!(near(middle, 240.), "{middle:?}");

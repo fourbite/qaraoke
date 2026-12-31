@@ -169,7 +169,7 @@ fn an_image_is_drawn_pixel_by_pixel() {
             [255, 255, 255, 0],
         ],
     );
-    let picture = shapes(json!([{"image": "cat.png", "at": [40, 0, 80, 100], "alpha": 0.5}]));
+    let picture = shapes(json!([{"image": "cat.png", "at": [40, 20, 80, 60], "alpha": 0.5}]));
     let small = drawn_on(&picture, &[four], [0.; 3]);
     let colors = [[50, 20], [80, 20], [50, 50], [80, 50], [10, 20], [110, 50]];
     let colors = colors.map(|[column, row]| small.color(column, row, 0));
@@ -696,6 +696,12 @@ fn each_shape_has_its_outline() {
     assert_eq!(
         rect,
         [[10., 20., 40., 60.], [-5., 0., 55., 80.]].map(upright)
+    );
+    let circle = grown(json!({"circle": [10, 20, 3]}));
+    let at = [10., 20.];
+    assert_eq!(
+        circle,
+        [3., 6.].map(|radius| Outline::Circle { at, radius })
     );
     let round = grown(json!({"rect": [10, 20, 30, 40], "round": 4}));
     let expected = [([10., 20., 40., 60.], 4.), ([-5., 0., 55., 80.], 8.)];

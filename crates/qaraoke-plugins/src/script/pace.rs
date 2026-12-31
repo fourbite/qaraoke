@@ -50,6 +50,7 @@ impl Pace {
     /// the scripts may draw now. While nothing moves, frames come when they like, and say nothing.
     pub fn follow(&mut self, now: Duration, is_moving: bool, used: f32) -> f32 {
         let gap = self.last.map(|last| now.saturating_sub(last));
+        // untested: no two frames are exactly this far apart
         if is_moving && gap.is_some_and(|gap| gap < SAME) {
             return self.room;
         }

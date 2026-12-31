@@ -116,5 +116,12 @@ mod tests {
         assert!(read(&deep(DEEPEST + 1)).is_some());
         assert_eq!(read(&deep(DEEPEST + 2)), None);
         assert_eq!(read(&[LIST; 100_000]), None);
+        // The same for objects, each with a name of no letters.
+        let deep = |count| {
+            let begin = [OBJECT, TEXT, 0, 0, 0, 0].repeat(count);
+            [begin, vec![NONE], vec![END; count]].concat()
+        };
+        assert!(read(&deep(DEEPEST)).is_some());
+        assert_eq!(read(&deep(DEEPEST + 1)), None);
     }
 }
