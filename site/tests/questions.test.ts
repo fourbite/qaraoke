@@ -30,6 +30,21 @@ test("Windows is there from 0.2 on", () => {
   expect(answers(second)).toContain(systemsWithWindows)
 })
 
+test.each(["th", "en"] as const)(
+  "in %s, the television and the microphone come after the songs, in every version",
+  (language) => {
+    const { songs, television, microphone, cost } = words[language].questions
+    for (const release of [null, first, second]) {
+      expect(questionsFor(language, release).slice(0, 4)).toEqual([
+        songs,
+        television,
+        microphone,
+        cost,
+      ])
+    }
+  }
+)
+
 test("the first page says that English comes later, until it is there", () => {
   expect(speaksEnglish(null)).toBe(false)
   expect(speaksEnglish(first)).toBe(false)
