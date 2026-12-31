@@ -635,7 +635,7 @@ impl PluginsPage {
             .map_or(&self.list, |(_, selected)| selected);
         let length = lines.len();
         let row = move |this: &Self, place, part, cx: &Context<Self>| {
-            this.render_row(place, part, lines.get(place), text_size, cx)
+            this.render_row(place, part, &lines[place], text_size, cx)
         };
         selection.render_parts("plugin", length, cx, row)
     }
@@ -644,7 +644,7 @@ impl PluginsPage {
         &self,
         place: usize,
         part: Part,
-        line: Option<&Sized>,
+        line: &Sized,
         text_size: Pixels,
         cx: &Context<Self>,
     ) -> Stateful<gpui::Div> {
@@ -658,14 +658,11 @@ impl PluginsPage {
             Part::Row => row(place, look, text_size, cx, click, Self::choose),
             Part::Line => line_row(place, look, text_size, cx, click, Self::choose),
         };
-        let Some(Sized {
+        let Sized {
             line,
             text_size: size,
             below_size,
-        }) = line
-        else {
-            return row;
-        };
+        } = line;
         let muted = look.color(theme::muted(cx), cx);
         // All rows of the list are as high as each other, whatever the size of their text.
         let height = text_size * theme::LINE_HEIGHT;

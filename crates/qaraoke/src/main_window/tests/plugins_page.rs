@@ -321,6 +321,22 @@ fn a_reader_is_there_with_its_songs_and_goes_without_its_files() {
     party.wait_until(|party| party.songs_there("Moon"));
     party.wait_until(|party| party.line_of("Test").below == "1  by Us  Reads .abc, 1 song");
 
+    // The page follows a scan, and a reader has nothing that somebody could allow.
+    let window = party.window.clone();
+    party.cx.read(|cx| window.read(cx).host.read(cx).scan());
+    party.wait_until(|party| {
+        party
+            .cx
+            .read(|cx| window.read(cx).host.read(cx).scan_progress().is_none())
+    });
+    party.cx.update(|_, cx| {
+        let plugins = window.read(cx).plugins.clone();
+        plugins.update(cx, |plugins, cx| {
+            let reader = plugins.added()[0].clone();
+            plugins.allow(&reader, &qaraoke_plugins::Use::Home, true, cx);
+            assert!(!plugins.allows(&reader, &qaraoke_plugins::Use::Home, cx));
+        });
+    });
     party.press("left");
     party.wait_until(|party| !party.songs_there("Moon"));
     let line = party.line_of("Test");
@@ -378,7 +394,10 @@ fn answers_and_what_it_may_use_are_changed_on_its_page() {
     };
     assert_eq!(below(&mut party)[1..5], ["Red", "5", "Near", "On"]);
 
-    party.press("down enter");
+    // A text has no next one.
+    party.press("down right");
+    assert_eq!(below(&mut party)[1], "Red");
+    party.press("enter");
     party.cx.simulate_input(" and white\u{200b}");
     party.press("enter");
     party.press("down right right down left down enter");
@@ -533,6 +552,18 @@ fn a_copy_that_nobody_said_yes_to_asks_first() {
     assert_eq!(party.line_of("Devices at home").end, "No");
     party.press("down right");
     assert_eq!(party.line_of("Devices at home").end, "No");
+    let window = party.window.clone();
+    party.cx.update(|_, cx| {
+        let plugins = window.read(cx).plugins.clone();
+        plugins.update(cx, |plugins, cx| {
+            let asked = package(&json!({"settings": questions()}));
+            let asked = qaraoke_plugins::Package::from_zip(&asked).unwrap();
+            let question = &asked.about().questions[3];
+            let copy = plugins.added()[0].clone();
+            plugins.set_answer(&copy, question, "off".to_owned(), cx);
+            assert_eq!(plugins.answer(&copy, question, cx), "on");
+        });
+    });
     party.press("up right");
     party.settle();
     let offer = party.page(PluginsPage::shown_offer);
@@ -811,6 +842,11 @@ fn a_damaged_copy_can_only_go() {
         .join("data/plugins")
         .join(party.copies().remove(0));
     fs::write(&copy, "broken").unwrap();
+    // A copy next to it that is damaged too.
+    let other = copy
+        .with_file_name("0".repeat(64))
+        .with_extension("qaraoke");
+    fs::write(other, "broken").unwrap();
     // This is no copy of ours, and stays.
     fs::write(copy.with_file_name("notes.wasm"), "").unwrap();
     let mut party = again(party, english());
@@ -821,6 +857,8 @@ fn a_damaged_copy_can_only_go() {
     party.press("enter");
     assert_eq!(party.texts(), ["Remove this plugin"]);
     party.press("enter enter");
+    party.settle();
+    party.press("up enter enter enter");
     party.settle();
     assert_eq!(party.texts(), ["Add a plugin"]);
     assert_eq!(party.copies(), ["notes.wasm"]);
@@ -895,7 +933,14 @@ fn nothing_is_dropped_under_the_countdown() {
             .cx
             .read(|cx| window.read(cx).countdown.read(cx).holds_song())
     });
-    party.drop_file(file);
+    party.drop_file(file.clone());
+    // Also when the countdown comes between the drop and this.
+    party.cx.update(|_, cx| {
+        window.update(cx, |window, cx| {
+            window.dropped(&ExternalPaths(vec![file].into()), cx);
+        });
+    });
+    party.settle();
     assert!(party.settings().is_none());
 }
 
