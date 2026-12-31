@@ -553,6 +553,12 @@ impl Party {
         marks_repeats: bool,
         read: impl Fn(&mut Self) -> T,
     ) -> usize {
+        let window = self.window.clone();
+        self.cx.update(|_, cx| {
+            window.update(cx, |window, _| {
+                window.held_key.are_repeats_marked = marks_repeats;
+            });
+        });
         let mut last = read(self);
         let mut changes = 0;
         for repeat in 0..12 {
