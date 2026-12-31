@@ -8,7 +8,7 @@ pub(crate) mod tests;
 
 use std::{
     borrow::Cow,
-    collections::HashSet,
+    collections::{HashSet, VecDeque},
     fs, io,
     path::{Path, PathBuf},
     sync::Arc,
@@ -101,6 +101,13 @@ struct On {
     clips: Clips,
 }
 
+/// Reads packages, away from the thread that draws.
+struct Work {
+    read: Box<dyn FnOnce() -> Vec<Result<Ready, Refusal>> + Send>,
+    /// They were on last time, and nobody asked for them now.
+    is_restored: bool,
+}
+
 pub struct Plugins {
     /// Has our copies.
     folder: PathBuf,
@@ -109,8 +116,9 @@ pub struct Plugins {
     scripts: Entity<Scripts>,
     on: Option<On>,
     refusal: Option<Refusal>,
-    /// Only the last thing that somebody asked for counts.
     work: Option<Task<()>>,
+    /// What comes after that, one after the other, so that nothing that somebody asked for gets lost.
+    waiting: VecDeque<Work>,
     /// GPUI cannot forget a font, so each is added once.
     fonts: HashSet<String>,
     was_counting: bool,
@@ -145,6 +153,7 @@ impl Plugins {
             on: None,
             refusal: None,
             work: None,
+            waiting: VecDeque::new(),
             fonts: HashSet::new(),
             was_counting: false,
             _subscriptions: subscriptions,
@@ -160,25 +169,23 @@ impl Plugins {
             keep(&file, &copy(&folder, &ready.hash)).map_err(|_| Refusal::NotSaved)?;
             Ok(ready)
         };
-        self.begin(move || vec![add()], cx);
+        self.begin(move || vec![add()], false, cx);
     }
 
     /// Turns on a package that was added before.
     pub fn turn_on(&mut self, hash: String, cx: &mut Context<Self>) {
         let folder = self.folder.clone();
-        self.begin(move || vec![open(&folder, &hash)], cx);
+        self.begin(move || vec![open(&folder, &hash)], false, cx);
     }
 
     /// Turns on what was on last time, also when the app was ended by force since then.
     pub fn restore(&mut self, cx: &mut Context<Self>) {
-        let host = self.host.read(cx);
-        let kept = |setting| host.setting(setting).unwrap_or_default().to_owned();
-        let (look, scripts) = (kept(LOOK), kept(SCRIPTS));
-        let is_known = |hash: &str| is_hash(hash).then(|| hash.to_owned());
-        let look = is_known(&look);
+        let look = self.host.read(cx).setting(LOOK).unwrap_or_default();
+        let look = is_hash(look).then(|| look.to_owned());
         // One package can have both, and only one of them on.
-        let of_scripts = scripts.split(' ').filter_map(is_known);
-        let wanted: Vec<_> = of_scripts
+        let wanted: Vec<_> = self
+            .wished_scripts(cx)
+            .into_iter()
             .map(|hash| (hash, false))
             .chain(look.map(|hash| (hash, true)))
             .collect();
@@ -198,15 +205,19 @@ impl Plugins {
             };
             wanted.into_iter().map(read).collect()
         };
-        self.begin(read, cx);
+        self.begin(read, true, cx);
     }
 
     /// Shows everything again as somebody chose it.
     pub fn turn_off(&mut self, cx: &mut Context<Self>) {
         (self.work, self.on, self.refusal) = (None, None, None);
+        self.waiting.clear();
         self.host.update(cx, |host, _| host.set_setting(LOOK, ""));
+        self.wish_scripts(&[], cx);
         let on: Vec<_> = self.scripts.read(cx).hashes().map(str::to_owned).collect();
-        on.iter().for_each(|hash| self.turn_script_off(hash, cx));
+        self.scripts.update(cx, |scripts, cx| {
+            on.iter().for_each(|hash| scripts.turn_off(hash, cx));
+        });
         show(OnTop::default(), None, Changed::default(), cx);
         self.player.update(cx, |player, _| player.play_sound(None));
         cx.notify();
@@ -216,64 +227,115 @@ impl Plugins {
     pub fn turn_script_off(&mut self, hash: &str, cx: &mut Context<Self>) {
         self.scripts
             .update(cx, |scripts, cx| scripts.turn_off(hash, cx));
-        self.keep_scripts(cx);
+        let mut wished = self.wished_scripts(cx);
+        wished.retain(|it| it != hash);
+        self.wish_scripts(&wished, cx);
     }
 
-    fn keep_scripts(&self, cx: &mut Context<Self>) {
-        let on = self.scripts.read(cx).hashes().collect::<Vec<_>>().join(" ");
-        if self.host.read(cx).setting(SCRIPTS).unwrap_or_default() != on {
+    /// The scripts that somebody turned on, also those that are not read yet or cannot be read now.
+    fn wished_scripts(&self, cx: &App) -> Vec<String> {
+        let kept = self.host.read(cx).setting(SCRIPTS).unwrap_or_default();
+        let known = kept.split(' ').filter(|hash| is_hash(hash));
+        known.map(str::to_owned).collect()
+    }
+
+    fn wish_scripts(&self, wished: &[String], cx: &mut Context<Self>) {
+        let wished = wished.join(" ");
+        if self.host.read(cx).setting(SCRIPTS).unwrap_or_default() != wished {
             self.host
-                .update(cx, |host, _| host.set_setting(SCRIPTS, &on));
+                .update(cx, |host, _| host.set_setting(SCRIPTS, &wished));
         }
     }
 
     fn begin(
         &mut self,
-        work: impl FnOnce() -> Vec<Result<Ready, Refusal>> + Send + 'static,
+        read: impl FnOnce() -> Vec<Result<Ready, Refusal>> + Send + 'static,
+        is_restored: bool,
         cx: &mut Context<Self>,
     ) {
-        let work = move || {
-            let broken = vec![Err(Refusal::Package(Unfit::BrokenZip))];
-            // untested: nothing that we know makes one of the readers panic
-            catch(Catcher::Background, work).unwrap_or(broken)
-        };
-        let work = cx.background_spawn(async move { work() });
-        self.work = Some(cx.spawn(async move |this, cx| {
-            let done = work.await;
-            let _ = this.update(cx, |this, cx| {
-                this.work = None;
-                this.refusal = None;
-                for done in done {
-                    let refusal = done.and_then(|ready| this.put_on(ready, cx)).err();
-                    this.refusal = this.refusal.take().or(refusal);
-                }
-                cx.notify();
-            });
-        }));
+        let read = Box::new(read);
+        self.waiting.push_back(Work { read, is_restored });
+        if self.work.is_none() {
+            self.go_on(cx);
+        }
+    }
+
+    fn go_on(&mut self, cx: &mut Context<Self>) {
+        self.work = self.waiting.pop_front().map(|work| {
+            let Work { read, is_restored } = work;
+            let read = move || {
+                let broken = vec![Err(Refusal::Package(Unfit::BrokenZip))];
+                // untested: nothing that we know makes one of the readers panic
+                catch(Catcher::Background, read).unwrap_or(broken)
+            };
+            let read = cx.background_spawn(async move { read() });
+            cx.spawn(async move |this, cx| {
+                let done = read.await;
+                let _ = this.update(cx, |this, cx| {
+                    this.refusal = None;
+                    for done in done {
+                        let refusal = done.and_then(|ready| this.put_on(ready, is_restored, cx));
+                        this.refusal = this.refusal.take().or(refusal.err());
+                    }
+                    this.go_on(cx);
+                });
+            })
+        });
         cx.notify();
     }
 
-    fn put_on(&mut self, ready: Ready, cx: &mut Context<Self>) -> Result<(), Refusal> {
+    fn put_on(
+        &mut self,
+        ready: Ready,
+        is_restored: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), Refusal> {
         let Ready {
             hash,
             about,
             look,
             script,
         } = ready;
+        let wished = self.wished_scripts(cx);
+        // Somebody can turn one off before it was read again.
+        let script = script.filter(|_| !is_restored || wished.contains(&hash));
         let has_room = |script| self.scripts.read(cx).has_room(script);
         // Before the look, so that not only a half of the package is on.
         if !script.as_ref().is_none_or(has_room) {
             return Err(Refusal::NoRoom);
         }
         if let Some(look) = look {
-            self.put_look_on(look, hash, about, cx)?;
+            self.put_look_on(look, hash.clone(), about, cx)?;
         }
         if let Some(script) = script {
-            self.scripts
-                .update(cx, |scripts, cx| scripts.turn_on(script, cx));
-            self.keep_scripts(cx);
+            self.turn_script_on(script, is_restored, cx);
         }
         Ok(())
+    }
+
+    fn turn_script_on(
+        &mut self,
+        script: scripts::Ready,
+        is_restored: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let on = |cx: &App| -> Vec<String> {
+            let scripts = self.scripts.read(cx);
+            scripts.hashes().map(str::to_owned).collect()
+        };
+        let before = on(cx);
+        let hash = script.hash.clone();
+        self.scripts
+            .update(cx, |scripts, cx| scripts.turn_on(script, cx));
+        if is_restored {
+            return;
+        }
+        let after = on(cx);
+        let mut wished = self.wished_scripts(cx);
+        // Without the ones whose place it took.
+        wished.retain(|it| *it != hash && (after.contains(it) || !before.contains(it)));
+        wished.push(hash);
+        self.wish_scripts(&wished, cx);
     }
 
     fn put_look_on(

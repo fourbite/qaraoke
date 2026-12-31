@@ -160,6 +160,71 @@ fn the_last_one_has_the_stage_and_four_lie_on_top() {
     });
 }
 
+/// Another process can end the app at any time, so what is kept has to be right at every moment.
+#[test]
+fn what_somebody_turned_on_is_never_lost_on_the_way() {
+    let mut party = Party::new(two_songs());
+    // One right after the other, and none waits for the one before.
+    let plugins = party.all_plugins();
+    for name in ["one", "two", "three"] {
+        let file = party.folder.0.join(format!("{name}.qaraoke"));
+        fs::write(&file, package(name, "top")).unwrap();
+        party
+            .cx
+            .update(|_, cx| plugins.update(cx, |plugins, cx| plugins.add(file, cx)));
+    }
+    party.wait_for_plugins();
+    assert_eq!(party.scripts_on(), ["one", "two", "three"]);
+    let hash = |name: &str| qaraoke_plugins::hash_of(&package(name, "top"));
+    let kept = |party: &mut Party| {
+        let window = party.window.clone();
+        party.cx.read(|cx| {
+            let host = window.read(cx).host.read(cx);
+            host.setting("scripts").unwrap_or_default().to_owned()
+        })
+    };
+    let all = ["one", "two", "three"].map(hash).join(" ");
+    assert_eq!(kept(&mut party), all);
+    drop_party(party, |folder| {
+        // The copy of one cannot be read for now.
+        let copy = find(&folder.0, &format!("{}.qaraoke", hash("two"))).unwrap();
+        fs::rename(&copy, copy.with_extension("away")).unwrap();
+        let mut party = Party::new(folder);
+        // This one is turned off before anything is read again, and another one is added.
+        let plugins = party.all_plugins();
+        let file = party.folder.0.join("four.qaraoke");
+        fs::write(&file, package("four", "top")).unwrap();
+        party.cx.update(|_, cx| {
+            plugins.update(cx, |plugins, cx| {
+                plugins.restore(cx);
+                plugins.turn_script_off(&hash("three"), cx);
+                plugins.add(file, cx);
+            });
+        });
+        party.wait_for_plugins();
+        assert_eq!(party.scripts_on(), ["one", "four"]);
+        let wished = ["one", "two", "four"].map(hash).join(" ");
+        assert_eq!(kept(&mut party), wished);
+        fs::rename(copy.with_extension("away"), &copy).unwrap();
+        drop_party(party, |folder| {
+            let mut party = Party::new(folder);
+            party.wait_for_plugins();
+            assert_eq!(party.scripts_on(), ["one", "two", "four"]);
+        });
+    });
+}
+
+fn find(folder: &std::path::Path, name: &str) -> Option<PathBuf> {
+    fs::read_dir(folder).ok()?.flatten().find_map(|entry| {
+        let path = entry.path();
+        if path.is_dir() {
+            find(&path, name)
+        } else {
+            path.ends_with(name).then_some(path)
+        }
+    })
+}
+
 #[test]
 fn a_look_and_a_script_of_one_package_come_and_go_apart() {
     let mut party = Party::new(two_songs());
