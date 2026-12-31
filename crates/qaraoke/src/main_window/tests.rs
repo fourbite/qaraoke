@@ -544,6 +544,37 @@ impl Party {
         self.cx.simulate_keystrokes(keys);
     }
 
+    /// Puts a key down and holds it for a second, without letting it go. Gives how often `read` changed. On X11 nothing
+    /// marks a repeat.
+    fn changes_while_held<T: PartialEq>(
+        &mut self,
+        name: &str,
+        marks_repeats: bool,
+        read: impl Fn(&mut Self) -> T,
+    ) -> usize {
+        let mut last = read(self);
+        let mut changes = 0;
+        for repeat in 0..12 {
+            self.cx.simulate_event(KeyDownEvent {
+                keystroke: key(name),
+                is_held: marks_repeats && repeat > 0,
+                prefer_character_input: false,
+            });
+            self.cx
+                .advance_clock(ms(if repeat == 0 { 660 } else { 30 }));
+            let next = read(self);
+            changes += usize::from(next != last);
+            last = next;
+        }
+        changes
+    }
+
+    fn let_go_of(&mut self, name: &str) {
+        self.cx.simulate_event(KeyUpEvent {
+            keystroke: key(name),
+        });
+    }
+
     fn add_folder(&mut self) {
         self.press(&command("o"));
         let songs = self.folder.songs();

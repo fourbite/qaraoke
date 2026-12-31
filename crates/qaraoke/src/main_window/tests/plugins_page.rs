@@ -1693,3 +1693,76 @@ fn a_copy_that_cannot_be_kept_leaves_nothing() {
     assert!(crate::plugins::keep(b"plugin", &copy).is_err());
     assert_eq!(fs::read_dir(folder.0.join("plugins")).unwrap().count(), 1);
 }
+
+/// Flashing is dangerous for some people. On X11 a repeat looks like a press.
+#[test]
+fn a_key_that_is_held_down_turns_a_look_on_or_off_once() {
+    let mut party = Party::start(two_songs(), None, english());
+    party.add_plugin(&package(&json!({})));
+    assert!(party.looks_other());
+    for marks_repeats in [true, false] {
+        for name in ["left", "right"] {
+            let is_on = party.looks_other();
+            assert_eq!(
+                party.changes_while_held(name, marks_repeats, Party::looks_other),
+                1
+            );
+            assert_eq!(party.looks_other(), !is_on);
+            party.let_go_of(name);
+        }
+    }
+    // Two quick presses are two changes.
+    party.press("right right");
+    assert!(party.looks_other());
+}
+
+#[test]
+fn only_numbers_and_choices_repeat_on_the_page_of_a_plugin() {
+    let mut party = Party::start(two_songs(), None, english());
+    let settings = json!([
+        {"id": "speed", "name": "Speed", "kind": "number", "from": 0, "to": 100, "step": 1, "start": 0},
+        {"id": "place", "name": "Place", "kind": "choice", "start": "near",
+         "choices": [{"id": "near", "name": "Near"}, {"id": "far", "name": "Far"}]},
+        {"id": "lamps", "name": "Lamps", "kind": "switch", "start": true},
+    ]);
+    let fields = json!({"settings": settings, "uses": {"microphone": true}, "script": "script.js"});
+    party.add_plugin(&package(&fields));
+    party.press("enter");
+    let rows = [
+        (words::USE_PLUGIN.english, 1),
+        ("Speed", 12),
+        ("Place", 12),
+        ("Lamps", 1),
+        ("Microphone", 1),
+    ];
+    for (row, changes) in rows {
+        for marks_repeats in [true, false] {
+            let line = |party: &mut Party| party.line_of(row);
+            assert_eq!(
+                party.changes_while_held("right", marks_repeats, line),
+                changes,
+                "{row}"
+            );
+            party.let_go_of("right");
+        }
+        party.press("down");
+    }
+}
+
+/// Nobody hears that a key is let go while another window has the keyboard.
+#[test]
+fn a_key_counts_again_after_another_window_had_the_keyboard() {
+    let mut party = Party::start(two_songs(), None, english());
+    party.add_plugin(&package(&json!({})));
+    assert_eq!(
+        party.changes_while_held("left", false, Party::looks_other),
+        1
+    );
+    party.cx.deactivate_window();
+    party.cx.update(|window, _| window.activate_window());
+    party.cx.run_until_parked();
+    assert_eq!(
+        party.changes_while_held("left", false, Party::looks_other),
+        1
+    );
+}
