@@ -15,7 +15,7 @@ use crate::{
     digest::Digest,
     folder,
     kept::{Files, Kept},
-    scan::{Finding, Known, Target, Task},
+    scan::{Between, Finding, Known, Target, Task},
     song::{News, ScanProgress},
     store::{Change, Content, InFiles, Scanned, Store},
     watch::{Looked, Watches},
@@ -109,6 +109,8 @@ pub(crate) struct Keeper {
 struct Scans {
     running: Option<(Target, Arc<AtomicBool>)>,
     waiting: VecDeque<Target>,
+    /// The single songs for the scan that runs. Only this thread adds to them.
+    between: Between,
     /// Over all folders, from the first scan until none waits.
     progress: Option<ScanProgress>,
 }
@@ -247,6 +249,11 @@ impl Keeper {
     }
 
     fn request(&mut self, target: Target) {
+        let is_song = matches!(target, Target::Song(_));
+        if is_song && self.scans.running.is_some() {
+            let task = self.task(target);
+            return self.scans.between.add(task);
+        }
         if !self.scans.waiting.contains(&target) {
             self.scans.waiting.push_back(target);
         }
@@ -257,7 +264,9 @@ impl Keeper {
         if self.scans.running.is_some() {
             return;
         }
-        let Some(target) = self.scans.waiting.pop_front() else {
+        // One that came when the last scan had no more files. Its task may be older than what that scan found.
+        let left = self.scans.between.take().map(|task| task.target);
+        let Some(target) = left.or_else(|| self.scans.waiting.pop_front()) else {
             if let Some(progress) = self.scans.progress.take() {
                 self.tell(Update::Progress(None));
                 self.tell(Update::News(News::ScanFinished(progress)));
@@ -292,6 +301,7 @@ impl Keeper {
             encodings,
             others: self.folders.clone(),
             stop: Arc::default(),
+            between: self.scans.between.clone(),
             target,
         }
     }
@@ -313,6 +323,8 @@ impl Keeper {
                 self.scans.running = None;
                 self.start_next();
             }
+            // It is no part of the scan that runs, which may be stopped by now.
+            Finding::Single(finding) => self.take_single(*finding),
             // What a removed folder had in it does not come back.
             _ if self.is_stopped() => {}
             Finding::Changed {
@@ -325,10 +337,7 @@ impl Keeper {
                 is_song,
                 was_available,
             } => {
-                // Writing each of thousands of songs that did not change would take long.
-                if !was_available {
-                    self.set_available(path, true);
-                }
+                self.take_same(path, was_available);
                 self.count(is_song, false);
             }
             Finding::Left => {}
@@ -340,25 +349,54 @@ impl Keeper {
         }
     }
 
+    fn take_single(&mut self, finding: Finding) {
+        match finding {
+            Finding::Changed {
+                scanned, digest, ..
+            } => _ = self.save_scanned(scanned, digest),
+            Finding::Unavailable(path) => self.set_available(path, false),
+            Finding::Same {
+                path,
+                was_available,
+                ..
+            } => self.take_same(path, was_available),
+            _ => {}
+        }
+    }
+
+    fn take_same(&mut self, path: PathBuf, was_available: bool) {
+        // Writing each of thousands of songs that did not change would take long.
+        if !was_available {
+            self.set_available(path, true);
+        }
+    }
+
     fn take_changed(&mut self, scanned: Scanned, digest: Option<Digest>, is_new_song: bool) {
-        // The folder of a single song may be gone by now.
-        if self.owner(&scanned.path).is_some() {
-            let is_song = matches!(scanned.content, Content::Song(_));
-            let path = scanned.path.clone();
-            let awaited = digest.clone().filter(|one| self.waiting.contains(one));
-            let files = digest.map(|digest| InFiles {
-                digest,
-                was_awaited: awaited.is_some(),
-            });
-            let change = Change::Scanned(scanned.clone(), files);
-            // Before the song itself, so that nobody sees it without what was kept for it.
-            match awaited {
-                Some(digest) => self.found(path, digest, change),
-                None => _ = self.save_found(&[change]),
-            }
-            self.tell(Update::Scanned(scanned));
+        let is_song = matches!(scanned.content, Content::Song(_));
+        if self.save_scanned(scanned, digest) {
             self.count(is_song, is_new_song);
         }
+    }
+
+    /// Gives `false` for a single song whose folder is gone by now.
+    fn save_scanned(&mut self, scanned: Scanned, digest: Option<Digest>) -> bool {
+        if self.owner(&scanned.path).is_none() {
+            return false;
+        }
+        let path = scanned.path.clone();
+        let awaited = digest.clone().filter(|one| self.waiting.contains(one));
+        let files = digest.map(|digest| InFiles {
+            digest,
+            was_awaited: awaited.is_some(),
+        });
+        let change = Change::Scanned(scanned.clone(), files);
+        // Before the song itself, so that nobody sees it without what was kept for it.
+        match awaited {
+            Some(digest) => self.found(path, digest, change),
+            None => _ = self.save_found(&[change]),
+        }
+        self.tell(Update::Scanned(scanned));
+        true
     }
 
     /// Something was kept for this song before it was here. When it cannot be saved, it waits for the next scan.
@@ -545,6 +583,65 @@ mod tests {
         keeper.handle(Job::Watch(WatchJob::Looked(looked)));
         assert_eq!(updates.try_iter().count(), 0);
         assert_eq!(tasks.try_iter().count(), 0);
+        drop(keeper);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn what_is_found_about_a_single_song_counts_when_the_scan_was_stopped() {
+        let folder = data_folder("single");
+        let (mut keeper, tasks, updates) = keeper_in(&folder);
+        for name in ["/a", "/b"] {
+            keeper.handle(Job::Folder(name.into(), true));
+        }
+        let song = PathBuf::from("/b/1.song");
+        keeper.handle(Job::Read(song.clone()));
+        let task = tasks.try_recv().unwrap();
+        assert_eq!(task.target, Target::Folder("/a".into()));
+        assert_eq!(
+            task.between.take().unwrap().target,
+            Target::Song(song.clone())
+        );
+        keeper.handle(Job::Folder("/a".into(), false));
+        assert!(keeper.is_stopped());
+
+        let mut told = |finding| {
+            updates.try_iter().for_each(drop);
+            keeper.handle(Job::Found(Finding::Single(Box::new(finding))));
+            let of_song = |update| match update {
+                Update::Scanned(scanned) => Some(scanned.path == song),
+                Update::Available(path, is_available) => Some(path == song && is_available),
+                Update::Progress(_) => panic!("it is no part of the scan"),
+                _ => None,
+            };
+            updates.try_iter().filter_map(of_song).collect::<Vec<_>>()
+        };
+        let same = |was_available| Finding::Same {
+            path: song.clone(),
+            is_song: true,
+            was_available,
+        };
+        let scanned = Scanned {
+            path: song.clone(),
+            fingerprint: String::new(),
+            is_available: true,
+            content: Content::Skipped("broken".into()),
+        };
+        let changed = Finding::Changed {
+            scanned,
+            digest: None,
+            is_new_song: false,
+        };
+        assert_eq!(told(changed), [true]);
+        assert_eq!(told(Finding::Unavailable(song.clone())), [false]);
+        assert_eq!(told(same(false)), [true]);
+        assert_eq!(told(same(true)), [false; 0]);
+        assert_eq!(told(Finding::Left), [false; 0]);
+
+        // One that came too late for the scan is the next one.
+        keeper.handle(Job::Read(song.clone()));
+        keeper.handle(Job::Found(Finding::Done));
+        assert_eq!(tasks.try_recv().unwrap().target, Target::Song(song));
         drop(keeper);
         fs::remove_dir_all(folder).unwrap();
     }

@@ -24,6 +24,7 @@ pub mod phones;
 pub mod picker;
 pub mod player;
 pub mod plugins;
+pub mod plugins_page;
 mod qr;
 pub mod reader;
 pub mod report;

@@ -80,8 +80,8 @@ impl Library {
         // It ends by itself when the storage thread does. Nobody waits for it, because a network
         // drive can hold it for minutes.
         thread::spawn(move || {
-            for task in task_list {
-                scan::scan(&task, &reader, &mut |finding| {
+            for mut task in task_list {
+                scan::scan(&mut task, &reader, &mut |finding| {
                     let _ = findings.send(Job::Found(finding));
                 });
             }

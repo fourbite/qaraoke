@@ -27,8 +27,8 @@ pub use api::Part;
 pub use colors::{SELECTED, Token, contrast, gray_of, linear, luminance, veil};
 pub use limits::MAX_MEMORY;
 pub use package::{
-    Color, Drawing, DrawsOn, Line, Look, LookColors, MOST_IN_WORDS, Package, PackageAbout, Sounds,
-    Unfit, hash_of, is_hash, is_hidden, shown,
+    Color, Drawing, DrawsOn, Kind, Line, Look, LookColors, MOST_IN_ANSWER, MOST_IN_WORDS, Package,
+    PackageAbout, Question, Sounds, Unfit, Use, answer_of, hash_of, is_hash, is_hidden, shown,
 };
 pub use plugin::{Failure, Files, MAX_STEPS, Plugin, Reading, Refusal};
 pub use typeface::{Typeface, Unreadable};

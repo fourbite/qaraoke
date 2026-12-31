@@ -23,6 +23,7 @@ mod own_songs;
 mod pauses;
 mod phones;
 mod plugins;
+mod plugins_page;
 mod report;
 mod score;
 mod scripts;

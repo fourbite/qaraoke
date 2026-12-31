@@ -51,6 +51,8 @@ pub enum Event {
     Plugin(Fault),
     /// A plugin that was on last time is not, because our copy of it is gone or is not what it was.
     PluginLost,
+    /// A plugin reached a limit on file after file, and the scan asks it no more.
+    PluginGivenUp,
     /// With the frames in its buffers, when they are known. After one that was lost, this says how long it was
     /// silent.
     SpeakerOpened(Option<u32>),
@@ -100,6 +102,7 @@ impl Event {
             // Each one is named, so that a new event does not compile without a text.
             Self::Trouble(_)
             | Self::Plugin(_)
+            | Self::PluginGivenUp
             | Self::SpeakerOpened(_)
             | Self::LibraryFolder(_)
             | Self::NoUpdate(_) => return None, // untested: `fmt` has these itself
@@ -112,6 +115,9 @@ impl fmt::Display for Event {
         match self {
             Self::Trouble(trouble) => write!(f, "trouble: {trouble:?}"),
             Self::Plugin(fault) => write!(f, "a plugin did not read a file: {fault:?}"),
+            Self::PluginGivenUp => {
+                f.write_str("a plugin reached a limit on many files, the scan stops asking it")
+            }
             Self::SpeakerOpened(frames) => f.write_str(&speaker_opened(*frames)),
             Self::LibraryFolder(kind) => {
                 write!(f, "the folder of the library cannot be used: {kind:?}")
@@ -327,6 +333,7 @@ fn keep_problem(place: &Location) {
         version: VERSION.to_owned(),
         system: log.system.clone(),
         code: Some(code.clone()),
+        plugins: 0,
     };
     let text = problem_text(&report, time(now), place);
     let _ = log.files.write_problem(now, &code, &text);
@@ -377,6 +384,11 @@ mod tests {
         assert_eq!(ready, "a newer version is ready");
         let lost = Event::PluginLost.to_string();
         assert_eq!(lost, "a plugin that was on is missing or damaged");
+        let given_up = Event::PluginGivenUp.to_string();
+        assert!(
+            given_up.starts_with("a plugin reached a limit"),
+            "{given_up}"
+        );
         let opened = [None, Some(2048)].map(|frames| Event::SpeakerOpened(frames).to_string());
         assert_eq!(opened[0], "a speaker is open");
         assert_eq!(opened[1], "a speaker is open, 2048 frames in a buffer");

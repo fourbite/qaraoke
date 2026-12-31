@@ -25,6 +25,10 @@ pub const ERROR: &str = "error";
 
 const MAX_ENDING: usize = 16;
 
+/// How many endings a plugin can open, and how many more files of a song it can ask for. A person reads all of them before
+/// the plugin is added.
+pub const MOST_ENDINGS: usize = 8;
+
 /// Whether this can be the ending of a file: small letters and digits, without a dot.
 pub const fn is_ending(text: &str) -> bool {
     let bytes = text.as_bytes();

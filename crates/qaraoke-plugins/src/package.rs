@@ -8,7 +8,9 @@ mod files;
 mod folder;
 mod hash;
 mod look;
+mod questions;
 mod text;
+mod uses;
 mod zip;
 
 #[cfg(test)]
@@ -25,8 +27,10 @@ pub use drawing::{Drawing, DrawsOn};
 use files::Files;
 pub use hash::{hash_of, is_hash};
 pub use look::{Color, Look, LookColors, Sounds};
-use text::line;
+pub use questions::{Kind, MOST_IN_ANSWER, Question, answer_of};
+pub use text::line;
 pub use text::{Line, MOST_IN_WORDS, is_hidden, shown};
+pub use uses::Use;
 
 const MANIFEST: &str = "plugin.json";
 /// A `.json` of many empty lists takes far more memory than it has bytes.
@@ -75,6 +79,9 @@ pub struct PackageAbout {
     pub by: String,
     pub license: String,
     pub page: Option<String>,
+    /// What it may use, after a yes for each.
+    pub uses: Vec<Use>,
+    pub questions: Vec<Question>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -130,6 +137,10 @@ impl Package {
         self.look.as_ref()
     }
 
+    pub fn has_script(&self) -> bool {
+        self.drawing.is_some()
+    }
+
     /// What its script is made of.
     pub fn drawing(&self) -> Option<&Drawing> {
         self.drawing.as_ref()
@@ -155,6 +166,7 @@ impl PackageAbout {
             text.ok_or(bad(field))
         };
         let both = |field, most| Line::read(&manifest[field], most).ok_or(bad(field));
+        let (uses, questions) = asks(manifest)?;
         let page = (!manifest["page"].is_null()).then(|| text("page", 200));
         Ok(Self {
             id: id(&manifest["id"])?,
@@ -164,22 +176,30 @@ impl PackageAbout {
             by: text("by", 40)?,
             license: text("license", 40)?,
             page: page.transpose()?,
+            uses,
+            questions,
         })
     }
 }
 
+/// What needs a word from the person who uses it.
+fn asks(manifest: &Value) -> Result<(Vec<Use>, Vec<Question>), Unfit> {
+    let uses = Use::read(&manifest["uses"])?;
+    Ok((uses, Question::read_all(&manifest["settings"])?))
+}
+
 fn id(value: &Value) -> Result<String, Unfit> {
     let id = value.as_str().ok_or(Unfit::BadManifest("id"))?;
-    if is_id(id) {
+    if is_id(id, 3) {
         Ok(id.to_owned())
     } else {
         Err(Unfit::BadId)
     }
 }
 
-fn is_id(id: &str) -> bool {
+fn is_id(id: &str, least: usize) -> bool {
     let fits = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
-    (3..=40).contains(&id.len()) && id.bytes().all(fits)
+    (least..=40).contains(&id.len()) && id.bytes().all(fits)
 }
 
 fn json(file: &[u8]) -> Option<Value> {

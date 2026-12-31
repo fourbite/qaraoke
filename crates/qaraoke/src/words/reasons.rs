@@ -72,6 +72,11 @@ pub const REASONS: &[(&str, &str, &str)] = &[
         "The plugin ran out of memory",
     ),
     (
+        "no-free-memory",
+        "เครื่องไม่มีหน่วยความจำเหลือ เดี๋ยวลองใหม่",
+        "The computer has no free memory. Tried again later",
+    ),
+    (
         "plugin-stopped",
         "ปลั๊กอินหยุดทำงานที่ไฟล์นี้",
         "The plugin stopped at this file",

@@ -89,9 +89,14 @@ pub fn ready_script(
     script: &str,
     files: &[(&str, &[u8])],
 ) -> scripts::Ready {
-    let ready = Ready::new(&scripted(id, place, script, files));
-    let ready = ready.unwrap_or_else(|refusal| panic!("{refusal:?}"));
-    ready.script.unwrap()
+    let ready = script_of(&scripted(id, place, script, files));
+    ready.unwrap_or_else(|refusal| panic!("{refusal:?}"))
+}
+
+/// Reads the script of a package, as the app will.
+fn script_of(file: &[u8]) -> Result<scripts::Ready, Refusal> {
+    let script = read_script(&Package::from_zip(file)?, &hash_of(file))?;
+    Ok(script.expect("it has a script"))
 }
 
 /// Files that are not made smaller.
@@ -167,9 +172,9 @@ fn each_part_that_does_not_fit_has_its_own_reason() {
     let missing = Refusal::Package(Unfit::Missing("b".into()));
     assert_eq!(refusal(json!({"typeface": "b"}), &[]), missing);
 
-    let picture = Refusal::Picture("a.png".into(), background::Refusal::Broken);
-    let script = scripted("a", "top", "", &[("a.png", b"no picture")]);
-    assert_eq!(Ready::new(&script).err(), Some(picture));
+    let script = br#"{"api": 1, "id": "abc", "name": "a", "about": "a", "version": "1", "by": "a", "license": "a", "script": "a"}"#;
+    let script = zip(&[("plugin.json", script), ("a", b"")]);
+    assert_eq!(Ready::new(&script).err(), Some(Refusal::NoLook));
 }
 
 #[test]
@@ -190,16 +195,15 @@ fn our_own_look_fits() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/temple-fair");
     let package = Package::from_folder(&folder).unwrap();
     let ready = Ready::of(&package, "0".repeat(64)).unwrap_or_else(|refusal| panic!("{refusal:?}"));
-    assert_eq!(ready.about.name.english, "Temple fair");
-    let look = ready.look.unwrap();
-    assert!(look.colors.is_some() && look.background.is_some());
+    assert_eq!(package.about().name.english, "Temple fair");
+    assert!(ready.colors.is_some() && ready.background.is_some());
     let Clips {
         start,
         end,
         countdown,
-    } = &look.clips;
+    } = &ready.clips;
     assert!(start.is_some() && end.is_some() && countdown.is_some());
-    assert_ne!(look.words, Changed::default());
+    assert_ne!(ready.words, Changed::default());
 }
 
 /// The package in `plugins`, as somebody would send it.
@@ -230,9 +234,9 @@ fn the_pictures_of_a_script_have_room_for_eight_million_pixels_together() {
         file.into_inner()
     };
     let (half, more) = (picture(2000, 2000), picture(2000, 2001));
-    let read = |files: &[(&str, &[u8])]| Ready::new(&scripted("a", "top", "", files));
+    let read = |files: &[(&str, &[u8])]| script_of(&scripted("a", "top", "", files));
     let fits = read(&[("a.png", &half), ("b.png", &half)]).unwrap_or_else(|it| panic!("{it:?}"));
-    assert_eq!(fits.script.unwrap().source.images, ["a.png", "b.png"]);
+    assert_eq!(fits.source.images, ["a.png", "b.png"]);
     let refused = read(&[("a.png", &half), ("b.png", &more)]).err();
     let too_large = Refusal::Picture("b.png".into(), background::Refusal::TooLarge);
     assert_eq!(refused, Some(too_large));
@@ -258,4 +262,34 @@ fn the_scripts_to_try_fit() {
     let look = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/temple-fair");
     let empty = Refusal::Package(Unfit::Empty);
     assert_eq!(script_in(&look).err(), Some(empty));
+}
+
+#[test]
+fn a_package_with_only_a_script_is_not_taken_yet() {
+    let script = scripted("a", "top", "", &[]);
+    assert_eq!(Ready::new(&script).err(), Some(Refusal::NoLook));
+}
+
+#[test]
+fn a_look_is_not_taken_with_a_script_that_is_broken() {
+    let folder = Folder::new();
+    let manifest = json!({
+        "api": 1, "id": "abc", "name": "a", "about": "a", "version": "1", "by": "a", "license": "a",
+        "look": "look.json", "script": "script.js",
+    });
+    let manifest = manifest.to_string();
+    let offer = |picture: &[u8]| {
+        let file = folder.0.join("both.qaraoke");
+        let content = zip(&[
+            ("plugin.json", manifest.as_bytes()),
+            ("look.json", b"{}"),
+            ("script.js", b""),
+            ("a.png", picture),
+        ]);
+        fs::write(&file, content).unwrap();
+        Offer::read(&file).map(|_| ())
+    };
+    assert_eq!(offer(&png([0; 3])), Ok(()));
+    let broken = Refusal::Picture("a.png".into(), background::Refusal::Broken);
+    assert_eq!(offer(b"no picture"), Err(broken));
 }

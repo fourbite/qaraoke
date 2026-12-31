@@ -56,6 +56,8 @@ pub struct Picker {
     is_updated: bool,
     /// The last run did not end normally, and nobody typed or sang since.
     offers_report: bool,
+    /// This run started without plugins, and somebody has to know that until they do something.
+    is_without_plugins: bool,
     /// The break that goes on behind the picker.
     between_songs: Option<Entity<Break>>,
     /// A folder was added and its scan has not ended.
@@ -133,6 +135,7 @@ impl Picker {
             notice: None,
             is_updated: false,
             offers_report: false,
+            is_without_plugins: false,
             between_songs: None,
             is_adding: false,
             adding_demo: None,
@@ -222,6 +225,28 @@ impl Picker {
     /// Says that the last run did not end normally, and which key reports that.
     pub fn offer_report(&mut self, offers: bool, cx: &mut Context<Self>) {
         self.offers_report = offers;
+        self.is_without_plugins &= offers;
+        cx.notify();
+    }
+
+    /// What there is to say when the last run did not end normally.
+    fn about_last_run(&self) -> Option<Text<String>> {
+        if self.is_without_plugins {
+            Some(words::without_plugins(self.offers_report))
+        } else {
+            self.offers_report.then(words::did_not_close)
+        }
+    }
+
+    /// Says what a key did with all plugins. What was said about them at the start is not so any more.
+    pub fn say_about_plugins(&mut self, text: Text<String>, cx: &mut Context<Self>) {
+        self.is_without_plugins &= self.host.read(cx).is_careful();
+        self.say(text, cx);
+    }
+
+    /// Says that this run started without plugins, when it did.
+    pub fn tell_without_plugins(&mut self, cx: &mut Context<Self>) {
+        self.is_without_plugins = self.host.read(cx).is_careful();
         cx.notify();
     }
 
@@ -230,6 +255,7 @@ impl Picker {
         self.end_naming(cx);
         self.go_on();
         self.offers_report = false;
+        self.is_without_plugins = false;
         self.list = List::Songs;
         self.find(cx);
         self.selected.select(0);
@@ -862,10 +888,10 @@ impl Picker {
             .debug_selector(|| "foot".to_owned())
             .px(text_size)
             .py(text_size / 2.)
-            .when(self.offers_report, |foot| {
+            .children(self.about_last_run().map(|text| {
                 let line = div().debug_selector(|| "last run".to_owned());
-                foot.child(line.child(words::did_not_close().get(cx)))
-            })
+                line.child(text.get(cx))
+            }))
             .children(self.render_notice(cx))
             .child(
                 hints(text_size)
@@ -1091,6 +1117,10 @@ impl Picker {
         let songs = self.results.iter();
         let lines = songs.map(|song| host.lyric_line(&song.path, text));
         lines.map(|line| line.map(str::to_owned)).collect()
+    }
+
+    pub fn last_run_text(&self) -> Option<Text<String>> {
+        self.about_last_run()
     }
 
     pub fn offers_report(&self) -> bool {

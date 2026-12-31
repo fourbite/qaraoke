@@ -1,13 +1,13 @@
 //! Looks for songs in a folder, and at what changed since the last time.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     fmt::Write,
     fs::{self, DirEntry},
     io,
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     time::UNIX_EPOCH,
@@ -58,6 +58,26 @@ pub(crate) struct Task {
     /// Files that may still be written to. Their songs are left as they are.
     pub unsettled: HashSet<PathBuf>,
     pub stop: Arc<AtomicBool>,
+    pub between: Between,
+}
+
+/// Single songs that somebody waits for while a folder is scanned. They go between two of its files.
+#[derive(Clone, Default)]
+pub(crate) struct Between(Arc<Mutex<VecDeque<Task>>>);
+
+impl Between {
+    pub fn add(&self, task: Task) {
+        self.lock().push_back(task);
+    }
+
+    pub fn take(&self) -> Option<Task> {
+        self.lock().pop_front()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, VecDeque<Task>> {
+        // Nothing is left half done where it is locked.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl Task {
@@ -95,38 +115,62 @@ pub(crate) enum Finding {
     Unavailable(PathBuf),
     /// No longer there.
     Gone(Vec<PathBuf>),
+    /// About a single song that went between the files of a folder.
+    Single(Box<Finding>),
     /// The scan ended. Always the last one.
     Done,
 }
 
 /// Tells what it finds, one file at a time.
-pub(crate) fn scan(task: &Task, reader: &dyn SongReader, tell: &mut dyn FnMut(Finding)) {
-    let _ = ask(|| {
-        reader.scan_starts();
-        Ok(())
-    });
+pub(crate) fn scan(task: &mut Task, reader: &dyn SongReader, tell: &mut dyn FnMut(Finding)) {
+    start(reader);
     match &task.target {
-        Target::Song(path) => {
-            if let Some(finding) = check(path, task, reader) {
-                tell(finding);
-            }
+        Target::Song(path) => check(path, task, reader).into_iter().for_each(&mut *tell),
+        Target::Folder(folder) | Target::Changes(folder) => {
+            scan_folder(folder.clone(), task, reader, tell);
         }
-        Target::Folder(folder) | Target::Changes(folder) => scan_folder(folder, task, reader, tell),
     }
     tell(Finding::Done);
 }
 
-fn scan_folder(folder: &Path, task: &Task, reader: &dyn SongReader, tell: &mut dyn FnMut(Finding)) {
+fn start(reader: &dyn SongReader) {
+    let _ = ask(|| {
+        reader.scan_starts();
+        Ok(())
+    });
+}
+
+fn scan_between(task: &mut Task, reader: &dyn SongReader, tell: &mut dyn FnMut(Finding)) {
+    while let Some(single) = task.between.take() {
+        // What the reader remembers about the folders may be older than this song.
+        start(reader);
+        if let Target::Song(path) = &single.target
+            && let Some(finding) = check(path, &single, reader)
+        {
+            tell(Finding::Single(Box::new(finding)));
+        }
+        // Somebody may have chosen another one for this song, and the folder has it once more.
+        task.encodings = single.encodings;
+    }
+}
+
+fn scan_folder(
+    folder: PathBuf,
+    task: &mut Task,
+    reader: &dyn SongReader,
+    tell: &mut dyn FnMut(Finding),
+) {
     let mut seen = HashSet::new();
     let mut listed = Vec::new();
     let mut unlisted = Vec::new();
-    let mut folders = vec![folder.to_owned()];
+    let mut folders = vec![folder];
     while let Some(folder) = folders.pop() {
         let Ok(entries) = list(&folder, |_| ()) else {
             unlisted.push(folder);
             continue;
         };
         for (path, is_folder, ()) in entries {
+            scan_between(task, reader, tell);
             if task.stop.load(Ordering::Relaxed) {
                 return;
             }
@@ -363,16 +407,17 @@ mod tests {
         let path = PathBuf::from(OsStr::from_bytes(b"/songs/\xC3.kar"));
         // Most readers need nobody, and do not have to say so.
         assert_eq!(AnyPath.helper(&path), None);
-        let task = Task {
+        let mut task = Task {
             target: Target::Song(path),
             others: Vec::new(),
             known: HashMap::new(),
             encodings: HashMap::new(),
             unsettled: HashSet::new(),
             stop: Arc::default(),
+            between: Between::default(),
         };
         let mut findings = Vec::new();
-        scan(&task, &AnyPath, &mut |finding| findings.push(finding));
+        scan(&mut task, &AnyPath, &mut |finding| findings.push(finding));
         let [Finding::Changed { scanned, .. }, Finding::Done] = &findings[..] else {
             panic!("{findings:?}");
         };
@@ -401,16 +446,17 @@ mod tests {
     #[test]
     fn a_song_whose_files_cannot_be_looked_at_is_tried_again() {
         let path = std::env::current_exe().unwrap();
-        let task = Task {
+        let mut task = Task {
             target: Target::Song(path),
             others: Vec::new(),
             known: HashMap::new(),
             encodings: HashMap::new(),
             unsettled: HashSet::new(),
             stop: Arc::default(),
+            between: Between::default(),
         };
         let mut findings = Vec::new();
-        scan(&task, &LostFile, &mut |finding| findings.push(finding));
+        scan(&mut task, &LostFile, &mut |finding| findings.push(finding));
         let [
             Finding::Changed {
                 scanned, digest, ..
@@ -460,13 +506,14 @@ mod tests {
             is_song: true,
             is_available: true,
         };
-        let task = Task {
+        let mut task = Task {
             target: Target::Folder(folder.clone()),
             others: Vec::new(),
             known: HashMap::from([(song.clone(), known)]),
             encodings: HashMap::new(),
             unsettled: HashSet::new(),
             stop: Arc::default(),
+            between: Between::default(),
         };
         let reader = LooseDrive {
             folder: folder.clone(),
@@ -475,7 +522,7 @@ mod tests {
 
         let mut unavailable = Vec::new();
         let mut gone = Vec::new();
-        scan(&task, &reader, &mut |finding| match finding {
+        scan(&mut task, &reader, &mut |finding| match finding {
             Finding::Unavailable(path) => {
                 fs::rename(&away, &folder).unwrap();
                 unavailable.push(path);

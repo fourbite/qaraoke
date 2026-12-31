@@ -381,7 +381,7 @@ flashes are dangerous to some people.
 ### Settings
 
 One page: folders, sound (device, microphone, score, volume, lyric timing, SoundFont), the display of the lyrics, theme, background
-picture, countdown, the song to guess, phones, what was sung, backup, language, updates, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
+picture, countdown, the song to guess, phones, [plugins](#plugins), what was sung, backup, language, updates, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
 
 Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
 by 5%, the lyric timing by 0.05 seconds, the display of the lyrics between `จอเดียวกัน` or
@@ -494,13 +494,45 @@ the top goes on with the lyrics. It never flashes more than twice in a second.
 
 ![The same in English](images/settings-english.png)
 
+#### Plugins
+
+`ปลั๊กอิน` or `Plugins` says how many are on, and Enter opens their page in the place of the settings. Esc goes back by one step.
+
+- **The list** has two lines for each: its name and whether it is on, and below that its version, who made it, and what it is: a look,
+  a look and a script, or the endings that it reads with the number of its songs. Many endings are cut
+  short, as in `.lrc .txt +3`. Left and right turn it on and off, and Enter
+  opens it. A long name gets smaller until all of it is there. Without any plugin, one line says what they are for.
+- **The last row adds one** from a file. A file can be dropped on the window too, on every screen.
+- **Before anything is added,** a page asks. That Qaraoke neither made nor checked the plugin stands at the top, where nothing moves it.
+  Below that is what the plugin is, what it takes the place of, whether that was from another maker, and what it may use, each in a
+  sentence. For a reader, that includes the files next to a song that it gets, and the endings that it takes from another reader. What
+  the version before did not want is marked as new. Its own words come last, smaller and in a quiet colour, under
+  `ปลั๊กอินบอกเกี่ยวกับตัวเองว่า` or `It says about itself:`. Up and down read on when it is longer than the window. Every question
+  starts at its top.
+- **Only Enter adds it** and turns it on, when it was not pressed for 0.7 seconds. So neither Space, which pauses a song, nor the Enter
+  of the file dialog says yes. Its hint at the bottom is all in `muted` until it counts. Esc, another page or a letter means no.
+- **The page of one** has a row for on and off, each of its questions, each thing that it may use, and the last one takes it away.
+  A question looks like a row of ours: left and right change a number, a choice or a switch, and Enter writes a text. A yes to
+  something it may use can be taken back there, and given again.
+- **Taking it away** asks once. What was set for it goes, and the songs of a reader stay as files.
+- **The bottom** says what is wrong with the selected one: it stopped at too many files, its file is lost, or another one reads the same
+  files.
+
+**Cmd + Shift + X** turns all of them off, and on again, on every screen. Each keeps what it has, and shows `พักไว้` or `Paused` until
+then. The stage says so in the place of the title, the picker at the bottom, and every other screen in one line at the bottom for 3
+seconds. After a run that did not end normally, the app starts like this once, and the picker says so.
+
+![The list, the question before one is added, the page of one, and a file that does not fit, in English and in Thai](images/settings-plugins.png)
+
+![More of it: no plugin yet, a question that just came, an answer, taking one away, another version, all off, the longest texts, the summary, the stage, and the start after a crash](images/settings-plugins-more.png)
+
 ### Report a problem
 
 Cmd + R opens it on every screen and closes it again, and so do its row in the settings and, on macOS, the menu.
 Esc goes back to where it was opened. Like the settings, it takes the place of the stage in the first window, and the song goes on.
 
-The top has all that is sent: the address, the subject and the text, with the version, the system and the problem code
-when there is one. Next to it, a QR code opens the same email on a phone. It is dark on white in every theme, because
+The top has all that is sent: the address, the subject and the text, with the version, the system, the problem code
+when there is one, and how many plugins were on, but not which. Next to it, a QR code opens the same email on a phone. It is dark on white in every theme, because
 not every phone reads another one. Below are five rows: an email, the form on GitHub, copy, the known problems, and
 where to get help. The app sends nothing itself. The address is always there, for a computer without a mail program.
 
@@ -609,6 +641,7 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Cmd + K | Words on a MIDI file, and back, once however long it is held down. [The page](#words-on-a-midi-file) has its own keys | |
 | Cmd + , | Settings, once however long it is held down | The same |
 | Cmd + Shift + P | While phones can join: all of them are out, and there is a new code, once however long it is held down | The same |
+| Cmd + Shift + X | All [plugins](#plugins) off, and on again, once however long it is held down | The same |
 | Cmd + R | Report a problem, and back, once however long it is held down | The same |
 | Cmd + Q, only on macOS | End the app, without a question | The same |
 | Cmd + W, only on macOS | Close the window, which ends the app | The same |
@@ -711,6 +744,14 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Who sings next | `ถัดไป พี่เอ` | `Next up พี่เอ` |
 | Before a name is deleted | `ลบชื่อ พี่เอ ทุกที่ไหม` | `Delete พี่เอ everywhere?` |
 | After a run that did not end normally | `ครั้งก่อน Qaraoke ไม่ได้ปิดตามปกติ กด Cmd+R เพื่อแจ้งปัญหา` | `Last time, Qaraoke did not close as usual. Cmd+R to report it` |
+| The same with plugins, each time | `ครั้งก่อน Qaraoke ไม่ได้ปิดตามปกติ รอบนี้เลยปิดปลั๊กอินไว้ กด Cmd+Shift+X เพื่อเปิดกลับ` | `Last time, Qaraoke did not close as usual, so plugins are off. Cmd+Shift+X turns them on` |
+| No plugin yet | `ปลั๊กอินเพิ่มหน้าตาใหม่ หรือเปิดเพลงจากไฟล์แบบอื่น` | `A plugin adds a new look, or opens songs in other kinds of files` |
+| Before one is added | `Qaraoke ไม่ได้ทำและไม่ได้ตรวจปลั๊กอินนี้ เพิ่มเฉพาะเมื่อเชื่อใจคนที่ให้มา` | `Qaraoke neither made nor checked this plugin. Add it only when you trust where it is from` |
+| All plugins off | `ปิดปลั๊กอินทั้งหมดแล้ว กด Cmd+Shift+X เพื่อเปิดกลับ` | `All plugins are off. Cmd+Shift+X turns them on again` |
+| All plugins on again | `เปิดปลั๊กอินกลับแล้ว` | `The plugins are on again` |
+| Another version of a plugin | `รุ่น 2 มาแทนรุ่น 1 แล้ว` | `Version 2 took the place of 1` |
+| A plugin that takes too much | `หยุดอ่านแล้ว เพราะใช้เวลาหรือหน่วยความจำมากเกินไปหลายไฟล์ติดกัน ปิดแล้วเปิดเพื่อลองใหม่` | `It stopped, because it took too much time or memory for many files in a row. Turn it off and on to try again` |
+| A file that is no plugin | `ใช้ปลั๊กอินนี้ไม่ได้ ไฟล์นี้ไม่ใช่ปลั๊กอิน หรือเสียหาย ปลั๊กอินลงท้ายด้วย .qaraoke หรือ .wasm` | `Cannot use this plugin. The file is no plugin, or is damaged. Plugins end in .qaraoke or .wasm` |
 | Before the log is deleted | `ลบทั้งหมดไหม รหัสปัญหาจะหายไปด้วย` | `Delete all of it? Problem codes go too` |
 | Above a report | `ทั้งหมดที่จะส่ง แอปไม่ส่งเอง คุณเป็นคนส่ง` | `This is all of it. Qaraoke sends nothing, you do` |
 | Idle screen | `พิมพ์ชื่อเพลงเพื่อเริ่มร้อง` | `Type the name of a song to start singing` |

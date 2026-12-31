@@ -79,7 +79,7 @@ impl SongReader for Reader {
             return Err(ReadError::Cancelled);
         }
         let song = match plugin {
-            Some(plugin) => plugin.read(path, encoding, finder, &Arc::default()),
+            Some(plugin) => plugin.scan(path, encoding, finder),
             None => read_ours(path, encoding, finder),
         };
         let song = song.map_err(read_error)?;
@@ -125,7 +125,7 @@ impl Unread {
     pub fn is_away(self) -> bool {
         matches!(
             self,
-            Self::File(Problem::Unreadable(_)) | Self::Plugin(Fault::Off)
+            Self::File(Problem::Unreadable(_)) | Self::Plugin(Fault::Off | Fault::NoFreeMemory)
         )
     }
 }
@@ -264,7 +264,9 @@ fn encoding_named(name: &str) -> Option<Encoding> {
 fn read_error(NotRead { why, said }: NotRead) -> ReadError {
     let reason = reason(why).to_owned();
     match why {
-        Unread::File(Problem::Unreadable(_)) => ReadError::Unreadable(reason),
+        Unread::File(Problem::Unreadable(_)) | Unread::Plugin(Fault::NoFreeMemory) => {
+            ReadError::Unreadable(reason)
+        }
         Unread::Plugin(Fault::Off) => ReadError::Cancelled,
         _ if !said.is_empty() => ReadError::Broken(format!("{SAYS}{said}")),
         _ => ReadError::Broken(reason),
@@ -284,6 +286,7 @@ fn reason_of_plugin(fault: Fault) -> &'static str {
         Fault::Off => "plugin-off",
         Fault::TooManySteps => "plugin-steps",
         Fault::TooMuchMemory => "plugin-memory",
+        Fault::NoFreeMemory => "no-free-memory",
         Fault::Stopped => "plugin-stopped",
         Fault::BadAnswer => "plugin-answer",
         Fault::BadSong => "plugin-song",

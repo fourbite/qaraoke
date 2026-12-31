@@ -1,6 +1,6 @@
 //! Writes the section that says what a plugin is, while the plugin is compiled.
 
-use crate::api::{API, is_ending, is_ours};
+use crate::api::{API, MOST_ENDINGS, is_ending, is_ours};
 
 /// What a plugin says about itself. [`reader!`](crate::reader) makes one.
 pub struct About {
@@ -46,6 +46,10 @@ impl About {
 }
 
 const fn check(endings: &[&str]) {
+    assert!(
+        endings.len() <= MOST_ENDINGS,
+        "a plugin has up to 8 endings in each list"
+    );
     let mut at = 0;
     while at < endings.len() {
         assert!(
@@ -162,6 +166,9 @@ mod tests {
             std::panic::catch_unwind(|| about.length()).is_err()
         };
         assert!(!is_refused(&["lrc", "abcdefghijklmn16"], &["mid", "kar"]));
+        let nine = &["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+        assert!(!is_refused(&nine[..8], &nine[..8]));
+        assert!(is_refused(nine, &[]) && is_refused(&["lrc"], nine));
         for wrong in [
             &["lrc", "LRC"],
             &["lrc", ".lrc"],

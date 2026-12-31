@@ -4,17 +4,19 @@ use serde_json::Value;
 
 use crate::{
     Refusal,
-    api::{API, is_ending, is_ours},
+    api::{API, MOST_ENDINGS, is_ending, is_ours},
+    package::line,
 };
 
 const MAX_BYTES: usize = 4 * 1024;
 
-/// The texts are as the plugin has them. They can hold every character, so whoever shows them has to take care.
+/// The texts are plain and on one line, as those of a package are.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct About {
     pub name: String,
     pub version: String,
     pub by: String,
+    /// Where to read more, or nothing.
     pub page: String,
     /// The endings of the files it reads, in small letters and without a dot.
     pub opens: Vec<String>,
@@ -42,21 +44,32 @@ impl About {
     }
 
     fn from_fields(section: &Value) -> Option<Self> {
-        let text = |field| section[field].as_str().map(str::to_owned);
+        let text = |field, most| line(section[field].as_str()?, most);
         let about = Self {
-            name: text("name")?,
-            version: text("version")?,
-            by: text("by")?,
-            page: text("page")?,
+            name: text("name", 40)?,
+            version: text("version", 20)?,
+            by: text("by", 40)?,
+            page: page(&section["page"])?,
             opens: endings(&section["opens"])?,
             with: endings(&section["with"])?,
         };
-        (!about.name.is_empty() && !about.opens.is_empty()).then_some(about)
+        (!about.opens.is_empty()).then_some(about)
+    }
+}
+
+/// It can be left empty.
+fn page(value: &Value) -> Option<String> {
+    let page = value.as_str()?;
+    if page.is_empty() {
+        Some(String::new())
+    } else {
+        line(page, 200)
     }
 }
 
 fn endings(list: &Value) -> Option<Vec<String>> {
-    let list = list.as_array()?.iter();
+    let list = list.as_array().filter(|list| list.len() <= MOST_ENDINGS)?;
+    let list = list.iter();
     list.map(|ending| ending.as_str().filter(|e| is_ending(e)).map(str::to_owned))
         .collect()
 }
@@ -132,6 +145,16 @@ mod tests {
     }
 
     #[test]
+    fn a_plugin_has_up_to_eight_endings() {
+        let endings: Vec<_> = (0..9).map(|number| format!("e{number}")).collect();
+        for field in ["opens", "with"] {
+            assert!(with(field, json!(endings[..8])).is_ok(), "{field}");
+            let result = with(field, json!(endings));
+            assert_eq!(result, Err(Refusal::BadSection), "{field}");
+        }
+    }
+
+    #[test]
     fn another_api_is_told_apart_from_a_broken_section() {
         let section = json!({"api": 2, "name": {"th": "ชื่อ"}});
         assert_eq!(read(&section), Err(Refusal::OtherApi(2)));
@@ -150,8 +173,29 @@ mod tests {
     #[test]
     fn a_section_has_up_to_4_kb() {
         let length = good().to_string().len();
-        let fitting = "a".repeat(4096 - length + "Somebody".len());
-        assert!(with("by", json!(fitting)).is_ok());
-        assert_eq!(with("by", json!(fitting + "a")), Err(Refusal::BadSection));
+        // Nobody reads this field.
+        let fitting = "a".repeat(4096 - length - r#""more":"","#.len());
+        assert!(with("more", json!(fitting)).is_ok());
+        assert_eq!(with("more", json!(fitting + "a")), Err(Refusal::BadSection));
+    }
+
+    #[test]
+    fn a_text_is_short_and_hides_nothing() {
+        for (field, most) in [("name", 40), ("version", 20), ("by", 40), ("page", 200)] {
+            assert!(with(field, json!("ก".repeat(most))).is_ok(), "{field}");
+            for bad in [
+                &*"ก".repeat(most + 1),
+                "a\u{202e}b",
+                "a\nb",
+                "a\u{200b}",
+                "ก\u{e48}\u{e48}\u{e48}\u{e48}\u{e48}\u{e48}",
+            ] {
+                assert_eq!(with(field, json!(bad)), Err(Refusal::BadSection), "{field}");
+            }
+        }
+        for field in ["version", "by"] {
+            assert_eq!(with(field, json!(" ")), Err(Refusal::BadSection), "{field}");
+        }
+        assert_eq!(with("page", json!("")).unwrap().page, "");
     }
 }

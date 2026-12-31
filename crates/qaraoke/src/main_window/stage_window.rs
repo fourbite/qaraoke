@@ -44,7 +44,7 @@ impl Render for LyricsScreen {
                     .children(first.lyrics_view())
                     .children(
                         first
-                            .takes_typing()
+                            .takes_typing(cx)
                             .then(|| take_typing(&first.typed_text(cx))),
                     );
                 first.with_window_keys(screen, window, cx)

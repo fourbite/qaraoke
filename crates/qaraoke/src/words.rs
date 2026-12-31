@@ -2,6 +2,7 @@
 //!
 //! Titles, artists, lyrics and the names of speakers and files are not in here: they are shown as they are.
 
+mod plugins;
 mod reasons;
 
 use std::{collections::BTreeMap, time::Duration};
@@ -17,6 +18,8 @@ use crate::{
     player::Trouble, reader, theme::Theme, updates::NoUpdates,
 };
 use reasons::REASONS;
+
+pub use plugins::*;
 
 /// One text in every language. Leaving one out does not compile.
 ///
@@ -671,6 +674,7 @@ pub const SETTINGS_KEY: &str = with_command!(",");
 pub const TRY_KEY: &str = with_command!("T");
 pub const REPORT_KEY: &str = with_command!("R");
 pub const CHANGE_CODE_KEY: &str = with_command!("Shift+P");
+pub const PLUGINS_KEY: &str = with_command!("Shift+X");
 pub const CHANGE_LINE_KEY: &str = with_command!("E");
 pub const MOVE_PIECE_KEYS: &str = "Shift+Left/Right";
 pub const ARROW_KEYS: &str = "Left/Right";
@@ -1178,12 +1182,18 @@ pub fn updated(version: &str) -> Text<String> {
 
 /// All that is in a report. The question is for the person, who writes the answer below it. Every letter makes the
 /// squares of the QR code smaller, a Thai one nine times as much.
-pub fn report(version: &str, system: &str, code: Option<&str>) -> Text<String> {
+pub fn report(version: &str, system: &str, code: Option<&str>, plugins: usize) -> Text<String> {
     let about = format!("{APP_NAME} {version}\n{system}");
     let code = |name| code.map_or_else(String::new, |code| format!("\n{name} {code}"));
+    let plugins = |name| match plugins {
+        0 => String::new(),
+        _ => format!("\n{name} {plugins}"),
+    };
+    let [code_thai, code_english] = ["รหัส", "Problem code"].map(code);
+    let [plugins_thai, plugins_english] = ["ปลั๊กอิน", "Plugins:"].map(plugins);
     Text {
-        thai: format!("เกิดอะไรขึ้น\n\n\n{about}{}", code("รหัส")),
-        english: format!("What happened?\n\n\n{about}{}", code("Problem code")),
+        thai: format!("เกิดอะไรขึ้น\n\n\n{about}{code_thai}{plugins_thai}"),
+        english: format!("What happened?\n\n\n{about}{code_english}{plugins_english}"),
     }
 }
 
@@ -1425,6 +1435,16 @@ mod tests {
             next_singer("พี่เอ"),
             delete_name("พี่เอ"),
             did_not_close(),
+            without_plugins(false),
+            WHAT_FOR.into(),
+            NOT_CHECKED.into(),
+            all_plugins(true),
+            all_plugins(false),
+            took_place_of(&["1", "2"].map(str::to_owned)),
+            GIVEN_UP.into(),
+            refused_plugin(&crate::plugins::Refusal::Package(
+                qaraoke_plugins::Unfit::BrokenZip,
+            )),
             DELETE_LOG_QUESTION.into(),
             YOU_SEND.into(),
             INVITATION.into(),

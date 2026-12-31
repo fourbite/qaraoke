@@ -62,10 +62,18 @@ const TEXT: &str = r#"(module
 
 /// The file of a plugin for one ending of three letters, that wants the files with these endings too.
 pub fn plugin(version: &str, opens: &str, with: &[&str]) -> Vec<u8> {
+    named_plugin("Test", version, opens, with)
+}
+
+pub fn named_plugin(name: &str, version: &str, opens: &str, with: &[&str]) -> Vec<u8> {
     let with = with.iter().map(|ending| format!(r#""{ending}""#));
     let with = with.collect::<Vec<_>>().join(",");
-    let about = format!(
-        r#"{{"api":1,"name":"Test","version":"{version}","by":"Us","page":"","opens":["{opens}"],"with":[{with}]}}"#
-    );
+    described_plugin(&format!(
+        r#"{{"api":1,"name":"{name}","version":"{version}","by":"Us","page":"","opens":["{opens}"],"with":[{with}]}}"#
+    ))
+}
+
+/// One that says this about itself, as JSON without a backslash.
+pub fn described_plugin(about: &str) -> Vec<u8> {
     wat::parse_str(TEXT.replace("ABOUT", &about.replace('"', "\\\""))).expect("a plugin")
 }
