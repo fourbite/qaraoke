@@ -425,6 +425,116 @@ fn files_that_an_older_reader_refused_are_read_again_once() {
     assert_eq!(reader.take_reads(), Vec::<String>::new());
 }
 
+/// Makes the database one of version 8, whose reader took NCN songs with their words behind the music, or of version 9,
+/// whose reader ended a track at a start time that it could not read.
+fn go_back(folder: &TestFolder, version: u8, more: &str) {
+    let connection = rusqlite::Connection::open(folder.data().join(DATABASE)).unwrap();
+    let sql = format!("{more} PRAGMA user_version = {version};");
+    connection.execute_batch(&sql).unwrap();
+}
+
+#[test]
+fn songs_with_a_code_and_cut_off_words_are_read_again_once() {
+    let folder = TestFolder::new();
+    folder.write_song("1", "One");
+    folder.write_song("2", "Two\n\n1002");
+    folder.write_song("3", "Three");
+    folder.write_song("4", "Four");
+    let mut library = TestLibrary::with_songs(&folder, &TestReader::default());
+    choose_things(&mut library.library);
+    drop(library);
+    let skipped = "
+        UPDATE scanned SET title = NULL, lyrics = NULL, skip_reason = 'words-cut-off'
+            WHERE title = 'Three';
+        UPDATE scanned SET title = NULL, lyrics = NULL, skip_reason = 'no-lyrics'
+            WHERE title = 'Four';";
+    go_back(&folder, 8, skipped);
+
+    let reader = TestReader::default();
+    let mut library = TestLibrary::open(&folder, &reader);
+    library.scan();
+    // Nothing changes for a song without a code, such as a .kar. A later step wants what else was skipped.
+    assert_eq!(reader.take_reads(), ["2", "3", "4"]);
+    check_things(&library.library);
+    drop(library);
+
+    TestLibrary::open(&folder, &reader).scan();
+    assert_eq!(reader.take_reads(), Vec::<String>::new());
+}
+
+#[test]
+fn a_song_that_is_refused_after_the_update_is_skipped_and_loses_nothing() {
+    let folder = TestFolder::new();
+    let song = folder.write_song("1", "One\n\n1001");
+    let mut library = TestLibrary::with_songs(&folder, &TestReader::default());
+    // With another encoding it would be read again anyway.
+    let settings = SongSettings {
+        encoding: None,
+        ..settings()
+    };
+    library.library.toggle_favourite(&song);
+    library.library.add_sung(&song, None, 1000);
+    library.library.set_song_settings(&song, settings.clone());
+    library.library.edit_queue(|queue| queue.add(&song));
+    drop(library);
+    go_back(&folder, 8, "");
+
+    let mut reader = TestReader::default();
+    reader.refuses_codes = true;
+    TestLibrary::open(&folder, &reader).scan();
+    let library = TestLibrary::open(&folder, &reader);
+    assert_eq!(library.titles(""), Vec::<String>::new());
+    assert_eq!(library.skipped(), [("1".to_owned(), "refused".to_owned())]);
+    let library = &library.library;
+    assert!(library.is_favourite(&song));
+    assert_eq!(library.song_settings(&song), settings);
+    assert_eq!(library.queue().entries()[0].path, song);
+    assert_eq!(library.night().songs(), 1);
+}
+
+#[test]
+fn a_song_of_a_helper_that_is_off_is_out_of_reach_after_the_update() {
+    let folder = TestFolder::new();
+    folder.write_other_song("1", "One\n\n1001");
+    let reader = TestReader::default();
+    reader.use_helper(Some("a"));
+    drop(TestLibrary::with_songs(&folder, &reader));
+    go_back(&folder, 8, "");
+    reader.take_reads();
+
+    reader.use_helper(None);
+    let mut library = TestLibrary::open(&folder, &reader);
+    library.scan();
+    assert_eq!(library.unavailable(), ["One"]);
+    reader.use_helper(Some("a"));
+    library.scan();
+    assert_eq!(library.titles(""), ["One"]);
+    assert_eq!(library.unavailable(), [""; 0]);
+    assert_eq!(reader.take_reads(), ["1"]);
+}
+
+#[test]
+fn skipped_files_are_read_again_once_for_what_is_behind_a_start_time() {
+    let folder = TestFolder::new();
+    folder.write_song("1", "One\n\n1001");
+    folder.write_song("2", "Two");
+    drop(TestLibrary::with_songs(&folder, &TestReader::default()));
+    let skipped = "
+        UPDATE scanned SET title = NULL, lyrics = NULL, skip_reason = 'no-notes'
+            WHERE title = 'Two';";
+    go_back(&folder, 9, skipped);
+
+    let reader = TestReader::default();
+    let mut library = TestLibrary::open(&folder, &reader);
+    library.scan();
+    assert_eq!(library.titles(""), ["One", "Two"]);
+    assert_eq!(reader.take_reads(), ["2"]);
+    drop(library);
+
+    TestLibrary::open(&folder, &reader).scan();
+    assert_eq!(reader.take_reads(), Vec::<String>::new());
+}
+
 #[test]
 fn a_library_of_0_2_gets_the_scores_and_keeps_everything() {
     let folder = TestFolder::new();

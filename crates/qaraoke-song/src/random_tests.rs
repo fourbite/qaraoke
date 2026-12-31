@@ -8,6 +8,7 @@ use crate::{
     Channel, Encoding, MidiError, Music, NewKar, Problem, Song, TappedLyrics, follow_melody, kar,
     ncn,
     test_files::{LYRIC, QUARTER, TEXT, TRACK_NAME, cur, lines, song, windows_874},
+    tracks::{self, RawEvents},
 };
 
 const TIME: Duration = Duration::from_secs(2);
@@ -147,9 +148,9 @@ fn check_corrected(song: &Song) {
 
 /// Whether a track has more ticks than fit between two events.
 fn has_long_track(midi: &[u8]) -> bool {
-    let tracks = midly::Smf::parse(midi).unwrap().tracks;
-    tracks.iter().any(|track| {
-        let ticks = track.iter().map(|event| u64::from(event.delta.as_int()));
-        ticks.sum::<u64>() >= 1 << 28
+    let mut tracks = tracks::open(midi).unwrap().1;
+    tracks.any(|track| {
+        let last = RawEvents::new(track).last();
+        last.is_some_and(|event| event.tick >= 1 << 28)
     })
 }

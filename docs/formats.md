@@ -16,6 +16,9 @@ other players sing such files too:
 
 What follows the last track does not matter.
 
+A track ends at an event that cannot be read. Only the time of day at which a track starts (`FF 54`) is passed over then,
+because it changes nothing that is heard.
+
 ## KAR (`.kar`)
 
 A MIDI file with lyrics in its text events.
@@ -102,6 +105,11 @@ writes the end mark as `0xFFFF`, so that is read too.
 - Too many numbers: leave the rest. When more than a quarter of the numbers are left over, the song is read
   only if its last letter lies in the last fifth of the music, or up to a tenth of the music behind the last
   note. Otherwise the end of the lyrics is missing, and the song is refused.
+- More than half of the letters later than a tenth of the music behind the last note: the words would never come, and
+  the song is refused. A letter is what a singer sees as one, with its vowel and tone marks, and a space inside a line
+  counts too. This is looked at before the rule for too many numbers. A song with fewer letters behind the music is
+  read, and they keep their times. Many of the refused songs have numbers near the largest one, 65535, from early in the
+  song on, and every letter after such a number gets at least its time.
 - The end mark ends the numbers when it is there. Nothing depends on it, because many whole songs have none.
 - A number lower than the one before it: use the one before.
 - Fill a consonant and its marks together, at the time of the last of them.
@@ -116,6 +124,10 @@ times had no end mark, and neither had 28% of the songs that were read well. Man
 many numbers as letters, most often with the rest behind the end of the music.
 
 `cargo run -p qaraoke-song --example read -- song.mid` prints what is read from a song, for that check.
+
+A song that is refused is in the list of skipped files with its reason, here one with its words after the music:
+
+![A skipped NCN song in Thai and in English, whose words come after the music](images/skipped-late-words.png)
 
 ## Words that somebody types
 

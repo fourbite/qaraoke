@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// Each step brings the database from the version of its place to the next. Never change one that was
-/// released. When a new reader understands more, add a step that empties the fingerprints of the files it
+/// released. When a new reader understands more or refuses more, add a step that empties the fingerprints of the files it
 /// may read in another way, but keeps `by ` at the start of one: without it, the songs of a plugin that is off would be
 /// gone, and not out of reach.
 const STEPS: &[&str] = &[
@@ -90,6 +90,19 @@ const STEPS: &[&str] = &[
     CREATE TABLE made_here (path TEXT PRIMARY KEY) STRICT;
     CREATE INDEX history_by_path ON history (path);
     UPDATE scanned SET fingerprint = '';
+",
+    // The reader refuses NCN songs now whose words come after the music. Only these have a code. Some were refused before
+    // for words that are cut off, and get the right reason.
+    "
+    UPDATE scanned SET fingerprint = CASE WHEN fingerprint GLOB 'by *' THEN 'by ' ELSE '' END
+        WHERE code IS NOT NULL OR skip_reason = 'words-cut-off';
+",
+    // The reader goes on after a start time that it cannot read, and finds notes and words behind it. A release has not
+    // been here before, and reads every song again for the digests. So this is only for the skipped files of a build in
+    // between.
+    "
+    UPDATE scanned SET fingerprint = CASE WHEN fingerprint GLOB 'by *' THEN 'by ' ELSE '' END
+        WHERE skip_reason IS NOT NULL;
 ",
 ];
 
