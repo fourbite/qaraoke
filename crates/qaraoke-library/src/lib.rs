@@ -17,6 +17,7 @@ mod scan;
 mod singers;
 mod song;
 mod store;
+mod sync;
 mod taste;
 mod watch;
 

@@ -10,6 +10,10 @@ use std::{
 /// A night begins with the first song after this many seconds without one.
 const GAP: u64 = 6 * 60 * 60;
 
+/// The ids of two entries that were sung here one after the other lie this far apart. So an entry from another
+/// computer fits between them, and nobody who knows an id has to learn a new one.
+pub(crate) const ROOM: i64 = 1 << 32;
+
 /// An entry of the history.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SungSong {

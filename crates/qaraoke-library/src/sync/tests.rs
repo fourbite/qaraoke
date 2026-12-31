@@ -1,0 +1,554 @@
+//! Three computers and a folder, without a window, a file or a clock.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    sync::LazyLock,
+};
+
+use fastrand::Rng;
+
+use super::{
+    local::Random,
+    shared::{Shared, short},
+};
+use crate::{
+    digest::Digest,
+    kept::{Files, Kept},
+    night::{ROOM, SungSong},
+    song::SongSettings,
+};
+
+/// Something that happens on one of the computers.
+#[derive(Clone, Copy, Debug)]
+enum Step {
+    Like(usize, u8),
+    Unlike(usize, u8),
+    /// Somebody with this name sings a song at this time.
+    Sing(usize, u8, i64, &'static str),
+    Clear(usize),
+    /// Deletes a name.
+    Forget(usize, &'static str),
+    /// Another key for a song.
+    Tune(usize, u8, i8),
+    /// Looks at the folder and writes its own file.
+    Look(usize),
+    /// The last computer begins as a copy of this one. Until then it is not there.
+    Copy(usize),
+}
+
+use Step::*;
+
+/// Something that somebody did, as the test knows it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Done {
+    Liked(u8, usize),
+    /// It goes by its song and second. From before, it is the same on every computer.
+    Sung(u8, i64, Option<usize>),
+    Named(String, usize),
+    Tuned(u8, i8, usize),
+}
+
+impl Done {
+    /// The same, done by somebody else when it was done after this.
+    fn again(self, after: usize) -> Self {
+        let again = |when| if when > after { when + 5000 } else { when };
+        match self {
+            Self::Liked(song, when) => Self::Liked(song, again(when)),
+            Self::Named(name, when) => Self::Named(name, again(when)),
+            Self::Tuned(song, key, when) => Self::Tuned(song, key, again(when)),
+            Self::Sung(song, at, when) => Self::Sung(song, at, when.map(again)),
+        }
+    }
+
+    fn from_before(self) -> Self {
+        match self {
+            Self::Sung(song, at, _) => Self::Sung(song, at, None),
+            other => other,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Computer {
+    kept: Kept,
+    shared: Shared,
+    id: u32,
+    is_first: bool,
+    random: u8,
+    /// The step of its last look.
+    looked: usize,
+    /// All that was done here, or came in.
+    knows: BTreeSet<Done>,
+}
+
+#[derive(Default)]
+struct World {
+    computers: BTreeMap<usize, Computer>,
+    /// The files by the id of their computer, each with what the computer knew.
+    folder: BTreeMap<u32, (Shared, BTreeSet<Done>)>,
+    /// What somebody took away who knew of it.
+    taken: BTreeSet<Done>,
+    steps: usize,
+}
+
+fn digest(song: u8) -> Digest {
+    static DIGESTS: LazyLock<Vec<Digest>> =
+        LazyLock::new(|| (0..5).map(|song| Digest::of_bytes(&[song])).collect());
+    DIGESTS[usize::from(song)].clone()
+}
+
+fn path(song: u8) -> PathBuf {
+    digest(song).waiting_path()
+}
+
+fn sung(id: i64, song: u8, at: i64, name: &str) -> SungSong {
+    SungSong {
+        id,
+        path: path(song),
+        singer: Some(name.to_owned()),
+        at,
+        seconds: 60,
+        score: Some(80),
+    }
+}
+
+impl Computer {
+    fn new(id: u32) -> Self {
+        Self {
+            kept: Kept::default(),
+            shared: Shared::default(),
+            id,
+            is_first: true,
+            random: id as u8,
+            looked: 0,
+            knows: BTreeSet::new(),
+        }
+    }
+
+    fn sing(&mut self, song: u8, at: i64, name: &str) {
+        let last = self.kept.history.last().map_or(0, |last| last.id);
+        let id = (last / ROOM + 1) * ROOM;
+        self.kept.history.push(sung(id, song, at, name));
+        self.kept.singers.insert(name.to_owned(), at);
+    }
+}
+
+impl World {
+    fn new(before: impl Fn(usize, &mut Computer)) -> Self {
+        let mut world = Self {
+            // What is from before was done before that.
+            steps: 10,
+            ..Self::default()
+        };
+        for place in 0..3 {
+            let mut computer = Computer::new(place as u32 + 1);
+            before(place, &mut computer);
+            world.computers.insert(place, computer);
+        }
+        world
+    }
+
+    /// Forgets everything of this kind that the computer knows.
+    fn take(&mut self, place: usize, is_it: impl Fn(&Done) -> bool) {
+        let knows = &self.computers[&place].knows;
+        let taken: Vec<_> = knows.iter().filter(|done| is_it(done)).cloned().collect();
+        let computer = self.computers.get_mut(&place).unwrap();
+        if computer.is_first {
+            // Nobody else hears of it. It is as if this computer never had it.
+            computer.knows.retain(|done| !taken.contains(done));
+        } else {
+            self.taken.extend(taken);
+        }
+    }
+
+    fn go(&mut self, step: Step) {
+        self.steps += 1;
+        let now = self.steps;
+        if let Copy(from) = step {
+            let mut copy = self.computers[&from].clone();
+            copy.random += 100;
+            // What nobody wrote down yet, each of the two brings along by itself, as computers that never met.
+            let knows = copy.knows.into_iter();
+            let knows = knows.filter(|done| {
+                matches!(done, Done::Sung(_, _, None)) || !self.taken.contains(done)
+            });
+            copy.knows = knows.map(|done| done.again(copy.looked)).collect();
+            self.computers.insert(2, copy);
+            return;
+        }
+        let (Like(place, _) | Unlike(place, _) | Sing(place, ..) | Clear(place)) = step else {
+            return self.go_on(step, now);
+        };
+        if !self.computers.contains_key(&place) {
+            return;
+        }
+        match step {
+            Unlike(_, song) => self.take(
+                place,
+                |done| matches!(done, Done::Liked(s, _) if *s == song),
+            ),
+            Clear(_) => self.take(place, |done| matches!(done, Done::Sung(..))),
+            _ => {}
+        }
+        let computer = self.computers.get_mut(&place).unwrap();
+        match step {
+            Like(_, song) if computer.kept.favourites.insert(path(song)) => {
+                computer.knows.insert(Done::Liked(song, now));
+            }
+            Unlike(_, song) if computer.kept.favourites.remove(&path(song)) => {
+                computer.shared.take_favourite(&digest(song));
+            }
+            Sing(_, song, at, name) => {
+                // A name that is known here is the same one, and goes with it.
+                if !computer.kept.singers.contains_key(name) {
+                    computer.knows.insert(Done::Named(name.to_owned(), now));
+                }
+                computer.sing(song, at, name);
+                computer.knows.insert(Done::Sung(song, at, Some(now)));
+            }
+            Clear(_) => {
+                computer.kept.history.clear();
+                computer.shared.clear_history(&BTreeSet::new());
+            }
+            _ => {}
+        }
+    }
+
+    fn go_on(&mut self, step: Step, now: usize) {
+        let (Forget(place, _) | Tune(place, ..) | Look(place)) = step else {
+            unreachable!();
+        };
+        if !self.computers.contains_key(&place) {
+            return;
+        }
+        match step {
+            Forget(_, name) => {
+                self.take(place, |done| matches!(done, Done::Named(n, _) if n == name));
+                let computer = self.computers.get_mut(&place).unwrap();
+                computer.kept.singers.remove(name);
+                for sung in &mut computer.kept.history {
+                    if sung.singer.take_if(|singer| singer == name).is_some() {
+                        sung.score = None;
+                    }
+                }
+                computer.shared.forget_name(name);
+            }
+            Tune(_, song, key) => {
+                self.take(
+                    place,
+                    |done| matches!(done, Done::Tuned(s, ..) if *s == song),
+                );
+                let computer = self.computers.get_mut(&place).unwrap();
+                let settings = SongSettings {
+                    key,
+                    ..SongSettings::default()
+                };
+                computer.kept.song_settings.insert(path(song), settings);
+                computer.knows.insert(Done::Tuned(song, key, now));
+            }
+            _ => self.look(place, now),
+        }
+    }
+
+    fn look(&mut self, place: usize, now: usize) {
+        let computer = self.computers.get_mut(&place).unwrap();
+        let seed = [computer.random, now as u8, (now >> 8) as u8];
+        let mut random = Random::new(std::array::from_fn(|at| seed[at % 3]));
+        let files = Files::default();
+        let is_copied = |id| {
+            let mut others = self.folder.values();
+            others.any(|(other, _)| computer.shared.is_copied(id, other))
+        };
+        if is_copied(computer.id) {
+            computer.id = random.short();
+        }
+        let shared = &mut computer.shared;
+        let is_first = std::mem::take(&mut computer.is_first);
+        computer.looked = now;
+        if is_first {
+            let knows = std::mem::take(&mut computer.knows).into_iter();
+            computer.knows = knows.map(Done::from_before).collect();
+        }
+        shared.note(&computer.kept, &files, computer.id, is_first, &mut random);
+        for (other, _) in self.folder.values().filter(|_| is_first) {
+            let is_cleared = |song: u8, at| other.cleared.contains(&short(&(digest(song), at)));
+            let cleared = computer.knows.iter().filter_map(|done| match done {
+                Done::Sung(song, at, None) if is_cleared(*song, *at) => {
+                    Some(Done::Sung(*song, *at, Some(now)))
+                }
+                _ => None,
+            });
+            let cleared: Vec<_> = cleared.collect();
+            computer.knows.extend(cleared);
+            shared.keep_cleared(other, computer.id, &mut random);
+        }
+        for (other, knows) in self.folder.values() {
+            shared.join(other.clone());
+            computer.knows.extend(knows.iter().cloned());
+        }
+        computer.kept = shared.put_into(std::mem::take(&mut computer.kept), &files);
+        let file = (shared.clone(), computer.knows.clone());
+        self.folder.insert(computer.id, file);
+        // Another look without a change in between is the same as none.
+        let mut again = shared.clone();
+        again.note(&computer.kept, &files, computer.id, false, &mut random);
+        assert_eq!(again, *shared);
+        assert_eq!(again.put_into(computer.kept.clone(), &files), computer.kept);
+    }
+
+    /// Everybody looks until nothing is new, and then all have to have the same: everything that nobody took away.
+    fn check(mut self, steps: &[Step]) {
+        for _ in 0..2 {
+            for place in 0..3 {
+                self.go(Look(place));
+            }
+        }
+        let all: BTreeSet<_> = self.computers.values().flat_map(|one| &one.knows).collect();
+        let left: Vec<_> = all
+            .into_iter()
+            .filter(|done| !self.taken.contains(done))
+            .collect();
+        let liked = left.iter().filter_map(|done| match done {
+            Done::Liked(song, _) => Some(path(*song)),
+            _ => None,
+        });
+        let liked: BTreeSet<_> = liked.collect();
+        let sung = left.iter().filter_map(|done| match done {
+            Done::Sung(song, at, _) => Some((*at, path(*song))),
+            _ => None,
+        });
+        let sung: BTreeSet<_> = sung.collect();
+        let named = left.iter().filter_map(|done| match done {
+            Done::Named(name, _) => Some(name.clone()),
+            _ => None,
+        });
+        let named: BTreeSet<_> = named.collect();
+        let first = &self.computers[&0].kept;
+        for computer in self.computers.values() {
+            let kept = &computer.kept;
+            assert_eq!(kept.favourites, liked, "{steps:?}");
+            let history = kept.history.iter().map(|sung| (sung.at, sung.path.clone()));
+            assert_eq!(history.clone().collect::<BTreeSet<_>>(), sung, "{steps:?}");
+            assert_eq!(history.count(), sung.len(), "{steps:?}");
+            assert!(kept.history.is_sorted_by_key(|sung| sung.id), "{steps:?}");
+            let singers: BTreeSet<_> = kept.singers.keys().cloned().collect();
+            assert_eq!(singers, named, "{steps:?}");
+            assert_eq!(who_sang(kept), who_sang(first), "{steps:?}");
+            assert_eq!(kept.song_settings, first.song_settings, "{steps:?}");
+        }
+        for (song, settings) in &first.song_settings {
+            let mut chosen = left.iter();
+            let is_left = chosen.any(|done| {
+                matches!(done, Done::Tuned(s, key, _) if path(*s) == *song && *key == settings.key)
+            });
+            assert!(is_left, "{} {left:?} {steps:?}", settings.key);
+        }
+    }
+}
+
+type Sung = (i64, PathBuf, Option<String>, Option<u8>, u32);
+
+fn who_sang(kept: &Kept) -> BTreeSet<Sung> {
+    let history = kept.history.iter().cloned();
+    let history = history.map(|sung| (sung.at, sung.path, sung.singer, sung.score, sung.seconds));
+    history.collect()
+}
+
+/// Calls it with every order of the steps.
+fn every_order(steps: &mut [Step], from: usize, check: &mut impl FnMut(&[Step])) {
+    if from == steps.len() {
+        return check(steps);
+    }
+    for other in from..steps.len() {
+        steps.swap(from, other);
+        every_order(steps, from + 1, check);
+        steps.swap(from, other);
+    }
+}
+
+fn in_every_order<const N: usize>(before: fn(usize, &mut Computer), mut steps: [Step; N]) {
+    every_order(&mut steps, 0, &mut |steps| {
+        let mut world = World::new(before);
+        // A copy comes from somewhere. Until then there are two.
+        if steps.iter().any(|step| matches!(step, Copy(_))) {
+            world.computers.remove(&2);
+        }
+        steps.iter().for_each(|step| world.go(*step));
+        world.check(steps);
+    });
+}
+
+/// The same old entry on all of them, as after a backup, and one that only the first one has.
+fn from_before(place: usize, computer: &mut Computer) {
+    computer.sing(1, 100, "Ann");
+    computer.knows.insert(Done::Sung(1, 100, None));
+    computer.knows.insert(Done::Named("Ann".into(), 1 + place));
+    if place == 0 {
+        computer.sing(2, 200, "Ann");
+        computer.knows.insert(Done::Sung(2, 200, None));
+    }
+    computer.kept.favourites.insert(path(1));
+    computer.knows.insert(Done::Liked(1, 1 + place));
+}
+
+fn nothing(_: usize, _: &mut Computer) {}
+
+#[test]
+fn a_favourite_goes_only_where_somebody_took_it_away_who_saw_it() {
+    in_every_order(
+        nothing,
+        [
+            Like(0, 1),
+            Like(1, 1),
+            Unlike(1, 1),
+            Like(2, 2),
+            Look(0),
+            Look(1),
+            Look(2),
+        ],
+    );
+    in_every_order(
+        from_before,
+        [
+            Unlike(0, 1),
+            Like(0, 1),
+            Unlike(2, 1),
+            Look(0),
+            Look(1),
+            Look(2),
+            Look(0),
+        ],
+    );
+}
+
+#[test]
+fn a_history_that_was_cleared_keeps_what_nobody_saw_there() {
+    in_every_order(
+        nothing,
+        [
+            Sing(0, 1, 10, "Ann"),
+            Sing(1, 2, 20, "Bo"),
+            Clear(0),
+            Look(0),
+            Look(1),
+            Look(2),
+            Look(0),
+        ],
+    );
+    in_every_order(
+        from_before,
+        [
+            Sing(1, 2, 300, "Bo"),
+            Clear(1),
+            Look(0),
+            Look(1),
+            Look(2),
+            Look(1),
+            Clear(0),
+        ],
+    );
+}
+
+#[test]
+fn a_name_that_was_deleted_stays_away_until_somebody_types_it_again() {
+    in_every_order(
+        nothing,
+        [
+            Sing(0, 1, 10, "Ann"),
+            Sing(1, 2, 20, "Ann"),
+            Forget(1, "Ann"),
+            Look(0),
+            Look(1),
+            Look(2),
+            Look(1),
+        ],
+    );
+    in_every_order(
+        from_before,
+        [
+            Forget(0, "Ann"),
+            Sing(0, 1, 10, "Ann"),
+            Forget(2, "Ann"),
+            Look(0),
+            Look(1),
+            Look(2),
+            Look(0),
+        ],
+    );
+}
+
+#[test]
+fn a_setting_that_was_changed_after_seeing_the_other_one_wins() {
+    in_every_order(
+        nothing,
+        [
+            Tune(0, 1, 1),
+            Tune(1, 1, 2),
+            Tune(2, 1, 3),
+            Look(0),
+            Look(1),
+            Look(2),
+            Look(0),
+        ],
+    );
+}
+
+#[test]
+fn a_copied_computer_loses_nothing() {
+    in_every_order(
+        nothing,
+        [
+            Like(0, 1),
+            Copy(0),
+            Like(2, 2),
+            Look(0),
+            Look(2),
+            Look(1),
+            Sing(0, 3, 30, "Bo"),
+        ],
+    );
+    in_every_order(
+        from_before,
+        [
+            Copy(0),
+            Unlike(2, 1),
+            Clear(2),
+            Look(0),
+            Look(2),
+            Look(1),
+            Tune(0, 1, 4),
+        ],
+    );
+}
+
+/// Longer ones than every order would allow. Each case depends on its number only, so that it can be repeated.
+#[test]
+fn any_steps_end_the_same_everywhere() {
+    const NAMES: [&str; 3] = ["Ann", "Bo", "แนน"];
+    for case in 0..1500 {
+        let mut random = Rng::with_seed(case);
+        let is_copied = random.bool();
+        let mut world = World::new(if random.bool() { from_before } else { nothing });
+        let mut steps = Vec::new();
+        for at in 0..random.usize(5..60) {
+            let (place, song) = (random.usize(0..3), random.u8(1..4));
+            let name = NAMES[random.usize(0..3)];
+            steps.push(match random.u8(0..13) {
+                0 | 1 => Like(place, song),
+                2 => Unlike(place, song),
+                3..=5 => Sing(place, song, 1000 + at as i64, name),
+                6 if random.bool() => Clear(place),
+                7 => Forget(place, name),
+                8 => Tune(place, song, random.i8(-12..=12)),
+                _ => Look(place),
+            });
+        }
+        if is_copied {
+            world.computers.remove(&2);
+            steps.insert(random.usize(0..steps.len()), Copy(random.usize(0..2)));
+        }
+        steps.iter().for_each(|step| world.go(*step));
+        world.check(&steps);
+    }
+}

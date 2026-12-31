@@ -4720,6 +4720,7 @@ name = "qaraoke-library"
 version = "0.4.0"
 dependencies = [
  "base64",
+ "fastrand",
  "qaraoke-song",
  "rusqlite",
  "serde",
