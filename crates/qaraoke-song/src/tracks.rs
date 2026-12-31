@@ -1,9 +1,10 @@
 //! Goes through the tracks of a MIDI file and writes them again, event by event, without a look at the music.
 //!
 //! `midly` could do both, but takes five times as many steps. A plugin has a limit on them, and has to get through the
-//! largest song. What is damaged is read as `midly` does: a track ends where an event cannot be read.
+//! largest song. What is damaged is read as [`PlayedEvents`] does, which has the music: a track ends where an event
+//! cannot be read, unless that is only an offset.
 
-use midly::num::u28;
+use midly::{EventIter, TrackEventKind, num::u28};
 
 use crate::{MidiError, Problem};
 
@@ -47,28 +48,9 @@ impl<'a> RawEvent<'a> {
         match (self.status, self.kind) {
             (..0xF0, _) => self.data.iter().any(|byte| *byte >= 0x80),
             (META, KEY) => self.data.len() < 2,
-            (META, OFFSET) => is_damaged_offset(self.data),
             _ => false,
         }
     }
-}
-
-/// Whether `midly` refuses the hour, minute, second, frame or part of a frame at which a track starts. One that is too
-/// short is only unknown to it.
-fn is_damaged_offset(data: &[u8]) -> bool {
-    let [hour, minute, second, frame, part, ..] = *data else {
-        return false;
-    };
-    // At 29.97 frames in a second there is a frame 29 too, but `midly` does not take it.
-    let frames = [24, 25, 29, 30][usize::from(hour >> 5 & 3)];
-    let limits = [
-        (hour & 0x1F, 24),
-        (minute, 60),
-        (second, 60),
-        (frame, frames),
-        (part, 100),
-    ];
-    limits.iter().any(|(number, limit)| number >= limit)
 }
 
 /// The ticks in a quarter note, and the tracks behind the header.
@@ -187,6 +169,40 @@ impl<'a> Iterator for RawEvents<'a> {
             data,
         };
         (!event.is_damaged()).then_some(event)
+    }
+}
+
+/// The events of a track as `midly` reads them, each with its tick from the start of the track.
+pub(crate) struct PlayedEvents<'a> {
+    events: EventIter<'a>,
+    tick: u64,
+}
+
+impl<'a> PlayedEvents<'a> {
+    pub fn new(events: EventIter<'a>) -> Self {
+        Self { events, tick: 0 }
+    }
+}
+
+impl<'a> Iterator for PlayedEvents<'a> {
+    type Item = midly::Result<(u64, TrackEventKind<'a>)>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            let unread = self.events.unread();
+            if let Some(event) = self.events.next() {
+                return Some(event.map(|event| {
+                    self.tick += u64::from(event.delta.as_int());
+                    (self.tick, event.kind)
+                }));
+            }
+            // `midly` ends the track at an offset that it does not take, such as frame 29 at 29.97 frames in a second.
+            // Nobody hears the offset, but everybody hears what comes after it.
+            let mut rest = RawEvents::new(unread);
+            let offset = rest.next().filter(|event| event.is_meta(OFFSET))?;
+            self.tick += offset.tick;
+            self.events = EventIter::new(rest.rest);
+        }
     }
 }
 

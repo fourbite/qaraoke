@@ -425,10 +425,11 @@ fn files_that_an_older_reader_refused_are_read_again_once() {
     assert_eq!(reader.take_reads(), Vec::<String>::new());
 }
 
-/// Makes the database one of version 8, whose reader took NCN songs with their words behind the music.
-fn forget_words_after_music(folder: &TestFolder, more: &str) {
+/// Makes the database one of version 8, whose reader took NCN songs with their words behind the music, or of version 9,
+/// whose reader ended a track at a start time that it could not read.
+fn go_back(folder: &TestFolder, version: u8, more: &str) {
     let connection = rusqlite::Connection::open(folder.data().join(DATABASE)).unwrap();
-    let sql = format!("{more} PRAGMA user_version = 8;");
+    let sql = format!("{more} PRAGMA user_version = {version};");
     connection.execute_batch(&sql).unwrap();
 }
 
@@ -447,13 +448,13 @@ fn songs_with_a_code_and_cut_off_words_are_read_again_once() {
             WHERE title = 'Three';
         UPDATE scanned SET title = NULL, lyrics = NULL, skip_reason = 'no-lyrics'
             WHERE title = 'Four';";
-    forget_words_after_music(&folder, skipped);
+    go_back(&folder, 8, skipped);
 
     let reader = TestReader::default();
     let mut library = TestLibrary::open(&folder, &reader);
     library.scan();
-    // Nothing changes for a song without a code, such as a .kar, and for what else was skipped.
-    assert_eq!(reader.take_reads(), ["2", "3"]);
+    // Nothing changes for a song without a code, such as a .kar. A later step wants what else was skipped.
+    assert_eq!(reader.take_reads(), ["2", "3", "4"]);
     check_things(&library.library);
     drop(library);
 
@@ -476,7 +477,7 @@ fn a_song_that_is_refused_after_the_update_is_skipped_and_loses_nothing() {
     library.library.set_song_settings(&song, settings.clone());
     library.library.edit_queue(|queue| queue.add(&song));
     drop(library);
-    forget_words_after_music(&folder, "");
+    go_back(&folder, 8, "");
 
     let mut reader = TestReader::default();
     reader.refuses_codes = true;
@@ -498,7 +499,7 @@ fn a_song_of_a_helper_that_is_off_is_out_of_reach_after_the_update() {
     let reader = TestReader::default();
     reader.use_helper(Some("a"));
     drop(TestLibrary::with_songs(&folder, &reader));
-    forget_words_after_music(&folder, "");
+    go_back(&folder, 8, "");
     reader.take_reads();
 
     reader.use_helper(None);
@@ -510,6 +511,28 @@ fn a_song_of_a_helper_that_is_off_is_out_of_reach_after_the_update() {
     assert_eq!(library.titles(""), ["One"]);
     assert_eq!(library.unavailable(), [""; 0]);
     assert_eq!(reader.take_reads(), ["1"]);
+}
+
+#[test]
+fn skipped_files_are_read_again_once_for_what_is_behind_a_start_time() {
+    let folder = TestFolder::new();
+    folder.write_song("1", "One\n\n1001");
+    folder.write_song("2", "Two");
+    drop(TestLibrary::with_songs(&folder, &TestReader::default()));
+    let skipped = "
+        UPDATE scanned SET title = NULL, lyrics = NULL, skip_reason = 'no-notes'
+            WHERE title = 'Two';";
+    go_back(&folder, 9, skipped);
+
+    let reader = TestReader::default();
+    let mut library = TestLibrary::open(&folder, &reader);
+    library.scan();
+    assert_eq!(library.titles(""), ["One", "Two"]);
+    assert_eq!(reader.take_reads(), ["2"]);
+    drop(library);
+
+    TestLibrary::open(&folder, &reader).scan();
+    assert_eq!(reader.take_reads(), Vec::<String>::new());
 }
 
 #[test]
