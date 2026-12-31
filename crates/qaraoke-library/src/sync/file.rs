@@ -177,10 +177,9 @@ impl Written {
             self.songs.len(),
             self.favourites.len(),
             self.settings.len(),
-            self.names.len(),
-            self.gone_names.len(),
-            self.history.len(),
-            self.cleared.len(),
+            // Together, so that there is always room to note that a name or the history is taken away.
+            self.names.len() + self.gone_names.len(),
+            self.history.len() + self.cleared.len(),
         ];
         lengths.into_iter().max().unwrap_or_default()
     }

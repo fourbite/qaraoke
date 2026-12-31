@@ -778,7 +778,7 @@ fn share(
     };
     if let Some(shared) = &mut member.shared {
         change(shared)?;
-        // It only got smaller, so it still fits.
+        // It always fits: what is taken away only goes from one list to another one that is counted with it.
         if let Ok(shared) = pack(&member) {
             save_member(db, &member, shared)?;
         }

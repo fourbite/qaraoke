@@ -162,11 +162,17 @@ fn a_newer_file_and_one_that_is_too_large_say_so() {
     assert_eq!(Shared::from_bytes(&pack(&text)), Err(SyncTrouble::TooLarge));
 
     let numbers = |count: usize| Value::from((0..count).collect::<Vec<_>>());
-    assert!(with("cleared", numbers(MOST)).is_ok());
-    assert_eq!(
-        with("cleared", numbers(MOST + 1)),
-        Err(SyncTrouble::TooLarge)
-    );
+    // Two entries and two names are there too, and each may be taken away one day.
+    for part in ["cleared", "gone_names"] {
+        assert!(with(part, numbers(MOST - 2)).is_ok());
+        assert_eq!(with(part, numbers(MOST - 1)), Err(SyncTrouble::TooLarge));
+    }
+    let mut full = with("cleared", numbers(MOST - 2)).unwrap();
+    full.gone_names = (100..100 + MOST as u64 - 2).collect();
+    full.clear_history(&BTreeSet::new());
+    full.forget_name("แอน");
+    full.forget_name("Bo");
+    assert!(full.to_bytes(vec![]).is_ok());
 }
 
 #[test]

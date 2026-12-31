@@ -5,7 +5,11 @@ use std::{
     fs::{self, File},
     io::{self, Read, Write as _},
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering::Relaxed},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -98,10 +102,11 @@ pub fn look(folder: &Path) -> io::Result<SyncFound> {
 fn look_for(
     folder: &Path,
     patience: Duration,
-    read: fn(&Path) -> Result<Vec<u8>, SyncTrouble>,
+    read: fn(&Path, &AtomicU64) -> Result<Vec<u8>, SyncTrouble>,
 ) -> io::Result<SyncFound> {
     let mut found = SyncFound::default();
     let (send, answers) = mpsc::channel();
+    let packed_room = Arc::new(AtomicU64::new(LONGEST_TOGETHER));
     let mut waits_for = 0;
     for (kind, path) in ours(folder)? {
         match kind {
@@ -109,9 +114,9 @@ fn look_for(
             Kind::Known(_) if waits_for == MOST_FILES => found.troubles.push(SyncTrouble::TooLarge),
             Kind::Known(id) => {
                 waits_for += 1;
-                let send = send.clone();
+                let (send, room) = (send.clone(), packed_room.clone());
                 thread::spawn(move || {
-                    let _ = send.send((id, read(&path)));
+                    let _ = send.send((id, read(&path, &room)));
                 });
             }
             Kind::Other(_) if path.extension().is_some_and(|end| end == "icloud") => {
@@ -144,18 +149,23 @@ fn look_for(
     Ok(found)
 }
 
-fn read(path: &Path) -> Result<Vec<u8>, SyncTrouble> {
+/// Takes the room for the file before it reads it, because all files are read at once.
+fn read(path: &Path, room: &AtomicU64) -> Result<Vec<u8>, SyncTrouble> {
     let away = |_| SyncTrouble::Away;
+    let about = fs::metadata(path).map_err(away)?;
     // Opening a pipe would wait for a writer that may never come.
-    if !fs::metadata(path).map_err(away)?.is_file() {
+    if !about.is_file() {
         return Err(SyncTrouble::Broken);
+    }
+    let length = about.len();
+    let left = |room: u64| room.checked_sub(length);
+    if length > LONGEST || room.fetch_update(Relaxed, Relaxed, left).is_err() {
+        return Err(SyncTrouble::TooLarge);
     }
     let mut bytes = Vec::new();
     let file = File::open(path).map_err(away)?;
-    let length = file.take(LONGEST + 1).read_to_end(&mut bytes);
-    if length.map_err(away)? as u64 > LONGEST {
-        return Err(SyncTrouble::TooLarge);
-    }
+    // One that grows meanwhile is cut off, and then it is not whole.
+    file.take(length).read_to_end(&mut bytes).map_err(away)?;
     Ok(bytes)
 }
 

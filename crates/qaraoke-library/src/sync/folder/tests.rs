@@ -132,7 +132,7 @@ fn a_file_that_never_comes_holds_up_none_of_the_others() {
     for id in 1..4 {
         write(&folder.0, id, b"").unwrap();
     }
-    let found = look_for(&folder.0, Duration::from_millis(300), |path| {
+    let found = look_for(&folder.0, Duration::from_millis(300), |path, _| {
         if path.ends_with("Qaraoke 00000001.sync") {
             thread::sleep(Duration::from_secs(60));
         }
@@ -149,7 +149,7 @@ fn only_so_many_files_are_read() {
     for id in 0..=MOST_FILES as u32 {
         write(&folder.0, id, b"").unwrap();
     }
-    let read = |_: &Path| Shared::default().to_bytes(vec![]);
+    let read = |_: &Path, _: &AtomicU64| Shared::default().to_bytes(vec![]);
     let found = look_for(&folder.0, PATIENCE, read).unwrap();
     assert_eq!(found.computers.len(), MOST_FILES);
     assert_eq!(found.troubles, [SyncTrouble::TooLarge]);
@@ -200,7 +200,7 @@ fn many_large_files_do_not_take_all_memory() {
         write(&folder.0, id, b"").unwrap();
     }
     // Each is as large as one may be, and there is room for three.
-    let read = |_: &Path| {
+    let read = |_: &Path, _: &AtomicU64| {
         let mut packed = GzEncoder::new(Vec::new(), Compression::fast());
         let mut text = br#"{"format": 9}"#.to_vec();
         text.resize(LONGEST as usize, b' ');
@@ -230,4 +230,15 @@ fn a_link_under_our_name_leads_nowhere() {
     assert_eq!(fs::read_to_string(&letter).unwrap(), "to somebody");
     let file = folder.0.join("Qaraoke 00000001.sync");
     assert_eq!(fs::read(file).unwrap(), b"new");
+}
+
+#[test]
+fn files_take_their_room_before_they_are_read() {
+    let folder = Folder::new();
+    let path = folder.0.join("Qaraoke 00000001.sync");
+    fs::write(&path, "12345").unwrap();
+    let room = AtomicU64::new(9);
+    assert_eq!(read(&path, &room), Ok(b"12345".to_vec()));
+    assert_eq!(read(&path, &room), Err(SyncTrouble::TooLarge));
+    assert_eq!(room.into_inner(), 4);
 }

@@ -9,13 +9,13 @@ use std::{collections::BTreeMap, time::Duration};
 
 use gpui::{App, Global};
 use jiff::civil::Date;
-use qaraoke_library::{BackupContents, News, OpenError, ScanProgress};
+use qaraoke_library::{BackupContents, News, OpenError, ScanProgress, SyncContents, SyncTrouble};
 use qaraoke_plugins::{Line, shown};
 use qaraoke_song::Channel;
 
 use crate::{
-    background::Refusal, backups::Failure, language::Language, microphone::Deaf, phones::NoPhones,
-    player::Trouble, reader, theme::Theme, updates::NoUpdates,
+    background::Refusal, backups::Failure, host::NotShared, language::Language, microphone::Deaf,
+    phones::NoPhones, player::Trouble, reader, theme::Theme, updates::NoUpdates,
 };
 use reasons::REASONS;
 
@@ -415,6 +415,31 @@ pub const BRING_BACK: Text = text("ใส่จากไฟล์ที่เก
 pub const PUT_IN: Text = text("Enter ใส่เลย", "Enter to put it in");
 pub const PUTTING_IN: Text = text("กำลังใส่", "Putting it in");
 pub const BROUGHT_BACK: Text = text("ใส่ครบแล้ว", "All of it is here now");
+pub const SHARING: Text = text("ใช้กับเครื่องอื่น", "Other computers");
+pub const SHARE_FOLDER: Text = text("เลือกโฟลเดอร์ที่ซิงก์อยู่แล้ว", "Choose a folder that you sync");
+pub const BEGIN: Text = text("Enter เริ่มเลย", "Enter to begin");
+pub const BEGINNING: Text = text("กำลังเริ่ม", "Beginning");
+/// Before anything is written into the folder, and for as long as it is in use.
+pub const NAMES_GO_ALONG: Text = text(
+    "ชื่อคนและประวัติของเครื่องนี้จะไปอยู่ในโฟลเดอร์ด้วย ใครเปิดโฟลเดอร์ได้ก็อ่านได้",
+    "The names and the history of this computer go into the folder too. Who can open it can read them",
+);
+pub const STOP_SHARING_QUESTION: Text = text(
+    "หยุดไหม ทุกอย่างในเครื่องนี้ยังอยู่",
+    "Stop? All stays on this computer",
+);
+pub const STOP: Text = text("Enter หยุดเลย", "Enter to stop");
+pub const STOPPING: Text = text("กำลังหยุด", "Stopping");
+pub const DELETE_SHARED: Text = text("ลบทุกอย่างในโฟลเดอร์", "Delete everything in the folder");
+pub const DELETE_SHARED_QUESTION: Text = text(
+    "ลบไฟล์ของทุกเครื่องไหม ในเครื่องยังอยู่",
+    "Delete for all? Each computer keeps its own",
+);
+pub const DELETING: Text = text("กำลังลบ", "Deleting");
+pub const DELETED_FILES_STAY: Text = text(
+    "บริการที่ซิงก์อาจเก็บไฟล์ที่ลบไว้อีกหลายสัปดาห์",
+    "The service that syncs it may keep deleted files for some weeks",
+);
 /// In both at once, for somebody who cannot read the one that is on.
 pub const LANGUAGE: &str = "ภาษา / Language";
 pub const CHANGE: Text = text("ปรับ", "Change");
@@ -937,6 +962,92 @@ pub fn no_backup(failure: Failure) -> Text {
     }
 }
 
+/// How much comes in from the other computers when this one begins to share a folder.
+pub fn comes_in(contents: &SyncContents) -> Text<String> {
+    let SyncContents {
+        favourites,
+        sung,
+        names,
+    } = contents;
+    Text {
+        thai: format!("จะได้เพิ่ม เพลงโปรด {favourites} ร้อง {sung} ครั้ง ชื่อคน {names}"),
+        english: format!("Comes in: favourites {favourites}, sung {sung}, names {names}"),
+    }
+}
+
+/// Why something is not shared with the other computers.
+pub fn not_shared(why: NotShared) -> Text {
+    match why {
+        NotShared::File(SyncTrouble::Broken) => text(
+            "ไฟล์ของเครื่องอื่นไม่ครบหรือเสียหาย ไม่มีอะไรหาย จะลองใหม่เมื่อเปิดแอปครั้งหน้า",
+            "A file of another computer is not whole. Nothing is lost, and the next start tries again",
+        ),
+        NotShared::File(SyncTrouble::Newer) => text(
+            "เครื่องอื่นใช้ Qaraoke รุ่นใหม่กว่า อัปเดตเครื่องนี้ก่อน",
+            "Another computer has a newer Qaraoke. Update this one",
+        ),
+        NotShared::File(SyncTrouble::TooLarge) => text(
+            "ไฟล์ของเครื่องอื่นใหญ่เกินไป เลยไม่ได้อ่าน",
+            "A file of another computer is too large, so it was not read",
+        ),
+        NotShared::File(SyncTrouble::Away) => text(
+            "ไฟล์ของเครื่องอื่นยังมาไม่ถึง ดูว่าแอปที่ซิงก์ทำงานอยู่ แล้วเปิด Qaraoke ใหม่",
+            "A file of another computer is not here yet. See if the app that syncs it runs, then open Qaraoke again",
+        ),
+        NotShared::NoFolder => text(
+            "ใช้โฟลเดอร์นี้ไม่ได้ ดูว่ายังอยู่และเขียนได้ จะลองใหม่เมื่อเปิดแอปครั้งหน้า",
+            "Cannot use the folder. See if it is there and takes files. The next start tries again",
+        ),
+        NotShared::NotSaved => text(
+            "ยังทำไม่ได้ เพราะบันทึกล่าสุดลงดิสก์ไม่ได้ ดูว่าดิสก์ยังมีที่ว่าง",
+            "Not now, the last changes are not on the disk. See if it still has room",
+        ),
+        NotShared::TooLarge => text(
+            "มากเกินกว่าที่ไฟล์เดียวจะเก็บได้ ไม่มีอะไรเปลี่ยน",
+            "This is more than one file can hold. Nothing changed",
+        ),
+        NotShared::Singing => text(
+            "มีคนร้องอยู่ จบเพลงก่อนแล้วค่อยเริ่ม",
+            "Somebody sings. Begin after the song",
+        ),
+        NotShared::Ended => text(
+            "เครื่องอื่นลบทุกอย่างในโฟลเดอร์แล้ว ในเครื่องนี้ยังอยู่ครบ ถ้าจะใช้ต่อ เลือกโฟลเดอร์อีกครั้ง",
+            "Another computer deleted all in the folder. All is still here. Choose the folder again to go on",
+        ),
+        NotShared::NotDeleted => text(
+            "ลบไฟล์ในโฟลเดอร์ได้ไม่หมด ลองอีกครั้ง หรือลบไฟล์ที่ชื่อขึ้นต้นด้วย Qaraoke เอง",
+            "Not all files in the folder could be deleted. Try again, or delete those that begin with Qaraoke",
+        ),
+    }
+}
+
+/// The first lines of the file for the other computers, for whoever unpacks it.
+pub fn about_shared() -> Vec<String> {
+    let lines = [
+        text(
+            "ไฟล์นี้ทำให้ Qaraoke ในเครื่องอื่นเหมือนกับเครื่องนี้",
+            "With this file, Qaraoke on other computers has the same as this one.",
+        ),
+        text(
+            "ในนี้มีชื่อของคนที่ร้อง ใครร้องเมื่อไร ได้คะแนนเท่าไร เพลงโปรด และการตั้งค่าของแต่ละเพลง",
+            "It has the names of people who sang, who sang when and with which score, the favourites, and the settings of each song.",
+        ),
+        text(
+            "ไม่มีไฟล์เพลง เพลงอยู่ในนี้แค่เป็นรหัส",
+            "No song is in it, only a code for each.",
+        ),
+    ];
+    in_both(&lines)
+}
+
+/// What the notice says after everything in the folder was deleted. It has nothing about anybody.
+pub fn about_deleted() -> Vec<String> {
+    in_both(&[text(
+        "มีคนลบไฟล์ของ Qaraoke ในโฟลเดอร์นี้ เครื่องอื่นจะหยุดใช้โฟลเดอร์นี้เมื่อเห็นไฟล์นี้",
+        "Somebody deleted the files of Qaraoke in this folder. Other computers stop using it when they see this one.",
+    )])
+}
+
 /// The first lines of a backup, for whoever opens it in an editor. In both languages, because nobody knows who
 /// that is.
 pub fn about_backup() -> Vec<String> {
@@ -962,6 +1073,11 @@ pub fn about_backup() -> Vec<String> {
             "To bring it back, open the settings of Qaraoke and choose Bring back from a file.",
         ),
     ];
+    in_both(&lines)
+}
+
+/// All lines in one language, and then in the other.
+fn in_both(lines: &[Text]) -> Vec<String> {
     let thai = lines.iter().map(|line| line.thai);
     let english = lines.iter().map(|line| line.english);
     thai.chain(english).map(str::to_owned).collect()
@@ -1349,6 +1465,11 @@ mod tests {
             names: 5,
             ..BackupContents::default()
         };
+        let coming = SyncContents {
+            favourites: 2,
+            sung: 34,
+            names: 3,
+        };
         let texts = [
             NO_SONGS.into(),
             TRY_DEMO.into(),
@@ -1368,6 +1489,23 @@ mod tests {
             no_backup(Failure::Singing).into(),
             no_backup(Failure::Broken).into(),
             no_backup(Failure::Newer).into(),
+            SHARE_FOLDER.into(),
+            comes_in(&coming),
+            NAMES_GO_ALONG.into(),
+            STOP_SHARING_QUESTION.into(),
+            DELETE_SHARED.into(),
+            DELETE_SHARED_QUESTION.into(),
+            DELETED_FILES_STAY.into(),
+            not_shared(NotShared::File(SyncTrouble::Broken)).into(),
+            not_shared(NotShared::File(SyncTrouble::Newer)).into(),
+            not_shared(NotShared::File(SyncTrouble::TooLarge)).into(),
+            not_shared(NotShared::File(SyncTrouble::Away)).into(),
+            not_shared(NotShared::NoFolder).into(),
+            not_shared(NotShared::NotSaved).into(),
+            not_shared(NotShared::TooLarge).into(),
+            not_shared(NotShared::Singing).into(),
+            not_shared(NotShared::Ended).into(),
+            not_shared(NotShared::NotDeleted).into(),
             remove_folder_question("Karaoke"),
             songs_in(320, false),
             NO_NEW_SONGS.into(),
