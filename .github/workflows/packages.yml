@@ -19,6 +19,7 @@ on:
       - crates/qaraoke/Cargo.toml
       - crates/qaraoke/build.rs
       - crates/qaraoke/src/main.rs
+      - crates/qaraoke/src/main_window/window_size.rs
       - crates/qaraoke/src/system/linux.rs
       - crates/qaraoke-engine/src/device.rs
       - crates/qaraoke-engine/src/input.rs
