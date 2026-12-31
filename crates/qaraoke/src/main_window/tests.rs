@@ -37,6 +37,7 @@ mod taste;
 mod title_bar;
 mod updates;
 mod watch;
+mod window_size;
 
 use std::{
     fs,

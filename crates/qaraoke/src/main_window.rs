@@ -4,6 +4,7 @@ mod held_key;
 #[cfg(target_os = "macos")]
 mod menu;
 mod stage_window;
+mod window_size;
 
 use std::{
     any::Any,
@@ -62,6 +63,7 @@ use crate::{
 };
 use held_key::HeldKey;
 use stage_window::StageWindow;
+use window_size::WindowSize;
 
 /// The setting with the path of the SoundFont that worked last.
 const SOUND_FONT: &str = "sound_font";
@@ -384,6 +386,7 @@ pub struct MainWindow {
     idling: Option<Task<()>>,
     mouse: Option<Point<Pixels>>,
     held_key: HeldKey,
+    window_size: WindowSize,
     /// On top of the screen, which is the same when they close. Made again each time they open.
     settings: Option<Entity<SettingsPage>>,
     /// On top of the settings too, because they lead to it.
@@ -412,7 +415,7 @@ pub struct MainWindow {
     display: Option<Box<dyn Any>>,
     /// Waits for what the system says about motion.
     motion: Task<()>,
-    _subscriptions: [Subscription; 17],
+    _subscriptions: [Subscription; 18],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -554,6 +557,7 @@ impl MainWindow {
                     displays.first_window_moved(display, cx);
                 });
             }),
+            cx.observe_window_bounds(window, Self::follow_window_size),
             cx.observe_self(Self::follow_itself),
             cx.on_release(stage_window::end),
             // Before the key does anything, and whether it does or not.
@@ -612,6 +616,7 @@ impl MainWindow {
             idling: None,
             mouse: None,
             held_key: HeldKey::new(cx),
+            window_size: WindowSize::new(window, cx),
             settings: None,
             report: None,
             unfinished: start.unfinished,
@@ -640,6 +645,16 @@ impl MainWindow {
     /// Whether the songs are there. The picker can be used from then on.
     pub fn has_library(&self, cx: &App) -> bool {
         self.host.read(cx).has_library()
+    }
+
+    fn follow_window_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(size) = self.window_size.follow(window) {
+            // GPUI is still busy with the end of full screen, and would set the large size once more after this.
+            let resize = cx.spawn_in(window, async move |_, cx| {
+                let _ = cx.update(|window, _| window.resize(size));
+            });
+            resize.detach();
+        }
     }
 
     fn follow_countdown(&mut self, cx: &mut Context<Self>) {

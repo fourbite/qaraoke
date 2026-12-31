@@ -381,6 +381,8 @@ of these, so nothing depends on the order in which the system tells them.
   and each window follows its own display.
 - **On macOS** it is a window without a frame over the whole display, because the full screen of the system is a space
   of its own. The Dock and the menu bar hide while it is there.
+- **Leaving full screen:** on Wayland the desktop may send no size, as Weston does, and GPUI then keeps the one of the
+  display. `WindowSize` remembers the one from before and gives it back. A size that the desktop sends always counts.
 - **On Linux** this needs Wayland. On X11, GPUI knows all displays only as one, so there is no other one to choose.
 - **Which display it is:** the UUID on macOS. On Windows, GPUI only knows the place of a display, so the path of the
   monitor is asked from Windows, with its name. On Wayland it is the UUID that GPUI makes from the connector, and there is no name.
@@ -980,7 +982,7 @@ The font is inside the program, and on Windows the icon and the C runtime are to
   ![On Windows 11: the first start, a lost speaker, a search in Thai and the settings](images/windows.png)
 - **Tried on Ubuntu and Fedora:** `packaging/linux/try.sh` runs in clean containers of both in CI. It first gives them only
   what every desktop has and looks for missing libraries. Then it opens the AppImage on X11 and on Wayland, presses keys
-  with a Thai layout, and takes the speaker of a real PipeWire away three times, and once the chosen microphone while another one is there. On X11 it also plays through ALSA with no
+  with a Thai layout, measures the window before and after full screen, and takes the speaker of a real PipeWire away three times, and once the chosen microphone while another one is there. On X11 it also plays through ALSA with no
   sound server in sight. The display is a virtual one, there is no sound card, and Weston stands in for GNOME, so a person
   tries a real desktop.
   ![On Fedora: the first start, the stage, a search in Thai and the settings](images/linux.png)
