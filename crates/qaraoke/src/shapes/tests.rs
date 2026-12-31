@@ -357,32 +357,30 @@ fn a_picture_letter_is_left_out_and_the_rest_is_drawn() {
 }
 
 #[test]
-fn a_text_that_cannot_be_drawn_is_not_tried_in_every_frame() {
+fn a_text_that_has_no_room_is_not_tried_in_every_frame() {
     let mut shown = Shown::new();
-    let answer =
-        json!({"parts": [{"name": "a", "shapes": [{"text": "\u{1F63A}", "at": [50, 50]}]}]});
-    shown.draw(picture(&answer).unwrap());
-    let known = |shown: &mut Shown| {
-        let known = shown.window.update(&mut *shown.cx, |framed, _, _| {
-            let (_, made) = &framed.shapes.parts[0];
-            matches!(made.get(&0), Some(Made::Text(_, None)))
-        });
-        known.unwrap()
+    let has_room = |shown: &mut Shown, bytes: f32| {
+        shown
+            .window
+            .update(&mut *shown.cx, |framed, _, cx| {
+                framed.letters.bytes = bytes;
+                cx.notify();
+            })
+            .unwrap();
+        shown.cx.run_until_parked();
+        let steps = shown
+            .window
+            .update(&mut *shown.cx, |framed, _, _| framed.steps);
+        steps.unwrap()
     };
-    assert!(known(&mut shown));
-    // What is known of it stays when the letters have no room any more.
-    shown
-        .window
-        .update(&mut *shown.cx, |framed, _, cx| {
-            framed.letters.known.clear();
-            cx.notify();
-        })
-        .unwrap();
-    shown.cx.run_until_parked();
-    let tried = shown
-        .window
-        .update(&mut *shown.cx, |framed, _, _| framed.letters.known.len());
-    assert_eq!(tried.unwrap(), 0);
+    shown.show(json!([{"circle": [5, 5, 1]}]));
+    assert_eq!(has_room(&mut shown, MOST_IN_LETTERS), 1);
+    let text = json!([{"text": "a", "at": [50, 50]}]);
+    shown.show(text.clone());
+    assert_eq!(has_room(&mut shown, 0.), 0);
+    // The same text in another picture is a new one.
+    shown.show(text);
+    assert_eq!(has_room(&mut shown, 0.), 1);
 }
 
 /// GPUI takes the shape of the file for an element with an image, whatever size it is told.
