@@ -1,0 +1,287 @@
+//! The file that one computer writes and the others read. It is JSON, packed with gzip.
+
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    io::{self, Read, Write as _},
+};
+
+use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+use serde::{Deserialize, Serialize};
+
+use super::shared::{Entry, Name, NameId, Shared, Write, Writes};
+use crate::{
+    backup::{LAST_TIME, LONGEST_TEXT, short},
+    digest::Digest,
+    index::fold,
+    song::SongSettings,
+};
+
+/// Goes up when an older Qaraoke would read the file wrongly.
+const FORMAT: u32 = 1;
+
+/// The most bytes in a file after it is unpacked, so that a small one cannot ask for all memory. This is enough for 40
+/// years with 10 songs each day.
+pub(super) const LONGEST: u64 = 20_000_000;
+
+/// The most entries in one of its lists. An entry of the history takes more memory than it takes in the file.
+const MOST: usize = 300_000;
+
+/// Why a file is left alone. The next look tries it again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncTrouble {
+    /// It is not whole, or something in it is wrong.
+    Broken,
+    /// A newer Qaraoke wrote it.
+    Newer,
+    TooLarge,
+    /// It cannot be read now, or did not come in time. A service may have it only in the cloud.
+    Away,
+}
+
+/// [`Write`] in the file: its number, computer and mark.
+type WrittenWrite = (u64, u32, u32);
+
+#[derive(Serialize, Deserialize)]
+struct Written {
+    /// For the person who opens it.
+    #[serde(default)]
+    about: Vec<String>,
+    format: u32,
+    /// Every write that the computer knows. The others are places in this list.
+    writes: Vec<WrittenWrite>,
+    /// Each song as the digest of its files. What follows has the place in this list.
+    songs: Vec<String>,
+    favourites: Vec<(usize, Vec<usize>)>,
+    settings: Vec<(usize, WrittenWrite, SongSettings)>,
+    names: Vec<(NameId, String, i64)>,
+    gone_names: Vec<NameId>,
+    history: Vec<WrittenEntry>,
+    cleared: Vec<u64>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct WrittenEntry {
+    song: usize,
+    at: i64,
+    /// From before the computer had a folder.
+    old: bool,
+    writes: Vec<usize>,
+    seconds: u32,
+    /// Each with the place in the list of names, and the score.
+    singers: Vec<(usize, Option<u8>)>,
+}
+
+/// All that is read of a file from another version.
+#[derive(Deserialize)]
+struct Format {
+    format: u32,
+}
+
+impl Shared {
+    /// The file, with these lines at its start for the person who opens it. It is read again as a check, so that no
+    /// computer writes what the others would refuse.
+    pub fn to_bytes(&self, about: Vec<String>) -> Result<Vec<u8>, SyncTrouble> {
+        // untested: numbers and texts always have a form in JSON
+        let text = serde_json::to_vec(&self.written(about)).map_err(|_| SyncTrouble::Broken)?;
+        let mut packed = GzEncoder::new(Vec::new(), Compression::default());
+        let packed = packed.write_all(&text).and_then(|()| packed.finish());
+        // untested: memory takes everything
+        let packed = packed.map_err(|_| SyncTrouble::Broken)?;
+        Self::from_bytes(&packed)?;
+        Ok(packed)
+    }
+
+    fn written(&self, about: Vec<String>) -> Written {
+        let write = |write: &Write| (write.number, write.computer, write.mark);
+        let places: HashMap<_, _> = self.seen.iter().map(write).zip(0..).collect();
+        let places = |writes: &Writes| writes.iter().map(|one| places[&write(one)]).collect();
+        let songs = self.favourites.keys().chain(self.settings.keys());
+        let songs = songs.chain(self.history.keys().map(|(song, _)| song));
+        let songs: BTreeSet<_> = songs.collect();
+        let song: HashMap<_, _> = songs.iter().copied().zip(0..).collect();
+        let name: HashMap<_, _> = self.names.keys().zip(0..).collect();
+        let entry = |((sung, at), entry): (&(Digest, i64), &Entry)| WrittenEntry {
+            song: song[sung],
+            at: *at,
+            old: entry.is_old,
+            writes: places(&entry.writes),
+            seconds: entry.seconds,
+            singers: entry
+                .singers
+                .iter()
+                .map(|(id, score)| (name[id], *score))
+                .collect(),
+        };
+        let favourites = self.favourites.iter();
+        let settings = self.settings.iter();
+        let names = self.names.iter();
+        Written {
+            about,
+            format: FORMAT,
+            writes: self.seen.iter().map(write).collect(),
+            songs: songs.iter().map(|song| song.as_str().to_owned()).collect(),
+            favourites: favourites
+                .map(|(liked, writes)| (song[liked], places(writes)))
+                .collect(),
+            settings: settings
+                .map(|(tuned, (when, settings))| (song[tuned], write(when), settings.clone()))
+                .collect(),
+            names: names
+                .map(|(id, name)| (*id, name.text.clone(), name.at))
+                .collect(),
+            gone_names: self.gone_names.iter().copied().collect(),
+            history: self.history.iter().map(entry).collect(),
+            cleared: self.cleared.iter().copied().collect(),
+        }
+    }
+
+    /// Reads and checks a file. Nothing of one with a mistake is used, because what is missing in a file counts as taken
+    /// away.
+    pub fn from_bytes(packed: &[u8]) -> Result<Self, SyncTrouble> {
+        let mut text = Vec::new();
+        let unpacked = GzDecoder::new(packed)
+            .take(LONGEST + 1)
+            .read_to_end(&mut text);
+        if text.len() as u64 > LONGEST {
+            return Err(SyncTrouble::TooLarge);
+        }
+        // This also finds a file that is cut off, and with its checksum nearly every other damage.
+        unpacked.map_err(|_: io::Error| SyncTrouble::Broken)?;
+        let broken = |_| SyncTrouble::Broken;
+        // A newer one may have another shape, and is not broken.
+        let Format { format } = serde_json::from_slice(&text).map_err(broken)?;
+        if format > FORMAT {
+            return Err(SyncTrouble::Newer);
+        }
+        let written: Written = serde_json::from_slice(&text).map_err(broken)?;
+        if written.longest() > MOST {
+            return Err(SyncTrouble::TooLarge);
+        }
+        written.check().ok_or(SyncTrouble::Broken)
+    }
+}
+
+impl Written {
+    fn longest(&self) -> usize {
+        let lengths = [
+            self.writes.len(),
+            self.songs.len(),
+            self.favourites.len(),
+            self.settings.len(),
+            self.names.len(),
+            self.gone_names.len(),
+            self.history.len(),
+            self.cleared.len(),
+        ];
+        lengths.into_iter().max().unwrap_or_default()
+    }
+
+    /// `None` when something in it cannot be.
+    fn check(self) -> Option<Shared> {
+        let writes: Vec<_> = self.writes.into_iter().map(write).collect();
+        let songs: Option<Vec<_>> = self.songs.iter().map(|s| Digest::from_text(s)).collect();
+        let names: Option<BTreeMap<_, _>> = self.names.iter().map(name).collect();
+        let shared = Shared {
+            seen: writes.iter().copied().collect(),
+            names: names?,
+            gone_names: self.gone_names.into_iter().collect(),
+            cleared: self.cleared.into_iter().collect(),
+            ..Shared::default()
+        };
+        // Each number is one higher than one before it. A made-up one near the end of all numbers would leave no room.
+        if shared.last_number() > writes.len() as u64 {
+            return None;
+        }
+        let ids: Vec<_> = self.names.iter().map(|(id, ..)| *id).collect();
+        let lists = Lists {
+            writes: &writes,
+            songs: &songs?,
+            names: &ids,
+        };
+        let favourites = self.favourites.iter().map(|song| lists.favourite(song));
+        let settings = self.settings.into_iter();
+        let settings = settings.map(|song| lists.settings(song, &shared.seen));
+        let history = self.history.iter().map(|entry| lists.entry(entry));
+        Some(Shared {
+            favourites: favourites.collect::<Option<_>>()?,
+            settings: settings.collect::<Option<_>>()?,
+            history: history.collect::<Option<_>>()?,
+            ..shared
+        })
+    }
+}
+
+/// What the numbers in a file stand for.
+struct Lists<'a> {
+    writes: &'a [Write],
+    songs: &'a [Digest],
+    names: &'a [NameId],
+}
+
+impl Lists<'_> {
+    fn song(&self, place: usize) -> Option<Digest> {
+        self.songs.get(place).cloned()
+    }
+
+    fn writes(&self, places: &[usize]) -> Option<Writes> {
+        let writes = places.iter().map(|place| self.writes.get(*place).copied());
+        writes.collect()
+    }
+
+    fn favourite(&self, (song, writes): &(usize, Vec<usize>)) -> Option<(Digest, Writes)> {
+        let writes = self.writes(writes).filter(|writes| !writes.is_empty())?;
+        Some((self.song(*song)?, writes))
+    }
+
+    fn settings(
+        &self,
+        (song, when, settings): (usize, WrittenWrite, SongSettings),
+        seen: &Writes,
+    ) -> Option<(Digest, (Write, SongSettings))> {
+        let when = write(when);
+        // The ones from before a computer had a folder belong to no write.
+        let is_known = when.number == 0 || seen.contains(&when);
+        let encoding = settings.encoding.as_ref().map_or(0, String::len);
+        let is_fine = is_known && encoding <= LONGEST_TEXT;
+        Some((self.song(song)?, (when, settings))).filter(|_| is_fine)
+    }
+
+    fn entry(&self, entry: &WrittenEntry) -> Option<((Digest, i64), Entry)> {
+        let writes = self.writes(&entry.writes)?;
+        let singer = |(place, score): &(usize, Option<u8>)| {
+            let is_fine = score.is_none_or(|score| (1..=100).contains(&score));
+            let id = self.names.get(*place).filter(|_| is_fine)?;
+            Some((*id, *score))
+        };
+        let singers = entry.singers.iter().map(singer).collect::<Option<_>>()?;
+        let is_fine = (entry.old || !writes.is_empty()) && is_time(entry.at);
+        let known = Entry {
+            is_old: entry.old,
+            writes,
+            seconds: entry.seconds,
+            singers,
+        };
+        Some(((self.song(entry.song)?, entry.at), known)).filter(|_| is_fine)
+    }
+}
+
+fn write((number, computer, mark): WrittenWrite) -> Write {
+    Write {
+        number,
+        computer,
+        mark,
+    }
+}
+
+fn name((id, text, at): &(NameId, String, i64)) -> Option<(NameId, Name)> {
+    let is_fine = is_time(*at) && short(text) == *text && !fold(text).is_empty();
+    let text = text.clone();
+    is_fine.then_some((*id, Name { text, at: *at }))
+}
+
+fn is_time(at: i64) -> bool {
+    (0..=LAST_TIME).contains(&at)
+}
+
+#[cfg(test)]
+mod tests;

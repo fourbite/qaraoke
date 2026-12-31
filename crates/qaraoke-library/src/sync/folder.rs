@@ -1,0 +1,203 @@
+//! The files in the folder that a person syncs. Nothing here touches one that is not ours.
+
+use std::{
+    collections::BTreeSet,
+    fs::{self, File},
+    io::{self, Read, Write as _},
+    path::{Path, PathBuf},
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
+
+use super::{
+    file::{LONGEST, SyncTrouble},
+    shared::Shared,
+};
+
+/// How long all files together have to be read. A service may load one from the cloud first, and without a network that
+/// can go on for good.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// The most files that are read. Each has a thread, so that one that never comes holds up none of the others.
+const MOST_FILES: usize = 50;
+
+/// What a file in the folder is, by its name alone. The number is the one of a computer, or of a notice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// What a computer knows.
+    Known(u32),
+    /// Somebody deleted everything.
+    Notice(u32),
+    /// Such a file that is not finished, or one that the service set aside or has only in the cloud. It has names in it
+    /// too.
+    Other(u32),
+}
+
+impl Kind {
+    /// `None` for a file that is not ours.
+    fn of(name: &str) -> Option<Self> {
+        if let Some(rest) = name.strip_prefix("Qaraoke deleted ") {
+            return Some(Self::Notice(number(rest.strip_suffix(".sync")?)?));
+        }
+        // How iCloud Drive on older systems shows a file that is only in the cloud.
+        let cloud = name
+            .strip_prefix('.')
+            .and_then(|n| n.strip_suffix(".icloud"));
+        let rest = cloud.unwrap_or(name).strip_prefix("Qaraoke ")?;
+        let (id, end) = rest.split_at_checked(8)?;
+        let id = number(id)?;
+        if end == ".sync" && cloud.is_none() {
+            return Some(Self::Known(id));
+        }
+        // Such as `Qaraoke 7f3a91c2 (conflicted copy).sync` and `Qaraoke 7f3a91c2.sync-conflict-20261231.sync`.
+        let is_other = !end.starts_with(char::is_alphanumeric)
+            && (end.ends_with(".sync") || end.ends_with(UNFINISHED));
+        is_other.then_some(Self::Other(id))
+    }
+}
+
+const UNFINISHED: &str = ".sync.part";
+
+fn number(text: &str) -> Option<u32> {
+    let is_digit = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+    let is_number = text.len() == 8 && text.bytes().all(is_digit);
+    u32::from_str_radix(text, 16).ok().filter(|_| is_number)
+}
+
+/// The files that are ours.
+fn ours(folder: &Path) -> io::Result<Vec<(Kind, PathBuf)>> {
+    let mut ours = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let kind = entry.file_name().to_str().and_then(Kind::of);
+        ours.extend(kind.map(|kind| (kind, entry.path())));
+    }
+    Ok(ours)
+}
+
+/// What a look at the folder found.
+#[derive(Debug, Default)]
+pub struct SyncFound {
+    /// What each computer knows, by its number.
+    pub(super) computers: Vec<(u32, Shared)>,
+    pub(super) notices: BTreeSet<u32>,
+    /// Why some files were left alone.
+    pub troubles: Vec<SyncTrouble>,
+}
+
+/// Reads the files of all computers. It can take half a minute, and the folder itself may never answer, so call it on a
+/// thread that nobody waits for.
+pub fn look(folder: &Path) -> io::Result<SyncFound> {
+    look_for(folder, PATIENCE, read)
+}
+
+fn look_for(
+    folder: &Path,
+    patience: Duration,
+    read: fn(&Path) -> Result<Shared, SyncTrouble>,
+) -> io::Result<SyncFound> {
+    let mut found = SyncFound::default();
+    let (send, answers) = mpsc::channel();
+    let mut waits_for = 0;
+    for (kind, path) in ours(folder)? {
+        match kind {
+            Kind::Notice(id) => _ = found.notices.insert(id),
+            Kind::Known(_) if waits_for == MOST_FILES => found.troubles.push(SyncTrouble::TooLarge),
+            Kind::Known(id) => {
+                waits_for += 1;
+                let send = send.clone();
+                thread::spawn(move || {
+                    let _ = send.send((id, read(&path)));
+                });
+            }
+            Kind::Other(_) if path.extension().is_some_and(|end| end == "icloud") => {
+                found.troubles.push(SyncTrouble::Away);
+            }
+            Kind::Other(_) => {}
+        }
+    }
+    let end = Instant::now() + patience;
+    for _ in 0..waits_for {
+        let left = end.saturating_duration_since(Instant::now());
+        match answers.recv_timeout(left) {
+            Ok((id, Ok(shared))) => found.computers.push((id, shared)),
+            Ok((_, Err(trouble))) => found.troubles.push(trouble),
+            Err(_) => found.troubles.push(SyncTrouble::Away),
+        }
+    }
+    // Whichever came first.
+    found.computers.sort_by_key(|(id, _)| *id);
+    Ok(found)
+}
+
+fn read(path: &Path) -> Result<Shared, SyncTrouble> {
+    let away = |_| SyncTrouble::Away;
+    // Opening a pipe would wait for a writer that may never come.
+    if !fs::metadata(path).map_err(away)?.is_file() {
+        return Err(SyncTrouble::Broken);
+    }
+    let mut bytes = Vec::new();
+    let file = File::open(path).map_err(away)?;
+    let length = file.take(LONGEST + 1).read_to_end(&mut bytes);
+    if length.map_err(away)? as u64 > LONGEST {
+        return Err(SyncTrouble::TooLarge);
+    }
+    Shared::from_bytes(&bytes)
+}
+
+/// The notices that are there now. It opens no file.
+pub(super) fn notices(folder: &Path) -> io::Result<BTreeSet<u32>> {
+    let ours = ours(folder)?.into_iter();
+    let notices = ours.filter_map(|(kind, _)| match kind {
+        Kind::Notice(id) => Some(id),
+        _ => None,
+    });
+    Ok(notices.collect())
+}
+
+/// Writes the file of a computer under another name first, so that no service sends half of it.
+pub(super) fn write(folder: &Path, computer: u32, bytes: &[u8]) -> io::Result<()> {
+    put(folder, &format!("Qaraoke {computer:08x}"), bytes)
+}
+
+fn put(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+    let unfinished = folder.join(format!("{name}{UNFINISHED}"));
+    let written = File::create(&unfinished)
+        .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()))
+        .and_then(|()| fs::rename(&unfinished, folder.join(format!("{name}.sync"))));
+    if written.is_err() {
+        let _ = fs::remove_file(&unfinished);
+    }
+    written
+}
+
+/// Deletes the file of one computer, and what a service made of it.
+pub(super) fn remove(folder: &Path, computer: u32) -> io::Result<()> {
+    remove_all(
+        folder,
+        |kind| matches!(kind, Kind::Known(id) | Kind::Other(id) if id == computer),
+    )
+}
+
+/// Deletes the files of all computers. The notice goes in first, so that no other computer goes on when this ends in the
+/// middle.
+pub(super) fn delete_everything(folder: &Path, notice: u32, about: &[u8]) -> io::Result<()> {
+    put(folder, &format!("Qaraoke deleted {notice:08x}"), about)?;
+    remove_all(folder, |kind| kind != Kind::Notice(notice))
+}
+
+/// Goes on when one of them cannot be deleted, and says so at the end.
+fn remove_all(folder: &Path, is_it: impl Fn(Kind) -> bool) -> io::Result<()> {
+    let mut result = Ok(());
+    for (_, path) in ours(folder)?.into_iter().filter(|(kind, _)| is_it(*kind)) {
+        match fs::remove_file(path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => result = Err(error),
+            _ => {}
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests;

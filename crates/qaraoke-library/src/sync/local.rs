@@ -4,8 +4,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use sha2::{Digest as _, Sha256};
 
-use super::shared::{Entry, Moment, Name, NameId, Shared, Write, short};
+use super::shared::{Entry, Moment, Name, NameId, Shared, Write, known_as, short};
 use crate::{
+    backup,
     digest::Digest,
     index::fold,
     kept::{Copies, Files, Kept},
@@ -109,16 +110,17 @@ impl Shared {
         }
         let used: BTreeMap<_, _> = kept.singers.iter().collect();
         for (text, at) in used {
-            let folded = fold(text);
-            if last.get(&folded).is_some_and(|last| last >= at) {
+            let at = backup::time(*at);
+            let folded = known_as(text);
+            if last.get(&folded).is_some_and(|last| *last >= at) {
                 continue;
             }
             let id = *ids.entry(folded).or_insert_with(|| random.next());
             let name = Name {
-                text: text.clone(),
-                at: *at,
+                text: backup::short(text),
+                at,
             };
-            self.names.entry(id).or_insert(name).at = *at;
+            self.names.entry(id).or_insert(name).at = at;
         }
         ids
     }
@@ -167,9 +169,12 @@ impl Shared {
                 writes: write.into_iter().collect(),
                 ..Entry::default()
             };
-            let entry = self.history.entry((song, sung.at)).or_insert_with(new);
+            let entry = self
+                .history
+                .entry((song, backup::time(sung.at)))
+                .or_insert_with(new);
             entry.seconds = entry.seconds.max(sung.seconds);
-            let Some(name) = sung.singer.as_deref().map(fold) else {
+            let Some(name) = sung.singer.as_deref().map(known_as) else {
                 continue;
             };
             // Somebody may have typed the same name on two computers. The entry has the id of one of them.
@@ -202,7 +207,7 @@ impl Shared {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .rev()
-            .map(|text| (fold(&text), text))
+            .map(|text| (known_as(&text), text))
             .collect();
         let mut texts = BTreeMap::new();
         for (id, name) in &self.names {
@@ -247,7 +252,7 @@ impl Shared {
             let Some(song) = files.digest(&sung.path) else {
                 return Some(sung);
             };
-            let moment = (song, sung.at);
+            let moment = (song, backup::time(sung.at));
             let entry = self.history.get(&moment)?;
             missing.remove(&moment);
             Some(names.fill(sung, entry))

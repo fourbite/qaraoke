@@ -1,0 +1,189 @@
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use super::*;
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("qaraoke-sync-{}-{number}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn names(&self) -> Vec<String> {
+        let names = fs::read_dir(&self.0).unwrap();
+        let mut names: Vec<_> = names
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn some(number: u64) -> Shared {
+    Shared {
+        gone_names: [number].into(),
+        ..Shared::default()
+    }
+}
+
+const NOT_OURS: [&str; 9] = [
+    // Not next to the same one in small letters: macOS and Windows take the two for one file.
+    "Qaraoke 7F3A91C3.sync",
+    "Qaraoke 7f3a91c.sync",
+    "Qaraoke 7f3a91c2a.sync",
+    "Qaraoke 7f3a91c2.syn",
+    "Qaraoke 7f3a91c2.sync.txt",
+    "Qaraoke 2026-12-31.json",
+    "Qaraoke deleted.sync",
+    "My Qaraoke 7f3a91c2.sync",
+    "Moon.kar",
+];
+
+/// What services make of our files.
+const SET_ASIDE: [&str; 5] = [
+    "Qaraoke 7f3a91c2 (conflicted copy).sync",
+    "Qaraoke 7f3a91c2.sync-conflict-20261231-101112-ABCDEFG.sync",
+    "Qaraoke 7f3a91c2 2.sync",
+    "Qaraoke 7f3a91c2.sync.part",
+    ".Qaraoke 7f3a91c2.sync.icloud",
+];
+
+#[test]
+fn a_file_is_ours_by_its_name() {
+    assert_eq!(
+        Kind::of("Qaraoke 7f3a91c2.sync"),
+        Some(Kind::Known(0x7f3a_91c2))
+    );
+    let notice = Kind::of("Qaraoke deleted 000000ff.sync");
+    assert_eq!(notice, Some(Kind::Notice(255)));
+    for name in NOT_OURS {
+        assert_eq!(Kind::of(name), None, "{name}");
+    }
+    for name in SET_ASIDE {
+        assert_eq!(Kind::of(name), Some(Kind::Other(0x7f3a_91c2)), "{name}");
+    }
+    // Eight bytes that end in the middle of a letter.
+    assert_eq!(Kind::of("Qaraoke กขค.sync"), None);
+}
+
+#[test]
+fn what_is_written_is_found_and_the_rest_is_left_alone_with_a_reason() {
+    let folder = Folder::new();
+    write(&folder.0, 2, &some(2).to_bytes(vec![]).unwrap()).unwrap();
+    write(&folder.0, 1, b"old").unwrap();
+    write(&folder.0, 1, &some(1).to_bytes(vec![]).unwrap()).unwrap();
+    assert_eq!(
+        folder.names(),
+        ["Qaraoke 00000001.sync", "Qaraoke 00000002.sync"]
+    );
+    let found = look(&folder.0).unwrap();
+    assert_eq!(found.computers, [(1, some(1)), (2, some(2))]);
+    assert!(found.troubles.is_empty() && found.notices.is_empty());
+
+    write(&folder.0, 3, b"broken").unwrap();
+    let huge = File::create(folder.0.join("Qaraoke 00000004.sync")).unwrap();
+    huge.set_len(LONGEST + 1).unwrap();
+    fs::create_dir(folder.0.join("Qaraoke 00000005.sync")).unwrap();
+    fs::write(folder.0.join("Qaraoke deleted 00000009.sync"), "").unwrap();
+    fs::write(folder.0.join(SET_ASIDE[4]), "").unwrap();
+    fs::write(folder.0.join(SET_ASIDE[0]), "").unwrap();
+    let mut found = look(&folder.0).unwrap();
+    assert_eq!(found.computers.len(), 2);
+    assert_eq!(found.notices, [9].into());
+    assert_eq!(notices(&folder.0).unwrap(), [9].into());
+    found.troubles.sort_by_key(|trouble| format!("{trouble:?}"));
+    let [away, broken, too_large] = [
+        SyncTrouble::Away,
+        SyncTrouble::Broken,
+        SyncTrouble::TooLarge,
+    ];
+    assert_eq!(found.troubles, [away, broken, broken, too_large]);
+}
+
+#[test]
+fn a_folder_that_is_not_there_is_an_error_and_is_not_made() {
+    let folder = Folder::new();
+    let none = folder.0.join("none");
+    assert!(look(&none).is_err() && notices(&none).is_err());
+    assert!(write(&none, 1, b"").is_err() && remove(&none, 1).is_err());
+    assert!(delete_everything(&none, 1, b"").is_err());
+    assert!(!none.exists());
+}
+
+#[test]
+fn a_file_that_never_comes_holds_up_none_of_the_others() {
+    let folder = Folder::new();
+    for id in 1..4 {
+        write(&folder.0, id, b"").unwrap();
+    }
+    let found = look_for(&folder.0, Duration::from_millis(300), |path| {
+        if path.ends_with("Qaraoke 00000001.sync") {
+            thread::sleep(Duration::from_secs(60));
+        }
+        Ok(Shared::default())
+    });
+    let found = found.unwrap();
+    let ids: Vec<_> = found.computers.iter().map(|(id, _)| *id).collect();
+    assert_eq!((ids, found.troubles), (vec![2, 3], vec![SyncTrouble::Away]));
+}
+
+#[test]
+fn only_so_many_files_are_read() {
+    let folder = Folder::new();
+    for id in 0..=MOST_FILES as u32 {
+        write(&folder.0, id, b"").unwrap();
+    }
+    let read = |_: &Path| Ok(Shared::default());
+    let found = look_for(&folder.0, PATIENCE, read).unwrap();
+    assert_eq!(found.computers.len(), MOST_FILES);
+    assert_eq!(found.troubles, [SyncTrouble::TooLarge]);
+}
+
+#[test]
+fn a_file_that_cannot_be_put_there_leaves_nothing_behind() {
+    let folder = Folder::new();
+    let place = folder.0.join("Qaraoke 00000001.sync");
+    fs::create_dir(&place).unwrap();
+    fs::write(place.join("a file"), "").unwrap();
+    assert!(write(&folder.0, 1, b"new").is_err());
+    assert_eq!(folder.names(), ["Qaraoke 00000001.sync"]);
+}
+
+#[test]
+fn deleting_takes_our_files_and_no_other() {
+    let folder = Folder::new();
+    let fill = || {
+        for name in NOT_OURS.iter().chain(&SET_ASIDE) {
+            fs::write(folder.0.join(name), name).unwrap();
+        }
+        write(&folder.0, 0x7f3a_91c2, b"one").unwrap();
+        write(&folder.0, 2, b"two").unwrap();
+    };
+    let mut others = NOT_OURS.map(str::to_owned).to_vec();
+    others.sort();
+    fill();
+    remove(&folder.0, 0x7f3a_91c2).unwrap();
+    assert!(folder.names().contains(&"Qaraoke 00000002.sync".to_owned()));
+    assert!(SET_ASIDE.iter().all(|name| !folder.0.join(name).exists()));
+
+    fill();
+    delete_everything(&folder.0, 7, b"about").unwrap();
+    delete_everything(&folder.0, 8, b"about").unwrap();
+    let names = folder.names();
+    let ours: Vec<_> = names.iter().filter(|name| !others.contains(name)).collect();
+    assert_eq!(ours, ["Qaraoke deleted 00000008.sync"]);
+    for name in &NOT_OURS {
+        assert_eq!(fs::read_to_string(folder.0.join(name)).unwrap(), *name);
+    }
+}

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sha2::{Digest as _, Sha256};
 
-use crate::{digest::Digest, index::fold, song::SongSettings};
+use crate::{backup, digest::Digest, index::fold, song::SongSettings};
 
 /// What a computer changed between two looks at the folder. The mark is random. So two copies of one computer, which
 /// have its id and go on with the same number, still make two writes.
@@ -152,11 +152,16 @@ impl Shared {
 
     /// Somebody deleted a name here, with every way to write it.
     pub fn forget_name(&mut self, name: &str) {
-        let name = fold(name);
+        let name = known_as(name);
         let ids = self.names.iter();
         let ids = ids.filter(|(_, known)| fold(&known.text) == name);
         self.forget(ids.map(|(id, _)| *id).collect());
     }
+}
+
+/// The same for every way to write a name. A very long one is cut off, as in the file.
+pub(crate) fn known_as(name: &str) -> String {
+    fold(&backup::short(name))
 }
 
 /// The writes for which something is there after two computers came together: the ones that both have, and the ones that

@@ -1,0 +1,232 @@
+//! Files of other computers, also ones that are damaged or made up.
+
+use std::time::{Duration, Instant};
+
+use fastrand::Rng;
+use serde_json::{Value, json};
+
+use super::*;
+use crate::sync::shared::short as short_number;
+
+/// How long random files are made in one test.
+const TIME: Duration = Duration::from_secs(1);
+
+fn pack(text: &[u8]) -> Vec<u8> {
+    let mut packed = GzEncoder::new(Vec::new(), Compression::fast());
+    packed.write_all(text).unwrap();
+    packed.finish().unwrap()
+}
+
+fn unpack(bytes: &[u8]) -> Vec<u8> {
+    let mut text = Vec::new();
+    GzDecoder::new(bytes).read_to_end(&mut text).unwrap();
+    text
+}
+
+/// What a computer has that did a bit of everything.
+fn full() -> Shared {
+    let song = |number: u8| Digest::of_bytes(&[number]);
+    let one = write((1, 7, 100));
+    let two = write((2, 8, 200));
+    let tuned = SongSettings {
+        key: -3,
+        encoding: Some("windows-874".into()),
+        ..SongSettings::default()
+    };
+    let entry = |is_old, writes: &[Write], singers: &[(NameId, Option<u8>)]| Entry {
+        is_old,
+        writes: writes.iter().copied().collect(),
+        seconds: 200,
+        singers: singers.iter().copied().collect(),
+    };
+    let ann = Name {
+        text: "แอน".into(),
+        at: 500,
+    };
+    let bo = Name {
+        text: "Bo".into(),
+        at: 0,
+    };
+    Shared {
+        seen: [one, two].into(),
+        favourites: [(song(1), [one].into()), (song(2), [one, two].into())].into(),
+        settings: [
+            (song(1), (two, tuned.clone())),
+            (song(3), (write((0, 9, 1)), tuned)),
+        ]
+        .into(),
+        history: [
+            (
+                (song(1), 500),
+                entry(false, &[two], &[(11, Some(90)), (12, None)]),
+            ),
+            ((song(4), 100), entry(true, &[], &[])),
+        ]
+        .into(),
+        cleared: [short_number(&(song(9), 50))].into(),
+        names: [(11, ann), (12, bo)].into(),
+        gone_names: [13].into(),
+    }
+}
+
+#[test]
+fn a_file_comes_back_as_it_was_and_begins_with_words_for_people() {
+    let full = full();
+    let bytes = full.to_bytes(vec!["ชื่อคน".into()]).unwrap();
+    assert_eq!(Shared::from_bytes(&bytes), Ok(full.clone()));
+    assert!(unpack(&bytes).starts_with(r#"{"about":["ชื่อคน"],"format":1,"#.as_bytes()));
+    // The same state is the same file, so that nobody writes one without a reason.
+    assert_eq!(full.to_bytes(vec!["ชื่อคน".into()]).unwrap(), bytes);
+    let nothing = Shared::default();
+    let bytes = nothing.to_bytes(Vec::new()).unwrap();
+    assert_eq!(Shared::from_bytes(&bytes), Ok(nothing));
+}
+
+/// The file with one of its parts replaced.
+fn with(part: &str, value: Value) -> Result<Shared, SyncTrouble> {
+    let mut file: Value =
+        serde_json::from_slice(&unpack(&full().to_bytes(vec![]).unwrap())).unwrap();
+    file[part] = value;
+    Shared::from_bytes(&pack(&serde_json::to_vec(&file).unwrap()))
+}
+
+#[test]
+fn a_file_with_one_wrong_thing_is_not_used_at_all() {
+    let settings = json!({"key": 0, "speed": 100, "has_guide_melody": true, "guide_channel": null,
+        "lyric_offset_ms": 0, "encoding": null});
+    let mut long = settings.clone();
+    long["encoding"] = "x".repeat(LONGEST_TEXT + 1).into();
+    let entry = |song: usize, at: i64, old: bool, writes: Value, singers: Value| json!([{"song": song, "at": at, "old": old, "writes": writes, "seconds": 1, "singers": singers}]);
+    let wrong = [
+        ("writes", json!([[1, 7, 100], [3, 8, 200]])),
+        ("writes", json!([[1, 7, 100]])),
+        ("writes", json!([[u64::MAX, 7, 100], [2, 8, 200]])),
+        ("songs", json!(["no song"])),
+        ("songs", json!([])),
+        ("favourites", json!([[0, []]])),
+        ("favourites", json!([[0, [2]]])),
+        ("favourites", json!([[4, [0]]])),
+        ("settings", json!([[0, [1, 7, 101], settings]])),
+        ("settings", json!([[0, [1, 7, 100], long]])),
+        ("settings", json!([[4, [1, 7, 100], settings]])),
+        ("names", json!([[11, "a", 0]])),
+        ("names", json!([[11, "a", -1], [12, "b", 0]])),
+        ("names", json!([[11, "a", LAST_TIME + 1], [12, "b", 0]])),
+        ("names", json!([[11, "  ", 0], [12, "b", 0]])),
+        ("names", json!([[11, "a\u{7}", 0], [12, "b", 0]])),
+        ("names", json!([[11, "a".repeat(101), 0], [12, "b", 0]])),
+        ("history", entry(4, 1, true, json!([]), json!([]))),
+        ("history", entry(0, -1, true, json!([]), json!([]))),
+        ("history", entry(0, 1, false, json!([]), json!([]))),
+        ("history", entry(0, 1, false, json!([2]), json!([]))),
+        ("history", entry(0, 1, true, json!([]), json!([[2, null]]))),
+        ("history", entry(0, 1, true, json!([]), json!([[0, 0]]))),
+        ("history", entry(0, 1, true, json!([]), json!([[0, 101]]))),
+        ("cleared", json!("x")),
+        ("format", json!("1")),
+    ];
+    for (part, value) in wrong {
+        let told = format!("{part}: {value}");
+        assert_eq!(with(part, value), Err(SyncTrouble::Broken), "{told:.200}");
+    }
+    let fine = [
+        (
+            "history",
+            entry(0, LAST_TIME, true, json!([]), json!([[0, 100], [1, 1]])),
+        ),
+        (
+            "names",
+            json!([[11, "a".repeat(100), LAST_TIME], [12, "b", 0]]),
+        ),
+        ("settings", json!([[0, [1, 7, 100], settings]])),
+    ];
+    for (part, value) in fine {
+        assert!(with(part, value).is_ok(), "{part}");
+    }
+}
+
+#[test]
+fn a_newer_file_and_one_that_is_too_large_say_so() {
+    assert_eq!(with("format", json!(2)), Err(SyncTrouble::Newer));
+    // Another shape is no damage then.
+    let newer = pack(br#"{"format": 9, "songs": 1}"#);
+    assert_eq!(Shared::from_bytes(&newer), Err(SyncTrouble::Newer));
+
+    // A small file that asks for a lot of memory.
+    let mut text = vec![b' '; LONGEST as usize];
+    let packed = pack(&text);
+    assert!(packed.len() < 200_000);
+    assert_eq!(Shared::from_bytes(&packed), Err(SyncTrouble::Broken));
+    text.push(b' ');
+    assert_eq!(Shared::from_bytes(&pack(&text)), Err(SyncTrouble::TooLarge));
+
+    let numbers = |count: usize| Value::from((0..count).collect::<Vec<_>>());
+    assert!(with("cleared", numbers(MOST)).is_ok());
+    assert_eq!(
+        with("cleared", numbers(MOST + 1)),
+        Err(SyncTrouble::TooLarge)
+    );
+}
+
+#[test]
+fn more_than_the_others_would_read_is_not_written() {
+    let mut full = full();
+    full.cleared = (0..=MOST as u64).collect();
+    assert_eq!(full.to_bytes(vec![]), Err(SyncTrouble::TooLarge));
+}
+
+#[test]
+fn a_damaged_file_is_refused_or_as_it_was() {
+    let full = full();
+    let bytes = full.to_bytes(vec![]).unwrap();
+    for length in 0..bytes.len() {
+        assert_eq!(
+            Shared::from_bytes(&bytes[..length]),
+            Err(SyncTrouble::Broken)
+        );
+    }
+    let begin = Instant::now();
+    // Each case depends on its number only, so that it can be repeated.
+    for case in 0.. {
+        let mut random = Rng::with_seed(case);
+        let mut damaged = bytes.clone();
+        for _ in 0..random.usize(1..4) {
+            let place = random.usize(0..damaged.len());
+            damaged[place] = random.u8(..);
+        }
+        let read = Shared::from_bytes(&damaged);
+        // The head of the packing says when and where it was made, which nobody reads.
+        assert!(read.is_err() || read.as_ref() == Ok(&full), "case {case}");
+        if begin.elapsed() > TIME {
+            break;
+        }
+    }
+}
+
+/// Somebody can make a file whose checksum is right.
+#[test]
+fn a_made_up_file_never_ends_in_a_panic() {
+    let full = full();
+    let text = unpack(&full.to_bytes(vec![]).unwrap());
+    let begin = Instant::now();
+    let mut read = 0;
+    for case in 0.. {
+        let mut random = Rng::with_seed(case);
+        let mut made_up = text.clone();
+        for _ in 0..random.usize(1..4) {
+            let place = random.usize(0..made_up.len());
+            let signs = b"0123456789[]{},:\"-truefalsn";
+            made_up[place] = signs[random.usize(0..signs.len())];
+        }
+        if let Ok(other) = Shared::from_bytes(&pack(&made_up)) {
+            read += 1;
+            let mut here = full.clone();
+            here.join(other);
+            assert!(here.to_bytes(vec![]).is_ok(), "case {case}");
+        }
+        if begin.elapsed() > TIME {
+            break;
+        }
+    }
+    assert!(read > 0);
+}

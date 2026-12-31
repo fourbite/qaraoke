@@ -4721,6 +4721,8 @@ version = "0.4.0"
 dependencies = [
  "base64",
  "fastrand",
+ "flate2",
+ "getrandom 0.4.4",
  "qaraoke-song",
  "rusqlite",
  "serde",
