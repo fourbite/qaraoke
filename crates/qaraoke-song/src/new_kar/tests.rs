@@ -4,7 +4,7 @@ use midly::{Format, MetaMessage, Smf, TrackEventKind};
 
 use super::*;
 use crate::{
-    Encoding, MidiError, Song, SongFiles,
+    Encoding, MidiError, Music, Song, SongFiles,
     test_files::{Folder, LYRIC, QUARTER, TEXT, TRACK_NAME, Text, cur, file, lines, song},
 };
 
