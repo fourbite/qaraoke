@@ -87,7 +87,7 @@ impl Party {
         })
     }
 
-    fn is_playing(&mut self) -> bool {
+    pub(super) fn is_playing(&mut self) -> bool {
         let player = self.player();
         self.cx.read(|cx| player.read(cx).is_playing())
     }
