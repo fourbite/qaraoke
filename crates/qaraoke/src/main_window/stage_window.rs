@@ -133,7 +133,7 @@ impl MainWindow {
         }
     }
 
-    pub(super) fn new_idle(&self, cx: &mut Context<Self>) -> Entity<Idle> {
+    pub(super) fn new_idle(&mut self, cx: &mut Context<Self>) -> Entity<Idle> {
         self.follow_motion(cx);
         let clock = self.system.clock.clone();
         let lets_guess = self.host.read(cx).lets_guess();
