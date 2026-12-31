@@ -63,9 +63,11 @@ the other computer. The files need a little more than a backup for that:
 - **A setting** goes by the highest number, and with the same number by the computer whose id comes later. So a change that
   was made after seeing the other one always wins, and any number of computers in any order choose the same. When it was
   changed on two while they were apart, one of the two values is lost. Settings from before a computer had a folder have the
-  number 0, so one that comes along late does not undo newer ones.
+  number 0, so one that comes along late does not undo newer ones. That is so too when the song is read only later, as after
+  an update or on a drive that was away.
 - **An entry of the history** is known by its song and second, as in a backup, and also has its write. Entries from before have
-  none and go by song and second alone.
+  none and go by song and second alone. The song is what was in its files when the entry was first shared. When somebody edits
+  them later, it stays the same entry on every computer.
 - **Clearing the history** works like taking a favourite away. For the entries without a write, it writes down a short number
   made from the song and the second. What was sung on the other computer and not seen here yet stays.
 - **A name has a random id,** and the history has the id and not the name. When a name is deleted, only its id is kept as
@@ -91,7 +93,8 @@ through the storage thread, while the library is open and no song is on. Nobody 
 **A file is untrusted,** as a backup is. The limit for its size counts after it is unpacked, so a small file cannot ask for
 all memory. A number is never higher than there are writes, and what a file takes away has to be in its list of writes. A
 file that is broken, half there or too large is left alone and tried again later. One of a newer version is left alone too,
-and the settings say to update.
+and the settings say to update. The files come in one after the other, and [none may fill all the
+room](formats.md#limits), so one of them stops neither the others nor this computer.
 
 ## A folder
 
@@ -99,7 +102,8 @@ In the settings, under the backup, a person chooses a folder. On the other compu
 
 - **In it** is one file for each computer, such as `Qaraoke 7f3a91c2.sync`, and a small [notice](#how-it-is-deleted) after
   everything was deleted, such as `Qaraoke deleted 0b52e6aa.sync`. The app goes by these names and never opens, changes or
-  deletes another file there.
+  deletes another file there. The number always has a letter in it, so that a date in the name of somebody's own file is not
+  taken for one.
 - **It is written under another name first,** with `.part` at its end, and then gets its own, so a service does not send half
   of it.
 - **A service may keep a file only in the cloud** until somebody opens it. Opening it can take long, or never end without a
@@ -163,7 +167,7 @@ a person asks what we have of them.
 |---|---|---|
 | We | Nothing, and we do not know that it is used | Which account has how many files, how large they are and when they changed, and the address on the network. Not what is in them |
 | The service or host | What is in the files, unless the service seals them, as Syncthing does on the way and iCloud with Advanced Data Protection | The same as we |
-| Somebody with the account of the person | Everything in the folder | Not without the code |
+| Somebody with the account of the person, or who the folder is shared with | Everything in the folder. Who can also write there [can delete it on every computer](#who-can-delete-it) | Not without the code. Who has the account can delete what is there |
 | Somebody at one of the computers | Everything, as today: the database there is not sealed | The same |
 
 The names in the history are of guests who never agreed to anything. With the folder that stays between the person and a
@@ -171,13 +175,20 @@ service that they chose. With the server it is our duty too: the personal data l
 notice about what we keep, for deletion when somebody asks, and for a report within 72 hours when data gets out. Whether
 sealed files change any of that is a question for somebody who knows the law, before a server is built.
 
+### Who can delete it
+
+Every computer takes in what the others took away. So somebody who can write in the folder can make a file that takes away
+favourites, names and the history on every computer that reads it. A checksum does not help, because they can make that
+too. The settings and the guide say so: use a folder of your own, and [keep a backup](architecture.md#backup) first. What
+such a file cannot do is stop the sharing for good, or touch anything else on the computer.
+
 ### How it is deleted
 
 - **Folder:** `Stop` in the settings takes the file of this computer away. That is not all of the data, because the files of
   the others have it too. `Delete everything in the folder` takes away all files of Qaraoke there, also those of a computer
   that is sold or broken, and leaves a notice with a random id and nothing about anybody. Each other computer that sees a new
   notice deletes its own file, which its service may have sent late, and stops until somebody chooses the folder there once
-  more. The notice stays then, so that a third computer still sees it. The service may keep deleted files for some weeks, and
+  more. When the own file cannot be deleted, the app says so and tries again at each start until it is gone. The notice stays then, so that a third computer still sees it. The service may keep deleted files for some weeks, and
   the settings say so.
 - **Server:** `Delete what is on the server` deletes all files at once and signs the other computers out of it. R2 keeps no
   older versions, and we make no copy. Deleting the account at Fourbite ID has to do the same, so Fourbite ID has to tell the

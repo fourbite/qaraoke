@@ -456,7 +456,7 @@ says to wait for the end of the song. When something does not work, a sentence a
 
 `ใช้กับเครื่องอื่น` or `Other computers` is under the backup. Enter asks for a folder that the person syncs already, with iCloud Drive
 or Syncthing for example. The row then says how much would come in from the computers that have it, and the line at the bottom
-that the names and the history of this one go along. Nothing is written before the second Enter, and another row or Esc means
+that the names and the history of this one go along, and that whoever can open the folder can read and delete them. Nothing is written before the second Enter, and another row or Esc means
 no. From then on the row has the folder, with `ใช้อยู่` or `In use` behind it.
 
 - **Enter on the folder** asks whether to stop, and a second Enter does. The file of this computer goes, and those of the others
@@ -464,7 +464,8 @@ no. From then on the row has the folder, with `ใช้อยู่` or `In use
 - **`ลบทุกอย่างในโฟลเดอร์` or `Delete everything in the folder`** is there only while a folder is in use. It asks once, and then
   deletes the files of all computers. The others stop when they see that.
 - **With both questions** the line at the bottom says that the service may keep deleted files for a while.
-- **When something does not work,** a sentence at the bottom says so, on this page only. No other screen tells of the folder.
+- **When something does not work,** a sentence at the bottom says so, on this page only. No other screen tells of the folder. A
+  file of this computer that could not be deleted is told again after each start until it is gone.
 
 ![The folder for other computers: the question before it begins, in Thai, and the folder in use, in English](images/settings-sharing.png)
 
@@ -710,7 +711,7 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | A backup of a newer version | `ไฟล์นี้มาจาก Qaraoke รุ่นใหม่กว่า อัปเดตก่อนแล้วลองอีกครั้ง ไม่มีอะไรเปลี่ยน` | `This is from a newer Qaraoke. Update first, then try again. Nothing changed` |
 | No folder for other computers yet | `เลือกโฟลเดอร์ที่ซิงก์อยู่แล้ว` | `Choose a folder that you sync` |
 | Before this computer begins to share one | `จะได้เพิ่ม เพลงโปรด 2 ร้อง 34 ครั้ง ชื่อคน 3` | `Comes in: favourites 2, sung 34, names 3` |
-| With it, and while a folder is shared | `ชื่อคนและประวัติของเครื่องนี้จะไปอยู่ในโฟลเดอร์ด้วย ใครเปิดโฟลเดอร์ได้ก็อ่านได้` | `The names and the history of this computer go into the folder too. Who can open it can read them` |
+| With it, and while a folder is shared | `ชื่อคนและประวัติของเครื่องนี้จะไปอยู่ในโฟลเดอร์ด้วย ใครเปิดโฟลเดอร์ได้ ก็อ่านและลบของพวกนี้ได้` | `Names and history go into the folder too. Whoever can open it can read and delete them` |
 | Before the sharing stops | `หยุดไหม ทุกอย่างในเครื่องนี้ยังอยู่` | `Stop? All stays on this computer` |
 | The row to delete all of it | `ลบทุกอย่างในโฟลเดอร์` | `Delete everything in the folder` |
 | Before that | `ลบไฟล์ของทุกเครื่องไหม ในเครื่องยังอยู่` | `Delete for all? Each computer keeps its own` |

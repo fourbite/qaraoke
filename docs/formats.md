@@ -171,6 +171,8 @@ gzip, with some lines for people first. `format` is 1, and goes up when an older
 | `history` | A song, the time, the writes or `old` for an entry from before, how many seconds were heard, and who sang with which score |
 | `cleared` | A short number for each old entry that was cleared, from the SHA-256 of the song and the time |
 
+A song in `history` is what was in its files when the entry was first shared, also after they were edited.
+
 A file is used only when all of it is right: each place is in its list, each time is between 1970 and 9999, a score is between 1
 and 100, a favourite has a write, and no number is higher than there are writes. What is missing in a file counts as taken away,
 so half of one would do harm.
@@ -185,6 +187,7 @@ so half of one would do harm.
 | The files that a [plugin](plugins.md#a-reader) gets for one song | 4 MB each, 5 MB together |
 | The file for other computers, unpacked | 20 MB, 300,000 entries in the history with the cleared ones, and as many in each other list |
 | All such files in a folder | 50 files and 60 MB together. More are left alone |
+| What comes in from other computers | Five sixths of the limits for one file, so that there is room for what happens here. One file may take three quarters of what is left of that. One that is more is left alone, and the others come in |
 | One line | 120 characters. A longer one is split at a space, or between two characters without one |
 
 ## Not supported

@@ -636,17 +636,26 @@ it opens in any editor, with some lines for people first and a format number.
 - **One job of the storage thread** does all of it in one transaction while the library is open: note, join, and `put_into`, which gives
   what the database should have. Only the difference is saved, and not at all when something else is refused by the disk.
 - **The interface gets the new state** as `CameIn`, with the number of changes that are in it. When it has made more, they are
-  still on their way, and it asks again. A history that is cleared in that moment keeps the entries that only just came in,
+  still on their way, and it asks again. The answer waits until everything is saved: without a song that the disk refused, its
+  number would be given to the next one. A history that is cleared in that moment keeps the entries that only just came in,
   because nobody saw them.
 - **`Host` looks at the folder** when the library opens, on a thread of its own, and hands in what it found once no song is on. The own
-  file is written after that, and again when the library closes. That is the only time that somebody waits, for at most 5
-  seconds. Both ways to end the app go there: the last window, and quitting.
+  file is written after that, and again when the library closes. The end waits for what the user did to be saved, and then at most 5
+  seconds for the file. What a look found and could not go in yet is left for the next start. Both ways to end the app go there:
+  the last window, and quitting.
 - **Files are read at once and opened one after the other.** One that never comes holds up none of the others, and the room for all of
   them together has a limit.
 - **Names** are texts in the database and ids in `Shared`. Two ids whose names differ only in case or spaces are one name here. A name
   that is deleted elsewhere leaves the queue too, or the next song would bring it back.
+- **An entry of the history keeps its song** in the column `song` once it was shared. The files at its path may be edited, and by
+  their digest alone the entry would be a new one, and the old one would come back beside it.
+- **Settings of a song that nobody read before the sharing began** are marked in `is_from_before`. When its digest is known, they
+  give way to the ones that came from another computer. A change by the user takes the mark away.
+- **`Shared::take_in` takes a file whole or not at all.** Other computers can fill at most five sixths of the limits, and one file at most
+  three quarters of what is left of that. So a change here always has room, and so has the next file.
+- **A file that has to go is remembered** in `left_behind`, in the transaction that ends the sharing, until `SyncLeft::remove` worked.
 - **Two copies of one file** are one song: a favourite goes when no copy is one, and settings go to every copy that has some. A file
-  that was edited is another song, as in a backup. What the old one had waits for it.
+  that was edited is another song, as in a backup, but for its entries in the history. What else the old one had waits for it.
 
 ### The last night
 

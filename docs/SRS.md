@@ -55,9 +55,9 @@ people who want to mix: other players already serve musicians well.
 | L-9 | A song counts as sung when it came to its end or more than half of it was heard. The history keeps the song, the time, how much of it was heard and who sang it, and the user can clear it. The favourites and the names stay then |
 | L-10 | Everything that a scan cannot find again goes into one file and comes back on another computer: the favourites, the history, the names, the settings of each song and of the app, and the songs made here. Songs from elsewhere are not in it, and are found by what is in their files, also under another name and when they come later. What is there already stays. A broken or newer file changes nothing and says why. The file says in words what is in it |
 | L-11 | From 0.4 on, the favourites, the history, the names and the settings of each song stay the same on several computers, through a folder that a person syncs already. Without a folder nothing changes and no file is written. The app opens no connection for it in either case |
-| L-12 | Computers that were apart come together in any order and have the same then. Nothing is gone that nobody took away, also when a computer was copied or a file is broken, half there, too large or newer. Of one song setting that was changed on two, one value stays |
+| L-12 | Computers that were apart come together in any order and have the same then. Nothing is gone that nobody took away, also when a computer was copied or a file is broken, half there, too large or newer. Of one song setting that was changed on two, one value stays. An entry of the history stays one when its song is edited. No single file can stop the others from coming in |
 | L-13 | Before anything is written, the app says how much comes in, and that names go along. Coming together happens in the background at the start and at the end of the app. No key and no song waits for it |
-| L-14 | A person can stop, which deletes the file of this computer, or delete the files of all computers in the folder, which ends it on each of them. The app touches no other file there. What is on each computer stays |
+| L-14 | A person can stop, which deletes the file of this computer, now or at a later start when it cannot be deleted yet, or delete the files of all computers in the folder, which ends it on each of them. The app touches no other file there. What is on each computer stays |
 
 ### Singing
 
@@ -250,6 +250,7 @@ sings, and what guests write on their phones. The app says so before somebody al
 
 From 0.4 on, somebody can choose a folder that they sync already, to have the same favourites on [several computers](sync.md). It is off
 until then. The app writes a file there with the favourites, the history, the names of singers and the settings of songs, and says so
-first. The file is packed but not encrypted, so everybody who can open the folder can read it, and so can most services. We get none
+first. The file is packed but not encrypted, so everybody who can open the folder can read it, and so can most services. Who can write there can also take
+away what the computers have, and the app says that too. We get none
 of it. A name that is deleted is gone from the file of this computer when the app ends, and from the file of another one when the
 app was open there. A service may keep deleted files for some weeks.
