@@ -104,9 +104,7 @@ impl Shared {
             let ours = self.names.entry(id).or_insert_with(|| name.clone());
             ours.at = ours.at.max(name.at);
             // Nobody changes a name, but a made-up file may have another one for it.
-            if name.text < ours.text {
-                ours.text = name.text;
-            }
+            ours.text = std::mem::take(&mut ours.text).min(name.text);
         }
         self.forget(gone);
     }

@@ -662,7 +662,7 @@ fn an_entry_goes_between_two_from_before_there_was_room() {
 }
 
 #[test]
-fn a_song_is_read_again_only_for_another_encoding() {
+fn a_song_is_looked_at_again_only_for_another_encoding() {
     let shared = Shared::new();
     let mut one = Computer::sharing(&shared.path());
     let mut two = Computer::sharing(&shared.path());
@@ -675,10 +675,11 @@ fn a_song_is_read_again_only_for_another_encoding() {
         .library
         .set_song_settings(&song, settings.clone());
     one.look(&shared.path());
-    two.reader.take_reads();
+    let scans = two.reader.scans();
     two.look(&shared.path());
     let song = two.song("Moon");
     assert_eq!(two.library.library.song_settings(&song), settings);
     two.library.scan();
-    assert!(two.reader.take_reads().is_empty());
+    // Only the one of just now.
+    assert_eq!(two.reader.scans(), scans + 1);
 }
