@@ -75,23 +75,29 @@ impl Drawn {
             scripts.begin_song("เพลง".to_owned(), None, cx);
         });
         let mut drawn = Self { screen, scripts };
-        drawn.settle(Duration::ZERO);
+        drawn.hear(Duration::ZERO);
         drawn
     }
 
     /// Lets the scripts hear all of it, and shows what they answer.
     #[track_caller]
     fn settle(&mut self, at: Duration) -> Picture {
+        self.hear(at);
+        self.screen.picture_at(at)
+    }
+
+    /// The same without a picture. One of each frame would take most of the time of these tests.
+    #[track_caller]
+    fn hear(&mut self, at: Duration) {
         let begin = std::time::Instant::now();
         loop {
-            let picture = self.screen.picture_at(at);
+            self.screen.frame_at(at);
             if self
                 .scripts
                 .read_with(&*self.screen.cx, |it, _| it.are_idle())
             {
                 self.screen.cx.run_until_parked();
-                drop(picture);
-                return self.screen.picture_at(at);
+                return self.screen.frame_at(at);
             }
             WAITING.check(begin.elapsed());
             std::thread::sleep(Duration::from_millis(2));
@@ -536,7 +542,7 @@ fn assert_held((name, one, other): (&str, Value, Value)) {
     for at in (0..LENGTH).step_by(40) {
         beat.set(at);
         let time = Duration::from_millis(at);
-        drawn.settle(time);
+        drawn.hear(time);
         flashes.follow(&drawn.after(Duration::from_millis(40), time), at);
     }
     let worst = flashes.worst(LENGTH, 1000);
@@ -702,7 +708,7 @@ fn it_is_dark_behind_all_of_a_large_value() {
         window
             .update(&mut *drawn.screen.cx, |stage, _, cx| show(stage, cx))
             .unwrap();
-        drawn.settle(secs(50));
+        drawn.hear(secs(50));
         let shaded = drawn
             .scripts
             .read_with(&*drawn.screen.cx, |it, _| it.shown().shaded[1]);
@@ -751,7 +757,7 @@ fn a_long_sentence_takes_a_second_line_and_a_value_does_not() {
 #[test]
 fn both_lines_stay_whole_at_the_edge() {
     let mut drawn = Drawn::new((960., 600.), two_lines(), Vec::new());
-    drawn.settle(secs(50));
+    drawn.hear(secs(50));
     drawn.screen.with_layout(|layout| {
         let bounds = |middle: f32| {
             let (rows, next) = layout.place_at(0, middle, px(60.));
@@ -898,7 +904,7 @@ fn png_of(image: &image::GrayImage) -> Vec<u8> {
 fn points_with(seed: u64) -> Vec<[f32; 2]> {
     let one = json!([{"rect": [0, 0, 1, 1]}]);
     let mut drawn = Drawn::with_seed(seed, (480., 300.), Vec::new(), vec![draws(shapes(one))]);
-    drawn.settle(Duration::from_millis(100));
+    drawn.hear(Duration::from_millis(100));
     let points = drawn
         .scripts
         .read_with(&*drawn.screen.cx, |it, _| it.shown().points());
