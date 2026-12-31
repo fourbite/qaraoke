@@ -97,6 +97,13 @@ const STEPS: &[&str] = &[
     UPDATE scanned SET fingerprint = CASE WHEN fingerprint GLOB 'by *' THEN 'by ' ELSE '' END
         WHERE code IS NOT NULL OR skip_reason = 'words-cut-off';
 ",
+    // The reader goes on after a start time that it cannot read, and finds notes and words behind it. A release has not
+    // been here before, and reads every song again for the digests. So this is only for the skipped files of a build in
+    // between.
+    "
+    UPDATE scanned SET fingerprint = CASE WHEN fingerprint GLOB 'by *' THEN 'by ' ELSE '' END
+        WHERE skip_reason IS NOT NULL;
+",
 ];
 
 /// The tables with something about a song that a scan cannot find again.
