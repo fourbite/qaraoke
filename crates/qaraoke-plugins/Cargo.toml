@@ -1,6 +1,6 @@
 [package]
 name = "qaraoke-plugins"
-description = "Reads packages with a look, and runs plugins that read other kinds of song files in a closed box"
+description = "Reads packages, runs scripts that draw, and runs plugins that read other kinds of song files in a closed box"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,12 +12,20 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+qaraoke-song.workspace = true
+
 flate2.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 skrifa.workspace = true
 unicode-properties.workspace = true
 wasmi.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
 
 [dev-dependencies]
 fastrand.workspace = true

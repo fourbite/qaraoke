@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// A package with a look, and with these fields in place of the usual ones.
-fn package(fields: &Value) -> Vec<u8> {
+pub(super) fn package(fields: &Value) -> Vec<u8> {
     let mut manifest = json!({
         "api": 1, "id": "fair", "name": {"th": "งานวัด", "en": "Fair"}, "about": "Lights of a fair", "version": "1",
         "by": "Somebody", "license": "CC0-1.0", "look": "look.json",
@@ -43,7 +43,7 @@ fn questions() -> Value {
     ])
 }
 
-fn english() -> Arc<Mutex<Room>> {
+pub(super) fn english() -> Arc<Mutex<Room>> {
     let room = Arc::<Mutex<Room>>::default();
     room.lock().unwrap().language = Language::English;
     room
@@ -132,7 +132,7 @@ impl Party {
         self.page(PluginsPage::shown_offer)
     }
 
-    fn add_plugin(&mut self, file: &[u8]) {
+    pub(super) fn add_plugin(&mut self, file: &[u8]) {
         assert!(!self.offer(file).is_empty(), "{:?}", self.said_there());
         self.press("enter");
         self.settle();
@@ -177,7 +177,7 @@ impl Party {
             .read(|cx| window.read(cx).plugins.read(cx).count(cx))
     }
 
-    fn looks_other(&mut self) -> bool {
+    pub(super) fn looks_other(&mut self) -> bool {
         let window = self.window.clone();
         self.cx
             .read(|cx| window.read(cx).plugins.read(cx).has_look())
@@ -1692,6 +1692,24 @@ fn a_copy_that_cannot_be_kept_leaves_nothing() {
     fs::create_dir_all(copy.join("inside")).unwrap();
     assert!(crate::plugins::keep(b"plugin", &copy).is_err());
     assert_eq!(fs::read_dir(folder.0.join("plugins")).unwrap().count(), 1);
+}
+
+/// They come with their own question later. Until then nothing in the app turns one on.
+#[test]
+fn the_script_of_a_package_with_a_look_does_not_run() {
+    let draws = json!({"script": "script.js", "place": "stage"});
+    let mut party = Party::start(two_songs(), None, english());
+    party.open_plugins();
+    party.add_plugin(&package(&draws));
+    let are_on = |party: &mut Party| {
+        let window = party.window.clone();
+        party
+            .cx
+            .read(|cx| window.read(cx).scripts.read(cx).are_on())
+    };
+    assert!(party.looks_other() && !are_on(&mut party));
+    let mut party = again(party, english());
+    assert!(party.looks_other() && !are_on(&mut party));
 }
 
 /// Flashing is dangerous for some people. On X11 a repeat looks like a press.

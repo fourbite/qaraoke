@@ -12,7 +12,7 @@ use jiff::civil::Date;
 use qaraoke_library::{
     BackupContents, News, OpenError, ScanProgress, SyncContents, SyncFailure, SyncTrouble,
 };
-use qaraoke_plugins::{Line, shown};
+use qaraoke_plugins::{Line, script::Miss, shown};
 use qaraoke_song::Channel;
 
 use crate::{
@@ -548,6 +548,11 @@ pub const ALL_TAPPED: Text = text(
 pub const TAPS_NOT_SAVED: Text = text(
     "บันทึกไม่ได้ ถ้าปิดแอปตอนนี้ งานที่ทำไว้จะหาย ลองดูว่าดิสก์ยังมีที่ว่าง",
     "Cannot save. Your work is lost if the app closes now. See if the disk still has room",
+);
+/// Another file is under the path of the one that somebody worked on.
+pub const OTHER_MUSIC: Text = text(
+    "ไฟล์นี้เป็นเพลงอื่นแล้ว งานของไฟล์เดิมยังอยู่ ถ้าจะทำต่อ ให้เอาไฟล์เดิมกลับมาไว้ที่เดิม",
+    "This file has other music now. Your work on the old one is kept. Put that file back to go on with it",
 );
 /// After words were changed, and some of them are new.
 pub const NEW_WORDS: Text = text(
@@ -1178,6 +1183,27 @@ pub fn next_singer(name: &str) -> Text<String> {
     }
 }
 
+/// On the stage, when a script of a plugin was stopped until the next song.
+pub fn script_stopped(name: &Line, why: &Miss) -> Text<String> {
+    let why: Text<String> = match why {
+        Miss::Late => text("วาดช้าเกินไป", "it draws too slowly").into(),
+        Miss::Stuck => text("ทำงานไม่จบ", "it never finishes").into(),
+        Miss::TooMuchMemory => text("ใช้หน่วยความจำมากเกินไป", "it uses too much memory").into(),
+        Miss::Broken => text("ทำงานต่อไม่ได้", "it cannot go on").into(),
+        Miss::Threw(error) | Miss::Wrong(error) => Text {
+            thai: format!("มีข้อผิดพลาด {error}"),
+            english: format!("it has a mistake: {error}"),
+        },
+    };
+    Text {
+        thai: format!("ปิด {} ไว้จนกว่าจะถึงเพลงหน้า เพราะ{}", name.thai, why.thai),
+        english: format!(
+            "{} is off until the next song: {}",
+            name.english, why.english
+        ),
+    }
+}
+
 /// Before a name is taken out of the names, the queue and the history.
 pub fn delete_name(name: &str) -> Text<String> {
     Text {
@@ -1597,6 +1623,7 @@ mod tests {
             TOO_MANY_WORDS.into(),
             ALL_TAPPED.into(),
             TAPS_NOT_SAVED.into(),
+            OTHER_MUSIC.into(),
             NEW_WORDS.into(),
             RIGHTS.into(),
             SONG_SAVED.into(),
@@ -1713,5 +1740,31 @@ mod tests {
     fn a_year_is_in_the_calendar_of_the_language() {
         let year = year(2027);
         assert_eq!([year.thai, year.english], ["2570", "2027"]);
+    }
+
+    #[test]
+    fn a_script_that_was_stopped_is_named_with_the_reason() {
+        let name = Line {
+            thai: "รถแห่".to_owned(),
+            english: "Parade truck".to_owned(),
+        };
+        let said = |why| script_stopped(&name, &why).english;
+        let start = "Parade truck is off until the next song: ";
+        for (why, reason) in [
+            (Miss::Late, "it draws too slowly"),
+            (Miss::Stuck, "it never finishes"),
+            (Miss::TooMuchMemory, "it uses too much memory"),
+            (Miss::Broken, "it cannot go on"),
+            (
+                Miss::Wrong("no name".to_owned()),
+                "it has a mistake: no name",
+            ),
+            (Miss::Threw("a".to_owned()), "it has a mistake: a"),
+        ] {
+            assert_eq!(said(why), format!("{start}{reason}"));
+        }
+        let page = include_str!("../../../docs/design.md");
+        let Text { thai, english } = script_stopped(&name, &Miss::Late);
+        assert!(page.contains(&thai) && page.contains(&english));
     }
 }

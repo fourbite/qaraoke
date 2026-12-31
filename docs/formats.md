@@ -152,6 +152,9 @@ piece before, and two syllables in the same millisecond are one piece.
 `TappedLyrics` keeps the same text with `U+001E` and the times behind it: a line for each line, with a comma between two
 pieces. A time is `1500`, or `1500-2200` with an end, in milliseconds, and nothing for a piece without one.
 
+`KeptWork` has such a text for each music that was under a path: the length of the music in milliseconds, `U+001D` and the
+text, with `U+001C` between two of them. What was changed last is at the end. A text without a length is from before that.
+
 Before the words have times, `to_saved` keeps the pieces as a text: `U+001F` is between two pieces, and a line feed
 between two lines. Reading it splits nothing again.
 

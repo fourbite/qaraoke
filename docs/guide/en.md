@@ -239,8 +239,9 @@ Most MIDI files have no words. From 0.4 on, you can give them some. Press Cmd + 
 ![The word that is corrected, and the last step](../images/save-song.png)
 
 Everything is kept at once, also when you close the app in the middle. Press Cmd + K again to go on. The song is in your
-list of songs once you save it. Until then, the work belongs to the name of the file and its folder: do not move or rename the file, and do not put
-another one in its place, until you are done. A song that a guest adds from a phone waits until you close the page.
+list of songs once you save it. Until then, the work belongs to the name of the file and its folder: do not move or rename the file until you
+are done. When another file is in its place, the page says so. Put the old one back, and your work on it is there again. The
+page knows them apart by the length of the music. A song that a guest adds from a phone waits until you close the page.
 
 Saving makes a new `.kar` file. Your MIDI file and your other songs stay as they are. To correct a song later, press Cmd + K:
 the last one is there. For another one, press Esc until you are at the first step, then Cmd + O, and choose its `.kar` file. Save

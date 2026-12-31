@@ -1,0 +1,11 @@
+{
+    "api": 1,
+    "id": "try-teams",
+    "name": {"th": "ลองสองทีม", "en": "Two teams to try"},
+    "about": {"th": "คะแนนสองทีมสำหรับทดสอบ", "en": "The points of two teams, for the tests"},
+    "version": "1",
+    "by": "Qaraoke",
+    "license": "Apache-2.0",
+    "script": "script.js",
+    "place": "top"
+}

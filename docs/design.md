@@ -157,6 +157,12 @@ top, in the place of the title, and so does a song that becomes a favourite: `�
 
 ![A new key over the lyrics](images/key.png)
 
+From 0.5 on, [scripts](plugins.md#a-script) of plugins can draw around the lyrics. The lyrics stay above all of it. Where that is too bright
+behind them or behind the texts at the top, something dark is put there. When a script is stopped, one sentence says so for 6 seconds
+in the place of the title: `ปิด รถแห่ ไว้จนกว่าจะถึงเพลงหน้า เพราะวาดช้าเกินไป` or `Parade truck is off until the next song: it draws too slowly`.
+
+![Two scripts around the lyrics](images/scripts.png)
+
 While the app listens to a microphone, a dot in `accent` stands in the top right corner, with `ฟังอยู่` or `Listening` beside
 it in `text`. The word is there because a colour alone says nothing to somebody who cannot tell it apart. It is on every screen
 that can be open during a song and in both windows, so nobody has to go anywhere to know. It stands still, because one that
@@ -230,6 +236,13 @@ corrected, also when it was changed and not saved yet. So does every `.kar` file
 Cmd + Z takes back every step, also the words. Backspace and Cmd + Z act once, however long they are held down. All of it is kept after each key, for each file. A letter does nothing here,
 and neither does the key for the next song, so that a wrong key does not end the work. Settings, a report or the
 summary on top let the music wait. A song that starts closes the page.
+
+When another file is under the same path, with music of another length, the page says so over the keys, in the colour for
+trouble, until the next step. A file with words of its own shows those. Another one shows a copy of the old words, for somebody who
+only cut the end of the music. The work on the old file stays as it was, and is there again with that file. A new song
+always gets the music that was opened, also when another file is there by then.
+
+![The file has other music than before](images/other-music.png)
 
 While the work cannot be saved, the page says so over the keys, in the colour for trouble, and not that all is kept. The app
 tries again every few seconds, and the line goes away when it worked.
@@ -798,6 +811,7 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Too much to paste | `ยาวเกินไปสำหรับหนึ่งเพลง คัดลอกมาแค่เนื้อของเพลงนี้` | `That is too long for a song. Copy only the words of this one` |
 | Every piece has its time | `ครบทุกคำแล้ว จังหวะที่จับไว้ไม่หายไปไหน` | `Every word has its time, and all of it is kept` |
 | The work on it cannot be saved | `บันทึกไม่ได้ ถ้าปิดแอปตอนนี้ งานที่ทำไว้จะหาย ลองดูว่าดิสก์ยังมีที่ว่าง` | `Cannot save. Your work is lost if the app closes now. See if the disk still has room` |
+| Another file is in the place of the one with the work | `ไฟล์นี้เป็นเพลงอื่นแล้ว งานของไฟล์เดิมยังอยู่ ถ้าจะทำต่อ ให้เอาไฟล์เดิมกลับมาไว้ที่เดิม` | `This file has other music now. Your work on the old one is kept. Put that file back to go on with it` |
 | Words were changed, and some are new | `คำใหม่ยังไม่มีจังหวะ กด Enter แล้วจับจังหวะตรงที่ขีดเส้นใต้` | `The new words have no time yet. Press Enter, and tap the underlined ones` |
 | Before a song is saved | `ร้องกันเองที่บ้านได้เลย แต่ถ้าจะแบ่งให้คนอื่น ต้องเป็นเพลงที่คุณแต่งเองหรือมีสิทธิ์แบ่งเท่านั้น` | `Sing it at home as you like, and share only what you wrote or may share` |
 | It is saved | `บันทึกแล้ว เพลงนี้อยู่ในรายการเพลงแล้ว` | `Saved. The song is in your list now` |

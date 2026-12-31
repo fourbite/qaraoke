@@ -1,7 +1,5 @@
 //! Somebody corrects the words of a song and saves it, with the keys and a speaker that plays to memory.
 
-use qaraoke_song::Problem;
-
 use super::{
     taps::{WORDS, music, with_music},
     *,
@@ -9,7 +7,7 @@ use super::{
 use crate::{host::OwnSong, tap_page::Step};
 
 /// The times of [`Party::tap_all`].
-const TIMES: [u128; 5] = [1000, 2000, 3000, 4000, 5000];
+pub(super) const TIMES: [u128; 5] = [1000, 2000, 3000, 4000, 5000];
 
 impl Party {
     /// The page with every piece of [`WORDS`] in time, open where they are corrected.
@@ -30,7 +28,7 @@ impl Party {
         party
     }
 
-    fn starts(&mut self) -> Vec<u128> {
+    pub(super) fn starts(&mut self) -> Vec<u128> {
         let times = self.tapped_times();
         times.into_iter().map(|(start, _)| start).collect()
     }
@@ -65,13 +63,13 @@ impl Party {
         self.taps(TapPage::texts).unwrap()[0].clone().unwrap()
     }
 
-    fn save_as(&mut self, title: &str) {
+    pub(super) fn save_as(&mut self, title: &str) {
         self.write(title);
         self.press("enter");
         self.wait_until(|party| party.taps(|page, _| page.saved_song()).unwrap().is_some());
     }
 
-    fn has_kept(&mut self, name: &str) -> Option<String> {
+    pub(super) fn has_kept(&mut self, name: &str) -> Option<String> {
         let window = self.window.clone();
         self.cx.read(|cx| {
             let host = window.read(cx).host.read(cx);
@@ -348,15 +346,6 @@ fn why_a_song_was_not_saved_is_said() {
     assert!(!songs.exists());
     fs::rename(&away, &songs).unwrap();
 
-    let file = music(&party.folder);
-    let kept = fs::read(&file).unwrap();
-    fs::remove_file(&file).unwrap();
-    party.press("enter");
-    let gone = Problem::Unreadable(std::io::ErrorKind::NotFound);
-    let gone = words::trouble(Trouble::Song(gone.into())).thai;
-    party.wait_until(|party| party.said().as_ref() == Some(&gone));
-    fs::write(&file, kept).unwrap();
-
     // Words on the first tick are comments for other players.
     let mut party = Party::with_words(with_music(60_000), "la");
     party.press("enter");
@@ -607,6 +596,8 @@ fn a_song_that_is_saved_while_a_backup_goes_in_is_in_the_library_after_it() {
             assert!(host.bring_back(backup, cx));
             let song = OwnSong {
                 music: PathBuf::from("Wind.mid"),
+                midi: Arc::default(),
+                length: ms(60_000),
                 title: "Wind".into(),
                 artist: String::new(),
                 lyrics: Vec::new(),

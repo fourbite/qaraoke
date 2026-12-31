@@ -61,6 +61,7 @@ pub(crate) fn read_any(
     if let Ok(song) = read(bytes, encoding, file_name) {
         return Ok(MusicFile {
             music: song.music,
+            midi: bytes.to_vec(),
             title: song.title,
             artist: song.artist,
             lyrics: song.lyrics,
@@ -72,6 +73,7 @@ pub(crate) fn read_any(
     let (title, artist) = names(&titles, encoding, file_name);
     Ok(MusicFile {
         music,
+        midi: bytes.to_vec(),
         title,
         artist,
         lyrics: Vec::new(),

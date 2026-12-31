@@ -10,6 +10,7 @@ mod displays;
 mod first_run;
 mod folders;
 mod guess;
+mod held_keys;
 mod language;
 mod look;
 mod lyrics;
@@ -19,6 +20,7 @@ mod microphone;
 mod moving;
 mod new_year;
 mod offers;
+mod other_music;
 mod own_songs;
 mod pauses;
 mod phones;
@@ -26,6 +28,7 @@ mod plugins;
 mod plugins_page;
 mod report;
 mod score;
+mod scripts;
 mod sharing;
 mod singers;
 mod speaker;
@@ -553,6 +556,12 @@ impl Party {
         marks_repeats: bool,
         read: impl Fn(&mut Self) -> T,
     ) -> usize {
+        let window = self.window.clone();
+        self.cx.update(|_, cx| {
+            window.update(cx, |window, _| {
+                window.held_key.are_repeats_marked = marks_repeats;
+            });
+        });
         let mut last = read(self);
         let mut changes = 0;
         for repeat in 0..12 {

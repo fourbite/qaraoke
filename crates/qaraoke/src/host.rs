@@ -81,6 +81,9 @@ pub struct Host {
     reading_words: Option<Task<()>>,
     /// The folder that keeps other computers the same.
     sharing: sharing::Sharing,
+    /// A scan that has seen more songs than a test can make files for.
+    #[cfg(test)]
+    pub large_scan: Option<ScanProgress>,
     _library_news: Task<()>,
     _looks: Task<()>,
     _subscriptions: [Subscription; 3],
@@ -185,6 +188,8 @@ impl Host {
             tried: Vec::new(),
             reading_words: None,
             sharing: sharing::Sharing::default(),
+            #[cfg(test)]
+            large_scan: None,
             _library_news: Self::open_library(data_folder, &plugins, is_careful, || None, cx),
             run: plugins::Run::new(is_careful),
             plugins,
@@ -430,6 +435,10 @@ impl Host {
 
     /// `None` when no scan runs.
     pub fn scan_progress(&self) -> Option<ScanProgress> {
+        #[cfg(test)]
+        if self.large_scan.is_some() {
+            return self.large_scan;
+        }
         self.library()?.scan_progress()
     }
 
