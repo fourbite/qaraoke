@@ -749,13 +749,7 @@ impl MainWindow {
                 self.show_score(was_on_stage, cx);
             }
             HostEvent::Failed { trouble, .. } => self.on_failure(*trouble, cx),
-            HostEvent::WordsChanged => self.set_stage(cx),
-            HostEvent::SingerForgotten => {
-                if self.host.read(cx).singer_on().is_none() {
-                    self.scripts.update(cx, Scripts::forget_singer);
-                }
-                self.set_stage(cx);
-            }
+            HostEvent::WordsChanged | HostEvent::SingerForgotten => self.change_stage(cx),
             // Nothing can be kept, and the line says what may have to do with it.
             HostEvent::LibraryNotOpened => self.offer_report(cx),
             HostEvent::SongsChanged
@@ -876,6 +870,14 @@ impl MainWindow {
         self.scripts.update(cx, |scripts, cx| {
             scripts.begin_song(title.unwrap_or_default(), singer, cx);
         });
+    }
+
+    /// The words of the song are other ones, or somebody deleted a name.
+    fn change_stage(&mut self, cx: &mut Context<Self>) {
+        if self.host.read(cx).singer_on().is_none() {
+            self.scripts.update(cx, Scripts::forget_singer);
+        }
+        self.set_stage(cx);
     }
 
     /// Makes the stage for the song that is on.

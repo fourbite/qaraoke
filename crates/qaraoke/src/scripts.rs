@@ -198,11 +198,6 @@ impl Scripts {
         cx.notify();
     }
 
-    /// The SHA-256 of each package, in the order in which they were turned on.
-    pub fn hashes(&self) -> impl Iterator<Item = &str> {
-        self.on.iter().map(|on| on.ready.hash.as_str())
-    }
-
     /// From the lowest to the highest. The ones on top keep the order in which they were turned on.
     fn in_order(&self) -> impl Iterator<Item = &On> {
         let mut order: Vec<_> = self.on.iter().collect();
@@ -388,11 +383,9 @@ impl Scripts {
 /// Another one at each start of the app, so that nobody who writes a script knows where the guard against flashes looks.
 pub fn seed() -> u64 {
     // The tests draw the same picture each time.
-    if cfg!(test) {
-        return 0;
-    }
+    let of_tests = cfg!(test).then_some(0);
     // untested: the standard library takes it from the system
-    RandomState::new().hash_one(())
+    of_tests.unwrap_or_else(|| RandomState::new().hash_one(()))
 }
 
 /// All that the scripts draw, with the darkness behind the texts of the app. After [`Scripts::follow`].

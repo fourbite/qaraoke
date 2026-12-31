@@ -255,10 +255,8 @@ impl Making<'_> {
                 line.map(|line| self.written(line, middle, self.bounds(area), color))
             }
             (Outline::Rect { area, .. }, Form::Image { number, .. }) => {
-                let images = self.images.get(*number)?;
-                let fitting = images.looked_at.fitting(area, &self.screen);
-                let image = images.drawn.get(fitting)?.clone();
-                self.image(self.bounds(area), image, shape.alpha, window, cx)
+                let image = self.copy_of(*number, area)?;
+                Some(self.image(self.bounds(area), image, shape.alpha, window, cx))
             }
             (Outline::Rect { area, round }, _) => Some(self.quad(area, round, color)),
         }
@@ -321,6 +319,13 @@ impl Making<'_> {
         (size, (!has_picture).then(|| Arc::new(line)))
     }
 
+    /// The copy of an image that fits this area, which is the one that the guard looks at.
+    fn copy_of(&self, number: usize, area: [f32; 4]) -> Option<Arc<RenderImage>> {
+        let images = self.images.get(number)?;
+        let fitting = images.looked_at.fitting(area, &self.screen);
+        images.drawn.get(fitting).cloned()
+    }
+
     fn image(
         &self,
         bounds: Bounds<Pixels>,
@@ -328,9 +333,9 @@ impl Making<'_> {
         alpha: f32,
         window: &mut Window,
         cx: &mut App,
-    ) -> Option<Step> {
+    ) -> Step {
         if alpha >= 1. {
-            return Some(Step::Image(bounds, image));
+            return Step::Image(bounds, image);
         }
         // Otherwise the element takes the shape of the file, and is far too high in a flat place.
         let shape = bounds.size.width / bounds.size.height.max(px(0.01));
@@ -346,7 +351,7 @@ impl Making<'_> {
             .into_any_element();
         let room = size(bounds.size.width, bounds.size.height).map(AvailableSpace::Definite);
         element.prepaint_as_root(bounds.origin, room, window, cx);
-        Some(Step::Faded(element))
+        Step::Faded(element)
     }
 }
 
