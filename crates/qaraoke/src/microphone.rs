@@ -16,6 +16,7 @@ use gpui::{
 use qaraoke_engine::{Heard, InputError, Moment, Singer};
 
 use crate::{
+    ending,
     host::{Host, HostEvent},
     microphones::{Listener, Microphones, Permission},
     player::{LyricDelay, Played, Player},
@@ -62,6 +63,17 @@ struct Work {
     notes: Sender<Vec<Moment>>,
 }
 
+/// What the interface knows of a microphone that opens in the background.
+struct Opening {
+    id: String,
+    /// Closed without a word when it did not open.
+    has_opened: Receiver<()>,
+    /// Lets it listen. Without this, it closes again.
+    start: Sender<Work>,
+    /// Comes when it is closed, or did not open, with the reason.
+    has_ended: Receiver<Option<Deaf>>,
+}
+
 pub struct Microphone {
     microphones: Arc<dyn Microphones>,
     host: Entity<Host>,
@@ -72,14 +84,21 @@ pub struct Microphone {
     asking: Option<Task<()>>,
     /// There from just before the microphone starts until it is closed.
     listening: Option<Work>,
-    /// Dropping it closes the microphone too, as at the end of the app.
+    /// Opens the microphone again and again. At the end of the app this task still exists and never runs again, so it
+    /// has nothing that must be closed.
     working: Option<Task<()>>,
+    /// Has the microphone, in the background. Dropping it closes the microphone there, also one that is still being
+    /// opened.
+    at_work: Option<Task<()>>,
+    /// Every microphone has a copy, from before it is opened until it is gone. Without this one the app ends, and no
+    /// other microphone opens.
+    is_open: Option<Sender<()>>,
     /// Counts while there is no speaker.
     patience: Option<Task<()>>,
     is_out_of_patience: bool,
     /// Both ends of the way that the notes take.
     notes: (Sender<Vec<Moment>>, Receiver<Vec<Moment>>),
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl Microphone {
@@ -98,7 +117,15 @@ impl Microphone {
                 }
             }),
             cx.observe(&player, |this, _, cx| this.follow(cx)),
+            // With the last window, this goes before the app hears that it should quit, and all of it is dropped.
+            cx.on_app_quit(|this, _| {
+                (this.is_open, this.at_work) = (None, None);
+                async {}
+            }),
         ];
+        // The host is there already, so the library is saved before this waits.
+        let (is_open, all_gone) = async_channel::bounded(1);
+        ending::wait_until_closed(all_gone, cx).detach();
         Self {
             microphones,
             host,
@@ -108,6 +135,8 @@ impl Microphone {
             asking: None,
             listening: None,
             working: None,
+            at_work: None,
+            is_open: Some(is_open),
             patience: None,
             is_out_of_patience: false,
             notes: async_channel::bounded(WAITING),
@@ -130,6 +159,12 @@ impl Microphone {
 
     pub fn is_listening(&self) -> bool {
         self.listening.is_some()
+    }
+
+    /// What a microphone holds that never closes.
+    #[cfg(test)]
+    pub fn hold_open(&self) -> Option<Sender<()>> {
+        self.is_open.clone()
     }
 
     /// What the singer did at each moment while it listens. Each moment comes once, so this is for one reader.
@@ -196,8 +231,7 @@ impl Microphone {
         if self.wanted(cx).is_none() {
             self.stop();
         } else if self.working.is_none() {
-            let all = self.microphones();
-            self.working = Some(cx.spawn(async move |this, cx| work(this, all, cx).await));
+            self.working = Some(cx.spawn(async move |this, cx| work(this, cx).await));
         }
     }
 
@@ -223,13 +257,30 @@ impl Microphone {
         }
     }
 
-    /// Before a microphone opens: which one, or nothing when nobody needs it any more.
-    fn next(&mut self, cx: &mut Context<Self>) -> Option<String> {
-        let id = self.wanted(cx);
-        if id.is_none() {
+    /// Opens the microphone that is wanted now, in the background, or gives nothing when nobody needs one any more.
+    fn open_next(&mut self, cx: &mut Context<Self>) -> Option<Opening> {
+        let Some(id) = self.wanted(cx) else {
             self.working = None;
-        }
-        id
+            return None;
+        };
+        let is_open = self.is_open.clone()?;
+        let (opened, has_opened) = async_channel::bounded(1);
+        let (start, starts) = async_channel::bounded(1);
+        let (ended, has_ended) = async_channel::bounded(1);
+        let opening = Opening {
+            id: id.clone(),
+            has_opened,
+            start,
+            has_ended,
+        };
+        let (all, executor) = (self.microphones(), cx.background_executor().clone());
+        self.at_work = Some(cx.background_spawn(async move {
+            let deaf = listen(&*all, &id, opened, starts, &executor).await;
+            // The microphone is closed by now, so the app may end.
+            drop(is_open);
+            let _ = ended.try_send(deaf);
+        }));
+        Some(opening)
     }
 
     /// The microphone with this id is open and silent. The song may have ended in the meantime, and then it
@@ -267,8 +318,8 @@ impl Microphone {
 }
 
 /// Listens for as long as somebody needs it. One that is away is tried again and again.
-async fn work(this: WeakEntity<Microphone>, all: Arc<dyn Microphones>, cx: &mut AsyncApp) {
-    while let Some(waits) = work_once(&this, &all, cx).await {
+async fn work(this: WeakEntity<Microphone>, cx: &mut AsyncApp) {
+    while let Some(waits) = work_once(&this, cx).await {
         // Never without a pause, so that a microphone that closes at once cannot keep the computer busy.
         let pause = if waits { AGAIN } else { BEAT };
         cx.background_executor().timer(pause).await;
@@ -277,30 +328,41 @@ async fn work(this: WeakEntity<Microphone>, all: Arc<dyn Microphones>, cx: &mut 
 
 /// Opens the microphone and listens until it has to stop or is gone. Gives whether to wait before the next
 /// time, and nothing when there is none.
-async fn work_once(
-    this: &WeakEntity<Microphone>,
-    all: &Arc<dyn Microphones>,
-    cx: &mut AsyncApp,
-) -> Option<bool> {
-    let id = this.update(cx, Microphone::next).ok()??;
-    let (all, opening) = (all.clone(), id.clone());
-    let opened = cx.background_spawn(async move { open(&*all, &opening) });
-    let deaf = match opened.await {
-        Ok((listener, heard)) => {
-            let work = this.update(cx, |this, cx| this.begin(&id, cx)).ok()?;
-            let executor = cx.background_executor().clone();
-            let listened = cx.background_spawn(async move {
-                // Without it, the microphone closes here and never listened.
-                match work {
-                    Some(work) => take_in(listener, heard, &work, &executor).await,
-                    None => Ok(()),
-                }
-            });
-            listened.await.err().and_then(reason)
-        }
-        Err(deaf) => deaf,
-    };
+async fn work_once(this: &WeakEntity<Microphone>, cx: &mut AsyncApp) -> Option<bool> {
+    let Opening {
+        id,
+        has_opened,
+        start,
+        has_ended,
+    } = this.update(cx, Microphone::open_next).ok()??;
+    if has_opened.recv().await.is_ok()
+        && let Some(work) = this.update(cx, |this, cx| this.begin(&id, cx)).ok()?
+    {
+        let _ = start.try_send(work);
+    }
+    drop(start);
+    let deaf = has_ended.recv().await.ok()?;
     this.update(cx, |this, cx| this.end(&id, deaf, cx)).ok()
+}
+
+/// Has the microphone from the time it opens until it is closed, and gives why it does not listen. The interface
+/// never gets it, because its thread must not wait for a microphone, and takes nothing any more when the app ends.
+async fn listen(
+    all: &dyn Microphones,
+    id: &str,
+    opened: Sender<()>,
+    starts: Receiver<Work>,
+    executor: &BackgroundExecutor,
+) -> Option<Deaf> {
+    let (listener, heard) = match open(all, id) {
+        Ok(open) => open,
+        Err(deaf) => return deaf,
+    };
+    let _ = opened.try_send(());
+    // Without an answer, the microphone closes here and never listened.
+    let work = starts.recv().await.ok()?;
+    let listened = take_in(listener, heard, &work, executor).await;
+    listened.err().and_then(reason)
 }
 
 /// Without the permission nothing opens, because the system would ask for it.

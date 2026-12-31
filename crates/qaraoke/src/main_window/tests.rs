@@ -891,7 +891,7 @@ fn time_the_end(party: Party, closes_window: bool) -> (Folder, Duration) {
     let left_open = speaker::open_speakers(&room);
     let mut room = room.lock().unwrap();
     room.left_open = Some(left_open);
-    room.microphones.left_open = Some(room.microphones.open);
+    room.microphones.note_the_end();
     drop(room);
     (folder, cx.executor().now() - start)
 }
