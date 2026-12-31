@@ -9,6 +9,8 @@ use crate::{
 };
 
 const END: &[u8] = &[0xFF, 0x2F, 0];
+/// The bytes before the first track.
+const HEADER: usize = 14;
 const NOTE: &[(u32, &[u8])] = &[(0, &[0x90, 60, 100]), (9_000, &[0x80, 60, 0]), (0, END)];
 
 fn ms(ms: u64) -> Duration {
@@ -24,14 +26,14 @@ fn line(syllables: &[(u64, &str)]) -> LyricLine {
 fn save(music: &[u8], lyrics: &[LyricLine]) -> Result<Vec<u8>, Problem> {
     let folder = Folder::new();
     let new = NewKar {
-        music: &folder.add("music.mid", music),
         title: "เพลง",
         artist: Some("นักร้อง"),
         language: Some(Language::Thai),
         lyrics,
     };
     let path = folder.0.join("new.kar");
-    new.save(&path).map_err(|error| error.problem)?;
+    new.save(&folder.add("music.mid", music), &path)
+        .map_err(|error| error.problem)?;
     Ok(fs::read(path).unwrap())
 }
 
@@ -103,15 +105,15 @@ fn the_words_go_into_a_track_of_their_own() {
 #[test]
 fn what_nobody_knows_is_left_out() {
     let folder = Folder::new();
+    let music = folder.add("music.mid", &file(1, QUARTER, &[NOTE]));
     let new = NewKar {
-        music: &folder.add("music.mid", &file(1, QUARTER, &[NOTE])),
         title: " \n",
         artist: None,
         language: None,
         lyrics: &[line(&[(1, "la")])],
     };
     let path = folder.0.join("My song.kar");
-    new.save(&path).unwrap();
+    new.save(&music, &path).unwrap();
     let texts = words(&fs::read(&path).unwrap());
     let texts: Vec<_> = texts.iter().map(|(_, text)| text.as_str()).collect();
     // Without a title the artist would be taken for one, so there is always a title.
@@ -120,7 +122,7 @@ fn what_nobody_knows_is_left_out() {
 
     let path = folder.0.join("English.kar");
     let language = Some(Language::English);
-    NewKar { language, ..new }.save(&path).unwrap();
+    NewKar { language, ..new }.save(&music, &path).unwrap();
     assert_eq!(words(&fs::read(&path).unwrap())[2].1, "@LENGL");
 }
 
@@ -195,6 +197,15 @@ fn a_file_with_one_track_gets_a_second_one() {
 }
 
 #[test]
+fn a_track_without_old_words_keeps_its_bytes() {
+    // Its distances are written longer than they have to be, which the writer does not do itself.
+    let music = file(1, QUARTER, &[NOTE]);
+    let (_, track) = music.split_at(HEADER);
+    let bytes = save(&music, &[line(&[(20, "la")])]).unwrap();
+    assert!(bytes.windows(track.len()).any(|part| part == track));
+}
+
+#[test]
 fn a_track_without_its_end_mark_gets_one() {
     let bytes = save(&file(1, QUARTER, &[&NOTE[..2]]), &[line(&[(20, "la")])]).unwrap();
     let end = TrackEventKind::Meta(MetaMessage::EndOfTrack);
@@ -226,6 +237,30 @@ fn times_stay_through_tempo_changes() {
     let again = read(&save(&music(&[]), &song.lyrics).unwrap());
     assert_eq!(again.lyrics, song.lyrics);
     assert_eq!(again.music, song.music);
+}
+
+/// A track ends at an offset that cannot be read, so nobody hears a tempo behind it.
+#[test]
+fn a_word_is_read_back_at_its_time_when_an_offset_is_damaged() {
+    let offsets: [(&[u8], u32); 4] = [
+        // The last frame, and one more than there is.
+        (b"\xFF\x54\x05\x40\0\0\x1C\0", 60_000 * 480 / 1_000),
+        (b"\xFF\x54\x05\x40\0\0\x1D\0", 60_000 * 480 / 500),
+        (b"\xFF\x54\x05\x17\0\0\0\0", 60_000 * 480 / 1_000),
+        (b"\xFF\x54\x05\x18\0\0\0\0", 60_000 * 480 / 500),
+    ];
+    for (offset, tick) in offsets {
+        let tempo: &[(u32, &[u8])] = &[(0, offset), (0, b"\xFF\x51\x03\x0F\x42\x40"), (0, END)];
+        let music = file(1, 480, &[tempo, NOTE]);
+        let lyrics = [line(&[(60_000, "la")])];
+        let saved = save(&music, &lyrics).unwrap();
+        assert_eq!(words(&saved).last(), Some(&(tick, "\\la".into())));
+        let song = read(&saved);
+        assert_eq!(lines(&song), [[("l", 60_000), ("a", 60_000)]]);
+        assert_eq!(song.music, Music::from_midi(&music).unwrap());
+        // Correcting the song moves nothing either.
+        assert_eq!(save(&saved, &song.lyrics), Ok(saved));
+    }
 }
 
 #[test]
@@ -304,14 +339,13 @@ fn every_kind_of_song_reads_back_the_same() {
         let read = |path: &Path| SongFiles::find(path).unwrap().read(None).unwrap();
         let old = read(&path);
         let new = NewKar {
-            music: &path,
             title: &old.title,
             artist: old.artist.as_deref(),
             language: None,
             lyrics: &old.lyrics,
         };
         let saved = path.with_extension("new.kar");
-        new.save(&saved).unwrap();
+        new.save(&path, &saved).unwrap();
         let new = read(&saved);
         assert_eq!(
             (new.title.as_str(), &new.artist),
@@ -329,13 +363,12 @@ fn a_file_that_is_there_stays_as_it_is() {
     let music = folder.add("song.kar", &song(QUARTER, &[&[(1, TEXT, b"old")]]));
     let before = fs::read(&music).unwrap();
     let new = NewKar {
-        music: &music,
         title: "New",
         artist: None,
         language: None,
         lyrics: &[line(&[(1, "new")])],
     };
-    let error = new.save(&music).unwrap_err();
+    let error = new.save(&music, &music).unwrap_err();
     assert_eq!(error.path, music);
     let there = Problem::Unreadable(io::ErrorKind::AlreadyExists);
     assert_eq!(error.problem, there);
@@ -362,13 +395,12 @@ fn a_song_that_would_not_open_is_not_saved() {
         (&broken, &words, &broken, no_notes),
     ] {
         let new = NewKar {
-            music,
             title: "",
             artist: None,
             language: None,
             lyrics,
         };
-        let error = new.save(&path).unwrap_err();
+        let error = new.save(music, &path).unwrap_err();
         assert_eq!((&error.path, error.problem), (file, problem));
         assert!(!path.exists());
     }
@@ -404,4 +436,37 @@ fn the_name_of_a_file_works_on_every_system() {
 fn only_thai_is_known_by_its_letters() {
     assert_eq!(Language::of("la la รัก"), Some(Language::Thai));
     assert_eq!(Language::of("la la 24/7"), None);
+}
+
+#[test]
+fn a_file_without_a_title_has_no_artist_either() {
+    let new = NewKar {
+        title: " ",
+        artist: Some("Somebody"),
+        language: None,
+        lyrics: &[line(&[(1, "la")])],
+    };
+    let bytes = new.bytes(&file(1, QUARTER, &[NOTE])).unwrap();
+    let texts: Vec<_> = words(&bytes).into_iter().map(|(_, text)| text).collect();
+    assert_eq!(texts, ["@KMIDI KARAOKE FILE", "@V0100", "\\la"]);
+    let song = read(&bytes);
+    assert_eq!((&*song.title, song.artist), ("name of the file", None));
+    let no_music = new.bytes(b"no music").unwrap_err();
+    assert!(matches!(no_music, Problem::Midi(_)));
+}
+
+#[test]
+fn music_has_up_to_4_mb() {
+    let new = NewKar {
+        title: "",
+        artist: None,
+        language: None,
+        lyrics: &[line(&[(1, "la")])],
+    };
+    let mut midi = file(1, QUARTER, &[NOTE]);
+    // What follows the last track does not matter.
+    midi.resize(4 * 1024 * 1024, 0);
+    assert!(new.bytes(&midi).is_ok());
+    midi.push(0);
+    assert_eq!(new.bytes(&midi), Err(Problem::TooLarge));
 }

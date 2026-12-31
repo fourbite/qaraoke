@@ -244,4 +244,5 @@ with their songs in the queue. It is kept like one that is typed at the computer
 From 0.5 on, a plugin that may use the network can send what it knows to the places that it names: which songs are sung, who
 sings, and what guests write on their phones. The app says so before somebody allows it. We get none of it.
 
-A later version may offer optional sign-in to sync favourites. It can be turned off, and singing never depends on it.
+A later version may keep the favourites the same on two computers, for people who want that. [The proposal](sync.md) compares a
+folder of their own with a server and a sign-in. It is off until somebody turns it on, and singing never depends on it.

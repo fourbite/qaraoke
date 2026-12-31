@@ -46,7 +46,8 @@ A MIDI file with lyrics in its text events.
 ### Writing one
 
 `NewKar` puts words on the music of a `.mid` or `.kar` file and saves a new file. It never writes over one
-that is there, and what it makes is read back first, so every file it saves opens in Qaraoke.
+that is there, and what it makes is read back first, so every file it saves opens in Qaraoke. A [plugin](plugins.md#make-a-reader)
+gets the bytes from it instead, and the app reads those back.
 
 - The words go into a new last track called `Words`: `@KMIDI KARAOKE FILE`, `@V0100`, the language when it is
   known (`@LTHAI` or `@LENGL`), `@T` with the title, `@T` with the artist, and then the syllables. All of it
@@ -59,7 +60,7 @@ that is there, and what it makes is read back first, so every file it saves open
 - A space can have a later time than the word before it. That is when a held word ends, because the colour reaches the space
   unseen. Reading the song to correct it takes the end from there.
 - A time becomes the nearest tick. One that was read from a file gives exactly the same time again.
-- The other tracks keep their events and their ticks. What a player could take for the old words is left out:
+- The other tracks keep their events and their ticks. One that has its end mark and no old words is copied as it is. What a player could take for the old words is left out:
   every lyric event, every text after the first tick, those that start with `@`, and all texts of a track
   called `Words`. That track goes too when nothing else is in it. A comment on the first tick stays.
 - The file always has format 1, because the words are a second track. Parts of the file that are not tracks are

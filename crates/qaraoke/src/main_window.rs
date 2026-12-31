@@ -406,6 +406,8 @@ pub struct MainWindow {
     logs: Option<PathBuf>,
     /// Keeps the display on while there is something to see without touching the computer.
     display: Option<Box<dyn Any>>,
+    /// Waits for what the system says about motion.
+    motion: Task<()>,
     _subscriptions: [Subscription; 16],
 }
 
@@ -605,6 +607,7 @@ impl MainWindow {
             licenses: start.licenses,
             logs: start.logs,
             display: None,
+            motion: Task::ready(()),
             _subscriptions: subscriptions,
         };
         // The app may be opened in the last ten seconds.
@@ -624,9 +627,14 @@ impl MainWindow {
         self.keep_display_on(cx);
     }
 
-    /// GPUI does not ask the system itself.
-    fn follow_motion(&self, cx: &mut Context<Self>) {
-        cx.set_reduce_motion((self.system.reduces_motion)());
+    /// GPUI does not ask the system itself. The last answer counts until the next one comes, and a new question
+    /// ends the one before, so that they do not pile up when the system never answers.
+    fn follow_motion(&mut self, cx: &mut Context<Self>) {
+        let answer = (self.system.reduces_motion)(cx);
+        self.motion = cx.spawn(async move |_, cx| {
+            let reduces_motion = answer.await;
+            cx.update(|cx| cx.set_reduce_motion(reduces_motion));
+        });
     }
 
     fn restore_background(&self, cx: &mut Context<Self>) {

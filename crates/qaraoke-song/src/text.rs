@@ -53,6 +53,13 @@ impl Encoding {
     }
 }
 
+/// Turns the bytes of a text file into text, and guesses how it is stored. The mark that some editors put at the start is
+/// left out.
+pub fn read_text(bytes: &[u8]) -> String {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    Encoding::detect(bytes).decode(bytes)
+}
+
 /// A title or a name: one line of a sensible length. Gives `None` when there is nothing to show.
 pub(crate) fn name(text: &str) -> Option<String> {
     const LONGEST: usize = 200;
@@ -119,6 +126,13 @@ mod tests {
             Encoding::Windows874.decode(b"\xEF\xBB\xBF").chars().count(),
             3
         );
+    }
+
+    #[test]
+    fn a_text_file_is_read_without_its_mark() {
+        assert_eq!(read_text(b"\xEF\xBB\xBFla"), "la");
+        assert_eq!(read_text("สวัสดี".as_bytes()), "สวัสดี");
+        assert_eq!(read_text(HELLO), "สวัสดี");
     }
 
     #[test]

@@ -10,9 +10,9 @@ change makes a document wrong, fix the document in the same pull request.
 - Song files are untrusted input. A broken file gives an error value, never a panic, an endless
   loop or an unbounded allocation.
 - The lyric clock comes from the audio that was played, never from a wall clock or a frame count.
-- Domain crates (`qaraoke-song`, `qaraoke-engine`, `qaraoke-library`, `qaraoke-plugins`, `qaraoke-remote`) never depend
-  on GPUI.
-- All interface text lives in one place, `words.rs`, in Thai and English. A new text comes with both.
+- Domain crates (`qaraoke-song`, `qaraoke-engine`, `qaraoke-library`, `qaraoke-plugins`, `qaraoke-plugin`,
+  `qaraoke-remote`) never depend on GPUI.
+- All interface text lives in one place, `words.rs` and the folder `words` beside it, in Thai and English. A new text comes with both.
   The web page has its own, `site/src/words.ts`, and so has the page on the phone, `phone/src/words.ts`.
 - Never commit a song, lyric or SoundFont without a license entry in `THIRD_PARTY.md`. Test files
   are made for the test, never taken from a real collection.

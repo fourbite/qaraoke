@@ -2,7 +2,7 @@
 
 use std::{any::Any, env, ffi::OsString, path::PathBuf, rc::Rc, sync::Arc};
 
-use gpui::PlatformDisplay;
+use gpui::{App, PlatformDisplay, Task};
 use jiff::ZonedDateTime;
 
 use crate::{
@@ -21,8 +21,8 @@ pub struct System {
     pub language: Language,
     /// The time in the time zone of the computer, if that is known.
     pub clock: Rc<dyn Fn() -> Option<ZonedDateTime>>,
-    /// Whether the user asked the system for less motion.
-    pub reduces_motion: fn() -> bool,
+    /// Whether the user asked the system for less motion. The answer may come later, or never.
+    pub reduces_motion: fn(&App) -> Task<bool>,
     /// The display does not go to sleep until what this gives is dropped.
     pub keep_display_on: Rc<dyn Fn() -> Box<dyn Any>>,
     /// What a display is called, and how to know it again.
@@ -78,7 +78,7 @@ pub fn is_comma(key: &str) -> bool {
 
 #[cfg(target_os = "macos")]
 mod native {
-    use gpui::PlatformDisplay;
+    use gpui::{App, PlatformDisplay, Task};
     use objc2::{MainThreadMarker, rc::Retained, runtime::ProtocolObject};
     use objc2_app_kit::{NSScreen, NSWorkspace};
     use objc2_foundation::{
@@ -115,8 +115,8 @@ mod native {
         })
     }
 
-    pub fn reduces_motion() -> bool {
-        NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+    pub fn reduces_motion(_: &App) -> Task<bool> {
+        Task::ready(NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion())
     }
 
     /// GPUI asks macOS for the letter that goes with Cmd, which is a comma in Thai too.
@@ -153,7 +153,7 @@ mod native {
 mod native {
     use std::marker::PhantomData;
 
-    use gpui::PlatformDisplay;
+    use gpui::{App, PlatformDisplay, Task};
     use windows::{
         UI::ViewManagement::UISettings,
         Wdk::System::SystemServices::RtlGetVersion,
@@ -281,9 +281,9 @@ mod native {
         Language::from_windows(unsafe { GetUserDefaultUILanguage() })
     }
 
-    pub fn reduces_motion() -> bool {
+    pub fn reduces_motion(_: &App) -> Task<bool> {
         let animates = UISettings::new().and_then(|settings| settings.AnimationsEnabled());
-        !animates.unwrap_or(true)
+        Task::ready(!animates.unwrap_or(true))
     }
 
     pub fn is_comma(key: &str) -> bool {

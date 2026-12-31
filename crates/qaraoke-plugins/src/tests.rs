@@ -15,6 +15,8 @@ use crate::{
     },
 };
 
+/// Memory comes in pages.
+const PAGE: usize = 64 * 1024;
 const FILE: &[Part] = &[("lrc", b"[00:01.00]la"), ("mid", b"MThd")];
 
 fn read(plugin: &Plugin) -> Result<Files, Failure> {
@@ -312,6 +314,7 @@ fn a_plugin_is_stopped_when_nobody_wants_its_answer() {
     let expected = Reading {
         result: Err(Failure::Cancelled),
         steps: 0,
+        memory: 2 * PAGE,
     };
     assert_eq!(plugin.read(FILE, &cancelled), expected);
 }
@@ -459,6 +462,7 @@ fn the_same_file_gives_the_same_answer_and_steps_on_every_computer() {
             208, 6, 37, 199, 95, 237, 93, 64, 0, 0, 0, 0, 0, 0, 0xF8, 0x7F,
         ]),
         steps: 19021,
+        memory: 2 * PAGE,
     };
     let plugin = reader(MIX);
     assert_eq!(plugin.read(FILE, &WANTED), expected);
@@ -478,5 +482,29 @@ fn a_plugin_reads_from_many_threads_at_once() {
         .collect();
     for thread in threads {
         assert_eq!(thread.join().unwrap(), expected);
+    }
+}
+
+#[test]
+fn a_reading_says_how_much_memory_the_plugin_had() {
+    let grown = reader("(drop (memory.grow (i32.const 5))) unreachable");
+    let reading = grown.read(FILE, &WANTED);
+    assert_eq!(reading.memory, 7 * PAGE);
+    assert_eq!(reading.result, Err(Failure::Stopped));
+}
+
+#[test]
+fn every_failure_has_its_code() {
+    for (failure, code) in [
+        (Failure::Cancelled, "plugin-off"),
+        (Failure::TooManySteps, "plugin-steps"),
+        (Failure::TooMuchMemory, "plugin-memory"),
+        (Failure::Stopped, "plugin-stopped"),
+        (Failure::OutsideMemory, "plugin-answer"),
+        (Failure::TooLong, "plugin-answer"),
+        (Failure::WrongParts, "plugin-answer"),
+        (Failure::Refused("why".into()), "plugin-refused"),
+    ] {
+        assert_eq!(failure.code(), code);
     }
 }

@@ -1,9 +1,6 @@
 //! Reads broken files made at random. A song or an error is fine, a panic or a hang is not.
 
-use std::{
-    path::Path,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use fastrand::Rng;
 
@@ -118,14 +115,13 @@ fn check(song: &Song) {
 /// A song that is saved as a `.kar` file reads back the same.
 fn check_saved(song: &Song, midi: &[u8]) {
     let new = NewKar {
-        music: Path::new(""),
         title: &song.title,
         artist: song.artist.as_deref(),
         language: None,
         lyrics: &song.lyrics,
     };
     let latest = song.lyrics[song.lyrics.len() - 1].last_start();
-    let saved = match new.bytes(midi, &song.music, &song.title) {
+    let saved = match new.bytes_that_open(midi) {
         Ok(bytes) => kar::read(&bytes, None, "").unwrap(),
         // Such words are comments in a `.kar` file.
         Err(Problem::NoLyrics) if latest.is_zero() => return,

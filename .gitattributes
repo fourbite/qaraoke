@@ -1,2 +1,4 @@
 # Bash on Windows cannot read a script with the line ends of Windows.
 *.sh text eol=lf
+# The music of a test. Without this, Git can take it for text.
+*.mid binary

@@ -195,6 +195,7 @@ fn texts_of_one_line_have_room_in_the_smallest_window() {
         "plugin-memory",
         "plugin-stopped",
         "plugin-answer",
+        "plugin-song",
         "plugin-refused",
         "unreadable",
     ];

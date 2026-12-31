@@ -14,9 +14,7 @@ use std::{
 use qaraoke_engine::guess_melody;
 use qaraoke_library::{ReadError, SongDetails, SongReader};
 use qaraoke_plugins::Failure;
-use qaraoke_song::{
-    Channel, Encoding, MidiError, MusicFile, Part, Problem, Song, SongError, SongFiles, SongFinder,
-};
+use qaraoke_song::{Channel, Encoding, MusicFile, Problem, Song, SongError, SongFiles, SongFinder};
 
 pub use plugins::{Fault, Plugins, SAYS};
 
@@ -278,7 +276,7 @@ fn read_error(NotRead { why, said }: NotRead) -> ReadError {
 /// A short code for the library to keep. [`crate::words::reason`] has its text.
 pub fn reason(why: Unread) -> &'static str {
     match why {
-        Unread::File(problem) => reason_of_file(problem),
+        Unread::File(problem) => problem.code(),
         Unread::Plugin(fault) => reason_of_plugin(fault),
     }
 }
@@ -293,37 +291,6 @@ fn reason_of_plugin(fault: Fault) -> &'static str {
         Fault::BadAnswer => "plugin-answer",
         Fault::BadSong => "plugin-song",
         Fault::Refused => "plugin-refused",
-    }
-}
-
-fn reason_of_file(problem: Problem) -> &'static str {
-    match problem {
-        Problem::NotASong => "not-a-song",
-        Problem::Unreadable(_) => "unreadable",
-        Problem::TooLarge => TOO_LARGE,
-        Problem::Midi(error) => midi_reason(error),
-        Problem::NoLyrics => "no-lyrics",
-        Problem::Missing(part) => of_part(part, "words-missing", "times-missing"),
-        Problem::CutOff(part) => of_part(part, "words-cut-off", "times-cut-off"),
-    }
-}
-
-fn of_part(part: Part, words: &'static str, times: &'static str) -> &'static str {
-    match part {
-        Part::Words => words,
-        Part::Times => times,
-    }
-}
-
-const TOO_LARGE: &str = "too-large";
-
-fn midi_reason(error: MidiError) -> &'static str {
-    match error {
-        MidiError::TooLarge | MidiError::TooLong => TOO_LARGE,
-        MidiError::CutOff => "music-cut-off",
-        MidiError::NotMidi(_) => "not-midi",
-        MidiError::FrameTiming | MidiError::ManySongs => "midi-kind",
-        MidiError::NoNotes => "no-notes",
     }
 }
 

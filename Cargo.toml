@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/*"]
+members = ["crates/*", "crates/qaraoke-plugin/lrc"]
 resolver = "3"
 
 [workspace.package]
@@ -14,6 +14,7 @@ publish = false
 qaraoke-engine = { path = "crates/qaraoke-engine" }
 qaraoke-plugins = { path = "crates/qaraoke-plugins" }
 qaraoke-library = { path = "crates/qaraoke-library" }
+qaraoke-plugin = { path = "crates/qaraoke-plugin" }
 qaraoke-remote = { path = "crates/qaraoke-remote" }
 qaraoke-song = { path = "crates/qaraoke-song" }
 
