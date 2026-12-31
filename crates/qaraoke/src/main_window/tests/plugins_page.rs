@@ -1749,20 +1749,35 @@ fn only_numbers_and_choices_repeat_on_the_page_of_a_plugin() {
     }
 }
 
-/// Nobody hears that a key is let go while another window has the keyboard.
-#[test]
-fn a_key_counts_again_after_another_window_had_the_keyboard() {
+/// With the look on, and holds Left until it is off. Then another window has the keyboard for a moment, where nobody
+/// hears that the key is let go.
+fn left_held_before_another_window() -> Party {
     let mut party = Party::start(two_songs(), None, english());
     party.add_plugin(&package(&json!({})));
-    assert_eq!(
-        party.changes_while_held("left", false, Party::looks_other),
-        1
-    );
+    party.cx.update(|window, _| window.activate_window());
+    party.cx.run_until_parked();
+    party.changes_while_held("left", false, Party::looks_other);
+    assert!(!party.looks_other());
     party.cx.deactivate_window();
     party.cx.update(|window, _| window.activate_window());
     party.cx.run_until_parked();
-    assert_eq!(
-        party.changes_while_held("left", false, Party::looks_other),
-        1
-    );
+    party
+}
+
+#[test]
+fn a_press_counts_after_another_window_had_the_keyboard() {
+    let mut party = left_held_before_another_window();
+    let changes = party.changes_while_held("left", false, Party::looks_other);
+    assert_eq!(changes, 1);
+}
+
+#[test]
+fn a_key_that_is_still_down_after_another_window_had_the_keyboard_changes_nothing() {
+    let mut party = left_held_before_another_window();
+    party.cx.simulate_event(KeyDownEvent {
+        keystroke: key("left"),
+        is_held: true,
+        prefer_character_input: false,
+    });
+    assert!(!party.looks_other());
 }

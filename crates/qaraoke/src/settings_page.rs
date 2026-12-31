@@ -508,10 +508,11 @@ impl SettingsPage {
         }
     }
 
-    /// Makes the value of the selected row bigger, or smaller when negative, by some steps.
-    pub fn change(&mut self, steps: i8, cx: &mut Context<Self>) {
+    /// Makes the value of the selected row bigger, or smaller when negative, by some steps. A key that is held down
+    /// repeats, and then a row that is on or off stays as it is: flashing is dangerous for some people.
+    pub fn change(&mut self, steps: i8, is_repeat: bool, cx: &mut Context<Self>) {
         if let Some(page) = &self.plugins_page {
-            return page.update(cx, |page, cx| page.change(steps, cx));
+            return page.update(cx, |page, cx| page.change(steps, is_repeat, cx));
         }
         let choice = self.selected_choice(cx);
         if choice == Some(Choice::LyricsDisplay) {
@@ -519,10 +520,7 @@ impl SettingsPage {
             return displays.update(cx, |displays, cx| displays.move_lyrics(steps, cx));
         }
         if choice == Some(Choice::Background) {
-            let moves = !Background::moves(cx);
-            return self
-                .background
-                .update(cx, |background, cx| background.set_moving(moves, cx));
+            return self.toggle_moving(is_repeat, cx);
         }
         self.host.update(cx, |host, cx| match choice {
             Some(Choice::Language) => {
@@ -541,6 +539,14 @@ impl SettingsPage {
             }
             _ => {}
         });
+    }
+
+    fn toggle_moving(&self, is_repeat: bool, cx: &mut Context<Self>) {
+        if !is_repeat {
+            let moves = !Background::moves(cx);
+            self.background
+                .update(cx, |background, cx| background.set_moving(moves, cx));
+        }
     }
 
     /// Takes away what the selected row has, when that is a picture.
