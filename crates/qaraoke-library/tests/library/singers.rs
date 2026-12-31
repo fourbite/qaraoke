@@ -255,6 +255,7 @@ fn a_library_from_before_the_names_keeps_everything() {
         INSERT INTO favourites VALUES ('a');
         DROP TABLE digests;
         DROP TABLE made_here;
+        DROP TABLE sharing;
         PRAGMA user_version = 2;";
     database.execute_batch(sql).unwrap();
     drop(database);

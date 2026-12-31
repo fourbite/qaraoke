@@ -100,6 +100,7 @@ fn a_file_with_one_wrong_thing_is_not_used_at_all() {
     let wrong = [
         ("writes", json!([[1, 7, 100], [3, 8, 200]])),
         ("writes", json!([[1, 7, 100]])),
+        ("writes", json!([[3, 7, 100], [3, 7, 100], [3, 7, 100]])),
         ("writes", json!([[u64::MAX, 7, 100], [2, 8, 200]])),
         ("songs", json!(["no song"])),
         ("songs", json!([])),

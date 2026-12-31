@@ -1,0 +1,561 @@
+//! Two or three computers with a folder that a service keeps the same.
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+use qaraoke_library::{
+    SongList, SongSettings, SyncContents, SyncFailure, SyncTrouble, Synced, delete_everything, look,
+};
+use rusqlite::Connection;
+
+use crate::common::{NOW, TestFolder, TestLibrary, TestReader};
+
+struct Computer {
+    folder: TestFolder,
+    library: TestLibrary,
+}
+
+impl Computer {
+    /// One with the songs Moon, Sun and Rain.
+    fn new() -> Self {
+        let folder = TestFolder::new();
+        for title in ["Moon", "Sun", "Rain"] {
+            folder.write_song(title, title);
+        }
+        let library = TestLibrary::with_songs(&folder, &TestReader::default());
+        Self { folder, library }
+    }
+
+    /// One that shares the folder already.
+    fn sharing(shared: &Path) -> Self {
+        let mut computer = Self::new();
+        computer.begin(shared);
+        computer
+    }
+
+    fn song(&self, title: &str) -> PathBuf {
+        self.folder.songs().join(title).with_extension("song")
+    }
+
+    fn like(&mut self, title: &str) {
+        let song = self.song(title);
+        self.library.library.toggle_favourite(&song);
+    }
+
+    fn sing(&mut self, title: &str, singer: &str, at: i64) -> i64 {
+        let song = self.song(title);
+        self.library.library.add_sung(&song, Some(singer), at)
+    }
+
+    fn begin(&mut self, shared: &Path) {
+        let found = look(shared).unwrap();
+        let together = self.library.library.begin_to_share(shared, found).wait();
+        self.write(together);
+    }
+
+    /// Everything as the app does it.
+    fn look(&mut self, shared: &Path) {
+        let together = self.library.library.share(look(shared).unwrap()).wait();
+        self.write(together);
+    }
+
+    fn write(&mut self, together: Result<Synced, SyncFailure>) {
+        let Ok(Synced::Together(file)) = together else {
+            panic!("{together:?}");
+        };
+        file.write(vec!["about".into()]).unwrap();
+        self.settle();
+    }
+
+    /// Takes in all that is on its way.
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.library.library.flush();
+            self.library.library.update();
+        }
+    }
+
+    fn reopen(self) -> Self {
+        let Self { folder, library } = self;
+        drop(library);
+        let library = TestLibrary::open(&folder, &TestReader::default());
+        Self { folder, library }
+    }
+
+    fn list(&self, list: SongList) -> Vec<String> {
+        let songs = self.library.library.search_in(list, "", NOW);
+        songs.iter().map(|song| song.title.clone()).collect()
+    }
+
+    fn names(&self) -> Vec<&str> {
+        self.library.library.singers("", NOW.seconds)
+    }
+
+    /// The history as it is on the disk: when, who, for how long and with which score.
+    fn history(&self) -> Vec<(i64, Option<String>, u32, Option<u8>)> {
+        self.library.library.flush();
+        // The library has the file for itself, so this reads a copy.
+        let copy = self.folder.path().join("copy");
+        copy_folder(&self.folder.data(), &copy);
+        let connection = Connection::open(copy.join("library.db")).unwrap();
+        let sql = "SELECT sung_at, singer, seconds, score FROM history ORDER BY id";
+        let mut rows = connection.prepare(sql).unwrap();
+        let rows = rows.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        });
+        rows.unwrap().map(Result::unwrap).collect()
+    }
+
+    fn times(&self) -> Vec<i64> {
+        self.history().into_iter().map(|(at, ..)| at).collect()
+    }
+}
+
+fn copy_folder(from: &Path, to: &Path) {
+    let _ = fs::remove_dir_all(to);
+    fs::create_dir_all(to).unwrap();
+    for file in fs::read_dir(from).unwrap() {
+        let file = file.unwrap();
+        fs::copy(file.path(), to.join(file.file_name())).unwrap();
+    }
+}
+
+/// The folder that both have, and what is in it.
+struct Shared(TestFolder);
+
+impl Shared {
+    fn new() -> Self {
+        let folder = TestFolder::new();
+        fs::write(folder.songs().join("Letter.txt"), "to somebody").unwrap();
+        Self(folder)
+    }
+
+    fn path(&self) -> PathBuf {
+        self.0.songs()
+    }
+
+    /// The files of ours.
+    fn files(&self) -> Vec<String> {
+        let letter = fs::read_to_string(self.path().join("Letter.txt")).unwrap();
+        assert_eq!(letter, "to somebody");
+        let names = fs::read_dir(self.path()).unwrap();
+        let names = names.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        let mut names: Vec<_> = names.filter(|name| name != "Letter.txt").collect();
+        names.sort();
+        names
+    }
+}
+
+#[test]
+fn two_computers_get_what_the_other_one_has() {
+    let shared = Shared::new();
+    let (mut one, mut two) = (Computer::new(), Computer::new());
+    one.like("Moon");
+    let id = one.sing("Sun", "Ann", 300);
+    one.library.library.set_heard(id, 90);
+    one.library.library.set_score(id, 77);
+    two.like("Rain");
+    two.sing("Moon", "Bo", 200);
+    two.sing("Rain", "Bo", 400);
+    one.begin(&shared.path());
+    two.begin(&shared.path());
+    one.look(&shared.path());
+    assert_eq!(shared.files().len(), 2);
+
+    let all = [
+        (200, Some("Bo".to_owned()), 0, None),
+        (300, Some("Ann".to_owned()), 90, Some(77)),
+        (400, Some("Bo".to_owned()), 0, None),
+    ];
+    for computer in [&one, &two] {
+        assert_eq!(computer.list(SongList::Favourites), ["Moon", "Rain"]);
+        assert_eq!(computer.list(SongList::Lately), ["Rain", "Sun", "Moon"]);
+        assert_eq!(computer.names(), ["Bo", "Ann"]);
+        assert_eq!(computer.history(), all);
+        assert_eq!(computer.library.library.night().songs(), 3);
+        let folder = computer.library.library.shared_folder();
+        assert_eq!(folder, Some(shared.path().as_path()));
+    }
+    // Nothing is new, so nothing is written.
+    let written = |name: &String| fs::metadata(shared.path().join(name)).unwrap().modified();
+    let before: Vec<_> = shared
+        .files()
+        .iter()
+        .map(|name| written(name).unwrap())
+        .collect();
+    two.look(&shared.path());
+    let after: Vec<_> = shared
+        .files()
+        .iter()
+        .map(|name| written(name).unwrap())
+        .collect();
+    assert_eq!(before, after);
+
+    // What is sung next is the last one, and it is all there after a restart.
+    one.sing("Moon", "Ann", 500);
+    let one = one.reopen();
+    assert_eq!(one.times(), [200, 300, 400, 500]);
+    assert_eq!(one.list(SongList::Lately), ["Moon", "Rain", "Sun"]);
+    assert!(one.library.library.shared_folder().is_some());
+}
+
+#[test]
+fn what_is_taken_away_goes_from_the_other_one_too() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.like("Moon");
+    one.like("Sun");
+    one.sing("Moon", "Ann", 100);
+    one.begin(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    let song = two.song("Rain");
+    let entry = two.library.library.add_for(&song, "Ann");
+    assert_eq!(two.names(), ["Ann"]);
+
+    one.like("Moon");
+    one.library.library.clear_history();
+    one.sing("Sun", "Bo", 200);
+    one.library.library.forget_singer("Ann");
+    one.look(&shared.path());
+    two.look(&shared.path());
+    assert_eq!(two.list(SongList::Favourites), ["Sun"]);
+    assert_eq!(two.times(), [200]);
+    assert_eq!(two.names(), ["Bo"]);
+    // Otherwise the next song brings the name back.
+    let queue = two.library.library.queue().entries();
+    assert_eq!((queue[0].id, &queue[0].singer), (entry, &None));
+    assert_eq!(
+        two.reopen().library.library.queue().entries()[0].singer,
+        None
+    );
+    // The name is not in any file of ours any more, packed or not.
+    one.look(&shared.path());
+    for name in shared.files() {
+        let bytes = fs::read(shared.path().join(name)).unwrap();
+        let mut text = String::new();
+        let mut unpacked = flate2::read::GzDecoder::new(bytes.as_slice());
+        std::io::Read::read_to_string(&mut unpacked, &mut text).unwrap();
+        assert!(text.contains("Bo") && !text.contains("Ann"));
+    }
+}
+
+#[test]
+fn the_question_says_how_much_comes_in_and_changes_nothing() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.like("Moon");
+    one.like("Sun");
+    one.sing("Moon", "Ann", 100);
+    one.sing("Moon", "Bo", 200);
+    one.begin(&shared.path());
+    let mut two = Computer::new();
+    two.like("Sun");
+    two.sing("Moon", "ann", 100);
+    let found = look(&shared.path()).unwrap();
+    let brings = found.brings(two.library.library.back_up()).unwrap();
+    let expected = SyncContents {
+        favourites: 1,
+        sung: 1,
+        names: 1,
+    };
+    assert_eq!(brings, expected);
+    two.settle();
+    assert_eq!(two.list(SongList::Favourites), ["Sun"]);
+    assert_eq!(two.library.library.shared_folder(), None);
+    assert_eq!(shared.files().len(), 1);
+}
+
+#[test]
+fn without_a_folder_nothing_is_shared() {
+    let mut one = Computer::new();
+    one.like("Moon");
+    one.library.library.clear_history();
+    let result = one.library.library.share(Default::default()).wait();
+    assert!(matches!(result, Err(SyncFailure::NotSaved)));
+    // It says so by not answering.
+    assert!(one.library.library.stop_sharing().recv().is_err());
+    one.settle();
+    assert_eq!(one.library.library.shared_folder(), None);
+    assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+}
+
+#[test]
+fn a_song_that_comes_later_finds_what_came_in_for_it() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.like("Moon");
+    one.sing("Moon", "Ann", 100);
+    one.begin(&shared.path());
+    // The library stays open from here on.
+    let folder = TestFolder::new();
+    let library = TestLibrary::open(&folder, &TestReader::default());
+    let mut two = Computer { folder, library };
+    two.begin(&shared.path());
+    assert!(two.library.library.has_favourites() && two.library.library.has_history());
+    two.folder.write_song("Moon", "Moon");
+    two.library.library.add_folder(&two.folder.songs());
+    two.library.wait_for_scan();
+    assert_eq!(two.list(SongList::Favourites), ["Moon"]);
+    assert_eq!(two.list(SongList::Lately), ["Moon"]);
+    // That it is here now is no news for the others.
+    two.look(&shared.path());
+    one.look(&shared.path());
+    assert_eq!(one.times(), [100]);
+}
+
+#[test]
+fn settings_go_along_and_another_encoding_reads_the_song_again() {
+    let shared = Shared::new();
+    let (mut one, mut two) = (Computer::new(), Computer::new());
+    let settings = SongSettings {
+        key: 3,
+        encoding: Some("utf-8".into()),
+        ..SongSettings::default()
+    };
+    let song = one.song("Moon");
+    one.library
+        .library
+        .set_song_settings(&song, settings.clone());
+    one.begin(&shared.path());
+    two.begin(&shared.path());
+    let song = two.song("Moon");
+    assert_eq!(two.library.library.song_settings(&song), settings);
+    two.library
+        .wait_until(|library| !library.search("Moon (utf-8)").is_empty());
+}
+
+#[test]
+fn of_two_copies_of_a_song_both_have_what_was_chosen_last() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.folder.write_song("Moon again", "Moon");
+    one.library.scan();
+    let [first, second] = ["Moon", "Moon again"].map(|title| one.song(title));
+    let key = |key| SongSettings {
+        key,
+        ..SongSettings::default()
+    };
+    let library = &mut one.library.library;
+    library.set_song_settings(&first, key(1));
+    library.set_song_settings(&second, key(2));
+    library.toggle_favourite(&first);
+    library.toggle_favourite(&second);
+    one.begin(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    // The name of the other file goes first.
+    assert_eq!(two.library.library.song_settings(&two.song("Moon")), key(2));
+
+    one.library.library.set_song_settings(&second, key(5));
+    // The other copy is still a favourite.
+    one.library.library.toggle_favourite(&first);
+    one.look(&shared.path());
+    two.look(&shared.path());
+    for song in [&first, &second] {
+        assert_eq!(one.library.library.song_settings(song), key(5));
+    }
+    assert_eq!(two.library.library.song_settings(&two.song("Moon")), key(5));
+    assert_eq!(two.list(SongList::Favourites), ["Moon"]);
+    one.library.library.toggle_favourite(&second);
+    one.look(&shared.path());
+    two.look(&shared.path());
+    assert!(two.list(SongList::Favourites).is_empty());
+}
+
+#[test]
+fn what_the_user_does_while_something_comes_in_stays() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.sing("Moon", "Ann", 100);
+    one.sing("Rain", "Ann", 900);
+    one.begin(&shared.path());
+    let mut two = Computer::new();
+    two.sing("Sun", "Bo", 500);
+    let found = look(&shared.path()).unwrap();
+    let together = two
+        .library
+        .library
+        .begin_to_share(&shared.path(), found)
+        .wait();
+    // It is on the disk, and the interface does not have it yet.
+    assert_eq!(two.list(SongList::Lately), ["Sun"]);
+    let id = two.sing("Moon", "Bo", 600);
+    two.library.library.set_heard(id, 42);
+    two.like("Rain");
+    two.write(together);
+    assert_eq!(two.times(), [100, 500, 900, 600]);
+    assert_eq!(two.list(SongList::Lately), ["Moon", "Rain", "Sun"]);
+    assert_eq!(two.list(SongList::Favourites), ["Rain"]);
+    assert!(two.history().contains(&(600, Some("Bo".into()), 42, None)));
+}
+
+#[test]
+fn a_history_that_is_cleared_while_something_comes_in_keeps_that() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.sing("Moon", "Ann", 100);
+    one.begin(&shared.path());
+    let mut two = Computer::new();
+    two.sing("Sun", "Bo", 500);
+    two.begin(&shared.path());
+    one.look(&shared.path());
+    one.sing("Rain", "Ann", 900);
+    one.look(&shared.path());
+
+    let together = two
+        .library
+        .library
+        .share(look(&shared.path()).unwrap())
+        .wait();
+    two.library.library.clear_history();
+    two.write(together);
+    assert_eq!(two.times(), [900]);
+    assert_eq!(two.list(SongList::Lately), ["Rain"]);
+    two.look(&shared.path());
+    one.look(&shared.path());
+    assert_eq!(one.times(), [900]);
+    // Now it is on the screen, and goes too.
+    two.library.library.clear_history();
+    two.look(&shared.path());
+    one.look(&shared.path());
+    assert!(one.times().is_empty() && !one.library.library.has_history());
+}
+
+#[test]
+fn stopping_takes_only_the_file_of_this_computer() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.like("Moon");
+    one.begin(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    two.library
+        .library
+        .stop_sharing()
+        .recv()
+        .unwrap()
+        .remove()
+        .unwrap();
+    two.settle();
+    assert_eq!(two.library.library.shared_folder(), None);
+    assert_eq!(two.list(SongList::Favourites), ["Moon"]);
+    assert_eq!(shared.files().len(), 1);
+    // What is taken away now is of no interest to the other one, and comes back with the folder.
+    two.like("Moon");
+    one.look(&shared.path());
+    assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+    let mut two = two.reopen();
+    assert_eq!(two.library.library.shared_folder(), None);
+    two.begin(&shared.path());
+    assert_eq!(two.list(SongList::Favourites), ["Moon"]);
+}
+
+#[test]
+fn deleting_everything_ends_it_on_every_computer() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.like("Moon");
+    one.begin(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    let mut three = Computer::sharing(&shared.path());
+    let last = |computer: &Computer| computer.library.library.share(Default::default()).wait();
+    let Ok(Synced::Together(late)) = last(&two) else {
+        panic!("it shares the folder");
+    };
+
+    delete_everything(&shared.path(), &["Qaraoke".to_owned()]).unwrap();
+    one.library
+        .library
+        .stop_sharing()
+        .recv()
+        .unwrap()
+        .remove()
+        .unwrap();
+    one.settle();
+    let notice = shared.files();
+    assert!(notice.len() == 1 && notice[0].starts_with("Qaraoke deleted "));
+    // This one was open, and writes nothing at its end.
+    late.write(Vec::new()).unwrap();
+    assert_eq!(shared.files(), notice);
+    // A service sends another file late.
+    let file = shared.path().join("Qaraoke 0000000a.sync");
+    fs::write(file, "late").unwrap();
+
+    for computer in [&mut two, &mut three] {
+        let found = look(&shared.path()).unwrap();
+        assert_eq!(found.troubles, [SyncTrouble::Broken]);
+        match computer.library.library.share(found).wait() {
+            Ok(Synced::Ended(left)) => left.remove().unwrap(),
+            other => panic!("{other:?}"),
+        }
+        computer.settle();
+        assert_eq!(computer.library.library.shared_folder(), None);
+        assert_eq!(computer.list(SongList::Favourites), ["Moon"]);
+    }
+    // Whoever chooses the folder once more knows of the notice.
+    one.begin(&shared.path());
+    one.look(&shared.path());
+    assert_eq!(shared.files().len(), 3);
+}
+
+#[test]
+fn a_copied_computer_gets_a_file_of_its_own() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.like("Moon");
+    one.begin(&shared.path());
+    let file = shared.files();
+    // Everything of the first one, with the songs in another place.
+    let mut one = one.reopen();
+    one.library.library.flush();
+    let folder = TestFolder::new();
+    copy_folder(&one.folder.data(), &folder.data());
+    let library = TestLibrary::open(&folder, &TestReader::default());
+    let mut copy = Computer { folder, library };
+    copy.library.library.remove_folder(&one.folder.songs());
+    for title in ["Moon", "Sun", "Rain"] {
+        copy.folder.write_song(title, title);
+    }
+    copy.library.library.add_folder(&copy.folder.songs());
+    copy.library.wait_for_scan();
+
+    one.like("Sun");
+    copy.like("Rain");
+    one.look(&shared.path());
+    copy.look(&shared.path());
+    // Its own file has all of the one that it left.
+    assert!(shared.files().len() == 1 && shared.files() != file);
+    one.look(&shared.path());
+    assert_eq!(shared.files().len(), 2);
+    copy.look(&shared.path());
+    for computer in [&one, &copy] {
+        assert_eq!(computer.list(SongList::Favourites), ["Moon", "Rain", "Sun"]);
+    }
+}
+
+#[test]
+fn a_file_that_is_no_good_takes_nothing_away() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.like("Moon");
+    one.sing("Moon", "Ann", 100);
+    one.begin(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    let own = shared.files();
+    for name in &own {
+        let path = shared.path().join(name);
+        let bytes = fs::read(&path).unwrap();
+        fs::write(path, &bytes[..bytes.len() / 2]).unwrap();
+    }
+    let found = look(&shared.path()).unwrap();
+    assert_eq!(found.troubles, [SyncTrouble::Broken; 2]);
+    let together = two.library.library.share(found).wait();
+    two.write(together);
+    assert_eq!(two.list(SongList::Favourites), ["Moon"]);
+    assert_eq!(two.times(), [100]);
+    // Its own one is whole again.
+    assert_eq!(
+        look(&shared.path()).unwrap().troubles,
+        [SyncTrouble::Broken]
+    );
+}

@@ -295,7 +295,7 @@ impl Names {
 
 /// Puts the new entries where their time is, and gives them ids that fit there. The ones that are here keep theirs, and
 /// their order, because somebody may have put the clock back.
-fn put_between(here: Vec<SungSong>, new: Vec<SungSong>) -> Vec<SungSong> {
+pub(super) fn put_between(here: Vec<SungSong>, new: Vec<SungSong>) -> Vec<SungSong> {
     let mut new = new.into_iter().peekable();
     let mut all: Vec<SungSong> = Vec::with_capacity(here.len() + new.len());
     // No room is left there after dozens of looks, each with an entry between the same two. They go to the end then.

@@ -257,12 +257,17 @@ fn a_database_with_an_error_that_is_no_damage_stays() {
         result.unwrap();
     };
 
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    let version = connection.pragma_query_value(None, "user_version", |row| row.get(0));
+    let version: i32 = version.unwrap();
+    drop(connection);
+
     // Making the tables again fails, with the code that SQLite has for everything without its own.
     set_version(0);
     let error = TestLibrary::try_open(&folder.data(), &TestReader::default()).err();
     assert!(matches!(error, Some(OpenError::Database(_))), "{error:?}");
     assert!(!folder.data().join("library-damaged-1.db").exists());
-    set_version(8);
+    set_version(version);
     check_things(&TestLibrary::open(&folder, &TestReader::default()).library);
 }
 
@@ -327,6 +332,7 @@ fn forget_lyrics(folder: &TestFolder) {
         ALTER TABLE history DROP COLUMN seconds;
         DROP TABLE digests;
         DROP TABLE made_here;
+        DROP TABLE sharing;
         DROP INDEX history_by_path;
         ALTER TABLE history DROP COLUMN score;
         PRAGMA user_version = 3;";
@@ -405,6 +411,7 @@ fn files_that_an_older_reader_refused_are_read_again_once() {
         ALTER TABLE history DROP COLUMN score;
         DROP TABLE digests;
         DROP TABLE made_here;
+        DROP TABLE sharing;
         DROP INDEX history_by_path;
         PRAGMA user_version = 5;";
     connection.execute_batch(sql).unwrap();
@@ -429,7 +436,7 @@ fn files_that_an_older_reader_refused_are_read_again_once() {
 /// whose reader ended a track at a start time that it could not read.
 fn go_back(folder: &TestFolder, version: u8, more: &str) {
     let connection = rusqlite::Connection::open(folder.data().join(DATABASE)).unwrap();
-    let sql = format!("{more} PRAGMA user_version = {version};");
+    let sql = format!("{more} DROP TABLE sharing; PRAGMA user_version = {version};");
     connection.execute_batch(&sql).unwrap();
 }
 
@@ -556,6 +563,7 @@ fn a_library_of_0_2_gets_the_scores_and_keeps_everything() {
         ALTER TABLE history DROP COLUMN score;
         DROP TABLE digests;
         DROP TABLE made_here;
+        DROP TABLE sharing;
         DROP INDEX history_by_path;
         PRAGMA user_version = 6;";
     connection.execute_batch(sql).unwrap();

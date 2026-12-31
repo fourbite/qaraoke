@@ -9,7 +9,7 @@ use std::{
 use fastrand::Rng;
 
 use super::{
-    local::Random,
+    local::{Random, put_between},
     shared::{Shared, short},
 };
 use crate::{
@@ -61,7 +61,7 @@ impl Done {
         }
     }
 
-    fn from_before(self) -> Self {
+    fn without_step(self) -> Self {
         match self {
             Self::Sung(song, at, _) => Self::Sung(song, at, None),
             other => other,
@@ -268,7 +268,7 @@ impl World {
         computer.looked = now;
         if is_first {
             let knows = std::mem::take(&mut computer.knows).into_iter();
-            computer.knows = knows.map(Done::from_before).collect();
+            computer.knows = knows.map(Done::without_step).collect();
         }
         shared.note(&computer.kept, &files, computer.id, is_first, &mut random);
         for (other, _) in self.folder.values().filter(|_| is_first) {
@@ -551,4 +551,35 @@ fn any_steps_end_the_same_everywhere() {
         steps.iter().for_each(|step| world.go(*step));
         world.check(&steps);
     }
+}
+
+#[test]
+fn entries_fit_between_others_until_there_is_no_room() {
+    let entry = |id, at| sung(id, 1, at, "Ann");
+    let here = vec![
+        entry(ROOM, 100),
+        entry(2 * ROOM, 50),
+        entry(2 * ROOM + 1, 300),
+    ];
+    let new = vec![
+        entry(0, 10),
+        entry(0, 60),
+        entry(0, 200),
+        entry(0, 400),
+        entry(0, 500),
+    ];
+    let all = put_between(here, new);
+    let all: Vec<_> = all.iter().map(|sung| (sung.id, sung.at)).collect();
+    // Between the last two of before is no number left, so that one goes to the end.
+    let expected = [
+        (ROOM / 3, 10),
+        (ROOM / 3 * 2, 60),
+        (ROOM, 100),
+        (2 * ROOM, 50),
+        (2 * ROOM + 1, 300),
+        (2 * ROOM + ROOM / 2, 200),
+        (3 * ROOM + ROOM / 2, 400),
+        (4 * ROOM + ROOM / 2, 500),
+    ];
+    assert_eq!(all, expected);
 }

@@ -1,5 +1,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use flate2::{Compression, write::GzEncoder};
+
 use super::*;
 
 struct Folder(PathBuf);
@@ -67,6 +69,9 @@ fn a_file_is_ours_by_its_name() {
     );
     let notice = Kind::of("Qaraoke deleted 000000ff.sync");
     assert_eq!(notice, Some(Kind::Notice(255)));
+    // Nobody has to load it from the cloud.
+    let notice = Kind::of(".Qaraoke deleted 000000ff.sync.icloud");
+    assert_eq!(notice, Some(Kind::Notice(255)));
     for name in NOT_OURS {
         assert_eq!(Kind::of(name), None, "{name}");
     }
@@ -131,7 +136,7 @@ fn a_file_that_never_comes_holds_up_none_of_the_others() {
         if path.ends_with("Qaraoke 00000001.sync") {
             thread::sleep(Duration::from_secs(60));
         }
-        Ok(Shared::default())
+        Shared::default().to_bytes(vec![])
     });
     let found = found.unwrap();
     let ids: Vec<_> = found.computers.iter().map(|(id, _)| *id).collect();
@@ -144,7 +149,7 @@ fn only_so_many_files_are_read() {
     for id in 0..=MOST_FILES as u32 {
         write(&folder.0, id, b"").unwrap();
     }
-    let read = |_: &Path| Ok(Shared::default());
+    let read = |_: &Path| Shared::default().to_bytes(vec![]);
     let found = look_for(&folder.0, PATIENCE, read).unwrap();
     assert_eq!(found.computers.len(), MOST_FILES);
     assert_eq!(found.troubles, [SyncTrouble::TooLarge]);
@@ -186,4 +191,43 @@ fn deleting_takes_our_files_and_no_other() {
     for name in &NOT_OURS {
         assert_eq!(fs::read_to_string(folder.0.join(name)).unwrap(), *name);
     }
+}
+
+#[test]
+fn many_large_files_do_not_take_all_memory() {
+    let folder = Folder::new();
+    for id in 0..5 {
+        write(&folder.0, id, b"").unwrap();
+    }
+    // Each is as large as one may be, and there is room for three.
+    let read = |_: &Path| {
+        let mut packed = GzEncoder::new(Vec::new(), Compression::fast());
+        let mut text = br#"{"format": 9}"#.to_vec();
+        text.resize(LONGEST as usize, b' ');
+        packed.write_all(&text).unwrap();
+        Ok(packed.finish().unwrap())
+    };
+    let found = look_for(&folder.0, PATIENCE, read).unwrap();
+    let count = |trouble| {
+        let same = found.troubles.iter().filter(|one| **one == trouble);
+        same.count()
+    };
+    let troubles = [SyncTrouble::Newer, SyncTrouble::TooLarge];
+    assert_eq!(troubles.map(count), [3, 2]);
+}
+
+/// Somebody else who has the folder can put a link there.
+#[cfg(unix)]
+#[test]
+fn a_link_under_our_name_leads_nowhere() {
+    let folder = Folder::new();
+    let letter = folder.0.join("Letter.txt");
+    fs::write(&letter, "to somebody").unwrap();
+    for name in ["Qaraoke 00000001.sync.part", "Qaraoke 00000001.sync"] {
+        std::os::unix::fs::symlink(&letter, folder.0.join(name)).unwrap();
+    }
+    write(&folder.0, 1, b"new").unwrap();
+    assert_eq!(fs::read_to_string(&letter).unwrap(), "to somebody");
+    let file = folder.0.join("Qaraoke 00000001.sync");
+    assert_eq!(fs::read(file).unwrap(), b"new");
 }

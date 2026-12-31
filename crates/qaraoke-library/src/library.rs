@@ -1,7 +1,8 @@
 //! The library as the interface sees it.
 
 use std::{
-    collections::{HashMap, HashSet},
+    cell::Cell,
+    collections::{BTreeSet, HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -15,13 +16,14 @@ use crate::{
     backup::BackupOnItsWay,
     folder::{self, Folder},
     index::{Index, Songs},
-    keeper::{Job, Keeper, Question, Update, WatchJob},
+    keeper::{CameIn, Job, Keeper, Question, ShareJob, Update, WatchJob},
     night::{Night, SungSong},
     queue::Queue,
     scan::{self, Target},
     singers::Singers,
     song::{News, ScanProgress, Song, SongReader, SongSettings},
     store::{Change, OpenError, Saved, Store},
+    sync::{SyncFound, SyncLeft, SyncOnItsWay},
     taste::{Now, SongList, Taste, TasteChange},
     watch::Watches,
 };
@@ -40,6 +42,10 @@ pub struct Library {
     settings: HashMap<String, String>,
     /// Whether the storage thread has nothing left that was refused.
     is_saved: bool,
+    /// How many changes the storage thread was told.
+    changes: Cell<u64>,
+    /// The folder that is shared with other computers.
+    shared_folder: Option<PathBuf>,
     queue: Queue,
     taste: Taste,
     night: Night,
@@ -108,6 +114,8 @@ impl Library {
             song_settings: saved.song_settings,
             settings: saved.settings,
             is_saved: true,
+            changes: Cell::new(0),
+            shared_folder: saved.shared_folder,
             queue: saved.queue,
             taste: saved.taste,
             night: saved.night,
@@ -138,6 +146,8 @@ impl Library {
             Update::Folders { all, away } => (self.folders, self.folders_away) = (all, away),
             Update::Progress(progress) => self.scan_progress = progress,
             Update::Saved(is_saved) => self.is_saved = is_saved,
+            Update::CameIn(came_in) => self.came_in(*came_in),
+            Update::SharedFolder(folder) => self.shared_folder = folder,
             Update::News(one) => news.push(one),
             Update::Scanned(scanned) => {
                 self.index.put(scanned);
@@ -157,6 +167,28 @@ impl Library {
             }
         }
         false
+    }
+
+    /// Takes what came in from another computer. What the user did in this moment is not in it yet, so then this asks again.
+    fn came_in(&mut self, came_in: CameIn) {
+        let CameIn {
+            chosen,
+            changes,
+            forgotten,
+        } = came_in;
+        if !forgotten.is_empty() {
+            self.edit_queue(|queue| {
+                forgotten.iter().for_each(|name| queue.forget_singer(name));
+            });
+        }
+        if changes != self.changes.get() {
+            return self.send(Job::Share(ShareJob::TellAgain));
+        }
+        self.song_settings = chosen.song_settings;
+        self.taste = chosen.taste;
+        self.night = chosen.night;
+        self.singers = chosen.singers;
+        self.send(Job::Share(ShareJob::Taken));
     }
 
     /// What was kept for a song that was not here belongs to this path now.
@@ -388,7 +420,7 @@ impl Library {
     pub fn clear_history(&mut self) {
         self.taste.sung.clear();
         self.night = Night::default();
-        self.save_taste(TasteChange::ClearHistory);
+        self.save_taste(TasteChange::ClearHistory(BTreeSet::new()));
     }
 
     fn save_taste(&self, change: TasteChange) {
@@ -471,6 +503,41 @@ impl Library {
         BackupOnItsWay(kept)
     }
 
+    /// The folder that this computer shares with others. `None` until somebody chooses one.
+    pub fn shared_folder(&self) -> Option<&Path> {
+        self.shared_folder.as_deref()
+    }
+
+    /// Begins to share a folder, with everything that the look at it found. What was taken away here before does not
+    /// matter to anybody.
+    pub fn begin_to_share(&self, folder: &Path, found: SyncFound) -> SyncOnItsWay {
+        self.come_together(Some(folder.to_owned()), found)
+    }
+
+    /// Brings together what is here and what a look at the shared folder found, or writes down only what is here when
+    /// that is empty. All that comes in is there after an [`update`](Self::update) as if somebody had just done it here,
+    /// so do this while no song is on.
+    pub fn share(&self, found: SyncFound) -> SyncOnItsWay {
+        self.come_together(None, found)
+    }
+
+    fn come_together(&self, begin: Option<PathBuf>, found: SyncFound) -> SyncOnItsWay {
+        let (answer, together) = mpsc::channel();
+        self.send(Job::Share(ShareJob::Together {
+            begin,
+            found,
+            answer,
+        }));
+        SyncOnItsWay(together)
+    }
+
+    /// Ends the sharing. Everything here stays. There is no answer when that cannot be saved.
+    pub fn stop_sharing(&self) -> Receiver<SyncLeft> {
+        let (answer, left) = mpsc::channel();
+        self.send(Job::Share(ShareJob::Stop(answer)));
+        left
+    }
+
     /// Waits until every change made here is saved. What a scan found may still be waiting. For the moment before the app ends.
     pub fn flush(&self) {
         self.wait(|done| Job::Answer(Question::IsDone(done)));
@@ -484,6 +551,7 @@ impl Library {
     }
 
     fn save(&self, change: Change) {
+        self.changes.set(self.changes.get() + 1);
         self.send(Job::Save(change));
     }
 

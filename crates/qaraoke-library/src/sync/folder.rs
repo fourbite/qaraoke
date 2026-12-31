@@ -11,7 +11,7 @@ use std::{
 };
 
 use super::{
-    file::{LONGEST, SyncTrouble},
+    file::{LONGEST, SyncTrouble, unpack},
     shared::Shared,
 };
 
@@ -21,6 +21,9 @@ const PATIENCE: Duration = Duration::from_secs(30);
 
 /// The most files that are read. Each has a thread, so that one that never comes holds up none of the others.
 const MOST_FILES: usize = 50;
+
+/// The most bytes in all files together, unpacked. What is read of them is in memory at once.
+const LONGEST_TOGETHER: u64 = 3 * LONGEST;
 
 /// What a file in the folder is, by its name alone. The number is the one of a computer, or of a notice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,14 +40,14 @@ enum Kind {
 impl Kind {
     /// `None` for a file that is not ours.
     fn of(name: &str) -> Option<Self> {
-        if let Some(rest) = name.strip_prefix("Qaraoke deleted ") {
+        // How iCloud Drive on older systems shows a file that is only in the cloud.
+        let cloud = name.strip_prefix('.');
+        let cloud = cloud.and_then(|name| name.strip_suffix(".icloud"));
+        let rest = cloud.unwrap_or(name).strip_prefix("Qaraoke ")?;
+        // A notice says all by its name, so one that is only in the cloud is as good.
+        if let Some(rest) = rest.strip_prefix("deleted ") {
             return Some(Self::Notice(number(rest.strip_suffix(".sync")?)?));
         }
-        // How iCloud Drive on older systems shows a file that is only in the cloud.
-        let cloud = name
-            .strip_prefix('.')
-            .and_then(|n| n.strip_suffix(".icloud"));
-        let rest = cloud.unwrap_or(name).strip_prefix("Qaraoke ")?;
         let (id, end) = rest.split_at_checked(8)?;
         let id = number(id)?;
         if end == ".sync" && cloud.is_none() {
@@ -95,7 +98,7 @@ pub fn look(folder: &Path) -> io::Result<SyncFound> {
 fn look_for(
     folder: &Path,
     patience: Duration,
-    read: fn(&Path) -> Result<Shared, SyncTrouble>,
+    read: fn(&Path) -> Result<Vec<u8>, SyncTrouble>,
 ) -> io::Result<SyncFound> {
     let mut found = SyncFound::default();
     let (send, answers) = mpsc::channel();
@@ -117,12 +120,22 @@ fn look_for(
             Kind::Other(_) => {}
         }
     }
+    // One after the other, because a file takes much more memory while it is read than it has bytes.
+    let mut room = LONGEST_TOGETHER;
+    let mut open = |bytes: Vec<u8>| {
+        let text = unpack(&bytes)?;
+        let left = room.checked_sub(text.len() as u64);
+        room = left.ok_or(SyncTrouble::TooLarge)?;
+        Shared::from_text(&text)
+    };
     let end = Instant::now() + patience;
     for _ in 0..waits_for {
         let left = end.saturating_duration_since(Instant::now());
         match answers.recv_timeout(left) {
-            Ok((id, Ok(shared))) => found.computers.push((id, shared)),
-            Ok((_, Err(trouble))) => found.troubles.push(trouble),
+            Ok((id, bytes)) => match bytes.and_then(&mut open) {
+                Ok(shared) => found.computers.push((id, shared)),
+                Err(trouble) => found.troubles.push(trouble),
+            },
             Err(_) => found.troubles.push(SyncTrouble::Away),
         }
     }
@@ -131,7 +144,7 @@ fn look_for(
     Ok(found)
 }
 
-fn read(path: &Path) -> Result<Shared, SyncTrouble> {
+fn read(path: &Path) -> Result<Vec<u8>, SyncTrouble> {
     let away = |_| SyncTrouble::Away;
     // Opening a pipe would wait for a writer that may never come.
     if !fs::metadata(path).map_err(away)?.is_file() {
@@ -143,7 +156,7 @@ fn read(path: &Path) -> Result<Shared, SyncTrouble> {
     if length.map_err(away)? as u64 > LONGEST {
         return Err(SyncTrouble::TooLarge);
     }
-    Shared::from_bytes(&bytes)
+    Ok(bytes)
 }
 
 /// The notices that are there now. It opens no file.
@@ -163,7 +176,12 @@ pub(super) fn write(folder: &Path, computer: u32, bytes: &[u8]) -> io::Result<()
 
 fn put(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     let unfinished = folder.join(format!("{name}{UNFINISHED}"));
-    let written = File::create(&unfinished)
+    // Others may write in this folder too. A link under this name must not lead to another file.
+    match fs::remove_file(&unfinished) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    let written = File::create_new(&unfinished)
         .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()))
         .and_then(|()| fs::rename(&unfinished, folder.join(format!("{name}.sync"))));
     if written.is_err() {

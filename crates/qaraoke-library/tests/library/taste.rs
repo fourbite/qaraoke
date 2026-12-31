@@ -151,6 +151,7 @@ fn a_library_from_before_the_favourites_keeps_everything() {
         DROP TABLE history;
         DROP TABLE digests;
         DROP TABLE made_here;
+        DROP TABLE sharing;
         PRAGMA user_version = 1;";
     database.execute_batch(sql).unwrap();
     drop(database);

@@ -1,7 +1,7 @@
 //! The storage thread. It saves every change, starts the scans, and tells the interface what is new.
 
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -17,7 +17,9 @@ use crate::{
     kept::{Files, Kept},
     scan::{Between, Finding, Known, Target, Task},
     song::{News, ScanProgress},
-    store::{Change, Content, InFiles, Scanned, Store},
+    store::{Change, Content, InFiles, Saved, Scanned, Store},
+    sync::{self, Member, SyncFailure, SyncFound, SyncLeft, Synced, Together},
+    taste::TasteChange,
     watch::{Looked, Watches},
 };
 
@@ -34,6 +36,7 @@ pub(crate) enum Job {
     Save(Change),
     Found(Finding),
     Answer(Question),
+    Share(ShareJob),
     Close,
 }
 
@@ -43,6 +46,22 @@ pub(crate) enum Question {
     IsDone(#[expect(dead_code, reason = "dropping it is the answer")] Sender<()>),
     /// Everything for a backup. The answer is dropped when that cannot be read or was not saved.
     Kept(Sender<(Kept, Files)>),
+}
+
+/// About the folder that is shared with other computers.
+pub(crate) enum ShareJob {
+    /// Brings together what is here and what a look found. With a folder, this is the first time.
+    Together {
+        begin: Option<PathBuf>,
+        found: SyncFound,
+        answer: Sender<Result<Synced, SyncFailure>>,
+    },
+    /// From now on there is no folder.
+    Stop(Sender<SyncLeft>),
+    /// Tells once more what is here now.
+    TellAgain,
+    /// The interface has everything that came in.
+    Taken,
 }
 
 pub(crate) enum WatchJob {
@@ -73,11 +92,25 @@ pub(crate) enum Update {
     },
     Available(PathBuf, bool),
     Gone(Vec<PathBuf>),
+    /// Something came in from another computer.
+    CameIn(Box<CameIn>),
+    /// The folder that is shared from now on.
+    SharedFolder(Option<PathBuf>),
     /// `None` when no scan runs.
     Progress(Option<ScanProgress>),
     /// Whether everything that the user did is on disk now. Told when that changes.
     Saved(bool),
     News(News),
+}
+
+/// What is here after something came in.
+pub(crate) struct CameIn {
+    /// Only [`Store::chosen`].
+    pub chosen: Saved,
+    /// How many changes by the user are in it. When there were more, they are still on their way.
+    pub changes: u64,
+    /// The names that were deleted elsewhere.
+    pub forgotten: Vec<String>,
 }
 
 pub(crate) struct Keeper {
@@ -102,6 +135,10 @@ pub(crate) struct Keeper {
     is_all_saved: bool,
     /// The user heard that something could not be saved, and since then nothing was.
     is_broken: bool,
+    /// How many changes by the user came so far.
+    changes: u64,
+    /// The entries of the history that came in and that the interface does not have yet.
+    unseen: BTreeSet<i64>,
 }
 
 /// One scan at a time, so that each starts from what the last one found.
@@ -139,6 +176,8 @@ impl Keeper {
             unsaved: Vec::new(),
             is_all_saved: true,
             is_broken: false,
+            changes: 0,
+            unseen: BTreeSet::new(),
         }
     }
 
@@ -158,7 +197,8 @@ impl Keeper {
             Job::Scan(target) => self.request_all(target),
             Job::Watch(job) => self.watch(job),
             Job::Read(path) => self.request(Target::Song(path)),
-            Job::Save(change) => self.save([change]),
+            Job::Save(change) => self.save_change(change),
+            Job::Share(job) => self.share(job),
             Job::Answer(Question::Kept(answer)) => self.back_up(&answer),
             Job::Found(finding) => self.take(finding),
             // Whoever waits hears that the question is dropped.
@@ -429,6 +469,110 @@ impl Keeper {
         }
     }
 
+    fn save_change(&mut self, change: Change) {
+        self.changes += 1;
+        let change = match change {
+            // Nobody clears what is not on the screen yet.
+            Change::Taste(TasteChange::ClearHistory(_)) => {
+                Change::Taste(TasteChange::ClearHistory(self.unseen.clone()))
+            }
+            change => change,
+        };
+        self.save([change]);
+    }
+
+    fn share(&mut self, job: ShareJob) {
+        match job {
+            ShareJob::Together {
+                begin,
+                found,
+                answer,
+            } => {
+                let _ = answer.send(self.come_together(begin, found));
+            }
+            ShareJob::Stop(answer) => {
+                // Without an answer, nothing was stopped.
+                if let Ok(Some(left)) = self.stop_sharing() {
+                    let _ = answer.send(left);
+                }
+            }
+            ShareJob::TellAgain => self.tell_came_in(Vec::new()),
+            ShareJob::Taken => self.unseen.clear(),
+        }
+    }
+
+    fn come_together(
+        &mut self,
+        begin: Option<PathBuf>,
+        found: SyncFound,
+    ) -> Result<Synced, SyncFailure> {
+        self.save_again();
+        if !self.unsaved.is_empty() {
+            return Err(SyncFailure::NotSaved);
+        }
+        let mut random = sync::random()?;
+        let is_new = begin.is_some();
+        let member = match begin {
+            Some(folder) => Some(Member::new(folder, &found, &mut random)),
+            None => self.store.member()?,
+        };
+        let mut member = member.ok_or(SyncFailure::NotSaved)?;
+        if member.is_ended(&found)
+            && let Some(left) = self.stop_sharing()?
+        {
+            return Ok(Synced::Ended(left));
+        }
+        let (before, files) = (self.store.kept()?, self.store.files()?);
+        let Together { kept, file } =
+            member.come_together(before.clone(), &files, found, &mut random);
+        self.store.save_together(&before, &kept, &member)?;
+        if is_new {
+            self.tell(Update::SharedFolder(Some(member.folder)));
+        }
+        if kept != before {
+            self.take_in(&before, &kept)?;
+        }
+        Ok(Synced::Together(file))
+    }
+
+    /// Everything is saved already, and now the others have to know.
+    fn take_in(&mut self, before: &Kept, after: &Kept) -> rusqlite::Result<()> {
+        let known: HashSet<_> = before.history.iter().map(|sung| sung.id).collect();
+        let ids = after.history.iter().map(|sung| sung.id);
+        self.unseen.extend(ids.filter(|id| !known.contains(id)));
+        self.waiting = self.store.waiting()?;
+        let gone = before.singers.keys();
+        let gone = gone.filter(|name| !after.singers.contains_key(*name));
+        self.tell_came_in(gone.cloned().collect());
+        for (path, settings) in &after.song_settings {
+            let old = before.song_settings.get(path);
+            let old = old.and_then(|old| old.encoding.as_ref());
+            if old != settings.encoding.as_ref() && self.owner(path).is_some() {
+                self.request(Target::Song(path.clone()));
+            }
+        }
+        Ok(())
+    }
+
+    fn tell_came_in(&mut self, forgotten: Vec<String>) {
+        match self.store.chosen() {
+            Ok(chosen) => self.tell(Update::CameIn(Box::new(CameIn {
+                chosen,
+                changes: self.changes,
+                forgotten,
+            }))),
+            // untested: the disk has to break after everything was read a moment ago
+            Err(error) => self.or_report(Err(error)),
+        }
+    }
+
+    fn stop_sharing(&mut self) -> rusqlite::Result<Option<SyncLeft>> {
+        let member = self.store.member()?;
+        self.store.stop_sharing()?;
+        self.tell(Update::SharedFolder(None));
+        Ok(member.map(|Member { folder, id, .. }| SyncLeft { folder, id }))
+    }
+
     fn set_available(&mut self, path: PathBuf, is_available: bool) {
         self.save_found(&[Change::Available(path.clone(), is_available)]);
         self.tell(Update::Available(path, is_available));
@@ -534,7 +678,7 @@ mod tests {
     use std::{fs, sync::mpsc};
 
     use super::*;
-    use crate::{night::SungSong, taste::TasteChange};
+    use crate::night::SungSong;
 
     fn not_saved(updates: &Receiver<Update>) -> usize {
         let is_not_saved = |update: &Update| matches!(update, Update::News(News::NotSaved(_)));
@@ -848,6 +992,49 @@ mod tests {
             keeper.handle(Job::Save(Change::Taste(TasteChange::Sung(song))));
         }
         assert_eq!(keeper.store.sung_twice(&song, &digest).unwrap(), 2);
+        drop(keeper);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    fn share(keeper: &mut Keeper, begin: Option<&str>) -> Result<Synced, SyncFailure> {
+        let (answer, together) = mpsc::channel();
+        keeper.handle(Job::Share(ShareJob::Together {
+            begin: begin.map(PathBuf::from),
+            found: SyncFound::default(),
+            answer,
+        }));
+        together.recv().unwrap()
+    }
+
+    #[test]
+    fn a_disk_that_is_full_shares_nothing_and_changes_nothing() {
+        let folder = data_folder("share");
+        let (mut keeper, _tasks, _updates) = keeper_in(&folder);
+        let like = |song: &[u8], is_liked| {
+            let song = Digest::of_bytes(song).waiting_path();
+            Job::Save(Change::Taste(TasteChange::Favourite(song, is_liked)))
+        };
+        keeper.handle(like(b"a", true));
+        keeper.store.refuse_changes(true);
+        assert!(matches!(
+            share(&mut keeper, Some("/a")),
+            Err(SyncFailure::NotSaved)
+        ));
+        keeper.store.refuse_changes(false);
+        assert_eq!(keeper.store.member().unwrap(), None);
+
+        share(&mut keeper, Some("/a")).unwrap();
+        let before = keeper.store.member().unwrap().unwrap();
+        // What the disk refused would be missing in the file, and the others would take that for an answer.
+        keeper.store.refuse_changes(true);
+        keeper.handle(like(b"a", false));
+        assert!(share(&mut keeper, None).is_err());
+        assert_eq!(keeper.store.member().unwrap().as_ref(), Some(&before));
+        keeper.store.refuse_changes(false);
+        share(&mut keeper, None).unwrap();
+        let after = keeper.store.member().unwrap().unwrap();
+        assert!(after.shared.unwrap().favourites.is_empty());
+        assert!(keeper.store.kept().unwrap().favourites.is_empty());
         drop(keeper);
         fs::remove_dir_all(folder).unwrap();
     }

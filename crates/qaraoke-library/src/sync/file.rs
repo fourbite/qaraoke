@@ -43,8 +43,8 @@ type WrittenWrite = (u64, u32, u32);
 
 #[derive(Serialize, Deserialize)]
 struct Written {
-    /// For the person who opens it.
-    #[serde(default)]
+    /// For the person who opens it. Nobody else reads it.
+    #[serde(skip_deserializing)]
     about: Vec<String>,
     format: u32,
     /// Every write that the computer knows. The others are places in this list.
@@ -138,27 +138,36 @@ impl Shared {
     /// Reads and checks a file. Nothing of one with a mistake is used, because what is missing in a file counts as taken
     /// away.
     pub fn from_bytes(packed: &[u8]) -> Result<Self, SyncTrouble> {
-        let mut text = Vec::new();
-        let unpacked = GzDecoder::new(packed)
-            .take(LONGEST + 1)
-            .read_to_end(&mut text);
-        if text.len() as u64 > LONGEST {
-            return Err(SyncTrouble::TooLarge);
-        }
-        // This also finds a file that is cut off, and with its checksum nearly every other damage.
-        unpacked.map_err(|_: io::Error| SyncTrouble::Broken)?;
+        Self::from_text(&unpack(packed)?)
+    }
+
+    pub(super) fn from_text(text: &[u8]) -> Result<Self, SyncTrouble> {
         let broken = |_| SyncTrouble::Broken;
         // A newer one may have another shape, and is not broken.
-        let Format { format } = serde_json::from_slice(&text).map_err(broken)?;
+        let Format { format } = serde_json::from_slice(text).map_err(broken)?;
         if format > FORMAT {
             return Err(SyncTrouble::Newer);
         }
-        let written: Written = serde_json::from_slice(&text).map_err(broken)?;
+        let written: Written = serde_json::from_slice(text).map_err(broken)?;
         if written.longest() > MOST {
             return Err(SyncTrouble::TooLarge);
         }
         written.check().ok_or(SyncTrouble::Broken)
     }
+}
+
+/// The text in a file, without a look at what it says.
+pub(super) fn unpack(packed: &[u8]) -> Result<Vec<u8>, SyncTrouble> {
+    let mut text = Vec::new();
+    let unpacked = GzDecoder::new(packed)
+        .take(LONGEST + 1)
+        .read_to_end(&mut text);
+    if text.len() as u64 > LONGEST {
+        return Err(SyncTrouble::TooLarge);
+    }
+    // This also finds a file that is cut off, and with its checksum nearly every other damage.
+    unpacked.map_err(|_: io::Error| SyncTrouble::Broken)?;
+    Ok(text)
 }
 
 impl Written {
@@ -189,7 +198,7 @@ impl Written {
             ..Shared::default()
         };
         // Each number is one higher than one before it. A made-up one near the end of all numbers would leave no room.
-        if shared.last_number() > writes.len() as u64 {
+        if shared.last_number() > shared.seen.len() as u64 {
             return None;
         }
         let ids: Vec<_> = self.names.iter().map(|(id, ..)| *id).collect();
@@ -242,8 +251,8 @@ impl Lists<'_> {
         // The ones from before a computer had a folder belong to no write.
         let is_known = when.number == 0 || seen.contains(&when);
         let encoding = settings.encoding.as_ref().map_or(0, String::len);
-        let is_fine = is_known && encoding <= LONGEST_TEXT;
-        Some((self.song(song)?, (when, settings))).filter(|_| is_fine)
+        let song = self.song(song)?;
+        (is_known && encoding <= LONGEST_TEXT).then_some((song, (when, settings)))
     }
 
     fn entry(&self, entry: &WrittenEntry) -> Option<((Digest, i64), Entry)> {
@@ -261,7 +270,8 @@ impl Lists<'_> {
             seconds: entry.seconds,
             singers,
         };
-        Some(((self.song(entry.song)?, entry.at), known)).filter(|_| is_fine)
+        let song = self.song(entry.song)?;
+        is_fine.then_some(((song, entry.at), known))
     }
 }
 
