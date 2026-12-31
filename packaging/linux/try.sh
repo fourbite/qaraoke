@@ -164,6 +164,13 @@ fills_display() {
 does_not_fill_display() {
   ! fills_display
 }
+# How large the window is: all that is not pink, with what the desktop draws around it.
+window_size() {
+  import -window root -transparent "#ff00ff" -trim -format "%wx%h" info:
+}
+has_window_size() {
+  [ "$(window_size)" = "$1" ]
+}
 
 close_app() {
   kill "$app_pid"
@@ -244,6 +251,7 @@ keeps_little_sound() {
 }
 
 try_screens() {
+  local size
   open_app us
   picture first-run
   press Return
@@ -252,11 +260,16 @@ try_screens() {
   wait_for "sound" 10 has_sound
   wait_for "display that stays on" 10 display_is on
   picture stage
+  size=$(window_size)
+  echo "the window has $size"
   press "$f11"
   wait_for "full screen" 10 fills_display
   picture full-screen
   press "$f11"
   wait_for "window again" 10 does_not_fill_display
+  # Weston leaves the size to the app.
+  wait_for "size from before" 10 has_window_size "$size"
+  picture window-again
 }
 
 try_speaker() {
