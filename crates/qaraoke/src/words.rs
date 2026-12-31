@@ -978,22 +978,7 @@ pub fn comes_in(contents: &SyncContents) -> Text<String> {
 /// Why something is not shared with the other computers.
 pub fn not_shared(why: NotShared) -> Text {
     match why {
-        NotShared::File(SyncTrouble::Broken) => text(
-            "ไฟล์ของเครื่องอื่นไม่ครบหรือเสียหาย ไม่มีอะไรหาย จะลองใหม่เมื่อเปิดแอปครั้งหน้า",
-            "A file of another computer is not whole. Nothing is lost, and the next start tries again",
-        ),
-        NotShared::File(SyncTrouble::Newer) => text(
-            "เครื่องอื่นใช้ Qaraoke รุ่นใหม่กว่า อัปเดตเครื่องนี้ก่อน",
-            "Another computer has a newer Qaraoke. Update this one",
-        ),
-        NotShared::File(SyncTrouble::TooLarge) => text(
-            "ไฟล์ของเครื่องอื่นใหญ่เกินไป เลยไม่ได้อ่าน",
-            "A file of another computer is too large, so it was not read",
-        ),
-        NotShared::File(SyncTrouble::Away) => text(
-            "ไฟล์ของเครื่องอื่นยังมาไม่ถึง ดูว่าแอปที่ซิงก์ทำงานอยู่ แล้วเปิด Qaraoke ใหม่",
-            "A file of another computer is not here yet. See if the app that syncs it runs, then open Qaraoke again",
-        ),
+        NotShared::File(trouble) => not_read(trouble),
         NotShared::NoFolder => text(
             "ใช้โฟลเดอร์นี้ไม่ได้ ดูว่ายังอยู่และเขียนได้ จะลองใหม่เมื่อเปิดแอปครั้งหน้า",
             "Cannot use the folder. See if it is there and takes files. The next start tries again",
@@ -1017,6 +1002,28 @@ pub fn not_shared(why: NotShared) -> Text {
         NotShared::NotDeleted => text(
             "ลบไฟล์ในโฟลเดอร์ได้ไม่หมด ลองอีกครั้ง หรือลบไฟล์ที่ชื่อขึ้นต้นด้วย Qaraoke เอง",
             "Not all files in the folder could be deleted. Try again, or delete those that begin with Qaraoke",
+        ),
+    }
+}
+
+/// Why the file of another computer was left alone.
+fn not_read(trouble: SyncTrouble) -> Text {
+    match trouble {
+        SyncTrouble::Broken => text(
+            "ไฟล์ของเครื่องอื่นไม่ครบหรือเสียหาย ไม่มีอะไรหาย จะลองใหม่เมื่อเปิดแอปครั้งหน้า",
+            "A file of another computer is not whole. Nothing is lost, and the next start tries again",
+        ),
+        SyncTrouble::Newer => text(
+            "เครื่องอื่นใช้ Qaraoke รุ่นใหม่กว่า อัปเดตเครื่องนี้ก่อน",
+            "Another computer has a newer Qaraoke. Update this one",
+        ),
+        SyncTrouble::TooLarge => text(
+            "ไฟล์ของเครื่องอื่นใหญ่เกินไป เลยไม่ได้อ่าน",
+            "A file of another computer is too large, so it was not read",
+        ),
+        SyncTrouble::Away => text(
+            "ไฟล์ของเครื่องอื่นยังมาไม่ถึง ดูว่าแอปที่ซิงก์ทำงานอยู่ แล้วเปิด Qaraoke ใหม่",
+            "A file of another computer is not here yet. See if the app that syncs it runs, then open Qaraoke again",
         ),
     }
 }

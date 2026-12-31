@@ -467,13 +467,13 @@ impl SettingsPage {
             }
             Some(Choice::Phones) => self.toggle_phones(was_asked, cx),
             Some(Choice::TryCountdown) => self.countdown.update(cx, Countdown::toggle_try),
-            Some(Choice::SaveBackup | Choice::BringBack) => self.use_backup(choice.as_ref(), cx),
             Some(Choice::Plugins) => self.open_plugins(cx),
-            Some(Choice::Share) => self.use_shared(was_asked, cx),
-            Some(Choice::DeleteShared) if was_asked => {
-                self.host.update(cx, Host::delete_shared);
-            }
-            Some(Choice::DeleteShared) => self.asks = Some(Choice::DeleteShared),
+            Some(
+                file @ (Choice::SaveBackup
+                | Choice::BringBack
+                | Choice::Share
+                | Choice::DeleteShared),
+            ) => self.use_files(file, was_asked, cx),
             Some(Choice::ClearHistory) => self.clear_history(was_asked, cx),
             Some(Choice::Volume | Choice::LyricsDisplay | Choice::Theme | Choice::Language)
             | None => {}
@@ -523,14 +523,15 @@ impl SettingsPage {
         self.plugins_page.as_ref()?.read(cx).field()
     }
 
-    fn use_backup(&mut self, choice: Option<&Choice>, cx: &mut Context<Self>) {
-        let is_new = choice == Some(&Choice::SaveBackup);
-        let does = if is_new {
-            Backups::save
-        } else {
-            Backups::bring_back
-        };
-        self.backups.update(cx, does);
+    /// The rows for the backup and for the folder of other computers.
+    fn use_files(&mut self, choice: Choice, was_asked: bool, cx: &mut Context<Self>) {
+        match choice {
+            Choice::SaveBackup => self.backups.update(cx, Backups::save),
+            Choice::BringBack => self.backups.update(cx, Backups::bring_back),
+            Choice::DeleteShared if was_asked => self.host.update(cx, Host::delete_shared),
+            Choice::DeleteShared => self.asks = Some(choice),
+            _ => self.use_shared(was_asked, cx),
+        }
     }
 
     /// Chooses a folder, says yes to what comes in, or stops.
@@ -823,9 +824,9 @@ impl SettingsPage {
                 self.background_text(cx).get(cx).to_owned(),
                 words::CHANGE_OR_CHOOSE_FILE.get(cx),
             ),
-            Choice::SaveBackup | Choice::BringBack => self.describe_backup(choice, cx),
-            Choice::Share => self.describe_shared(cx),
-            Choice::DeleteShared => self.describe_delete_shared(cx),
+            Choice::SaveBackup | Choice::BringBack | Choice::Share | Choice::DeleteShared => {
+                self.describe_files(choice, cx)
+            }
             Choice::Countdown | Choice::Guess | Choice::Score => self.describe_switch(choice, cx),
             Choice::Phones => self.describe_phones(cx),
             Choice::Plugins => {
@@ -846,9 +847,11 @@ impl SettingsPage {
         }
     }
 
-    fn describe_backup(&self, choice: &Choice, cx: &App) -> Line {
+    fn describe_files(&self, choice: &Choice, cx: &App) -> Line {
         let backups = self.backups.read(cx);
         let (heading, (text, status)) = match choice {
+            Choice::Share => return self.describe_shared(cx),
+            Choice::DeleteShared => return self.describe_delete_shared(cx),
             Choice::SaveBackup => (words::BACKUP.get(cx), backups.save_text()),
             _ => ("", backups.bring_back_text()),
         };

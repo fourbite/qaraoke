@@ -8,7 +8,7 @@ use std::{
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicU64, Ordering::Relaxed},
-        mpsc,
+        mpsc::{self, Receiver},
     },
     thread,
     time::{Duration, Instant},
@@ -57,11 +57,14 @@ impl Kind {
         if end == ".sync" && cloud.is_none() {
             return Some(Self::Known(id));
         }
-        // Such as `Qaraoke 7f3a91c2 (conflicted copy).sync` and `Qaraoke 7f3a91c2.sync-conflict-20261231.sync`.
-        let is_other = !end.starts_with(char::is_alphanumeric)
-            && (end.ends_with(".sync") || end.ends_with(UNFINISHED));
-        is_other.then_some(Self::Other(id))
+        is_other(end).then_some(Self::Other(id))
     }
+}
+
+/// Whether this is behind the number of a computer in such a file, as in `Qaraoke 7f3a91c2 (conflicted copy).sync` and
+/// `Qaraoke 7f3a91c2.sync-conflict-20261231.sync`.
+fn is_other(end: &str) -> bool {
+    !end.starts_with(char::is_alphanumeric) && (end.ends_with(".sync") || end.ends_with(UNFINISHED))
 }
 
 const UNFINISHED: &str = ".sync.part";
@@ -105,48 +108,68 @@ fn look_for(
     read: fn(&Path, &AtomicU64) -> Result<Vec<u8>, SyncTrouble>,
 ) -> io::Result<SyncFound> {
     let mut found = SyncFound::default();
-    let (send, answers) = mpsc::channel();
-    let packed_room = Arc::new(AtomicU64::new(LONGEST_TOGETHER));
-    let mut waits_for = 0;
-    for (kind, path) in ours(folder)? {
+    let known = sort_out(ours(folder)?, &mut found);
+    let waits_for = known.len();
+    let answers = read_all(known, read);
+    // One after the other, because a file takes much more memory while it is read than it has bytes.
+    let mut room = LONGEST_TOGETHER;
+    let end = Instant::now() + patience;
+    for _ in 0..waits_for {
+        let left = end.saturating_duration_since(Instant::now());
+        let answer = answers.recv_timeout(left);
+        let (id, bytes) = answer.unwrap_or((0, Err(SyncTrouble::Away)));
+        match bytes.and_then(|bytes| open(&bytes, &mut room)) {
+            Ok(shared) => found.computers.push((id, shared)),
+            Err(trouble) => found.troubles.push(trouble),
+        }
+    }
+    // Whichever came first.
+    found.computers.sort_by_key(|(id, _)| *id);
+    Ok(found)
+}
+
+/// Gives the files to read, and notes what the names of the others say.
+fn sort_out(ours: Vec<(Kind, PathBuf)>, found: &mut SyncFound) -> Vec<(u32, PathBuf)> {
+    let mut known = Vec::new();
+    for (kind, path) in ours {
         match kind {
             Kind::Notice(id) => _ = found.notices.insert(id),
-            Kind::Known(_) if waits_for == MOST_FILES => found.troubles.push(SyncTrouble::TooLarge),
-            Kind::Known(id) => {
-                waits_for += 1;
-                let (send, room) = (send.clone(), packed_room.clone());
-                thread::spawn(move || {
-                    let _ = send.send((id, read(&path, &room)));
-                });
-            }
+            Kind::Known(id) => known.push((id, path)),
             Kind::Other(_) if path.extension().is_some_and(|end| end == "icloud") => {
                 found.troubles.push(SyncTrouble::Away);
             }
             Kind::Other(_) => {}
         }
     }
-    // One after the other, because a file takes much more memory while it is read than it has bytes.
-    let mut room = LONGEST_TOGETHER;
-    let mut open = |bytes: Vec<u8>| {
-        let text = unpack(&bytes)?;
-        let left = room.checked_sub(text.len() as u64);
-        room = left.ok_or(SyncTrouble::TooLarge)?;
-        Shared::from_text(&text)
-    };
-    let end = Instant::now() + patience;
-    for _ in 0..waits_for {
-        let left = end.saturating_duration_since(Instant::now());
-        match answers.recv_timeout(left) {
-            Ok((id, bytes)) => match bytes.and_then(&mut open) {
-                Ok(shared) => found.computers.push((id, shared)),
-                Err(trouble) => found.troubles.push(trouble),
-            },
-            Err(_) => found.troubles.push(SyncTrouble::Away),
-        }
+    let too_many = known.len().saturating_sub(MOST_FILES);
+    known.truncate(MOST_FILES);
+    found.troubles.extend(vec![SyncTrouble::TooLarge; too_many]);
+    known
+}
+
+type Answer = (u32, Result<Vec<u8>, SyncTrouble>);
+
+/// Reads each file on a thread of its own.
+fn read_all(
+    files: Vec<(u32, PathBuf)>,
+    read: fn(&Path, &AtomicU64) -> Result<Vec<u8>, SyncTrouble>,
+) -> Receiver<Answer> {
+    let (send, answers) = mpsc::channel();
+    let room = Arc::new(AtomicU64::new(LONGEST_TOGETHER));
+    for (id, path) in files {
+        let (send, room) = (send.clone(), room.clone());
+        thread::spawn(move || {
+            let _ = send.send((id, read(&path, &room)));
+        });
     }
-    // Whichever came first.
-    found.computers.sort_by_key(|(id, _)| *id);
-    Ok(found)
+    answers
+}
+
+fn open(bytes: &[u8], room: &mut u64) -> Result<Shared, SyncTrouble> {
+    let text = unpack(bytes)?;
+    let left = room.checked_sub(text.len() as u64);
+    *room = left.ok_or(SyncTrouble::TooLarge)?;
+    Shared::from_text(&text)
 }
 
 /// Takes the room for the file before it reads it, because all files are read at once.
@@ -159,7 +182,7 @@ fn read(path: &Path, room: &AtomicU64) -> Result<Vec<u8>, SyncTrouble> {
     }
     let length = about.len();
     let left = |room: u64| room.checked_sub(length);
-    if length > LONGEST || room.fetch_update(Relaxed, Relaxed, left).is_err() {
+    if length > LONGEST || room.try_update(Relaxed, Relaxed, left).is_err() {
         return Err(SyncTrouble::TooLarge);
     }
     let mut bytes = Vec::new();

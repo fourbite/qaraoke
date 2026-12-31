@@ -1,7 +1,7 @@
 //! The database on disk.
 
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     error::Error,
     fmt, fs, io,
     path::{Path, PathBuf},
@@ -20,7 +20,7 @@ use crate::{
     scan::Known,
     singers::Singers,
     song::{SongDetails, SongSettings},
-    sync::{Member, Shared, SyncFailure},
+    sync::{Member, Moment, Shared, SyncFailure},
     taste::{Sung, Taste, TasteChange},
 };
 
@@ -668,13 +668,7 @@ fn save_queue(db: &Connection, queue: &Queue) -> rusqlite::Result<()> {
 
 fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
     match change {
-        TasteChange::Favourite(path, is_favourite) => {
-            put_favourite(db, path, *is_favourite)?;
-            if *is_favourite {
-                return Ok(());
-            }
-            share(db, |shared| take_favourite(db, path, shared))
-        }
+        TasteChange::Favourite(path, is_favourite) => save_favourite(db, path, *is_favourite),
         TasteChange::Sung(song) => {
             let sql = "INSERT OR REPLACE INTO history (id, path, singer, sung_at, seconds, score)
                 VALUES (?, ?, ?, ?, ?, ?)";
@@ -718,6 +712,14 @@ fn put_favourite(db: &Connection, path: &Path, is_favourite: bool) -> rusqlite::
     add_or_remove(db, path, is_favourite, [add, remove])
 }
 
+fn save_favourite(db: &Connection, path: &Path, is_favourite: bool) -> rusqlite::Result<()> {
+    put_favourite(db, path, is_favourite)?;
+    if is_favourite {
+        return Ok(());
+    }
+    share(db, |shared| take_favourite(db, path, shared))
+}
+
 /// The song is no favourite any more on the other computers either, unless another copy of it still is one here.
 fn take_favourite(db: &Connection, path: &Path, shared: &mut Shared) -> rusqlite::Result<()> {
     let Some(song) = song_at(db, path)? else {
@@ -746,25 +748,28 @@ fn song_at(db: &Connection, path: &Path) -> rusqlite::Result<Option<Digest>> {
 /// Leaves the entries with these ids, which came from another computer in this moment.
 fn clear_history(db: &Connection, unseen: &BTreeSet<i64>) -> rusqlite::Result<()> {
     share(db, |shared| {
-        let files = files(db)?;
-        let mut sung = db.prepare("SELECT * FROM history")?;
-        let mut moments = BTreeSet::new();
-        for sung in sung.query_map([], sung_song)? {
-            let sung = sung?;
-            if unseen.contains(&sung.id) {
-                moments.extend(Member::moment(&sung.path, sung.at, &files));
-            }
-        }
-        shared.clear_history(&moments);
+        shared.clear_history(&moments(db, unseen)?);
         Ok(())
     })?;
-    if unseen.is_empty() {
-        return run(db, "DELETE FROM history", params![]);
+    let ids: Vec<i64> = rows(db, "SELECT id FROM history", |row| row.get(0))?;
+    let seen = ids.into_iter().filter(|id| !unseen.contains(id));
+    remove_sung(db, seen)
+}
+
+/// The moments of the entries with these ids, as other computers know them.
+fn moments(db: &Connection, ids: &BTreeSet<i64>) -> rusqlite::Result<BTreeSet<Moment>> {
+    if ids.is_empty() {
+        return Ok(BTreeSet::new());
     }
-    let mut ids = db.prepare("SELECT id FROM history")?;
-    let ids: rusqlite::Result<Vec<i64>> = ids.query_map([], |row| row.get(0))?.collect();
-    let mut seen = ids?.into_iter().filter(|id| !unseen.contains(id));
-    seen.try_for_each(|id| run(db, "DELETE FROM history WHERE id = ?", params![id]))
+    let files = files(db)?;
+    let history: Vec<_> = rows(db, "SELECT * FROM history", sung_song)?;
+    let these = history.iter().filter(|sung| ids.contains(&sung.id));
+    let moments = these.filter_map(|sung| Member::moment(&sung.path, sung.at, &files));
+    Ok(moments.collect())
+}
+
+fn remove_sung(db: &Connection, mut ids: impl Iterator<Item = i64>) -> rusqlite::Result<()> {
+    ids.try_for_each(|id| run(db, "DELETE FROM history WHERE id = ?", params![id]))
 }
 
 /// Tells the other computers that somebody took something away here. They hear of everything else by itself. Does nothing
@@ -824,28 +829,38 @@ fn save_difference(db: &Connection, before: &Kept, after: &Kept) -> rusqlite::Re
         let remove = "DELETE FROM made_here WHERE path = ?";
         add_or_remove(db, path, is_made_here, [add, remove])?;
     }
-    for path in before.song_settings.keys() {
-        if !after.song_settings.contains_key(path) {
-            let sql = "DELETE FROM song_settings WHERE path = ?";
-            run(db, sql, params![text(path)])?;
-        }
-    }
-    for (path, settings) in &after.song_settings {
-        if before.song_settings.get(path) != Some(settings) {
-            save_song_settings(db, path, settings)?;
-        }
-    }
-    for name in before.singers.keys() {
-        if !after.singers.contains_key(name) {
-            run(db, "DELETE FROM singers WHERE name = ?", params![name])?;
-        }
-    }
-    for (name, at) in &after.singers {
-        if before.singers.get(name) != Some(at) {
-            save_taste(db, &TasteChange::Singer(name.clone(), *at))?;
-        }
-    }
+    save_settings_difference(db, &before.song_settings, &after.song_settings)?;
+    save_names_difference(db, &before.singers, &after.singers)?;
     save_history_difference(db, &before.history, &after.history)
+}
+
+fn save_settings_difference(
+    db: &Connection,
+    before: &BTreeMap<PathBuf, SongSettings>,
+    after: &BTreeMap<PathBuf, SongSettings>,
+) -> rusqlite::Result<()> {
+    for path in before.keys().filter(|path| !after.contains_key(*path)) {
+        let sql = "DELETE FROM song_settings WHERE path = ?";
+        run(db, sql, params![text(path)])?;
+    }
+    let mut new = after
+        .iter()
+        .filter(|(path, settings)| before.get(*path) != Some(settings));
+    new.try_for_each(|(path, settings)| save_song_settings(db, path, settings))
+}
+
+fn save_names_difference(
+    db: &Connection,
+    before: &HashMap<String, i64>,
+    after: &HashMap<String, i64>,
+) -> rusqlite::Result<()> {
+    for name in before.keys().filter(|name| !after.contains_key(*name)) {
+        run(db, "DELETE FROM singers WHERE name = ?", params![name])?;
+    }
+    let mut new = after
+        .iter()
+        .filter(|(name, at)| before.get(*name) != Some(at));
+    new.try_for_each(|(name, at)| save_taste(db, &TasteChange::Singer(name.clone(), *at)))
 }
 
 fn save_history_difference(
@@ -859,8 +874,7 @@ fn save_history_difference(
             save_taste(db, &TasteChange::Sung(sung.clone()))?;
         }
     }
-    let mut gone = old.keys();
-    gone.try_for_each(|id| run(db, "DELETE FROM history WHERE id = ?", params![id]))
+    remove_sung(db, old.into_keys())
 }
 
 /// What came and what went, each with whether it is there now.

@@ -18,7 +18,7 @@ use crate::{
     scan::{Between, Finding, Known, Target, Task},
     song::{News, ScanProgress},
     store::{Change, Content, InFiles, Saved, Scanned, Store},
-    sync::{self, Member, SyncFailure, SyncFound, SyncLeft, Synced, Together},
+    sync::{self, Member, Random, SyncFailure, SyncFile, SyncFound, SyncLeft, Synced, Together},
     taste::TasteChange,
     watch::{Looked, Watches},
 };
@@ -36,7 +36,6 @@ pub(crate) enum Job {
     Save(Change),
     Found(Finding),
     Answer(Question),
-    Share(ShareJob),
     Close,
 }
 
@@ -46,6 +45,7 @@ pub(crate) enum Question {
     IsDone(#[expect(dead_code, reason = "dropping it is the answer")] Sender<()>),
     /// Everything for a backup. The answer is dropped when that cannot be read or was not saved.
     Kept(Sender<(Kept, Files)>),
+    Share(ShareJob),
 }
 
 /// About the folder that is shared with other computers.
@@ -92,15 +92,19 @@ pub(crate) enum Update {
     },
     Available(PathBuf, bool),
     Gone(Vec<PathBuf>),
-    /// Something came in from another computer.
-    CameIn(Box<CameIn>),
-    /// The folder that is shared from now on.
-    SharedFolder(Option<PathBuf>),
+    Share(ShareUpdate),
     /// `None` when no scan runs.
     Progress(Option<ScanProgress>),
     /// Whether everything that the user did is on disk now. Told when that changes.
     Saved(bool),
     News(News),
+}
+
+pub(crate) enum ShareUpdate {
+    /// Something came in from another computer.
+    CameIn(Box<CameIn>),
+    /// The folder that is shared from now on.
+    Folder(Option<PathBuf>),
 }
 
 /// What is here after something came in.
@@ -198,11 +202,18 @@ impl Keeper {
             Job::Watch(job) => self.watch(job),
             Job::Read(path) => self.request(Target::Song(path)),
             Job::Save(change) => self.save_change(change),
-            Job::Share(job) => self.share(job),
-            Job::Answer(Question::Kept(answer)) => self.back_up(&answer),
+            Job::Answer(question) => self.answer(question),
             Job::Found(finding) => self.take(finding),
+            Job::Close => {}
+        }
+    }
+
+    fn answer(&mut self, question: Question) {
+        match question {
+            Question::Kept(answer) => self.back_up(&answer),
+            Question::Share(job) => self.share(job),
             // Whoever waits hears that the question is dropped.
-            Job::Answer(Question::IsDone(_)) | Job::Close => {}
+            Question::IsDone(_) => {}
         }
     }
 
@@ -511,28 +522,43 @@ impl Keeper {
             return Err(SyncFailure::NotSaved);
         }
         let mut random = sync::random()?;
-        let is_new = begin.is_some();
-        let member = match begin {
-            Some(folder) => Some(Member::new(folder, &found, &mut random)),
-            None => self.store.member()?,
-        };
-        let mut member = member.ok_or(SyncFailure::NotSaved)?;
-        if member.is_ended(&found)
-            && let Some(left) = self.stop_sharing()?
-        {
-            return Ok(Synced::Ended(left));
+        if let Some(folder) = begin {
+            return self.begin_to_share(folder, found, &mut random);
         }
+        let member = self.store.member()?.ok_or(SyncFailure::NotSaved)?;
+        if member.is_ended(&found) {
+            let left = self.stop_sharing()?;
+            return left.map(Synced::Ended).ok_or(SyncFailure::NotSaved);
+        }
+        let file = self.share_as(member, found, &mut random)?;
+        Ok(Synced::Together(file))
+    }
+
+    fn begin_to_share(
+        &mut self,
+        folder: PathBuf,
+        found: SyncFound,
+        random: &mut Random,
+    ) -> Result<Synced, SyncFailure> {
+        let member = Member::new(folder.clone(), &found, random);
+        let file = self.share_as(member, found, random)?;
+        self.tell(Update::Share(ShareUpdate::Folder(Some(folder))));
+        Ok(Synced::Together(file))
+    }
+
+    fn share_as(
+        &mut self,
+        mut member: Member,
+        found: SyncFound,
+        random: &mut Random,
+    ) -> Result<SyncFile, SyncFailure> {
         let (before, files) = (self.store.kept()?, self.store.files()?);
-        let Together { kept, file } =
-            member.come_together(before.clone(), &files, found, &mut random);
+        let Together { kept, file } = member.come_together(before.clone(), &files, found, random);
         self.store.save_together(&before, &kept, &member)?;
-        if is_new {
-            self.tell(Update::SharedFolder(Some(member.folder)));
-        }
         if kept != before {
             self.take_in(&before, &kept)?;
         }
-        Ok(Synced::Together(file))
+        Ok(file)
     }
 
     /// Everything is saved already, and now the others have to know.
@@ -556,11 +582,11 @@ impl Keeper {
 
     fn tell_came_in(&mut self, forgotten: Vec<String>) {
         match self.store.chosen() {
-            Ok(chosen) => self.tell(Update::CameIn(Box::new(CameIn {
+            Ok(chosen) => self.tell(Update::Share(ShareUpdate::CameIn(Box::new(CameIn {
                 chosen,
                 changes: self.changes,
                 forgotten,
-            }))),
+            })))),
             // untested: the disk has to break after everything was read a moment ago
             Err(error) => self.or_report(Err(error)),
         }
@@ -569,7 +595,7 @@ impl Keeper {
     fn stop_sharing(&mut self) -> rusqlite::Result<Option<SyncLeft>> {
         let member = self.store.member()?;
         self.store.stop_sharing()?;
-        self.tell(Update::SharedFolder(None));
+        self.tell(Update::Share(ShareUpdate::Folder(None)));
         Ok(member.map(|Member { folder, id, .. }| SyncLeft { folder, id }))
     }
 
@@ -998,11 +1024,11 @@ mod tests {
 
     fn share(keeper: &mut Keeper, begin: Option<&str>) -> Result<Synced, SyncFailure> {
         let (answer, together) = mpsc::channel();
-        keeper.handle(Job::Share(ShareJob::Together {
+        keeper.handle(Job::Answer(Question::Share(ShareJob::Together {
             begin: begin.map(PathBuf::from),
             found: SyncFound::default(),
             answer,
-        }));
+        })));
         together.recv().unwrap()
     }
 

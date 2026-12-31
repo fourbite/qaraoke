@@ -16,7 +16,7 @@ use crate::{
     backup::BackupOnItsWay,
     folder::{self, Folder},
     index::{Index, Songs},
-    keeper::{CameIn, Job, Keeper, Question, ShareJob, Update, WatchJob},
+    keeper::{CameIn, Job, Keeper, Question, ShareJob, ShareUpdate, Update, WatchJob},
     night::{Night, SungSong},
     queue::Queue,
     scan::{self, Target},
@@ -146,9 +146,19 @@ impl Library {
             Update::Folders { all, away } => (self.folders, self.folders_away) = (all, away),
             Update::Progress(progress) => self.scan_progress = progress,
             Update::Saved(is_saved) => self.is_saved = is_saved,
-            Update::CameIn(came_in) => self.came_in(*came_in),
-            Update::SharedFolder(folder) => self.shared_folder = folder,
+            Update::Share(update) => self.take_shared(update),
             Update::News(one) => news.push(one),
+            song @ (Update::Scanned(_)
+            | Update::Found { .. }
+            | Update::Available(..)
+            | Update::Gone(_)) => return self.take_song(song),
+        }
+        false
+    }
+
+    /// The same for what a scan found.
+    fn take_song(&mut self, update: Update) -> bool {
+        match update {
             Update::Scanned(scanned) => {
                 self.index.put(scanned);
                 return true;
@@ -161,12 +171,17 @@ impl Library {
             Update::Available(path, is_available) => {
                 return self.index.set_available(&path, is_available);
             }
-            Update::Gone(paths) => {
-                paths.iter().for_each(|path| self.index.remove(path));
-                return !paths.is_empty();
-            }
+            Update::Gone(paths) => return self.index.remove_all(&paths),
+            _ => {}
         }
         false
+    }
+
+    fn take_shared(&mut self, update: ShareUpdate) {
+        match update {
+            ShareUpdate::CameIn(came_in) => self.came_in(*came_in),
+            ShareUpdate::Folder(folder) => self.shared_folder = folder,
+        }
     }
 
     /// Takes what came in from another computer. What the user did in this moment is not in it yet, so then this asks again.
@@ -182,13 +197,13 @@ impl Library {
             });
         }
         if changes != self.changes.get() {
-            return self.send(Job::Share(ShareJob::TellAgain));
+            return self.ask(ShareJob::TellAgain);
         }
         self.song_settings = chosen.song_settings;
         self.taste = chosen.taste;
         self.night = chosen.night;
         self.singers = chosen.singers;
-        self.send(Job::Share(ShareJob::Taken));
+        self.ask(ShareJob::Taken);
     }
 
     /// What was kept for a song that was not here belongs to this path now.
@@ -523,18 +538,18 @@ impl Library {
 
     fn come_together(&self, begin: Option<PathBuf>, found: SyncFound) -> SyncOnItsWay {
         let (answer, together) = mpsc::channel();
-        self.send(Job::Share(ShareJob::Together {
+        self.ask(ShareJob::Together {
             begin,
             found,
             answer,
-        }));
+        });
         SyncOnItsWay(together)
     }
 
     /// Ends the sharing. Everything here stays. There is no answer when that cannot be saved.
     pub fn stop_sharing(&self) -> Receiver<SyncLeft> {
         let (answer, left) = mpsc::channel();
-        self.send(Job::Share(ShareJob::Stop(answer)));
+        self.ask(ShareJob::Stop(answer));
         left
     }
 
@@ -553,6 +568,10 @@ impl Library {
     fn save(&self, change: Change) {
         self.changes.set(self.changes.get() + 1);
         self.send(Job::Save(change));
+    }
+
+    fn ask(&self, job: ShareJob) {
+        self.send(Job::Answer(Question::Share(job)));
     }
 
     fn send(&self, job: Job) {
