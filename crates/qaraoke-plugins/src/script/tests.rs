@@ -471,14 +471,13 @@ impl Hold {
         }
     }
 
-    /// Tells it this, and the start of a new song while it works on that.
-    fn tell_with_a_new_song(&self, script: &Script, event: Event) {
+    fn while_it_works_on(&self, script: &Script, event: Event, then: impl FnOnce()) {
         self.holds.store(true, Ordering::Relaxed);
         script.tell(event);
         wait("it is held", || self.is_held.load(Ordering::Relaxed));
-        script.tell(begin(true));
+        then();
         self.holds.store(false, Ordering::Relaxed);
-        wait("the new song", || script.is_idle());
+        wait("all of it", || script.is_idle());
     }
 }
 
@@ -488,12 +487,12 @@ fn a_miss_in_the_song_before_takes_nothing_from_the_new_one() {
     let hold = Hold::default();
     let script = start(&text, hold.clock());
     tell(&script, [begin(true), line(1)]);
-    hold.tell_with_a_new_song(&script, key("bad"));
+    hold.while_it_works_on(&script, key("bad"), || script.tell(begin(true)));
     // Nothing of the song before is told again.
     assert_eq!(texts(&script), ["start line1 keybad start"]);
     // The third in a row would have been the end of it.
     tell(&script, [key("bad"), key("bad")]);
-    hold.tell_with_a_new_song(&script, key("bad"));
+    hold.while_it_works_on(&script, key("bad"), || script.tell(begin(true)));
     assert_eq!(script.end(), None);
     assert_eq!(texts(&script), ["start"]);
     // It has all three again.
@@ -608,18 +607,22 @@ fn what_waits_has_an_end() {
 
 #[test]
 fn a_new_song_takes_the_picture_and_leaves_the_points() {
-    let script = start(LISTENS, patient());
-    tell(&script, [begin(true), key("a")]);
+    let hold = Hold::default();
+    let script = start(LISTENS, hold.clock());
+    tell(&script, [begin(true)]);
     assert!(script.picture().is_some());
-    let points = Event {
-        at: ms(9000),
-        what: What::Points { points: 80 },
-    };
-    script.tell(points);
-    script.tell(begin(true));
-    wait("the new song", || script.is_idle());
-    let said = texts(&script).remove(0);
-    assert!(said.ends_with("points80 start"), "{said}");
+    hold.while_it_works_on(&script, key("a"), || {
+        let points = Event {
+            at: ms(9000),
+            what: What::Points { points: 80 },
+        };
+        for event in [points, key("b"), begin(true)] {
+            script.tell(event);
+        }
+        assert!(script.picture().is_none());
+    });
+    // Nobody needs the key of the song before any more.
+    assert_eq!(texts(&script), ["start keya points80 start"]);
 }
 
 #[test]
@@ -630,7 +633,7 @@ fn an_answer_about_the_song_before_comes_too_late() {
     let count_up = move || _ = news.fetch_add(1, Ordering::Relaxed);
     let script = Script::start(source(LISTENS), hold.clock(), count_up);
     tell(&script, [begin(true)]);
-    hold.tell_with_a_new_song(&script, key("a"));
+    hold.while_it_works_on(&script, key("a"), || script.tell(begin(true)));
     assert_eq!(texts(&script), ["start keya start"]);
     assert_eq!(count.load(Ordering::Relaxed), 2, "one for each song");
 }
