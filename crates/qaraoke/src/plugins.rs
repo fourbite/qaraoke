@@ -362,25 +362,29 @@ impl Plugins {
         let Some(added) = self.added.iter().find(|one| one.hash == hash).cloned() else {
             return;
         };
-        if !is_on && self.opening.as_deref() == Some(hash) {
-            self.work = None;
-        }
+        self.work
+            .take_if(|_| !is_on && self.opening.as_deref() == Some(hash));
         if is_on == self.is_on(hash, cx) || (is_on && added.is_damaged()) {
             return;
         }
         (self.refusal, self.replaced) = (None, None);
+        self.switch(&added, is_on, cx);
+        cx.notify();
+    }
+
+    fn switch(&mut self, added: &Added, is_on: bool, cx: &mut Context<Self>) {
+        let hash = &added.hash;
         // Nobody knows any more what a damaged one is, but the setting does.
         if added.reader().is_some() || self.host.read(cx).has_reader(hash) {
             self.host
                 .update(cx, |host, cx| host.set_reader(hash, is_on, cx));
         } else if !is_on {
             self.turn_off(cx);
-        } else if !self.is_accepted(&added, cx) {
+        } else if !self.is_accepted(added, cx) {
             self.look_at(added.copy(&self.folder), cx);
         } else {
-            self.open_look(hash.to_owned(), cx);
+            self.open_look(hash.clone(), cx);
         }
-        cx.notify();
     }
 
     /// Whether it is on, or would be if not all were off.

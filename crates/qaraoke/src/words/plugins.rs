@@ -187,15 +187,21 @@ fn about_with(added: &Added, kind: Text<String>) -> Text<String> {
     }
 }
 
-/// When another plugin that was turned on later reads some of its files.
-pub fn read_by_another(endings: &[String], other: &Text<String>) -> Text<String> {
+/// Which of two plugins reads the files that both of them open. The other one `is_later`, or the one that is about to be
+/// added is.
+pub fn read_instead(endings: &[String], other: &Text<String>, is_later: bool) -> Text<String> {
     let endings = endings_of(endings);
-    Text {
-        thai: format!("{} อ่านไฟล์ {endings} แทน เพราะเปิดทีหลัง", other.thai),
-        english: format!(
-            "{} reads {endings} instead. It was turned on later",
-            other.english
-        ),
+    let Text { thai, english } = other;
+    if is_later {
+        Text {
+            thai: format!("{thai} อ่านไฟล์ {endings} แทน เพราะเปิดทีหลัง"),
+            english: format!("{english} reads {endings} instead. It was turned on later"),
+        }
+    } else {
+        Text {
+            thai: format!("จะอ่านไฟล์ {endings} แทน {thai}"),
+            english: format!("Reads {endings} from now on, in the place of {english}"),
+        }
     }
 }
 
@@ -228,18 +234,6 @@ pub fn uses_nothing(with: &[String]) -> Text<String> {
         thai: format!("ไม่ใช้เน็ต ไมค์ หรือมือถือของแขก แต่จะอ่านไฟล์ {endings} ที่ชื่อเดียวกับเพลงด้วย"),
         english: format!(
             "It uses no network, no microphone and no phones of guests. It also reads the {endings} with the name of a song"
-        ),
-    }
-}
-
-/// Before a plugin is added that reads files which this other one reads now.
-pub fn will_read_instead(endings: &[String], other: &Text<String>) -> Text<String> {
-    let endings = endings_of(endings);
-    Text {
-        thai: format!("จะอ่านไฟล์ {endings} แทน {}", other.thai),
-        english: format!(
-            "Reads {endings} from now on, in the place of {}",
-            other.english
         ),
     }
 }

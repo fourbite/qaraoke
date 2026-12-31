@@ -499,6 +499,7 @@ fn every_failure_has_its_code() {
         (Failure::Cancelled, "plugin-off"),
         (Failure::TooManySteps, "plugin-steps"),
         (Failure::TooMuchMemory, "plugin-memory"),
+        (Failure::NoFreeMemory, "no-free-memory"),
         (Failure::Stopped, "plugin-stopped"),
         (Failure::OutsideMemory, "plugin-answer"),
         (Failure::TooLong, "plugin-answer"),

@@ -1296,7 +1296,19 @@ fn a_click_selects_and_a_double_click_opens() {
     party.add_plugin(&package(&json!({"settings": questions()})));
     party.cx.run_until_parked();
     let middle = |party: &mut Party, name| party.cx.debug_bounds(name).unwrap().center();
-    let first = middle(&mut party, "plugin 0 line");
+    // What is clicked stays selected when something else changes.
+    party.add_plugin(&made::named_plugin("Ant", "1", "abc", &[]));
+    party.cx.run_until_parked();
+    let fair = middle(&mut party, "plugin 1");
+    party.cx.simulate_click(fair, Modifiers::none());
+    party.press(&command("shift-x"));
+    party.press(&command("shift-x"));
+    party.settle();
+    party.press("enter");
+    assert_eq!(party.page(PluginsPage::shown_title), "Fair");
+    party.press("escape");
+    party.cx.run_until_parked();
+    let first = middle(&mut party, "plugin 1 line");
     party.cx.simulate_click(first, Modifiers::none());
     second_click(&mut party, first);
     assert_eq!(party.page(PluginsPage::shown_title), "Fair");

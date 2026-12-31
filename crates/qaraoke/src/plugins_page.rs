@@ -15,7 +15,7 @@ use crate::{
     countdown,
     host::{Host, HostEvent},
     picker::rows::{Look, Part, Selection, hint, hints, line_row, narrow, row, wide},
-    plugins::{Added, Compared, Plugins},
+    plugins::{Added, Compared, Offer, Plugins},
     search_box::SearchBox,
     settings_page::ask_for_file,
     theme, title_bar,
@@ -218,10 +218,7 @@ impl PluginsPage {
     /// Does what the selected row is for, or adds what was offered.
     pub fn choose(&mut self, cx: &mut Context<Self>) {
         if self.has_offer(cx) {
-            if self.is_fresh(cx) {
-                self.accept(cx);
-            }
-            return;
+            return self.accept(cx);
         }
         if self.save_answer(cx) {
             return;
@@ -246,6 +243,9 @@ impl PluginsPage {
     }
 
     fn accept(&mut self, cx: &mut Context<Self>) {
+        if !self.is_fresh(cx) {
+            return;
+        }
         self.open = None;
         let offer = self.plugins.read(cx).offer();
         self.selected = offer.map(|offer| offer.added.hash.clone());
@@ -445,12 +445,8 @@ impl PluginsPage {
     }
 
     /// What somebody reads before a plugin is added. What matters most comes first, so that it is in sight.
-    fn offer_lines(&self, cx: &App) -> Vec<String> {
+    fn offer_lines(&self, added: &Added, cx: &App) -> Vec<String> {
         let plugins = self.plugins.read(cx);
-        let Some(offer) = plugins.offer() else {
-            return Vec::new();
-        };
-        let added = &offer.added;
         let mut lines = vec![words::about_offered(added).get(cx)];
         for old in plugins.replaced_by(added) {
             lines.push(words::takes_place_of(old).get(cx));
@@ -461,27 +457,40 @@ impl PluginsPage {
         if plugins.has(added) {
             lines.push(words::ALREADY_THERE.get(cx).to_owned());
         }
-        for wanted in added.uses() {
+        lines.extend(self.lines_of_uses(added, cx));
+        lines.extend(self.lines_of_taken(added, cx));
+        lines
+    }
+
+    /// Each thing that it may use after a yes, or that it uses nothing.
+    fn lines_of_uses(&self, added: &Added, cx: &App) -> Vec<String> {
+        if added.uses().is_empty() {
+            let with = added.reader().map_or(&[][..], |about| &about.with);
+            return vec![words::uses_nothing(with).get(cx)];
+        }
+        let plugins = self.plugins.read(cx);
+        let line = |wanted: &Use| {
             let what = words::may_use(wanted);
             let what = match plugins.compare(added, wanted, cx) {
                 Compared::New => words::before(words::NEW_USE, &what),
                 Compared::TakenBack => words::before(words::STILL_NO, &what),
-                _ => what,
+                Compared::Same => what,
             };
-            lines.push(what.get(cx));
-        }
-        if added.uses().is_empty() {
-            let with = added.reader().map_or(&[][..], |about| &about.with);
-            lines.push(words::uses_nothing(with).get(cx));
-        }
+            what.get(cx)
+        };
+        added.uses().iter().map(line).collect()
+    }
+
+    /// The files that it takes from other plugins.
+    fn lines_of_taken(&self, added: &Added, cx: &App) -> Vec<String> {
         let mut on = self.readers_on(cx);
         on.retain(|one| one.hash != added.hash && !added.is_version_of(one));
-        lines.extend(on.into_iter().filter_map(|other| {
+        let line = |other: &Added| {
             let both = added.shares(other);
-            let text = (!both.is_empty()).then(|| words::will_read_instead(&both, &other.name()));
+            let text = (!both.is_empty()).then(|| words::read_instead(&both, &other.name(), false));
             text.map(|text| text.get(cx))
-        }));
-        lines
+        };
+        on.into_iter().filter_map(line).collect()
     }
 
     /// Those that read songs and are on, with the one that was turned on last at the end.
@@ -524,7 +533,7 @@ impl PluginsPage {
         let place = on.iter().position(|one| one.hash == added.hash)?;
         let mut taken = on[place + 1..].iter().rev().filter_map(|other| {
             let both = added.shares(other);
-            (!both.is_empty()).then(|| words::read_by_another(&both, &other.name()))
+            (!both.is_empty()).then(|| words::read_instead(&both, &other.name(), true))
         });
         taken.next()
     }
@@ -609,10 +618,9 @@ impl Render for PluginsPage {
             let warning = div().debug_selector(|| "offer warning".to_owned());
             warning.child(words::NOT_CHECKED.get(cx))
         });
-        let body = if self.has_offer(cx) {
-            self.render_offer(text_size, cx).into_any_element()
-        } else {
-            self.render_rows(text_size, room.width, window, cx)
+        let body = match self.plugins.read(cx).offer() {
+            Some(offer) => self.render_offer(offer, text_size, cx).into_any_element(),
+            None => self.render_rows(text_size, room.width, window, cx),
         };
         div()
             .size_full()
@@ -638,14 +646,13 @@ impl Render for PluginsPage {
 }
 
 impl PluginsPage {
-    fn render_offer(&self, text_size: Pixels, cx: &App) -> Stateful<gpui::Div> {
-        let offer = self.plugins.read(cx).offer();
-        let name = offer.map(|offer| offer.added.name().get(cx));
+    fn render_offer(&self, offer: &Offer, text_size: Pixels, cx: &App) -> Stateful<gpui::Div> {
+        let added = &offer.added;
         let line = |(place, text): (usize, String)| {
             let line = div().debug_selector(|| format!("offer {place}"));
             line.child(text)
         };
-        let own = offer.map_or_else(Vec::new, |offer| own_words(&offer.added, cx));
+        let own = own_words(added, cx);
         let own_line = |(place, text): (usize, String)| {
             let line = div().debug_selector(|| format!("own {place}"));
             line.child(text)
@@ -679,9 +686,14 @@ impl PluginsPage {
                     .flex_none()
                     .text_size(text_size * 1.3)
                     .text_color(theme::accent(cx))
-                    .children(name),
+                    .child(added.name().get(cx)),
             )
-            .children(self.offer_lines(cx).into_iter().enumerate().map(line))
+            .children(
+                self.offer_lines(added, cx)
+                    .into_iter()
+                    .enumerate()
+                    .map(line),
+            )
             .children(own)
     }
 
@@ -828,7 +840,9 @@ impl PluginsPage {
         let heading = (!own.is_empty()).then_some(words::SAYS_ITSELF);
         let [warning, heading] =
             [Some(words::NOT_CHECKED), heading].map(|text| text.map(|it| it.get(cx).to_owned()));
-        let lines = warning.into_iter().chain(self.offer_lines(cx));
+        let lines = warning
+            .into_iter()
+            .chain(self.offer_lines(&offer.added, cx));
         lines.chain(heading).chain(own).collect()
     }
 
