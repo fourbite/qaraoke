@@ -54,6 +54,9 @@ pub(crate) fn read(
         lyrics.extend(LyricLine::fitting(letters));
     }
     let last = lyrics.last().ok_or(Problem::NoLyrics)?.last_start();
+    if are_mostly_behind(&lyrics, music.duration()) {
+        return Err(Problem::WordsAfterMusic);
+    }
     // Many songs have numbers that belong to nothing. Only words that stop too early are cut off.
     if has_many_left && !is_near_the_end(last, music.duration()) {
         return Err(Problem::CutOff(Part::Words));
@@ -77,9 +80,21 @@ fn read_numbers(cur: &[u8]) -> Vec<u16> {
     numbers.take_while(|number| *number != u16::MAX).collect()
 }
 
+/// Whether more than half of the letters are sung later than words can be. Such words never come.
+fn are_mostly_behind(lyrics: &[LyricLine], music: Duration) -> bool {
+    let letters = || lyrics.iter().flat_map(LyricLine::characters);
+    let behind = letters().filter(|letter| letter.start > latest_end(music));
+    behind.count() * 2 > letters().count()
+}
+
 /// Whether the last letter is sung in the last fifth of the music, or up to a tenth behind it.
 fn is_near_the_end(last: Duration, music: Duration) -> bool {
-    (music * 4 / 5..=music * 11 / 10).contains(&last)
+    (music * 4 / 5..=latest_end(music)).contains(&last)
+}
+
+/// The latest time for words that belong to the music: a tenth behind its last note.
+fn latest_end(music: Duration) -> Duration {
+    music * 11 / 10
 }
 
 #[cfg(test)]
