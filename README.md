@@ -9,9 +9,9 @@
 [Sing a few lines in your browser](https://qaraoke.fourbite.dev/en), read the [guide](docs/guide/en.md), or talk to us on
 [Discord](https://discord.gg/EfhAApyK5p).
 
-> **รุ่นแรกมาภายในวันที่ 31 ธันวาคมนี้** สำหรับ Mac ที่ใช้ชิป Apple ตอนนี้ยังไม่มีตัวให้ดาวน์โหลด
+> **[ดาวน์โหลดสำหรับ Mac](https://qaraoke.fourbite.dev)** ที่ใช้ชิป Apple และ macOS 12 ขึ้นไป ส่วน Windows มาในรุ่น 0.2
 >
-> **The first version comes by 31 December 2026,** for a Mac with Apple silicon. There is nothing to download yet.
+> **[Download it for the Mac](https://qaraoke.fourbite.dev/en)** with Apple silicon and macOS 12 or later. Windows comes with 0.2.
 
 ## What it looks like
 
