@@ -916,6 +916,17 @@ fn a_text_is_another_one_after_half_a_letter() {
         let other = ink(text, at, size);
         assert_eq!(other.is_other(&first), is_other, "{text} {at:?} {size}");
     }
+    // The end of a short text does not go far, and exactly half a letter is not farther than that.
+    let short = ink("ab", [80., 50.], 10.);
+    assert!(!ink("ab", [80., 50.], 12.).is_other(&short));
+    let even = ink("ab", [80., 50.], 8.);
+    assert!(!ink("ab", [84., 50.], 8.).is_other(&even));
+    // One that has grown is as large as it is drawn.
+    let grown = shapes(json!([{
+        "text": "abcdefgh", "at": [80, 50], "size": 5, "move": {"grow": 2, "over": 50, "from": -100},
+    }]));
+    let grown = drawn_on(&grown, NO_IMAGES, [0.; 3]).inks()[0];
+    assert!(!grown.is_other(&first));
 }
 
 /// GPUI makes a whole row of pixels of a line that is much thinner, when it is at the right place.
@@ -944,6 +955,23 @@ fn what_is_thinner_than_a_pixel_is_not_drawn() {
         assert!((area[0] - at).abs() <= 0.0626, "{at}: {area:?}");
         assert_eq!(area[0] % 0.125, 0.);
     }
+    let least = SCREEN.pixel * 0.99;
+    let pixel = |[left, top]: [f32; 2]| {
+        let area = [left, top, left + 0.125, top + 0.125];
+        Some(Outline::Rect { area, round: 0. })
+    };
+    assert_eq!(
+        outline(json!({"rect": [0, 0, least, least]})),
+        pixel([0.; 2])
+    );
+    // Both of its edges are nearest to the same one.
+    assert_eq!(
+        outline(json!({"rect": [0.0625, 0.0625, 0.124, 0.124]})),
+        pixel([0.125; 2])
+    );
+    // It is thick enough after it has grown.
+    let turned = json!({"rect": [10, 10, 50, 0.1], "move": {"turn": 45, "grow": 2, "over": 50, "from": -100}});
+    assert!(outline(turned).is_some());
 }
 
 #[test]
@@ -969,11 +997,18 @@ fn what_is_outside_of_the_screen_is_cut_off_and_corners_stay_round() {
     );
     let circle = outline(json!({"circle": [0, 0, 300]}));
     assert_eq!(circle, is([-300., -300., 300., 300.], 300.));
+    // On whole pixels it is smaller, and then it is less round.
+    let small = outline(json!({"circle": [0.1875, 0.1875, 0.1125]}));
+    assert_eq!(small, is([0.125, 0.125, 0.25, 0.25], 0.0625));
     // An image keeps its place, because its pixels would go somewhere else.
     let image = outline(json!({"image": "cat.png", "at": [-100, -10, 200, 50]}));
     assert_eq!(image, is([-100., -10., 100., 40.], 0.));
     for outside in [
         json!({"image": "cat.png", "at": [160, 0, 20, 50]}),
+        json!({"rect": [160, 0, 20, 50]}),
+        json!({"rect": [0, 100, 20, 50]}),
+        json!({"rect": [-20, 0, 20, 50]}),
+        json!({"rect": [0, -50, 20, 50]}),
         json!({"path": [[170, 0], [190, 0], [190, 50]]}),
         json!({"path": [[160.5, 0], [190, 0], [190, 50]]}),
     ] {
@@ -1040,6 +1075,9 @@ fn between_two_pixels_of_an_image_there_is_a_mix() {
     assert!(near(red, 25.) && near(green, 50.) && near(blue, 100.) && near(alpha, 155.));
     let below = image(1, [[0; 4], [200; 4]]);
     assert!(near(below.at([0.5, 0.625]).1, 150.));
+    // Outside there is the pixel at the edge.
+    assert_eq!(two.at([1.5, 1.5]), two.at([0.75, 0.5]));
+    assert_eq!(two.at([-0.5, -0.5]), two.at([0.25, 0.5]));
 }
 
 #[test]

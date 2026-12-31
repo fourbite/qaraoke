@@ -236,3 +236,86 @@ fn a_part_that_may_flash_may_do_so_in_a_tile_too() {
     };
     assert_eq!(held(part), 0);
 }
+
+/// The first tiles of a block that is five of them wide, from this corner on.
+fn is_in_tiles(count: usize, [left, top]: [usize; 2], column: usize, row: usize) -> bool {
+    let is_right = (left..left + 5 * TILE).contains(&column) && row >= top;
+    is_right && (row - top) / TILE * 5 + (column - left) / TILE < count
+}
+
+/// They are too few to change the light of the block, so only their own light tells it.
+#[test]
+fn a_quarter_of_a_block_may_have_lamps_that_take_turns() {
+    for corner in [[0, 0], [COLUMNS - 5 * TILE, ROWS - 2 * TILE], [40, 24]] {
+        let lamps = |count: usize, faint: f32| {
+            move |at: u64, column: usize, row: usize| {
+                if !is_in_tiles(count, corner, column, row) {
+                    0.
+                } else if (column + row * 2).is_multiple_of(5) {
+                    faint * f32::from(u8::from(at.is_multiple_of(40)))
+                } else {
+                    lamp(at, column % 4)
+                }
+            }
+        };
+        assert_eq!(held(lamps(6, 0.)), 0, "{corner:?}");
+        assert!(held(lamps(7, 0.)) > 10, "{corner:?}");
+        // What flashes by itself in a tile hides no more than its own light.
+        assert!(held(lamps(7, 0.06)) > 10, "{corner:?}");
+    }
+}
+
+#[test]
+fn tiles_that_may_flash_may_do_so_in_their_block_too() {
+    // Both halves together change the light of the block by more than one notices.
+    let halves = |at: u64, column: usize, row: usize| {
+        let is_bright = (at + column as u64 % 2 * 260) % 520 < 100;
+        f32::from(u8::from(is_bright && is_in_tiles(6, [0, 0], column, row)))
+    };
+    assert_eq!(held(halves), 0);
+}
+
+#[test]
+fn the_light_of_tiles_and_blocks_is_the_mean_of_their_points() {
+    let light = |column: usize, row: usize| ((column * 37 + row * 101) % 97) as f32;
+    let mut means = Means::default();
+    for (spot, seen) in seen(|column, row| [light(column, row), 1.])
+        .iter()
+        .enumerate()
+    {
+        means.add(spot, &[seen.ways; 3]);
+    }
+    let assert_means = |ways: Vec<Way>, across: usize, [wide, high]: [usize; 2]| {
+        for (number, way) in ways.iter().enumerate() {
+            let [left, top] = [number % across * TILE, number / across * TILE];
+            let rows = top..top + high * TILE;
+            let all = rows.flat_map(|row| (left..left + wide * TILE).map(move |it| (it, row)));
+            let sum: f32 = all.map(|(column, row)| light(column, row)).sum();
+            let mean = sum / (wide * high * TILE * TILE) as f32;
+            for [is, red] in way.as_flattened() {
+                assert!((is - mean).abs() < 0.01, "{number}: {is} is not {mean}");
+                assert!((red - 1.).abs() < 0.01, "{number}: {red}");
+            }
+        }
+    };
+    let (tiles, blocks) = (means.tiles(), means.blocks());
+    assert_eq!([tiles.len(), blocks.len()], [16 * 9, 12 * 6]);
+    assert_means(tiles, 16, [1, 1]);
+    assert_means(blocks, 12, [5, 4]);
+}
+
+#[test]
+fn a_rise_is_known_when_what_flashes_by_itself_is_as_bright() {
+    let after = |known: f32| {
+        let mut cell = Cell::new(0.2);
+        for (at, value) in [(500, 0.5), (510, 0.7), (520, 0.3)] {
+            cell.follow(value, 0.05, 0., at);
+        }
+        // From 0.2 on, although it came in two steps.
+        assert!((cell.swing - 0.5).abs() < 1e-6, "{}", cell.swing);
+        cell.follow(0.6, 0.05, known, 530);
+        assert!((cell.swing - 0.3).abs() < 1e-6, "{}", cell.swing);
+        cell.too_soon
+    };
+    assert_eq!([after(0.), after(0.28), after(0.3)], [530, 530, 0]);
+}

@@ -76,6 +76,7 @@ impl ImagePixels {
     /// them, as on the graphics card.
     pub(super) fn at(&self, [x, y]: Point) -> (Rgb, f32) {
         let step = |part: f32, count: usize| {
+            // The middle of the pixel at an edge can be a little outside.
             let at = (part * count as f32 - 0.5).clamp(0., (count - 1) as f32);
             (at as usize, (at as usize + 1).min(count - 1), at.fract())
         };

@@ -395,3 +395,9 @@ fn an_image_that_can_be_seen_through_fills_its_place_and_no_more() {
         }
     }
 }
+
+#[test]
+fn the_screen_has_the_pixels_of_the_window_and_not_its_points() {
+    let screen = screen(size(px(960.), px(540.)), 2.);
+    assert_eq!(screen, Screen::new(1920., 1080.));
+}

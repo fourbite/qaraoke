@@ -365,7 +365,7 @@ impl Cell {
             return;
         }
         // A mean is never exactly the part of what it is made of.
-        let is_known = known > 0. && (value - self.turn).abs() <= known + 0.01;
+        let is_known = (value - self.turn).abs() <= known + 0.01;
         self.rises = !self.rises;
         if self.rises {
             self.swing = value - self.turn;

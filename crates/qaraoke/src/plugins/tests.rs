@@ -252,6 +252,29 @@ fn the_pictures_of_a_script_have_room_for_eight_million_pixels_together() {
     assert_eq!(read(&files).err(), Some(too_many));
 }
 
+/// Each pixel is the mean of four, and one that nobody sees through has more of the colour.
+#[test]
+fn a_picture_has_copies_that_are_half_as_large() {
+    let pixels = [
+        [[10, 0, 0, 255], [20, 0, 0, 255], [200, 0, 0, 100]],
+        [[32, 0, 0, 255], [41, 0, 0, 0], [100, 0, 0, 50]],
+        [[7, 0, 0, 3], [9, 0, 0, 0], [50, 60, 70, 1]],
+    ];
+    let bytes = pixels.as_flattened().as_flattened().to_vec();
+    let images = with_copies(image::RgbaImage::from_raw(3, 3, bytes).unwrap()).unwrap();
+    let copies: Vec<_> = images.drawn.iter().map(|it| it.as_bytes(0)).collect();
+    assert_eq!(copies.len(), 3);
+    // Blue comes first.
+    let half = [
+        [0, 0, 21, 191],
+        [0, 0, 167, 75],
+        [0, 0, 7, 2],
+        [70, 60, 50, 1],
+    ];
+    assert_eq!(copies[1], Some(half.as_flattened()));
+    assert_eq!(copies[2].map(<[u8]>::len), Some(4));
+}
+
 /// The ones for the tests go through what every package goes through.
 #[test]
 fn the_scripts_to_try_fit() {

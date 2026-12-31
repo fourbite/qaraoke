@@ -382,7 +382,7 @@ impl Scripts {
 
 /// Another one at each start of the app, so that nobody who writes a script knows where the guard against flashes looks.
 pub fn seed() -> u64 {
-    // The tests draw the same picture each time.
+    // untested: the tests draw the same picture each time
     let of_tests = cfg!(test).then_some(0);
     // untested: the standard library takes it from the system
     of_tests.unwrap_or_else(|| RandomState::new().hash_one(()))
