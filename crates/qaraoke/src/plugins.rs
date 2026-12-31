@@ -19,7 +19,7 @@ use qaraoke_engine::Clip;
 use qaraoke_plugins::{
     Drawing, Look, LookColors, Package, PackageAbout, Sounds, Token, Typeface, Unfit, hash_of,
     is_hash,
-    script::{Pixels, Source},
+    script::{ImagePixels, Source},
     shown,
 };
 use qaraoke_song::{Catcher, catch};
@@ -482,7 +482,8 @@ fn read_script(
         let width = image.width() as usize;
         let image = background::for_display(image);
         // untested: a picture that was read is whole
-        let of_guard = Pixels::new(width, Arc::new(Frame(image.clone()))).ok_or_else(broken)?;
+        let of_guard =
+            ImagePixels::new(width, Arc::new(Frame(image.clone()))).ok_or_else(broken)?;
         pixels.push(of_guard);
         images.push(image);
         names.push(name.clone());

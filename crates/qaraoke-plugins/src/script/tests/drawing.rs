@@ -14,9 +14,9 @@ const WIDTH: f32 = 160.;
 const NIGHT: Rgb = [0.04, 0.04, 0.07];
 /// What the darkest text of our themes bears.
 const BEARABLE: f32 = 0.035;
-const NO_IMAGES: &[Pixels] = &[];
+const NO_IMAGES: &[ImagePixels] = &[];
 
-fn drawn_on(picture: &Picture, images: &[Pixels], below: Rgb) -> Small {
+fn drawn_on(picture: &Picture, images: &[ImagePixels], below: Rgb) -> Small {
     let mut small = Small::new(below, WIDTH);
     let shapes = picture.at(Moment::default());
     small.put_on(&shapes, images, &mut Budget::new(100.), 1);
@@ -153,9 +153,9 @@ fn what_can_be_seen_through_is_mixed_as_on_the_screen() {
 }
 
 /// An image in blue, green, red and alpha.
-fn image(width: usize, pixels: impl IntoIterator<Item = [u8; 4]>) -> Pixels {
+fn image(width: usize, pixels: impl IntoIterator<Item = [u8; 4]>) -> ImagePixels {
     let bytes: Vec<u8> = pixels.into_iter().flatten().collect();
-    Pixels::new(width, Arc::new(bytes)).unwrap()
+    ImagePixels::new(width, Arc::new(bytes)).unwrap()
 }
 
 #[test]
@@ -187,7 +187,7 @@ fn an_image_is_drawn_pixel_by_pixel() {
 #[test]
 fn only_a_whole_image_is_one() {
     let is_there =
-        |width: usize, bytes: usize| Pixels::new(width, Arc::new(vec![0_u8; bytes])).is_some();
+        |width: usize, bytes: usize| ImagePixels::new(width, Arc::new(vec![0_u8; bytes])).is_some();
     assert!(is_there(2, 8) && is_there(2, 16) && is_there(1, 4));
     assert!(!is_there(2, 12) && !is_there(2, 0) && !is_there(0, 8) && !is_there(2, 9));
 }
@@ -346,7 +346,7 @@ fn all_scripts_share_what_can_be_covered() {
     assert_eq!(numbers(0.2, &[shapes(json!(all))]), [[0, 7]]);
 }
 
-fn layer(picture: Picture, images: Vec<Pixels>, has_lyrics: bool) -> Layer {
+fn layer(picture: Picture, images: Vec<ImagePixels>, has_lyrics: bool) -> Layer {
     Layer {
         owner: 0,
         picture: Arc::new(picture),

@@ -12,8 +12,8 @@ use gpui::{
 use qaraoke_plugins::{
     DrawsOn, Line, gray_of,
     script::{
-        self, Area, Clock, Event, Layer, Look, Lyrics, Moment, Pixels, Rgb, Script, Source, Wanted,
-        What, Words,
+        self, Area, Clock, Event, ImagePixels, Layer, Look, Lyrics, Moment, Rgb, Script, Source,
+        Wanted, What, Words,
     },
 };
 use qaraoke_song::Beat;
@@ -40,7 +40,7 @@ pub struct Ready {
     pub source: Source,
     pub images: Vec<Arc<RenderImage>>,
     /// The same ones, for the guard against flashes.
-    pub pixels: Arc<[Pixels]>,
+    pub pixels: Arc<[ImagePixels]>,
 }
 
 pub enum ScriptsEvent {

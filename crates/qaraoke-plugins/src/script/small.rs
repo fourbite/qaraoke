@@ -43,13 +43,13 @@ impl Budget {
 
 /// An image, as the stage draws it.
 #[derive(Clone)]
-pub struct Pixels {
+pub struct ImagePixels {
     width: usize,
     height: usize,
     bytes: Arc<dyn AsRef<[u8]> + Send + Sync>,
 }
 
-impl Pixels {
+impl ImagePixels {
     /// Takes blue, green, red and alpha of each pixel, row by row. `None` when that is not a whole image.
     pub fn new(width: usize, bytes: Arc<dyn AsRef<[u8]> + Send + Sync>) -> Option<Self> {
         let length = (*bytes).as_ref().len();
@@ -217,7 +217,7 @@ impl Small {
         has_room
     }
 
-    fn put(&mut self, shape: &Drawn, outline: &Outline, images: &[Pixels]) {
+    fn put(&mut self, shape: &Drawn, outline: &Outline, images: &[ImagePixels]) {
         let is_text = matches!(shape.form, Form::Text { .. });
         let image = match shape.form {
             Form::Image { number, .. } => images.get(*number),
@@ -242,7 +242,7 @@ impl Small {
     pub fn put_on(
         &mut self,
         shapes: &[Drawn],
-        images: &[Pixels],
+        images: &[ImagePixels],
         budget: &mut Budget,
         coming: usize,
     ) -> Vec<usize> {

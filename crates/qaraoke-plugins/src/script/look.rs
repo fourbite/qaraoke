@@ -7,7 +7,7 @@ use super::{
     guard::Guard,
     pace::Pace,
     picture::{Lyrics, Moment, Picture, Point, Rgb},
-    small::{Budget, Pixels, Small},
+    small::{Budget, ImagePixels, Small},
 };
 use crate::{
     colors::{CONTRAST, SUNG_CONTRAST},
@@ -37,7 +37,7 @@ pub struct Layer {
     /// The same one for the same script.
     pub owner: usize,
     pub picture: Arc<Picture>,
-    pub images: Arc<[Pixels]>,
+    pub images: Arc<[ImagePixels]>,
     /// This one says where the lyrics are.
     pub has_lyrics: bool,
 }

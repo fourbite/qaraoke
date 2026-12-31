@@ -457,7 +457,7 @@ fn random_pictures_never_panic() {
             return false;
         };
         let image: Vec<u8> = vec![255, 255, 255, 255, 9, 9, 9, 99];
-        let images = [Pixels::new(2, Arc::new(image)).unwrap()];
+        let images = [ImagePixels::new(2, Arc::new(image)).unwrap()];
         for moment in [at(0), at(1234), still(4999)] {
             let shapes = picture.at(moment);
             let mut small = small::Small::new([0.1; 3], 160.);

@@ -36,7 +36,7 @@ pub use event::{Event, What};
 pub use look::{Area, Layer, Look, Shown, Wanted, Words, colors};
 pub use outline::Outline;
 pub use picture::{Drawn, Form, Lyrics, Moment, Part, Picture, Place, Point, Rgb};
-pub use small::Pixels;
+pub use small::ImagePixels;
 pub use work_time::Clock;
 
 /// So many answers in a row that are late or wrong, and the script is stopped.
