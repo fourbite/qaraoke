@@ -4,6 +4,8 @@ use std::{fmt, time::Duration};
 
 use midly::{Format, Header, MetaMessage, MidiMessage, Timing, TrackEventKind, TrackIter};
 
+use crate::tracks::PlayedEvents;
+
 /// Karaoke songs are under 1 MB. This leaves room and still bounds the memory for the events.
 pub(crate) const MAX_BYTES: usize = 4 * 1024 * 1024;
 const MAX_LENGTH: Duration = Duration::from_secs(24 * 60 * 60);
@@ -266,11 +268,9 @@ impl<'a> Tracks<'a> {
         let mut all = Self::default();
         for track in tracks {
             let mut texts = TextTrack::default();
-            let mut tick = 0;
-            for event in track.map_err(not_midi)? {
-                let event = event.map_err(not_midi)?;
-                tick += u64::from(event.delta.as_int());
-                match event.kind {
+            for event in PlayedEvents::new(track.map_err(not_midi)?) {
+                let (tick, kind) = event.map_err(not_midi)?;
+                match kind {
                     TrackEventKind::Meta(message) => all.add_meta(tick, message, &mut texts),
                     kind => all.add(tick, kind),
                 }

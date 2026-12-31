@@ -88,6 +88,21 @@ fn a_note_has_its_pitch_at_every_speed_and_key() {
 }
 
 #[test]
+fn a_track_is_heard_when_it_starts_at_a_frame_that_cannot_be_read() {
+    let mut band = Band::play(&[
+        (0, b"\xFF\x54\x05\x40\0\0\x1D\0"),
+        // At 60 beats a minute, a tick takes 2 ms.
+        (0, b"\xFF\x51\x03\x0F\x42\x40"),
+        (0, &[0xB0, 91, 0]),
+        (500, &[0x90, 72, 100]),
+        (5000, &[0x80, 72, 0]),
+    ]);
+    assert_silent(&band.listen(900));
+    band.listen(200);
+    assert_note(&band.listen(500), 72.0);
+}
+
+#[test]
 fn the_song_after_a_seek_sounds_like_the_song_played_there() {
     let song: [(u32, &[u8]); 9] = [
         (0, &[0xB0, 91, 0]),
