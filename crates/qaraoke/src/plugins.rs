@@ -116,6 +116,8 @@ pub struct Plugins {
     host: Entity<Host>,
     player: Entity<Player>,
     added: Vec<Added>,
+    /// `added` says what is in the folder.
+    has_looked: bool,
     offer: Option<Offer>,
     /// The versions of the plugin that came last: the one before, and its own.
     replaced: Option<[String; 2]>,
@@ -163,6 +165,7 @@ impl Plugins {
             host,
             player,
             added: Vec::new(),
+            has_looked: false,
             offer: None,
             replaced: None,
             on: None,
@@ -309,6 +312,7 @@ impl Plugins {
             let _ = this.update(cx, |this, cx| {
                 this.tidying = None;
                 this.added = added;
+                this.has_looked = true;
                 this.leaving.retain(|copy| !gone.contains(copy));
                 if has_failed {
                     this.refusal = Some(Refusal::NotRemoved);
@@ -399,10 +403,14 @@ impl Plugins {
         on.count()
     }
 
-    /// Whether the settings have one that is on. They know it at the start, before anybody looked into the folder.
-    pub fn has_chosen(&self, cx: &App) -> bool {
+    /// How many the settings have as on. They know it at the start, before anybody looked into the folder.
+    fn count_chosen(&self, cx: &App) -> usize {
         let host = self.host.read(cx);
-        host.setting(LOOK).is_some_and(is_hash) || !host.readers().is_empty()
+        usize::from(host.setting(LOOK).is_some_and(is_hash)) + host.readers().len()
+    }
+
+    pub fn has_chosen(&self, cx: &App) -> bool {
+        self.count_chosen(cx) > 0
     }
 
     /// How many were at work when something went wrong. After an end that was not normal, those of the run before.
@@ -410,8 +418,10 @@ impl Plugins {
         let host = self.host.read(cx);
         if host.are_plugins_off() && !host.is_careful() {
             0
-        } else {
+        } else if self.has_looked {
             self.count(cx)
+        } else {
+            self.count_chosen(cx)
         }
     }
 

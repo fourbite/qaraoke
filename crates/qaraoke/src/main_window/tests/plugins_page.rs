@@ -10,7 +10,7 @@ use super::{
 use crate::{
     made_plugin as made,
     plugins::{
-        Refusal,
+        Plugins, Refusal,
         tests::{COLORS, colors_json, png, zip},
     },
     plugins_page::{Line, PluginsPage},
@@ -696,6 +696,17 @@ fn a_start_after_a_crash_is_without_plugins_each_time() {
 }
 
 #[test]
+fn one_kind_of_plugin_is_enough_to_say_that_they_are_off() {
+    for file in [package(&json!({})), made::plugin("1", "abc", &[])] {
+        let mut party = Party::start(two_songs(), None, english());
+        party.add_plugin(&file);
+        let mut party = again(party, crashed("QK-0001"));
+        let line = words::without_plugins(true).english;
+        assert_eq!(party.picker_line(), Some(line));
+    }
+}
+
+#[test]
 fn a_crash_without_plugins_says_nothing_about_them() {
     let mut party = Party::start(two_songs(), None, crashed("QK-0001"));
     party.settle();
@@ -723,6 +734,23 @@ fn a_report_has_the_number_of_plugins_and_no_name() {
     party.settle();
     let mut party = again(party, crashed("QK-0001"));
     assert!(text(&mut party).ends_with("\nPlugins: 1"));
+}
+
+#[test]
+fn a_report_right_after_the_start_has_the_number_of_plugins() {
+    let mut party = Party::start(two_songs(), None, english());
+    party.add_plugin(&package(&json!({})));
+    party.add_plugin(&made::plugin("1", "abc", &[]));
+    let (window, data) = (party.window.clone(), party.folder.0.join("data"));
+    // As the app has them before it looked into the folder.
+    let count = party.cx.update(|_, cx| {
+        let window = window.read(cx);
+        let (host, player) = (window.host.clone(), window.player.clone());
+        let countdown = window.countdown.clone();
+        let plugins = cx.new(|cx| Plugins::new(&data, host, player, &countdown, cx));
+        plugins.read(cx).count_for_report(cx)
+    });
+    assert_eq!(count, 2);
 }
 
 #[test]
@@ -1458,12 +1486,54 @@ fn only_a_fresh_enter_says_yes() {
     assert_eq!(party.page(PluginsPage::shown_title), "Fair");
 }
 
+/// Whoever presses it too early sees why nothing happens.
+#[test]
+fn enter_is_quiet_until_it_counts() {
+    let (mut party, mut screen) = drawn_party_in(two_songs(), english());
+    party.open_plugins();
+    let mut is_bright = |party: &mut Party, key| {
+        let shown = picture(party, &mut screen);
+        let hint = party.cx.debug_bounds(key).unwrap();
+        shown.count(hint, TEXT) > 0
+    };
+    assert!(is_bright(&mut party, "hint Enter"));
+    party.press("enter");
+    let file = party.write_plugin("offered", &package(&json!({})));
+    party.choose_file(file);
+    party.wait_until(|party| !party.page(PluginsPage::shown_offer).is_empty());
+    assert!(!is_bright(&mut party, "hint Enter"));
+    assert!(is_bright(&mut party, "hint Esc"));
+    party.cx.advance_clock(ms(699));
+    assert!(!is_bright(&mut party, "hint Enter"));
+    // Too early, so it has to rest again.
+    party.press("enter");
+    party.cx.advance_clock(ms(699));
+    assert!(!is_bright(&mut party, "hint Enter"));
+    party.cx.advance_clock(ms(1));
+    assert!(is_bright(&mut party, "hint Enter"));
+}
+
+#[test]
+fn what_a_plugin_says_about_itself_stands_apart() {
+    let (mut party, mut screen) = drawn_party_in(two_songs(), english());
+    party.offer(&package(&json!({})));
+    picture(&mut party, &mut screen);
+    let text = party
+        .cx
+        .update(|window, _| theme::text_size(crate::title_bar::room(window)));
+    let [last, own, first, second] =
+        ["offer 1", "own", "own 0", "own 1"].map(|name| party.cx.debug_bounds(name).expect(name));
+    let same = |one: Pixels, other: Pixels| (one - other).abs() < px(1.);
+    assert!(same(own.top() - last.bottom(), text * (1. / 3. + 1. / 2.)));
+    assert!(same(second.top() - first.bottom(), text / 3.));
+}
+
 #[test]
 fn a_question_says_which_files_a_reader_gets_and_takes_over() {
     let mut party = Party::start(two_songs(), None, english());
     let offer = party.offer(&made::plugin("1", "abc", &["mid", "txt"]));
     let with = "It uses no network, no microphone and no phones of guests. \
-        It also reads the .mid .txt with the name of a song";
+        It also reads the .mid .txt with the name of a song, and no other file";
     assert_eq!(offer[2..], [with]);
     party.press("enter");
     party.settle();
@@ -1563,6 +1633,9 @@ fn a_copy_that_is_gone_is_not_counted() {
     fs::remove_file(copies.join(reader.unwrap())).unwrap();
     let mut party = again(party, english());
     assert_eq!(party.plugins_row(), "1 of 1 on");
+    let window = party.window.clone();
+    let reported = |cx: &App| window.read(cx).plugins.read(cx).count_for_report(cx);
+    assert_eq!(party.cx.read(reported), 1);
 }
 
 #[test]

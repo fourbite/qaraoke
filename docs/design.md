@@ -504,7 +504,7 @@ the top goes on with the lyrics. It never flashes more than twice in a second.
   `ปลั๊กอินบอกเกี่ยวกับตัวเองว่า` or `It says about itself:`. Up and down read on when it is longer than the window. Every question
   starts at its top.
 - **Only Enter adds it** and turns it on, when it was not pressed for 0.7 seconds. So neither Space, which pauses a song, nor the Enter
-  of the file dialog says yes. Esc, another page or a letter means no.
+  of the file dialog says yes. Its hint at the bottom is all in `muted` until it counts. Esc, another page or a letter means no.
 - **The page of one** has a row for on and off, each of its questions, each thing that it may use, and the last one takes it away.
   A question looks like a row of ours: left and right change a number, a choice or a switch, and Enter writes a text. A yes to
   something it may use can be taken back there, and given again.
@@ -518,7 +518,7 @@ seconds. After a run that did not end normally, the app starts like this once, a
 
 ![The list, the question before one is added, the page of one, and a file that does not fit, in English and in Thai](images/settings-plugins.png)
 
-![More of it: no plugin yet, an answer, taking one away, another version, all off, the longest texts, the summary, the stage, and the start after a crash](images/settings-plugins-more.png)
+![More of it: no plugin yet, a question that just came, an answer, taking one away, another version, all off, the longest texts, the summary, the stage, and the start after a crash](images/settings-plugins-more.png)
 
 ### Report a problem
 

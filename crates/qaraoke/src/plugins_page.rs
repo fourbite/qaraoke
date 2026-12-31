@@ -6,8 +6,8 @@ use std::{
 };
 
 use gpui::{
-    App, Context, Entity, Pixels, Point, Render, ScrollHandle, Stateful, Subscription, Window, div,
-    prelude::*, relative,
+    App, Context, Entity, Pixels, Point, Render, ScrollHandle, Stateful, Subscription, Task,
+    Window, div, prelude::*, relative,
 };
 use qaraoke_plugins::{Kind, MOST_IN_ANSWER, Question, Use, answer_of};
 
@@ -49,6 +49,8 @@ pub struct PluginsPage {
     scroll: ScrollHandle,
     /// Since when Enter rests, while there is a question.
     rests_since: Option<Instant>,
+    /// Draws the page again when Enter counts.
+    rest: Option<Task<()>>,
     /// The plugin that is selected in the list, which goes to another place when others come and go.
     selected: Option<String>,
     /// How many songs each plugin reads.
@@ -110,6 +112,7 @@ impl PluginsPage {
             field: None,
             scroll: ScrollHandle::new(),
             rests_since: None,
+            rest: None,
             selected: None,
             _subscriptions: subscriptions,
         }
@@ -123,7 +126,7 @@ impl PluginsPage {
         if !self.has_offer(cx) {
             self.rests_since = None;
         } else if self.rests_since.is_none() {
-            self.rests_since = Some(cx.background_executor().now());
+            self.start_rest(cx);
             // The question before this one may have been read to its end.
             self.scroll.set_offset(Point::default());
         }
@@ -134,11 +137,19 @@ impl PluginsPage {
         cx.notify();
     }
 
-    /// Whether Enter was let go since the question is there.
-    fn is_fresh(&mut self, cx: &App) -> bool {
+    fn start_rest(&mut self, cx: &mut Context<Self>) {
+        self.rests_since = Some(cx.background_executor().now());
+        self.rest = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(REST).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        }));
+        cx.notify();
+    }
+
+    /// Whether Enter was let go since the question is there, so that it counts.
+    fn has_rested(&self, cx: &App) -> bool {
         let now = cx.background_executor().now();
-        let before = self.rests_since.replace(now);
-        before.is_some_and(|before| now - before >= REST)
+        self.rests_since.is_some_and(|since| now - since >= REST)
     }
 
     fn close_plugin(&mut self) {
@@ -243,7 +254,9 @@ impl PluginsPage {
     }
 
     fn accept(&mut self, cx: &mut Context<Self>) {
-        if !self.is_fresh(cx) {
+        let has_rested = self.has_rested(cx);
+        self.start_rest(cx);
+        if !has_rested {
             return;
         }
         self.open = None;
@@ -659,6 +672,7 @@ impl PluginsPage {
         };
         let own = (!own.is_empty()).then(|| {
             div()
+                .debug_selector(|| "own".to_owned())
                 .flex()
                 .flex_col()
                 .gap(text_size / 3.)
@@ -813,7 +827,14 @@ impl PluginsPage {
             div().text_color(color).child(text)
         });
         let keys = self.hints(cx).into_iter();
-        let keys = keys.map(|(key, does)| hint(key, does.get(cx), cx));
+        let waits = self.has_offer(cx) && !self.has_rested(cx);
+        let keys = keys.map(|(key, does)| {
+            let is_quiet = waits && key == words::ENTER_KEY;
+            div()
+                .flex_none()
+                .when(is_quiet, |hint| hint.text_color(theme::muted(cx)))
+                .child(hint(key, does.get(cx), cx))
+        });
         div()
             .flex_none()
             .debug_selector(|| "foot".to_owned())

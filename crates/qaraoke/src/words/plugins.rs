@@ -105,7 +105,7 @@ pub fn without_plugins(offers_report: bool) -> Text<String> {
         ),
     };
     if offers_report {
-        said.thai += &format!(" กด {REPORT_KEY} เพื่อแจ้งปัญหา");
+        said.thai += &format!(" หรือกด {REPORT_KEY} เพื่อแจ้งปัญหา");
         said.english += &format!(", {REPORT_KEY} reports it");
     }
     said
@@ -231,9 +231,11 @@ pub fn uses_nothing(with: &[String]) -> Text<String> {
     }
     let endings = endings_of(with);
     Text {
-        thai: format!("ไม่ใช้เน็ต ไมค์ หรือมือถือของแขก แต่จะอ่านไฟล์ {endings} ที่ชื่อเดียวกับเพลงด้วย"),
+        thai: format!(
+            "ไม่ใช้เน็ต ไมค์ หรือมือถือของแขก แต่จะอ่านไฟล์ {endings} ที่ชื่อเดียวกับเพลงด้วย และไม่อ่านไฟล์อื่น"
+        ),
         english: format!(
-            "It uses no network, no microphone and no phones of guests. It also reads the {endings} with the name of a song"
+            "It uses no network, no microphone and no phones of guests. It also reads the {endings} with the name of a song, and no other file"
         ),
     }
 }
@@ -252,7 +254,7 @@ pub const READ_MORE: Text = text("อ่านเพิ่มที่", "More a
 /// In front of a use that the version before did not have.
 pub const NEW_USE: Text = text("ใหม่ในรุ่นนี้:", "New in this version:");
 /// In front of one that somebody took back from the version before.
-pub const STILL_NO: Text = text("ยังไม่ให้ใช้เหมือนเดิม:", "Stays off, as you chose before:");
+pub const STILL_NO: Text = text("ยังไม่ให้ใช้ ตามที่เคยเลือกไว้:", "Stays off, as you chose before:");
 
 /// These words, and then this.
 pub fn before(words: Text, rest: &Text<String>) -> Text<String> {
