@@ -72,6 +72,8 @@ type Words = {
   questions: {
     heading: string
     songs: Text
+    television: Text
+    microphone: Text
     cost: Text
     network: Text
     systems: Text
@@ -197,6 +199,14 @@ export const words: Record<Language, Words> = {
       songs: {
         title: "มีเพลงมาให้ไหม",
         text: "มี Auld Lang Syne ให้ลองร้องหนึ่งเพลง ไม่มีเพลงลิขสิทธิ์มาให้ แอปใช้กับไฟล์เพลงที่คุณมีสิทธิ์ใช้อยู่แล้ว คือไฟล์ .kar และเพลง NCN (.mid + .lyr + .cur)",
+      },
+      television: {
+        title: "ต่อทีวียังไง",
+        text: "ต่อคอมพิวเตอร์เข้ากับทีวี แล้วเปิดแอปเต็มจอ ไม่ต้องลงอะไรในทีวี",
+      },
+      microphone: {
+        title: "ต้องมีไมค์ไหม",
+        text: "ไม่ต้อง ร้องสดได้เลย ถ้าจะใช้ไมค์ ให้ต่อเข้าลำโพงโดยตรง แอปไม่ส่งเสียงไมค์ออกลำโพงให้",
       },
       cost: {
         title: "ราคาเท่าไร",
@@ -343,6 +353,14 @@ export const words: Record<Language, Words> = {
         title: "Are there songs in it?",
         text: "One to try, Auld Lang Syne, and no commercial songs. It plays files that you already have the right to use: .kar files, and NCN songs (.mid + .lyr + .cur)",
       },
+      television: {
+        title: "How do I get it on a television?",
+        text: "Connect the computer to it, and let the app fill the screen. There is nothing to install on the television",
+      },
+      microphone: {
+        title: "Do I need a microphone?",
+        text: "No, just sing. If you use one, connect it to the speaker. The app does not play the sound of a microphone",
+      },
       cost: {
         title: "What does it cost?",
         text: "Nothing. It is open source too, so everyone can read the code",
@@ -398,11 +416,11 @@ export function questionsFor(
   release: Release | null
 ): Array<Text> {
   const text = words[language].questions
-  const { songs, cost, network, systems, sends } = text
-  if (!release?.windows) return [songs, cost, network, systems, sends]
+  const { songs, television, microphone, cost, network, systems, sends } = text
+  const always = [songs, television, microphone, cost]
+  if (!release?.windows) return [...always, network, systems, sends]
   return [
-    songs,
-    cost,
+    ...always,
     { ...network, text: text.networkWithUpdates },
     { ...systems, text: text.systemsWithWindows },
     sends,

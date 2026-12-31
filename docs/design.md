@@ -560,6 +560,8 @@ is read.
 - **Fireworks** are as in the app: 15 seconds, no more than two in a second, and the last ones stay as a still picture.
 - **With "reduce motion"** each step is there in its last state and nobody moves. The words of the song still fill.
 - **Without JavaScript,** the steps are a list below the room.
+- **The questions** stand open below the room, each with its answer. From 768 px on, the answer is beside its question, and
+  below that under it.
 
 ![The first screen, a step and midnight on a computer, and the same on a phone](images/web-page.png)
 

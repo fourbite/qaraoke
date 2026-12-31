@@ -195,13 +195,12 @@ for (const hasScript of [true, false]) {
               ? ["the page is too wide"]
               : []),
             ...[...section.querySelectorAll("*")]
+              .filter((it) => getComputedStyle(it).overflow !== "visible")
               .filter(
                 (it) =>
                   it.scrollHeight > it.clientHeight + 1 ||
                   it.scrollWidth > it.clientWidth + 1
               )
-              // The browser gives no size to what stands in a line.
-              .filter((it) => getComputedStyle(it).display !== "inline")
               .map((it) => `${it.textContent} is cut off`),
           ])
           expect.soft(problems, `${path} at ${width}`).toEqual([])
