@@ -1,0 +1,18 @@
+[package]
+name = "qaraoke-lrc"
+description = "An example of a plugin: reads the words of a .lrc file next to a .mid file"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+qaraoke-plugin.workspace = true

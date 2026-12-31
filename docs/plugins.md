@@ -8,7 +8,7 @@ app can do, a plugin can do too, as long as singing goes on, and only after a ye
 the microphone.
 
 **This is the plan for 0.5.** The app can read songs through [a reader](#a-reader) and show [a look](#a-look) already. Both wait for
-the settings, where somebody can add one.
+the settings, where somebody can add one. [The kit for readers](#make-a-reader) works too, and tries a reader without the app.
 Where the app turns out different, the same pull request changes this page.
 
 ## What it can be
@@ -242,6 +242,154 @@ Tried on 2026-12-29 with a small reader in each language:
 | **C**, clang 18, `--target=wasm32 -nostdlib` | Fits, from `-O0` to `-O2` and with `-Os` |
 | **AssemblyScript** 0.28 | Needs `--runtime minimal --exportStart start --use abort=`. By default it imports `abort` and has a start function, and both are refused |
 
+## Make a reader
+
+`qaraoke-plugin` is a kit for Rust. It has the two calls, the list of parts, the section with the name, and a writer that makes a
+`.kar` from music and words with times. It is under Apache-2.0, and your plugin can have any license. For another language, see
+[Without Rust](#without-rust).
+
+**Which kit goes with which Qaraoke:** until 0.5 is out, this page and the kit follow `main`. A plugin made with the kit of today is for
+API 1, which 0.5 and every later version reads. From 0.5 on, the page names the kit of a version by its tag.
+
+This makes a reader for `.lrc`, a text with a time in front of each line. The music comes from a `.mid` with the same name. You need
+Git and [Rust](https://rustup.rs) 1.100 or later. Our tests run exactly these commands.
+
+**1. Start in an empty folder.** The copy of Qaraoke has the program that tries your reader, and a song for it.
+
+```sh
+git clone https://github.com/fourbite/qaraoke
+rustup target add wasm32-unknown-unknown
+cargo new --lib lrc-reader
+cd lrc-reader
+cargo add qaraoke-plugin --git https://github.com/fourbite/qaraoke
+```
+
+**2. Say that it becomes a file of its own,** at the end of `Cargo.toml`:
+
+<!-- append: Cargo.toml -->
+```toml
+
+[lib]
+crate-type = ["cdylib"]
+```
+
+**3. Write the reader,** in `src/lib.rs` in the place of what is there:
+
+<!-- write: src/lib.rs -->
+```rust
+use std::time::Duration;
+
+use qaraoke_plugin::{Files, Language, LyricLine, NewKar, Reason, Song, read_text};
+
+qaraoke_plugin::reader! {
+    name: "My LRC reader",
+    version: env!("CARGO_PKG_VERSION"),
+    by: "Somebody",
+    page: "https://example.com",
+    opens: ["lrc"],
+    with: ["mid"],
+    read: read,
+}
+
+fn read(files: &Files) -> Result<Song, Reason> {
+    let text = read_text(files.need("lrc")?);
+    let lines: Vec<_> = text.lines().filter_map(read_line).collect();
+    if lines.is_empty() {
+        return Err("there are no words with times in the .lrc file".into());
+    }
+    let new = NewKar {
+        // Without a title, Qaraoke shows the name of the file.
+        title: "",
+        artist: None,
+        language: Language::of(&text),
+        lyrics: &lines,
+    };
+    Ok(Song::Kar(new.bytes(files.need("mid")?)?))
+}
+
+/// Reads a line such as `[01:02.50]la la la`.
+fn read_line(line: &str) -> Option<LyricLine> {
+    let (time, text) = line.strip_prefix('[')?.split_once(']')?;
+    let (minutes, seconds) = time.split_once(':')?;
+    let seconds = minutes.parse::<f64>().ok()? * 60.0 + seconds.parse::<f64>().ok()?;
+    let start = Duration::try_from_secs_f64(seconds).ok()?;
+    // One time for the whole line. With more pieces, each has a time of its own.
+    LyricLine::new([(start, text)])
+}
+```
+
+**4. Make a song,** in `cat.lrc`:
+
+<!-- write: cat.lrc -->
+```text
+[00:02.00]แมวส้มตัวหนึ่งเดินมา
+[00:06.00]นั่งลงฟังเพลงของเรา
+[00:10.00]One little orange cat
+```
+
+**5. Try it.** The first time takes a few minutes.
+
+```sh
+cp ../qaraoke/crates/qaraoke-plugin/lrc/song.mid cat.mid
+cargo build --release --target wasm32-unknown-unknown
+cargo run --release --manifest-path ../qaraoke/Cargo.toml -p qaraoke-plugin --example try -- target/wasm32-unknown-unknown/release/lrc_reader.wasm cat.lrc
+```
+
+It prints what Qaraoke reads, with the time of each line in seconds. The last three numbers are a bit different each time:
+
+<!-- output -->
+```text
+Title:    cat
+Artist:   -
+    2.00  แมวส้มตัวหนึ่งเดินมา
+    6.00  นั่งลงฟังเพลงของเรา
+   10.00  One little orange cat
+Steps:    322434 of 200000000
+Memory:   1.2 of 64 MB
+Time:     0.6 ms
+```
+
+For a song that it cannot read, it prints the reason that the app shows. `lrc_reader.wasm` is the plugin.
+
+**Good to know**
+
+- **Say why.** What you give back as an error is what the person sees who wants to sing. A `panic!` only says that the plugin
+  stopped. The title, the text and the numbers come from a file that can be broken in every way.
+- **Test it without the app:** in a test, call your function with `Files::new(&[("lrc", b"[00:01]la"), ("mid", music)])`.
+- **Your code needs no `unsafe`.** With `#![deny(unsafe_code)]` the compiler makes sure. `forbid` does not work, because the kit has
+  to mark the names of the two calls.
+- **Build it with `--release`,** or it takes far more steps.
+- **The writer has room for the largest songs:** about 20 million steps for 30,000 notes, which is a large song, and 150 million for
+  250,000, the most that Qaraoke plays. A file with that many notes and most of a million other events besides does not fit.
+- **[The example](../crates/qaraoke-plugin/lrc/src/lib.rs)** reads more of `.lrc`: a time for each word, a line that is sung several times,
+  the title and the artist.
+
+### Without Rust
+
+A plugin needs the [section](#one-file), its memory and the two calls. For `cat.lrc` with the text `[00:01]la`, and a `cat.mid` of which
+only the first four bytes are shown here, the app does this:
+
+1. It calls `qaraoke_space(29)`. The plugin says where 29 bytes are free, such as 65536.
+2. It writes the list of parts there. In hexadecimal numbers:
+
+   | Length of the name | Name | Length of the content | Content |
+   |---|---|---|---|
+   | `03` | `6c 72 63` (`lrc`) | `09 00 00 00` | `5b 30 30 3a 30 31 5d 6c 61` (`[00:01]la`) |
+   | `03` | `6d 69 64` (`mid`) | `04 00 00 00` | `4d 54 68 64` (`MThd`) |
+
+3. It calls `qaraoke_read(65536, 29)`. The plugin reads the parts, and writes its answer anywhere in its memory. One that cannot read
+   the file could write these 18 bytes to the place 65792:
+
+   | Length of the name | Name | Length of the content | Content |
+   |---|---|---|---|
+   | `05` | `65 72 72 6f 72` (`error`) | `08 00 00 00` | `6e 6f 20 77 6f 72 64 73` (`no words`) |
+
+4. The plugin gives back `0x0001010000000012`: the place, 65792 or `0x00010100`, in the upper half, and the length, 18 or `0x12`, in the
+   lower half.
+
+A song goes back in the same way, with `kar` as the name and the bytes of the file as the content. [KAR](formats.md#kar-kar) says what
+Qaraoke reads in one.
+
 ## In the app
 
 - **Settings, Plugins** adds one from a file, turns it on and off, and removes it. Before that it shows the name, the version,
@@ -285,8 +433,5 @@ A way out of the closed box, or around a question of the app, is a security prob
 - **The kit for packages:** `qaraoke --try <folder>` opens the app with the package, shows every change at once, and says what
   is wrong and in which line. `qaraoke --check <folder>` measures it against the limits. A folder to start from has an example,
   the types for an editor, and a page for an AI helper, so that somebody who writes no code can say what they want.
-- **The kit for readers,** `qaraoke-plugin`, is a Rust crate with the two calls, the list of parts, and a writer that makes a `.kar` from
-  music and timed words. It is under Apache-2.0. Your plugin can have any license.
-- **An example** of a reader takes the words of a `.lrc` next to a `.mid`.
-- **A try-out** prints what Qaraoke reads through a reader, and how many steps and how much memory it took.
+- **The kit for readers** is there: [Make a reader](#make-a-reader).
 - **API 1 stays.** A version of Qaraoke that can do more gets API 2, and goes on with plugins of API 1.

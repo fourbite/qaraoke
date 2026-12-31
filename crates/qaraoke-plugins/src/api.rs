@@ -1,7 +1,7 @@
 //! What Qaraoke and a plugin agree on: the names, and the list of parts that goes in both directions.
 //! docs/plugins.md describes it.
 //!
-//! This file needs nothing but the standard library, so that the kit for plugins can use the same one.
+//! This file needs nothing but the standard library, because the kit for plugins, `qaraoke-plugin`, uses the same one.
 
 /// The number of this API.
 pub const API: u64 = 1;
@@ -22,6 +22,26 @@ pub const LYR: &str = "lyr";
 pub const CUR: &str = "cur";
 /// The part of an answer that says why the plugin cannot read a file.
 pub const ERROR: &str = "error";
+
+const MAX_ENDING: usize = 16;
+
+/// Whether this can be the ending of a file: small letters and digits, without a dot.
+pub const fn is_ending(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        if !bytes[at].is_ascii_lowercase() && !bytes[at].is_ascii_digit() {
+            return false;
+        }
+        at += 1;
+    }
+    0 < at && at <= MAX_ENDING
+}
+
+/// Whether Qaraoke reads files with this ending itself.
+pub const fn is_ours(ending: &str) -> bool {
+    matches!(ending.as_bytes(), b"kar" | b"mid" | b"lyr" | b"cur")
+}
 
 /// The name of a part and its content.
 pub type Part<'a> = (&'a str, &'a [u8]);

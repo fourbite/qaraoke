@@ -4,11 +4,10 @@ use serde_json::Value;
 
 use crate::{
     Refusal,
-    api::{API, CUR, KAR, LYR, MID},
+    api::{API, is_ending, is_ours},
 };
 
 const MAX_BYTES: usize = 4 * 1024;
-const MAX_ENDING: usize = 16;
 
 /// The texts are as the plugin has them. They can hold every character, so whoever shows them has to take care.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,8 +35,7 @@ impl About {
             None => return Err(Refusal::BadSection),
         }
         let about = Self::from_fields(&section).ok_or(Refusal::BadSection)?;
-        let ours = |ending: &&String| [KAR, MID, LYR, CUR].contains(&ending.as_str());
-        match about.opens.iter().find(ours) {
+        match about.opens.iter().find(|ending| is_ours(ending)) {
             Some(ending) => Err(Refusal::OpensOurs(ending.clone())),
             None => Ok(about),
         }
@@ -61,13 +59,6 @@ fn endings(list: &Value) -> Option<Vec<String>> {
     let list = list.as_array()?.iter();
     list.map(|ending| ending.as_str().filter(|e| is_ending(e)).map(str::to_owned))
         .collect()
-}
-
-fn is_ending(text: &str) -> bool {
-    (1..=MAX_ENDING).contains(&text.len())
-        && text
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
 }
 
 #[cfg(test)]
