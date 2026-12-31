@@ -384,6 +384,11 @@ mod tests {
         assert_eq!(ready, "a newer version is ready");
         let lost = Event::PluginLost.to_string();
         assert_eq!(lost, "a plugin that was on is missing or damaged");
+        let given_up = Event::PluginGivenUp.to_string();
+        assert!(
+            given_up.starts_with("a plugin reached a limit"),
+            "{given_up}"
+        );
         let opened = [None, Some(2048)].map(|frames| Event::SpeakerOpened(frames).to_string());
         assert_eq!(opened[0], "a speaker is open");
         assert_eq!(opened[1], "a speaker is open, 2048 frames in a buffer");

@@ -604,12 +604,8 @@ impl Plugins {
     /// Nobody waits for an answer any more, and what was said has been read.
     pub fn go_on(&mut self, cx: &mut Context<Self>) {
         self.accepts_later = false;
-        let offer = self.offer.take();
-        let refusal = self.refusal.take();
-        let replaced = self.replaced.take();
-        if offer.is_some() || refusal.is_some() || replaced.is_some() {
-            cx.notify();
-        }
+        (self.offer, self.refusal, self.replaced) = (None, None, None);
+        cx.notify();
     }
 
     pub fn is_busy(&self) -> bool {

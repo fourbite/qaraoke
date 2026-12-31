@@ -164,8 +164,9 @@ impl PluginsPage {
         if self.has_offer(cx) {
             let mut place = self.scroll.offset();
             let most = self.scroll.max_offset().y;
-            place.y = (place.y - self.scroll.bounds().size.height * 0.4 * by as f32)
-                .clamp(-most, gpui::px(0.));
+            // Less than half of what is in sight, so that nobody loses the line.
+            let step = self.scroll.bounds().size.height * 0.4_f32.copysign(by as f32);
+            place.y = (place.y - step).clamp(-most, gpui::px(0.));
             self.scroll.set_offset(place);
             return cx.notify();
         }
@@ -409,8 +410,7 @@ impl PluginsPage {
             words::about_plugin(added, None).get(cx),
             words::NOT_CHECKED.get(cx).to_owned(),
         ];
-        let mut old = plugins.replaced_by(added).peekable();
-        let is_another = old.peek().is_some();
+        let old = plugins.replaced_by(added);
         lines.extend(old.map(|old| words::takes_place_of(old).get(cx)));
         if plugins.has(added) {
             lines.push(words::ALREADY_THERE.get(cx).to_owned());
@@ -418,7 +418,7 @@ impl PluginsPage {
         for wanted in added.uses() {
             let what = words::may_use(wanted);
             let what = match plugins.compare(added, wanted, cx) {
-                Compared::New if is_another => words::before(words::NEW_USE, &what),
+                Compared::New => words::before(words::NEW_USE, &what),
                 Compared::TakenBack => words::before(words::STILL_NO, &what),
                 _ => what,
             };
@@ -449,7 +449,7 @@ impl PluginsPage {
         if hash.is_some_and(|hash| host.has_given_up(hash)) {
             return Some((words::GIVEN_UP.get(cx).to_owned(), true));
         }
-        if host.are_plugins_off() && plugins.count(cx) > 0 {
+        if host.are_plugins_off() && !plugins.added().is_empty() {
             return Some((words::all_plugins(true).get(cx), false));
         }
         let other = self.other_reader(&current?, cx);
@@ -597,6 +597,7 @@ impl PluginsPage {
             .gap(text_size / 3.)
             .child(
                 div()
+                    .debug_selector(|| "offer name".to_owned())
                     .flex_none()
                     .text_size(text_size * 1.3)
                     .text_color(theme::accent(cx))
@@ -667,24 +668,27 @@ impl PluginsPage {
         // All rows of the list are as high as each other, whatever the size of their text.
         let height = text_size * theme::LINE_HEIGHT;
         let row = row.items_center();
-        if part == Part::Row {
-            let text = wide(line.text.clone(), look.color(theme::text(cx), cx));
-            return row
-                .child(text.h(height).line_height(height).text_size(*size))
-                .child(narrow(line.end.clone(), END, muted));
-        }
         let field = self.field().filter(|_| look == Look::Selected);
-        match field {
+        match (part, field) {
+            (Part::Row, _) => {
+                let text = wide(line.text.clone(), look.color(theme::text(cx), cx));
+                row.child(text.h(height).line_height(height).text_size(*size))
+                    .child(narrow(line.end.clone(), END, muted))
+            }
             // Its own colours are for the background of a page.
-            Some(field) => row.child(
+            (Part::Line, Some(field)) => row.child(
                 div()
                     .flex_1()
                     .px(text_size / 2.)
                     .bg(theme::background(cx))
                     .text_color(theme::text(cx))
-                    .child(field.clone()),
+                    .child(
+                        div()
+                            .debug_selector(|| "answer".to_owned())
+                            .child(field.clone()),
+                    ),
             ),
-            None => {
+            (Part::Line, None) => {
                 let below = wide(line.below.clone(), muted);
                 row.child(below.h(height).line_height(height).text_size(*below_size))
             }
@@ -755,7 +759,7 @@ impl PluginsPage {
             .all(|it| {
                 let text = theme::width(&it.line.text, it.text_size, window, cx);
                 let below = theme::width(&it.line.below, it.below_size, window, cx);
-                text <= width && below <= width
+                text <= width && below <= width && it.below_size < text_size
             })
     }
 }

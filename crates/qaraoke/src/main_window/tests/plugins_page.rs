@@ -169,6 +169,13 @@ impl Party {
         names
     }
 
+    /// How many are on, as the settings count them.
+    fn count_on(&mut self) -> usize {
+        let window = self.window.clone();
+        self.cx
+            .read(|cx| window.read(cx).plugins.read(cx).count(cx))
+    }
+
     fn looks_other(&mut self) -> bool {
         let window = self.window.clone();
         self.cx
@@ -265,6 +272,7 @@ fn a_question_that_nobody_answers_is_a_no() {
     party.press(&command(","));
     assert!(party.plugins_page().is_none());
     party.open_plugins();
+    assert_eq!(party.page(PluginsPage::shown_offer), [""; 0]);
     assert_eq!(party.texts(), ["Add a plugin"]);
     // Letters look for a song.
     party.offer(&package(&json!({})));
@@ -286,6 +294,7 @@ fn a_file_that_is_still_read_asks_nobody_after_the_page_is_closed() {
     });
     party.settle();
     party.open_plugins();
+    assert_eq!(party.page(PluginsPage::shown_offer), [""; 0]);
     assert_eq!(party.texts(), ["Add a plugin"]);
 }
 
@@ -315,7 +324,14 @@ fn a_reader_is_there_with_its_songs_and_goes_without_its_files() {
     let mut party = with_reader(two_songs(), english());
     assert!(!party.songs_there("Moon"));
     let offer = party.offer(&made::plugin("1", "abc", &[]));
-    assert_eq!(offer[0], "1  by Us  Reads .abc");
+    assert_eq!(
+        offer,
+        [
+            "1  by Us  Reads .abc",
+            words::NOT_CHECKED.english,
+            words::USES_NOTHING.english,
+        ]
+    );
     party.press("enter");
     party.settle();
     party.wait_until(|party| party.songs_there("Moon"));
@@ -393,6 +409,10 @@ fn answers_and_what_it_may_use_are_changed_on_its_page() {
         lines.iter().map(|it| it.below.clone()).collect::<Vec<_>>()
     };
     assert_eq!(below(&mut party)[1..5], ["Red", "5", "Near", "On"]);
+    assert_eq!(party.line_of("Left team").end, "Enter to write");
+    assert_eq!(party.line_of("Lamps").end, "Left/Right");
+    let network = party.line_of("Network: example.com").below;
+    assert!(network.starts_with("It loads from there"), "{network}");
 
     // A text has no next one.
     party.press("down right");
@@ -522,6 +542,7 @@ fn another_version_of_a_reader_reads_its_songs() {
         party.said_there().as_deref(),
         Some("Version 2 took the place of 1")
     );
+    assert_eq!(party.count_on(), 1);
     party.wait_until(|party| party.line_of("Test").below == "2  by Us  Reads .abc, 1 song");
     assert_eq!(party.copies().len(), 1);
 
@@ -792,6 +813,245 @@ fn the_page_of_a_plugin_closes_when_it_goes() {
     });
     party.settle();
     assert_eq!(party.page(PluginsPage::shown_title), "Plugins");
+    // So one step back leaves the plugins, not the page of the one that is gone.
+    party.press("escape");
+    assert!(party.plugins_page().is_none());
+}
+
+#[test]
+fn a_step_back_from_the_page_of_a_plugin_leads_to_the_list() {
+    let mut party = Party::start(two_songs(), None, english());
+    party.add_plugin(&package(&json!({})));
+    party.press("enter");
+    assert_eq!(party.page(PluginsPage::shown_title), "Fair");
+    party.press("escape");
+    assert_eq!(party.page(PluginsPage::shown_title), "Plugins");
+    // The last row is for another file, and stays selected when something changes.
+    party.press("down");
+    party.press(&command("shift-x"));
+    party.settle();
+    party.press("enter");
+    let file = party.write_plugin("other", &made::plugin("1", "abc", &[]));
+    party.choose_file(file);
+    party.settle();
+    assert_eq!(party.page(PluginsPage::shown_title), "Add this plugin?");
+}
+
+#[test]
+fn a_question_leaves_the_plugins_as_they_are() {
+    let mut party = Party::start(two_songs(), None, english());
+    party.add_plugin(&package(&json!({})));
+    party.offer(&made::plugin("1", "abc", &[]));
+    party.press("left");
+    party.settle();
+    assert!(party.looks_other());
+    assert_eq!(party.count_on(), 1);
+}
+
+#[test]
+fn what_is_allowed_again_is_no_longer_taken_back() {
+    let mut party = Party::start(two_songs(), None, english());
+    let uses = json!({"microphone": true});
+    party.add_plugin(&package(&json!({"uses": uses})));
+    party.press("enter down left");
+    assert_eq!(party.line_of("Microphone").end, "No");
+    party.press("left");
+    assert_eq!(party.line_of("Microphone").end, "Yes");
+    let offer = party.offer(&package(&json!({"version": "2", "uses": uses})));
+    let still = |line: &&String| line.starts_with("Stays off") || line.starts_with("New in");
+    assert_eq!(offer.iter().find(still), None);
+    party.press("enter");
+    party.settle();
+    party.press("enter");
+    assert_eq!(party.line_of("Microphone").end, "Yes");
+}
+
+#[test]
+fn two_looks_share_nothing() {
+    let mut party = Party::start(two_songs(), None, english());
+    let uses = json!({"microphone": true});
+    party.add_plugin(&package(&json!({"uses": uses})));
+    party.add_plugin(&package(&json!({"id": "zoo", "name": "Zoo"})));
+    // Only one look shows, and the other keeps what it was given.
+    assert_eq!(party.line_of("Fair").end, "Off");
+    assert_eq!(party.line_of("Zoo").end, "On");
+    party.press("up up enter");
+    assert_eq!(party.page(PluginsPage::shown_title), "Fair");
+    assert_eq!(party.line_of("Microphone").end, "Yes");
+    // The one that shows stays when the other goes.
+    party.press("down down enter enter");
+    party.settle();
+    assert_eq!(party.texts(), ["Zoo", "Add a plugin"]);
+    assert_eq!(party.line_of("Zoo").end, "On");
+    assert!(party.looks_other());
+}
+
+#[test]
+fn a_look_that_is_taken_away_while_it_opens_does_not_show() {
+    let mut party = Party::start(two_songs(), None, english());
+    party.add_plugin(&package(&json!({})));
+    party.press("left");
+    party.settle();
+    let window = party.window.clone();
+    party.cx.update(|_, cx| {
+        let plugins = window.read(cx).plugins.clone();
+        plugins.update(cx, |plugins, cx| {
+            let hash = plugins.added()[0].hash.clone();
+            plugins.set_on(&hash, true, cx);
+            plugins.remove(&hash, cx);
+        });
+    });
+    party.settle();
+    assert_eq!(party.texts(), ["Add a plugin"]);
+    assert!(!party.looks_other());
+    assert_eq!(party.count_on(), 0);
+}
+
+#[test]
+fn no_version_is_there_twice_not_even_for_a_moment() {
+    let mut party = Party::start(two_songs(), None, english());
+    let plugins = party.window.clone();
+    let plugins = party.cx.read(|cx| plugins.read(cx).plugins.clone());
+    let most = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = most.clone();
+    let watch = party.cx.update(|_, cx| {
+        cx.observe(&plugins, move |plugins, cx| {
+            seen.set(seen.get().max(plugins.read(cx).added().len()));
+        })
+    });
+    let file = package(&json!({"version": "2"}));
+    for file in [&package(&json!({})), &file, &file] {
+        party.add_plugin(file);
+        assert_eq!(party.texts(), ["Fair", "Add a plugin"]);
+    }
+    assert_eq!(most.get(), 1);
+    drop(watch);
+}
+
+#[test]
+fn a_reader_that_works_is_not_read_again_for_another_one() {
+    let mut party = with_reader(two_songs(), english());
+    party.add_plugin(&made::plugin("1", "abc", &[]));
+    party.wait_until(|party| party.songs_there("Moon"));
+    let first = party.copies().remove(0);
+    party.add_plugin(&made::named_plugin("Xylo", "1", "abc", &[]));
+    party.press("up up down left");
+    assert_eq!(party.line_of("Xylo").end, "Off");
+    party.wait_until(|party| party.line_of("Test").below.ends_with("1 song"));
+    // It is at work already, so nobody needs its copy now.
+    fs::remove_file(party.folder.0.join("data/plugins").join(&first)).unwrap();
+    party.press("right");
+    party.wait_until(|party| party.line_of("Xylo").below.ends_with("1 song"));
+    let window = party.window.clone();
+    let hash = first.trim_end_matches(".wasm").to_owned();
+    let is_lost = |cx: &App| window.read(cx).host.read(cx).is_reader_lost(&hash);
+    assert!(!party.cx.read(is_lost));
+}
+
+#[test]
+fn an_answer_is_written_like_any_other_text() {
+    let mut party = Party::start(two_songs(), None, english());
+    party.add_plugin(&package(&json!({"settings": questions()})));
+    party.press("enter down enter");
+    // The keys for a text work on this one, not on the search behind it.
+    party.press("left left");
+    party.cx.simulate_input("ou");
+    party.press("enter");
+    assert_eq!(party.line_of("Left team").below, "Roued");
+    party.press("enter");
+    party.press(&command("a"));
+    party.press("backspace enter");
+    assert_eq!(party.line_of("Left team").below, "Empty");
+    // Forty Thai letters have 120 bytes.
+    let longest = "ก".repeat(40);
+    party.press("enter");
+    party.cx.simulate_input(&longest);
+    party.press("enter");
+    assert_eq!(party.line_of("Left team").below, longest);
+}
+
+#[test]
+fn all_are_off_is_said_when_there_is_one() {
+    let mut party = Party::start(two_songs(), None, crashed("QK-0001"));
+    party.open_plugins();
+    assert_eq!(party.said_there(), None);
+    let mut party = again(party, english());
+    party.add_plugin(&package(&json!({})));
+    party.press("left");
+    assert_eq!(party.said_there(), None);
+    // The key says what it did, also when none was on.
+    party.press(&command("shift-x"));
+    let off = words::all_plugins(true).english;
+    assert_eq!(party.said_there(), Some(off));
+}
+
+#[test]
+fn each_part_of_the_page_has_its_place() {
+    let (mut party, mut screen) = drawn_party_in(two_songs(), english());
+    let part = |party: &mut Party, name| party.cx.debug_bounds(name).expect(name);
+    let size = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| theme::text_size(crate::title_bar::room(window)))
+    };
+    let text = size(&mut party.cx);
+    let same = |one: Pixels, other: Pixels| (one - other).abs() < px(1.);
+
+    let places: Vec<_> = ["a", "b", "c", "d", "e"]
+        .map(|start| format!("{start}{}.com", "a".repeat(75)))
+        .into();
+    let long = json!({"settings": questions(), "about": "W ".repeat(100), "page": "w".repeat(200),
+        "by": "b", "license": "W ".repeat(20), "script": "script.js",
+        "uses": {"network": places, "home": true, "phones": true}});
+    party.offer(&package(&long));
+    picture(&mut party, &mut screen);
+    let parts = ["offer name", "offer 0", "offer 1"].map(|name| part(&mut party, name));
+    let [name, first, second] = parts;
+    assert!(name.size.height > first.size.height, "the name is larger");
+    assert!(same(second.top() - first.bottom(), text / 3.));
+    assert!(party.cx.debug_bounds("hint Up/Down").is_some());
+    // A key reads on by less than half of what is in sight.
+    let title = part(&mut party, "plugins title");
+    let foot = part(&mut party, "foot");
+    let seen = foot.top() - title.bottom() - text;
+    party.press("down");
+    picture(&mut party, &mut screen);
+    let moved = second.top() - part(&mut party, "offer 1").top();
+    assert!(
+        moved > seen * 0.3 && moved < seen * 0.5,
+        "{moved:?} of {seen:?}"
+    );
+
+    party.press("enter");
+    party.settle();
+    // Off, so that the usual colours are there.
+    party.press("enter left down");
+    let shown = picture(&mut party, &mut screen);
+    let title = part(&mut party, "plugins title");
+    let rows = ["plugin 0", "plugin 1", "plugin 1 line"].map(|name| part(&mut party, name));
+    assert!(same(rows[0].top() - title.bottom(), text * 1.5));
+    let high = text * (theme::LINE_HEIGHT + 0.5);
+    assert!(same(rows[0].size.height, high), "{:?}", rows[0]);
+    // The selected one stands out, with both of its rows.
+    let accent = |bounds| {
+        shown
+            .places(bounds, ACCENT)
+            .iter()
+            .map(Vec::len)
+            .sum::<usize>()
+    };
+    let [plain, selected, line] = rows.map(accent);
+    assert!(
+        plain == 0 && selected > 1000 && line > 1000,
+        "{plain} {selected} {line}"
+    );
+    let foot = part(&mut party, "foot");
+    let hint = part(&mut party, "hint Left/Right");
+    assert!(same(foot.bottom() - hint.bottom(), text / 2.));
+
+    party.press("enter");
+    picture(&mut party, &mut screen);
+    let answer = part(&mut party, "answer");
+    assert!(answer.top() >= rows[2].top() && answer.bottom() <= rows[2].bottom());
+    assert!(same(answer.left() - rows[2].left(), text * 1.5));
 }
 
 #[test]
@@ -1039,6 +1299,11 @@ fn the_notice_goes_from_the_screen() {
     let before = picture(&mut party, &mut screen);
     party.press(&command("shift-x"));
     let during = picture(&mut party, &mut screen);
+    let notice = party.cx.debug_bounds("notice").unwrap();
+    let text = party
+        .cx
+        .update(|window, _| theme::text_size(crate::title_bar::room(window)));
+    assert!(notice.size.height < text * 3., "one line with some room");
     party.cx.advance_clock(ms(3000));
     let after = picture(&mut party, &mut screen);
     let pixels = |shown: &Picture| shown.image.pixels().to_vec();

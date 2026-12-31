@@ -238,6 +238,7 @@ mod tests {
             with(number(), "start", json!(5.5)),
             with(text(), "start", json!(5)),
             with(number(), "from", json!(10)),
+            with(with(number(), "from", json!(5)), "to", json!(5)),
             with(number(), "from", json!(-1_000_001)),
             with(number(), "to", json!(1_000_001)),
             with(number(), "step", json!(0)),
@@ -288,6 +289,11 @@ mod tests {
         assert_eq!(steps("9"), ["5", "9"]);
         assert_eq!(steps("1"), ["1", "5"]);
         assert_eq!(speed.step("fast", 1), None);
+        // -6, -2, 2, 6 and 10.
+        let below = with(with(number(), "from", json!(-6)), "start", json!(2));
+        let below = one(below);
+        let steps = |from: &str| [-1, 1].map(|by| below.step(from, by).unwrap());
+        assert_eq!([steps("-6"), steps("6")], [["-6", "-2"], ["2", "10"]]);
         let side = one(choice());
         let steps = |from: &str| [-1, 1].map(|by| side.step(from, by).unwrap());
         assert_eq!([steps("a"), steps("c")], [["c", "b"], ["b", "a"]]);

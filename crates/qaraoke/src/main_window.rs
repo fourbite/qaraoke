@@ -1186,6 +1186,7 @@ impl MainWindow {
         let said = self.notice_here(cx)?;
         let text_size = theme::text_size(title_bar::room(window));
         let line = div()
+            .debug_selector(|| "notice".to_owned())
             .absolute()
             .bottom_0()
             .w_full()
