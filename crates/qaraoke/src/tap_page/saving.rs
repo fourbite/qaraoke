@@ -99,6 +99,8 @@ impl TapPage {
         form.state = State::Saving;
         let new = OwnSong {
             music: song.path.clone(),
+            midi: song.midi.clone(),
+            length: song.music.duration(),
             title,
             artist,
             lyrics,
@@ -120,13 +122,7 @@ impl TapPage {
             Ok(path) => form.state = State::Saved(path.clone()),
             Err(error) => {
                 form.state = State::Open;
-                let music = self.song.as_ref().map(|song| &song.path);
-                let why = if music == Some(&error.path) {
-                    words::trouble(Trouble::Song(error.problem.into()))
-                } else {
-                    not_saved(error.problem)
-                };
-                self.said_last = Some((why, true));
+                self.said_last = Some((not_saved(error.problem), true));
             }
         }
         cx.notify();

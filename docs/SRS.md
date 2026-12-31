@@ -89,7 +89,7 @@ people who want to mix: other players already serve musicians well.
 |---|---|
 | O-1 | Put words on a MIDI file: they are split into pieces, every split can be changed, and each piece gets its time from a key while the music plays, at full or half speed, from any line on |
 | O-2 | The time of a key has the delay of the speaker taken out, with the lyric timing of A-2 |
-| O-3 | Every step can be undone, and is kept at once. Closing the app or a crash loses nothing |
+| O-3 | Every step can be undone, and is kept at once. Closing the app or a crash loses nothing. Work belongs to the path of the file and the length of its music. The page says so when that path has other music, and the work on the old one stays |
 | O-4 | Listen from any line, move one piece by 0.05 seconds, and hear it again at once. Words can be changed, and the ones that stay keep their times |
 | O-5 | Save it as a new `.kar` file in a folder of the library, with a title and an artist, and sing it right away. No file is ever written over. The page says first what may be shared |
 | O-6 | Open a `.kar` file again to correct it |
@@ -218,7 +218,8 @@ Nothing leaves the computer by itself. There are no usage statistics and no cras
 the settings, the log, the problem files, the favourites, the history of songs, the names of singers, the words that somebody puts on a MIDI file and the
 copy of a background picture stay on the computer, and
 the user can delete them. A name can be deleted by itself, and then it is gone from the queue, the history and the summary of
-the night too. When the words on a MIDI file are taken away, the settings still have the path of the file.
+the night too. When the words on a MIDI file are taken away, the settings still have the path of the file. When other
+files were under that path, their words stay until they are taken away with those files.
 
 The summary of a night is made from the history and goes away with it. A picture of it is written only when somebody asks
 for that, to the place that they choose. From then on it is their file: the app does not know it and does not delete it.

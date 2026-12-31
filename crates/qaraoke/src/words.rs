@@ -522,6 +522,11 @@ pub const TAPS_NOT_SAVED: Text = text(
     "บันทึกไม่ได้ ถ้าปิดแอปตอนนี้ งานที่ทำไว้จะหาย ลองดูว่าดิสก์ยังมีที่ว่าง",
     "Cannot save. Your work is lost if the app closes now. See if the disk still has room",
 );
+/// Another file is under the path of the one that somebody worked on.
+pub const OTHER_MUSIC: Text = text(
+    "ไฟล์นี้เป็นเพลงอื่นแล้ว งานของไฟล์เดิมยังอยู่ ถ้าจะทำต่อ ให้เอาไฟล์เดิมกลับมาไว้ที่เดิม",
+    "This file has other music now. Your work on the old one is kept. Put that file back to go on with it",
+);
 /// After words were changed, and some of them are new.
 pub const NEW_WORDS: Text = text(
     "คำใหม่ยังไม่มีจังหวะ กด Enter แล้วจับจังหวะตรงที่ขีดเส้นใต้",
@@ -1442,6 +1447,7 @@ mod tests {
             TOO_MANY_WORDS.into(),
             ALL_TAPPED.into(),
             TAPS_NOT_SAVED.into(),
+            OTHER_MUSIC.into(),
             NEW_WORDS.into(),
             RIGHTS.into(),
             SONG_SAVED.into(),

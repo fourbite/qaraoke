@@ -4,7 +4,10 @@ use std::{rc::Rc, time::Duration};
 
 use crate::SplitLyrics;
 
+mod kept;
 mod lines;
+
+pub use kept::KeptWork;
 
 /// Two pieces are tapped at least this far from each other. With the same tick they would be one in a `.kar` file, and
 /// hardly any file has ticks that are longer than this.
