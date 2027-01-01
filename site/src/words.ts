@@ -155,7 +155,7 @@ export const words: Record<Language, Words> = {
       },
     },
     screens: {
-      search: "พิมพ์ชื่อเพลง นักร้อง หรือรหัสเพลง",
+      search: "พิมพ์ชื่อเพลง นักร้อง เนื้อเพลง หรือรหัสเพลง",
       noSongs: "ยังไม่มีเพลง เพิ่มโฟลเดอร์เพลงของคุณ",
       tryDemo: "ลองร้อง Auld Lang Syne",
       addFolder: "เพิ่มโฟลเดอร์",
@@ -307,7 +307,7 @@ export const words: Record<Language, Words> = {
       },
     },
     screens: {
-      search: "Type a song, a singer or a song code",
+      search: "Type a song, a singer, some lyrics or a song code",
       noSongs: "No songs yet. Add the folder with your songs",
       tryDemo: "Try singing Auld Lang Syne",
       addFolder: "Add a folder",

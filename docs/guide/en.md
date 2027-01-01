@@ -1,22 +1,45 @@
 # How to use Qaraoke
 
 From the download to a whole evening of songs, in a few minutes of reading. Everything works from the keyboard.
-This is about version 0.1, which speaks only Thai, as the pictures show. English comes with 0.2.
+This is about version 0.2, for macOS and Windows. On Windows, press Ctrl wherever this guide says Cmd. The app speaks
+Thai and English, and most pictures here show it in Thai.
 
 [อ่านภาษาไทย](th.md)
 
 ## The first start
 
-You need a Mac with Apple silicon and macOS 12 or later. There is no account, and singing needs no network.
+You need a Mac with Apple silicon and macOS 12 or later, or a computer with Windows 11. There is no account, and singing
+needs no network.
 
-1. Download the zip of the latest version from [Releases](https://github.com/fourbite/qaraoke/releases/latest).
+**On a Mac**
+
+1. Download the file that ends in `macos-arm64.zip` from [Releases](https://github.com/fourbite/qaraoke/releases/latest).
 2. Open the zip and move Qaraoke to Applications.
 3. Open Qaraoke. The first time, macOS asks whether to open an app that you downloaded. Click Open.
-4. Press Enter to sing Auld Lang Syne, which comes with the app.
 
-From 0.2 on, Qaraoke is also there for Windows 11. Download the file that ends in `windows-x64-setup.exe` and open it.
-It needs no administrator. Windows warns about it, and the page of the release says how to go on. Press Ctrl wherever
-this guide says Cmd, F11 for full screen, and Alt + F4 to end the app. When you remove the app, your songs and settings
+**On Windows**
+
+1. Download the file that ends in `windows-x64-setup.exe` from [Releases](https://github.com/fourbite/qaraoke/releases/latest).
+2. Open it. It needs no administrator. Windows warns first, because the setup has no signature yet:
+   [how to go on](../known-problems.md#windows-warns-before-it-opens-the-setup).
+3. Open Qaraoke from the start menu.
+
+Then press Enter to sing Auld Lang Syne, which comes with the app.
+
+![The first start](../images/released/first-run.png)
+
+These keys are not the same on both:
+
+| What it does | macOS | Windows |
+|---|---|---|
+| Every key with Cmd in this guide | Cmd | Ctrl |
+| Full screen | Cmd + Ctrl + F | F11 |
+| End the app | Cmd + Q | Alt + F4 |
+
+The app is in Thai on a Thai system, and in English on every other. To change that, press Cmd + , and go down to
+`ภาษา / Language`, then press Left or Right.
+
+When the party is over, end the app. The queue is there again the next time. When you remove the app, your songs and settings
 stay.
 
 From 1.0 on, there is also a file for Linux, for Ubuntu 24.04, Fedora 40 and later. Download the one that ends in
@@ -24,14 +47,13 @@ From 1.0 on, there is also a file for Linux, for Ubuntu 24.04, Fedora 40 and lat
 the whole app, so there is nothing to install, and you remove it by deleting the file. The keys are the
 ones of Windows. The lyrics can go to a television of their own when the desktop uses Wayland, as Ubuntu and Fedora do.
 
-![The first start](../images/released/first-run.png)
+**You have 0.1?** It does not update itself. Download 0.2 once by hand and put it over the old one in Applications. After
+that, updates come by themselves.
 
-When the party is over, press Cmd + Q. The queue is there again the next time.
-
-From 0.2 on, Qaraoke updates itself. It looks for a new version when it starts and once a day, and installs it when you
+Qaraoke updates itself. It looks for a new version when it starts and once a day, and installs it when you
 close the app, never during a song. The next start says what is new, and Cmd + U shows the rest. The app only asks GitHub for the list of versions
 and gets a new one from there. To turn it off, press Cmd + , and go down to `Update by itself`, then press Enter. Nothing goes
-over the internet then. An app that is not in Applications may not be able to update itself. That row says so, and what to do:
+over the internet then. On a Mac, an app that is not in Applications may not be able to update itself. That row says so, and what to do:
 `Not here. Move the app to Applications first`. On Linux, the file has to be on the same drive as your home folder, in a folder
 that you can change.
 
@@ -45,11 +67,11 @@ choose the folder with your songs. Folders inside it are read too, and a song ca
 | KAR | One `.kar` file |
 | NCN | A `.mid`, a `.lyr` and a `.cur` file with the same name, in one folder or in folders called `Song`, `Lyrics` and `Cursor`. Choose the folder that has these three inside |
 
-- A song is not there? Cmd + E shows the files that were skipped, and why. From 0.2 on, fewer NCN songs are skipped: one with a few times too few or too many is read when its words go on to the end of the music. From 0.4 on, an NCN song is skipped when most of its words come after the music, because they would never show. Also from 0.4 on, a song plays with all its instruments and at its own speed when its file has a start time that Qaraoke could not read before.
-- After you put a new file in the folder, close the app and open it again.
+- A song is not there? Cmd + E shows the files that were skipped, and why. An NCN song with a few times too few or too many is read when its words go on to the end of the music. From 0.4 on, an NCN song is skipped when most of its words come after the music, because they would never show. Also from 0.4 on, a song plays with all its instruments and at its own speed when its file has a start time that Qaraoke could not read before.
+- A new file in the folder shows up by itself after a few seconds, also while somebody sings.
 - Qaraoke never changes, moves or deletes a song file.
 
-From 0.2 on, the folders are at the top of the settings. Press Cmd + , to see them, each with the number of its songs.
+The folders are at the top of the settings. Press Cmd + , to see them, each with the number of its songs.
 Enter on a folder asks whether to remove it, and Enter again does. Its songs leave the search and the queue, but your files
 stay, and so do the key and speed of each song for when you add the folder again. `Look again` looks for songs that are new,
 changed or gone.
@@ -72,14 +94,14 @@ Type a title, an artist or a song code. There is nothing to click first.
 
 From 0.4 on, Thai titles are in the order of the dictionary: `แมวส้ม` stands under `ม`, and not at the end of the list.
 
-From 0.2 on, you can also type a line that you remember. Songs that have the words in their lyrics come after the
+You can also type a line that you remember. Songs that have the words in their lyrics come after the
 others, with the line under the title.
 
-![Songs found by a line of their lyrics](../images/lyrics-search.png)
+![Songs found by a line of their lyrics](../images/released/lyrics-search.png)
 
-There are six lists under the search, also from 0.2 on:
+There are six lists under the search:
 
-![The lists, with two favourites](../images/lists.png)
+![The lists, with two favourites](../images/released/lists.png)
 
 | Key | What it does |
 |---|---|
@@ -94,10 +116,10 @@ There are six lists under the search, also from 0.2 on:
 The last two are for when nobody knows what to sing. They have another order each day.
 
 A search looks inside the list that is open. A song counts as sung when more than half of it was heard, or at its end.
-This stays on your computer. To clear what was sung, press Cmd + , and choose `ล้างประวัติ` (Clear the history). Your
+This stays on your computer. To clear what was sung, press Cmd + , and choose `Clear the history`. Your
 favourites stay.
 
-From 0.2 on, the queue knows who sings. Press Tab to go to the queue, and then:
+The queue knows who sings. Press Tab to go to the queue, and then:
 
 | Key | What it does |
 |---|---|
@@ -107,7 +129,7 @@ From 0.2 on, the queue knows who sings. Press Tab to go to the queue, and then:
 A song that you move yourself stays where you put it. The break and the start of the song say whose turn it is. Names stay
 on your computer. To delete one, press Cmd + N, go down to it and press Cmd + Backspace twice.
 
-![The field for a name, with the names of the last months below it](../images/singer.png)
+![The field for a name, with the names of the last months below it](../images/released/singer.png)
 
 ## Sing
 
@@ -119,26 +141,26 @@ Three dots above the words go out one by one to count you in. Then the words cha
 |---|---|
 | Up, Down | Key up, key down, by a semitone |
 | Shift + Left, Right | Slower, faster, by 5%. The key stays |
-| Tab | Guide melody on, off: the tune that plays along with the words. From 0.2 on, it changes once, also when you hold the key down |
+| Tab | Guide melody on, off: the tune that plays along with the words. |
 | Space | Pause, and go on |
 | Left, Right | Back, forward 5 seconds |
 | Cmd + Right | The next song |
 | Any letter, or Esc | Look for a song while this one goes on |
-| Cmd + Ctrl + F | Full screen |
+| Cmd + Ctrl + F, on Windows F11 | Full screen |
 
 The app remembers the key, the speed and the guide melody of each song.
 
 ## At a party
 
-- **Television:** connect it, let it show the same picture as the Mac, and press Cmd + Ctrl + F.
+- **Television:** connect it, let it show the same picture as the computer, and fill the screen with Cmd + Ctrl + F, or F11 on Windows. Or keep the laptop free to [look for songs](#lyrics-on-the-television-songs-on-the-laptop).
 - **Choose a speaker:** press Cmd + , and go down to the one you want, then press Enter. When a speaker goes away, the song waits, and goes on by itself when there is one.
-- **Wireless speakers:** when the words come before the sound, press Cmd + , and choose `จังหวะเนื้อเพลง` (lyric timing), then Enter. Press Left or Right until the light blinks with the drum. The app keeps this for each speaker.
-- **Microphone:** from 0.3 on, press Cmd + , go down to `Microphone` and press Enter on yours. macOS asks once whether Qaraoke may use it. While a song plays, a bar shows how loud you are. A dot with `Listening` beside it is in the top right corner of every screen for as long as it listens. In the last minutes of the year the dot stands alone, next to the time that is left. It listens only while a song plays, also one that a guest starts from a phone, and for up to 5 seconds when the speaker goes away and the song waits. The sound is never saved, sent or played. A wireless headset often sounds worse while its microphone is on, so choose the one of the computer then.
+- **Wireless speakers:** when the words come before the sound, press Cmd + , and choose `Lyric timing`, then Enter. Press Left or Right until the light blinks with the drum. The app keeps this for each speaker.
+- **Microphone:** connect it to the speaker, because the app does not play its sound. From 0.3 on, the app can listen to one: press Cmd + , go down to `Microphone` and press Enter on yours. macOS asks once whether Qaraoke may use it. While a song plays, a bar shows how loud you are. A dot with `Listening` beside it is in the top right corner of every screen for as long as it listens. In the last minutes of the year the dot stands alone, next to the time that is left. It listens only while a song plays, also one that a guest starts from a phone, and for up to 5 seconds when the speaker goes away and the song waits. The sound is never saved, sent or played. A wireless headset often sounds worse while its microphone is on, so choose the one of the computer then.
 - **Score:** from 0.3 on, a song that you sing to its end with a microphone gets a score for fun. It compares your voice with the guide melody, in any octave. It is an experiment: it depends on the microphone and the room, and a loud speaker next to the microphone makes it lower. A song without a guide melody has no score. With a name on your song, your best score is in the summary of the night. To turn it off, press Cmd + , go down to `Score` and press Enter.
-- **Nobody knows what to sing?** After a minute without a song, the screen shows a clock. From 0.2 on, it also offers a song that you never sang or not for a long time, another one each minute. Enter sings it.
-- **Guess the song:** from 0.2 on, the clock also shows a line from one of your songs, and its title 10 seconds later. Who knows it first? Enter sings it, also before the title is there. After 15 minutes without a key everything stands still and the display may sleep, and any key brings the app back. To turn it off, press Cmd + , go down to `Guess the song`, then press Enter.
+- **Nobody knows what to sing?** After a minute without a song, the screen shows a clock and offers a song that you never sang or not for a long time, another one each minute. Enter sings it.
+- **Guess the song:** the clock also shows a line from one of your songs, and its title 10 seconds later. Who knows it first? Enter sings it, also before the title is there. After 15 minutes without a key everything stands still and the display may sleep, and any key brings the app back. To turn it off, press Cmd + , go down to `Guess the song`, then press Enter.
 - **Between songs:** there is a break of 10 seconds. Enter starts the next song at once, and Space waits.
-- **Look back at the night:** from 0.2 on, press Cmd + Shift + S when nobody sings. It shows how many songs you sang and for how long, who sang the most, and the song that was sung most. Press Enter to save it as a picture for your friends, and Esc to go back. A new night begins after six hours without a song, so it is still there the next morning. All of it stays on your computer, and goes away when you clear the history.
+- **Look back at the night:** press Cmd + Shift + S when nobody sings. It shows how many songs you sang and for how long, who sang the most, and the song that was sung most. Press Enter to save it as a picture for your friends, and Esc to go back. A new night begins after six hours without a song, so it is still there the next morning. All of it stays on your computer, and goes away when you clear the history.
 - **New year:** on 31 December the time that is left shows in the corner from 23:55, and the last 10 seconds fill the screen. A song that is on waits, and goes on by itself. Cmd + T shows it at any time.
 
 - **A new computer:** from 0.4 on, press Cmd + , and choose `Keep everything in one file`. It has your favourites, what was sung, the names, the settings of your songs and of the app, and the songs you made in it. On the other computer, choose `Bring back from a file`, look at what is in it, and press Enter again. Copy your songs there yourself: they are not in the file. Their folder may have another name, and may come later. What is there already stays. The speaker, the microphone, the display, your own background picture, the instrument file and whether the app updates itself are chosen anew. Words for a MIDI file that you are still working on stay on this computer too. The file has names of people. It can also have the full path of a song, such as `/Users/malee/Music/Moon.kar`, which often has a name in it: that is so for a song that the app has not read since the update to 0.4, for example because its drive is away. So give the file only to somebody you trust.
@@ -152,11 +174,11 @@ The app remembers the key, the speed and the guide melody of each song.
 
   Songs do not go along: copy them yourself. To end it, press Enter on the folder twice. `Delete everything in the folder` deletes the files of all your computers there, and what is on each computer stays. The service may keep deleted files for some weeks.
 
-![The summary of a night](../images/summary.png)
-
-![The score of a song, from 0.3 on](../images/score.png)
+![The summary of a night](../images/released/summary.png)
 
 ![The countdown and the greeting](../images/released/new-year.png)
+
+![The score of a song, from 0.3 on](../images/score.png)
 
 ### Songs from your guests' phones
 
@@ -181,7 +203,7 @@ computer.
 
 ### Make it look like your party
 
-From 0.2 on, press Cmd + , and go down to these two rows:
+Press Cmd + , and go down to these two rows:
 
 - **Theme:** press Left or Right for Night, Sea, Forest or Rose.
 - **Background picture:** press Enter and choose a photo. It shows behind the lyrics, the break and the clock. Qaraoke
@@ -190,20 +212,20 @@ From 0.2 on, press Cmd + , and go down to these two rows:
   Drums, bass, piano and guitar, strings, and the guide melody each move a dark shape behind the lyrics. Left or Right
   again brings your picture back. From 0.4 on, it changes once, also when you hold the key down.
 
-![Lyrics on a white picture and on a busy one](../images/background.png)
+![Lyrics on a white picture and on a busy one](../images/released/background.png)
 
-![The background that moves with the music](../images/moving.png)
+![The background that moves with the music](../images/released/moving.png)
 
 The picture can be a JPEG, PNG or WebP file with up to 25 megapixels. Photos from an iPhone are often HEIC: export them as
 JPEG first.
 
 ### Lyrics on the television, songs on the laptop
 
-From 0.2 on, the lyrics can fill the television while you look for songs on the laptop. Let the television be a
+The lyrics can fill the television while you look for songs on the laptop. Let the television be a
 display of its own, not the same picture as the laptop. Then press Cmd + Shift + F. Or press Cmd + , go down to
-`จอเนื้อเพลง` (Lyrics on), and press Left or Right until it says the name of the television.
+`Lyrics on`, and press Left or Right until it says the name of the television.
 
-![The laptop with the songs, and the television with the lyrics](../images/two-displays.png)
+![The laptop with the songs, and the television with the lyrics](../images/released/two-displays.png)
 
 - **The keys look for songs** at first, also after a song starts. Esc gives them to the singer, for the key, the speed or a pause, and Esc again goes back to the songs. The bottom of the laptop says which keys work now. When there is text in the search, the first Esc clears that.
 - **Cmd + Shift + F** again brings the lyrics back to the laptop. With more displays, they go to the next one first.
@@ -253,14 +275,14 @@ With a wireless speaker, set the lyric timing first, as [above](#at-a-party).
 
 ## When something is wrong
 
-The [known problems](../known-problems.md#known-problems-in-01) have a way around what comes up often, such as
+The [known problems](../known-problems.md#known-problems-in-02) have a way around what comes up often, such as
 garbled lyrics, or a melody that plays on with the guide melody off. Not there? See [where to ask](../../SUPPORT.md).
 
-From 0.2 on, press Cmd + R to report a problem. You see all that is sent: the version, the system and a problem code when
+Press Cmd + R to report a problem. You see all that is sent: the version, the system and a problem code when
 there is one. Send it by email or on GitHub, copy it, or scan the QR code with a phone and send it from there. Write what
 happened above it. Qaraoke sends nothing by itself.
 
-![The page for a report](../images/report.png)
+![The page for a report](../images/released/report.png)
 
 When Qaraoke closed by itself, the next start says so once, with the same key. The app also keeps a log on your computer,
 without songs or names. Near the end of the settings you can open it or delete it. `About Qaraoke` there has the version and the system,
