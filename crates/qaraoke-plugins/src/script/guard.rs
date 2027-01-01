@@ -182,8 +182,7 @@ impl Followed {
     fn lights_up_again(&mut self, now: u32) -> bool {
         let mut pieces = vec![[0; SIGNALS]; PIECE_COLUMNS * ROWS / PIECE];
         for (spot, point) in self.points.iter().enumerate() {
-            let piece = spot / COLUMNS / PIECE * PIECE_COLUMNS + spot % COLUMNS / PIECE;
-            add_counts(&mut pieces[piece], &point.brighter(now));
+            add_counts(&mut pieces[square_of(spot, PIECE)], &point.brighter(now));
         }
         let mut is_flash = false;
         for block in 0..self.lit.len() {
@@ -323,7 +322,12 @@ impl Means {
 }
 
 fn tile_of(spot: usize) -> usize {
-    spot / COLUMNS / TILE * TILE_COLUMNS + spot % COLUMNS / TILE
+    square_of(spot, TILE)
+}
+
+/// The number of the square that a point is in, when each is so wide and high.
+fn square_of(spot: usize, size: usize) -> usize {
+    spot / COLUMNS / size * (COLUMNS / size) + spot % COLUMNS / size
 }
 
 fn add_counts(sum: &mut Counts, counts: &Counts) {

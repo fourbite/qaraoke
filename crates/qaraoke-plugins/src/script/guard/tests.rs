@@ -496,12 +496,80 @@ fn a_block_flashes_with_more_than_a_quarter_of_its_points() {
 }
 
 #[test]
+fn a_point_is_in_the_square_around_it() {
+    assert_eq!((PIECES, PLACES, MOST_TOGETHER), ([11, 9], [22, 10], 396));
+    let all = |size: usize| {
+        for spot in 0..POINTS {
+            let square = square_of(spot, size);
+            let [left, top] = [square % (COLUMNS / size), square / (COLUMNS / size)];
+            let [column, row] = [spot % COLUMNS, spot / COLUMNS];
+            assert!((left * size..(left + 1) * size).contains(&column), "{spot}");
+            assert!((top * size..(top + 1) * size).contains(&row), "{spot}");
+        }
+    };
+    all(PIECE);
+    all(TILE);
+}
+
+#[test]
+fn a_block_that_flashes_with_one_choice_of_the_texts_counts() {
+    for (way, which) in (0..WAYS).flat_map(|way| [(way, 0), (way, 1)]) {
+        let mut guard = Guard::default();
+        let frames = (0..2000).step_by(20).map(|at| {
+            let mut seen = even(0.);
+            for (spot, seen) in seen.iter_mut().enumerate() {
+                let is_bright = (at / 200) as usize % 3 == spot % COLUMNS % 11 / 3;
+                seen.ways[way][which] = 0.15 * f32::from(u8::from(is_bright));
+            }
+            !guard.allows(&seen, &[], ms(at))
+        });
+        assert!(
+            frames.filter(|is_held| *is_held).count() > 10,
+            "{way} {which}"
+        );
+    }
+}
+
+/// What is too little at once does not begin a flash, so the next one is the first.
+#[test]
+fn a_quarter_or_what_comes_too_late_begins_no_flash() {
+    let allowed_at_the_end = |count: usize| {
+        let mut guard = Guard::default();
+        let other = (18, 500);
+        let frames = [
+            (0, vec![]),
+            (100, vec![other]),
+            (1000, vec![other, (0, count)]),
+            (1100, vec![(0, count)]),
+            (1200, vec![other, (0, count)]),
+        ];
+        let each = frames.map(|(at, sets)| guard.allows(&first_points(&sets), &[], ms(at)));
+        each[4]
+    };
+    assert!(allowed_at_the_end(396));
+    assert!(!allowed_at_the_end(397));
+    let second_part = |at: u64| {
+        let moments = [
+            (0, ""),
+            (1000, "##"),
+            (at, "####"),
+            (1200, ""),
+            (1300, "     ####"),
+        ];
+        allowed(&moments)[4]
+    };
+    assert!(!second_part(1099));
+    assert!(second_part(1100));
+}
+
+#[test]
 fn a_block_of_points_is_found_wherever_it_is() {
     let (right, bottom) = (COLUMNS - 44, ROWS - 36);
     for [left, top] in [[0, 0], [right, 0], [0, bottom], [right, bottom], [40, 16]] {
         let lamps = |at: u64, column: usize, row: usize| {
             let is_in = (left..left + 44).contains(&column) && (top..top + 36).contains(&row);
-            let group = (at / 160) as usize % 3;
+            // No point gets brighter twice in half a second.
+            let group = (at / 200) as usize % 3;
             0.15 * f32::from(u8::from(is_in && (column - left) % 11 / 3 == group))
         };
         assert!(held(lamps) > 10, "{left} {top}");
