@@ -61,19 +61,48 @@ struct Names {
     texts: BTreeMap<NameId, String>,
 }
 
+/// Tells a file that only got another name from one that somebody edited. Both look the same at their path.
+struct Moves<'a> {
+    /// The songs in the library.
+    here: HashSet<&'a Digest>,
+    /// The songs that had settings at a file after the last look.
+    had: HashSet<&'a Digest>,
+}
+
+impl<'a> Moves<'a> {
+    fn new(kept: &'a Kept, files: &'a Files) -> Self {
+        let at_a_file = kept.song_settings.iter();
+        let at_a_file = at_a_file.filter(|(path, _)| Digest::waiting_at(path).is_none());
+        let had = at_a_file.filter_map(|(_, tuned)| match &tuned.origin {
+            Origin::SharedFor(song) => Some(song),
+            _ => None,
+        });
+        Self {
+            here: files.songs(),
+            had: had.collect(),
+        }
+    }
+
+    /// Whether the settings of the song of before belong to the one that is at their path now. They do not when the song of
+    /// before is still here, and neither when the one of now was here already, with its own.
+    fn is_edit(&self, before: &Digest, now: &Digest) -> bool {
+        !self.here.contains(before) && !self.had.contains(now)
+    }
+}
+
 /// Where to show an entry.
 struct Places<'a> {
     copies: &'a Copies<'a>,
-    /// The same for every song that somebody edited. Each is looked for once, because a file of another computer can have many
-    /// entries of one song and many edits of it.
-    edited: HashMap<Digest, PathBuf>,
+    /// At which song to show the entries of every song that somebody edited. Each is looked for once, because a file of
+    /// another computer can have many entries of one song and many edits of it.
+    edited: HashMap<Digest, Digest>,
 }
 
 impl<'a> Places<'a> {
     fn new(copies: &'a Copies<'a>, edits: HashMap<Digest, BTreeMap<Digest, u32>>) -> Self {
         let edited = edits.into_iter().map(|(song, edits)| {
-            let place = place_of(&song, &edits, copies);
-            (song, place)
+            let shown = shown_at(&song, &edits, copies);
+            (song, shown)
         });
         Self {
             edited: edited.collect(),
@@ -82,20 +111,32 @@ impl<'a> Places<'a> {
     }
 
     fn of(&self, song: &Digest) -> PathBuf {
-        let edited = self.edited.get(song).cloned();
-        edited.unwrap_or_else(|| self.copies.place(&song.waiting_path()))
+        let shown = self.edited.get(song).unwrap_or(song);
+        self.copies.place(&shown.waiting_path())
+    }
+
+    /// For an entry that is at this path already, with what is in the file there. It goes to a better song that came later, so
+    /// that the order in which files come changes nothing. At a file, it does not wait for one.
+    fn again(&self, song: &Digest, path: PathBuf, now: Option<&Digest>) -> PathBuf {
+        let shown = self.edited.get(song).unwrap_or(song);
+        let is_waiting = Digest::waiting_at(&path).is_some();
+        if now != Some(shown) && (is_waiting || self.copies.is_here(&shown.waiting_path())) {
+            self.of(song)
+        } else {
+            path
+        }
     }
 }
 
 /// At the song itself or at the last edit of it that is here. Without any, an entry waits for the last one.
-fn place_of(song: &Digest, edits: &BTreeMap<Digest, u32>, copies: &Copies) -> PathBuf {
+fn shown_at(song: &Digest, edits: &BTreeMap<Digest, u32>, copies: &Copies) -> Digest {
     let mut last_first: Vec<_> = edits.iter().map(|(song, number)| (number, song)).collect();
     last_first.sort_unstable_by(|one, other| other.cmp(one));
     let edits = last_first.iter().map(|(_, edited)| *edited);
-    let mut all = std::iter::once(song).chain(edits).map(Digest::waiting_path);
-    let here = all.find(|song| copies.is_here(song));
+    let mut all = std::iter::once(song).chain(edits);
+    let here = all.find(|song| copies.is_here(&song.waiting_path()));
     let last = last_first.first().map_or(song, |(_, last)| last);
-    copies.place(&here.unwrap_or_else(|| last.waiting_path()))
+    here.unwrap_or(last).clone()
 }
 
 impl Shared {
@@ -186,11 +227,13 @@ impl Shared {
 
     /// Of two copies of a song with other settings that somebody chose, the first one that is not as before counts for both.
     /// The ones from before this computer had a folder give way to every later one, whenever it comes along or reads the
-    /// song. The ones that moved along with an edited song keep the write that they had. Gives whether somebody chose any.
+    /// song. The ones that moved along with an edited song keep the write that they had. A file that only got another name takes
+    /// nothing along. Gives whether somebody chose any.
     fn note_settings(&mut self, kept: &Kept, files: &Files, write: Write) -> bool {
         let mut all: Vec<_> = kept.song_settings.iter().collect();
         all.sort_by_key(|(_, tuned)| &tuned.origin);
         let mut changed = BTreeSet::new();
+        let moves = Moves::new(kept, files);
         for (path, Tuned { settings, origin }) in all {
             let Some(song) = files.digest(path) else {
                 continue;
@@ -202,7 +245,10 @@ impl Shared {
                     let is_new = is_new && changed.insert(song.clone());
                     is_new.then(|| (write, settings.clone()))
                 }
-                Origin::SharedFor(before) => self.moved(before, &song).cloned(),
+                Origin::SharedFor(before) => {
+                    let moved = self.moved(before, &song);
+                    moved.filter(|_| moves.is_edit(before, &song)).cloned()
+                }
                 Origin::FromBefore => {
                     let old = Write { number: 0, ..write };
                     known.is_none().then(|| (old, settings.clone()))
@@ -255,16 +301,19 @@ impl Shared {
     }
 
     /// Notes what is in the file of each entry now, when somebody edited it and no entry of that song says so. This goes after
-    /// the others came in, because an entry that said so may have gone with them. Gives whether there is anything new.
+    /// the others came in, because an entry that said so may have gone with them. When the song itself is still here, its file
+    /// only got another name. Gives whether there is anything new.
     pub fn note_edits(&mut self, kept: &Kept, files: &Files) -> bool {
         let mut is_changed = false;
         let mut edits = self.edits();
+        let here = files.songs();
         for sung in &kept.history {
             let Some((song, now)) = files.sung(sung).zip(files.digest(&sung.path)) else {
                 continue;
             };
+            let is_edit = song != now && !here.contains(&song);
             let moment = (song, backup::time(sung.at));
-            let Some(entry) = self.history.get_mut(&moment).filter(|_| moment.0 != now) else {
+            let Some(entry) = self.history.get_mut(&moment).filter(|_| is_edit) else {
                 continue;
             };
             let known = edits.entry(moment.0).or_default();
@@ -331,8 +380,15 @@ impl Shared {
         copies.add(&mut kept.favourites, &all);
     }
 
-    /// Every copy that has settings gets the same ones.
+    /// Every copy that has settings gets the same ones. What is at a file whose song of before is here under another name goes:
+    /// that song has it.
     fn put_settings(&self, kept: &mut Kept, files: &Files, copies: &Copies) {
+        let here = files.songs();
+        kept.song_settings.retain(|path, tuned| {
+            let song = files.digest(path);
+            let is_known = song.is_none_or(|song| self.settings.contains_key(&song));
+            is_known || !matches!(&tuned.origin, Origin::SharedFor(before) if here.contains(before))
+        });
         let mut missing: BTreeMap<_, _> = self.settings.iter().collect();
         let shared = |song: &Digest, settings: &SongSettings| Tuned {
             settings: settings.clone(),
@@ -371,11 +427,8 @@ impl Shared {
             }
             let entry = self.history.get(&moment)?;
             missing.remove(&moment);
-            let path = if is_waiting(&sung) {
-                places.of(&moment.0)
-            } else {
-                sung.path
-            };
+            let now = files.digest(&sung.path);
+            let path = places.again(&moment.0, sung.path, now.as_ref());
             let song = Some(moment.0);
             Some(names.fill(SungSong { path, song, ..sung }, entry))
         });

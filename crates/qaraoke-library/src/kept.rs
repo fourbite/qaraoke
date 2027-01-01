@@ -67,6 +67,12 @@ impl Files {
         digest.or_else(|| Digest::waiting_at(path))
     }
 
+    /// What is in the files of the library.
+    pub fn songs(&self) -> HashSet<&Digest> {
+        let here = self.here.iter();
+        here.filter_map(|path| self.digests.get(path)).collect()
+    }
+
     /// The song of an entry, as other computers know it.
     pub fn sung(&self, sung: &SungSong) -> Option<Digest> {
         let song = sung.song.clone();

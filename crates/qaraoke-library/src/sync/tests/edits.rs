@@ -480,50 +480,41 @@ fn the_highest_number_that_somebody_made_up_is_no_harm() {
     assert!(!shared.note_edits(&kept, &files));
 }
 
-/// A made-up file has very many songs that became a real one, and as many hints as it likes. Then somebody edits that song.
+/// A made-up file has very many songs that became a real one, and more hints beside them. Then somebody edits that song.
 #[test]
 fn hints_never_keep_what_else_is_new_from_the_others() {
-    for (songs, more) in [(70_000, 100_000), (50_000, 60_000), (70_000, 0)] {
-        let edits: BTreeMap<_, _> = [(version(0, 0), 1)].into();
+    for (songs, more, is_taken) in [(70_000, 100_000, false), (30_000, 30_000, true)] {
+        let edits: BTreeMap<_, _> = [(version(0, 1), 1)].into();
         let entries = many(songs).map(|(song, at)| ((song, at.into()), old_entry(edits.clone())));
         let mut made_up = Shared {
             history: entries.collect(),
             ..Shared::default()
         };
-        let hints =
-            (songs..songs + more).map(|number| (Digest::of_bytes(&number.to_le_bytes()), 1));
+        let hints = many(songs + more).skip(songs as usize);
+        let moment = (version(1, 0), 0);
         made_up
             .history
-            .insert((version(1, 0), 0), old_entry(hints.collect()));
-        let mut random = Random::new([1; 32]);
-        let mut look = |computer: &mut (Kept, Member), number: u8, others: Vec<(u32, Shared)>| {
-            let (_, files) = here(number, Vec::new());
-            let found = SyncFound {
-                computers: others,
-                ..SyncFound::default()
-            };
-            let kept = std::mem::take(&mut computer.0);
-            let together = computer.1.come_together(kept, &files, found, &mut random);
-            computer.0 = together.kept;
-            assert!(together.file.troubles.is_empty(), "{songs} {more}");
-            (computer.1.id, together.file.shared)
+            .insert(moment.clone(), old_entry(hints.collect()));
+        let [mut one, mut two] = [Shared::default(), Shared::default()];
+        assert!(one.take_in(&made_up) && two.take_in(&made_up));
+        assert_eq!(one.history.len(), made_up.history.len());
+        assert_eq!(one.history[&moment].edits.is_empty(), !is_taken);
+
+        let history = many(songs).map(|(song, at)| SungSong {
+            path: place(0),
+            song: Some(song),
+            ..sung(at.into(), 0, at.into(), "Ann")
+        });
+        let (kept, files) = here(2, history.collect());
+        one.take_edits(&kept, &files);
+        let write = Write {
+            number: 1,
+            computer: 1,
+            mark: 1,
         };
-        let computer = |id| (Kept::default(), super::Computer::new(id).member);
-        let (mut one, mut two) = (computer(1), computer(2));
-        look(&mut one, 0, vec![(9, made_up.clone())]);
-        look(&mut two, 0, vec![(9, made_up)]);
-        // Each edit could bring as many hints again.
-        for number in 1..4 {
-            for sung in &mut one.0.history {
-                if sung.path == place(0) {
-                    sung.song.get_or_insert(version(0, number - 1));
-                }
-            }
-            look(&mut one, number, Vec::new());
-        }
-        one.0.favourites.insert(place(0));
-        let file = look(&mut one, 3, Vec::new());
-        look(&mut two, 3, vec![file]);
-        assert!(two.0.favourites.contains(&place(0)), "{songs} {more}");
+        one.seen.insert(write);
+        one.favourites.insert(version(0, 2), [write].into());
+        assert!(two.take_in(&one), "{songs}");
+        assert_eq!(two.favourites, one.favourites);
     }
 }

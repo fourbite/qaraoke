@@ -153,7 +153,16 @@ pub(crate) struct InFiles {
     pub digest: Digest,
     /// Something was kept for it before it was here, and belongs to its path now. It is saved together with the song:
     /// the next scan does not look at a song again that is saved, and the rest would wait for good.
-    pub was_awaited: bool,
+    pub awaited: Option<Meets>,
+}
+
+/// What a song that comes to a path finds there, next to what waits for it.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Meets {
+    /// How many entries of the history are at both places.
+    pub twice: u32,
+    /// Whether the settings at the path give way to the ones that wait.
+    pub gives_way: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -379,15 +388,15 @@ impl Store {
         Ok(waiting)
     }
 
-    /// About a song that comes to this path, and what waits for it: how many entries of the history are at both places, and
-    /// whether the settings here give way to the ones that wait.
-    pub fn meets(&self, path: &Path, digest: &Digest) -> rusqlite::Result<(u32, bool)> {
+    /// About a song that comes to this path. It may read all that is shared, so ask once for each song.
+    pub fn meets(&self, path: &Path, digest: &Digest) -> rusqlite::Result<Meets> {
         let sql = "SELECT COUNT(*) FROM history WHERE path = ?2
             AND sung_at IN (SELECT sung_at FROM history WHERE path = ?1)";
         let waiting = digest.waiting_path();
         let paths = params![text(path), text(&waiting)];
         let twice = self.connection.query_row(sql, paths, |row| row.get(0))?;
-        Ok((twice, gives_way(&self.connection, path, digest)?))
+        let gives_way = gives_way(&self.connection, path, digest)?;
+        Ok(Meets { twice, gives_way })
     }
 
     pub fn kept(&self) -> rusqlite::Result<Kept> {
@@ -602,8 +611,12 @@ fn gives_way(db: &Connection, path: &Path, song: &Digest) -> rusqlite::Result<bo
 }
 
 /// Moves what was kept for a song to its path. What is there already stays, but for settings that are older.
-fn save_found(db: &Connection, path: &Path, song: &Digest) -> rusqlite::Result<()> {
-    let gives_way = gives_way(db, path, song)?;
+fn save_found(
+    db: &Connection,
+    path: &Path,
+    song: &Digest,
+    gives_way: bool,
+) -> rusqlite::Result<()> {
     let waiting = song.waiting_path();
     let (path, waiting) = (text(path), text(&waiting));
     // Of two that are the same, the other computers may know only the one that goes.
@@ -616,11 +629,10 @@ fn save_found(db: &Connection, path: &Path, song: &Digest) -> rusqlite::Result<(
         AND sung_at IN (SELECT sung_at FROM history WHERE path = ?1)";
     run(db, twice, params![path, waiting])?;
     if gives_way {
-        run(
-            db,
-            "DELETE FROM song_settings WHERE path = ?",
-            params![path],
-        )?;
+        // What somebody chose since that was asked stays.
+        let sql =
+            "DELETE FROM song_settings WHERE path = ? AND (is_from_before OR song IS NOT NULL)";
+        run(db, sql, params![path])?;
     }
     for table in KEPT {
         let sql = format!("UPDATE OR IGNORE {table} SET path = ?1 WHERE path = ?2");
@@ -663,19 +675,15 @@ fn save_scanned(
     scanned: &Scanned,
     files: Option<&InFiles>,
 ) -> rusqlite::Result<()> {
-    if let Some(InFiles {
-        digest,
-        was_awaited,
-    }) = files
-    {
+    if let Some(InFiles { digest, awaited }) = files {
         // The entries from before the song was edited stay the same ones for the other computers and for a backup.
         let keep = "UPDATE history SET song = (SELECT digest FROM digests WHERE path = ?1)
             WHERE path = ?1 AND song IS NULL";
         run(db, keep, params![text(&scanned.path)])?;
         let sql = "INSERT OR REPLACE INTO digests VALUES (?, ?)";
         run(db, sql, params![text(&scanned.path), digest.as_str()])?;
-        if *was_awaited {
-            save_found(db, &scanned.path, digest)?;
+        if let Some(meets) = awaited {
+            save_found(db, &scanned.path, digest, meets.gives_way)?;
         }
     }
     let (details, reason) = match &scanned.content {

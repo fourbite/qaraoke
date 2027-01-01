@@ -17,7 +17,7 @@ use crate::{
     kept::{Files, Kept, Tuned},
     scan::{Between, Finding, Known, Target, Task},
     song::{News, ScanProgress},
-    store::{Change, Content, InFiles, Saved, Scanned, Store},
+    store::{Change, Content, InFiles, Meets, Saved, Scanned, Store},
     sync::{self, Member, Random, SyncFailure, SyncFile, SyncFound, SyncLeft, Synced, Together},
     taste::TasteChange,
     watch::{Looked, Watches},
@@ -451,14 +451,18 @@ impl Keeper {
         }
         let path = scanned.path.clone();
         let awaited = digest.clone().filter(|one| self.waiting.contains(one));
+        let awaited = awaited.map(|digest| {
+            let meets = self.store.meets(&path, &digest);
+            (digest, self.or_report(meets))
+        });
         let files = digest.map(|digest| InFiles {
             digest,
-            was_awaited: awaited.is_some(),
+            awaited: awaited.as_ref().map(|(_, meets)| *meets),
         });
         let change = Change::Scanned(scanned.clone(), files);
         // Before the song itself, so that nobody sees it without what was kept for it.
         match awaited {
-            Some(digest) => self.found(path, digest, change),
+            Some((digest, meets)) => self.found(path, digest, meets, change),
             None => _ = self.save_found(&[change]),
         }
         self.tell(Update::Scanned(scanned));
@@ -466,9 +470,8 @@ impl Keeper {
     }
 
     /// Something was kept for this song before it was here. When it cannot be saved, it waits for the next scan.
-    fn found(&mut self, path: PathBuf, digest: Digest, scanned: Change) {
-        let meets = self.store.meets(&path, &digest);
-        let (twice, gives_way) = self.or_report(meets);
+    fn found(&mut self, path: PathBuf, digest: Digest, meets: Meets, scanned: Change) {
+        let Meets { twice, gives_way } = meets;
         if !self.save_found(&[scanned]) {
             return;
         }
@@ -739,7 +742,7 @@ mod tests {
     use std::{fs, sync::mpsc};
 
     use super::*;
-    use crate::night::SungSong;
+    use crate::{kept::Origin, night::SungSong, song::SongSettings};
 
     fn not_saved(updates: &Receiver<Update>) -> usize {
         let is_not_saved = |update: &Update| matches!(update, Update::News(News::NotSaved(_)));
@@ -1041,7 +1044,7 @@ mod tests {
             (&waiting, 300),
             (&waiting, 400),
         ];
-        assert_eq!(keeper.store.meets(&song, &digest).unwrap().0, 0);
+        assert_eq!(keeper.store.meets(&song, &digest).unwrap().twice, 0);
         for (id, (path, at)) in (1..).zip(sung) {
             let song = SungSong {
                 id,
@@ -1054,7 +1057,7 @@ mod tests {
             };
             keeper.handle(Job::Save(Change::Taste(TasteChange::Sung(song))));
         }
-        assert_eq!(keeper.store.meets(&song, &digest).unwrap().0, 2);
+        assert_eq!(keeper.store.meets(&song, &digest).unwrap().twice, 2);
         drop(keeper);
         fs::remove_dir_all(folder).unwrap();
     }
@@ -1150,6 +1153,53 @@ mod tests {
         let after = keeper.store.member().unwrap().unwrap();
         assert!(after.shared.unwrap().favourites.is_empty());
         assert!(keeper.store.kept().unwrap().favourites.is_empty());
+        drop(keeper);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// The disk is full when somebody chooses a key, and a scan that asked before that finds the song with an older one.
+    #[test]
+    fn a_choice_that_is_not_saved_yet_does_not_give_way() {
+        let folder = data_folder("choice");
+        let (mut keeper, _tasks, _updates) = keeper_in(&folder);
+        keeper.folders.push("/songs".into());
+        share(&mut keeper, Some("/a")).unwrap();
+        let digest = Digest::of_bytes(b"a song");
+        let song = PathBuf::from("/songs/a.kar");
+        let tuned = |key, origin| Tuned {
+            settings: SongSettings {
+                key,
+                ..SongSettings::default()
+            },
+            origin,
+        };
+        let old = tuned(1, Origin::FromBefore);
+        let waiting = tuned(2, Origin::SharedFor(digest.clone()));
+        let kept = Kept {
+            song_settings: [(song.clone(), old), (digest.waiting_path(), waiting)].into(),
+            ..Kept::default()
+        };
+        keeper.store.replace_kept(&kept, None).unwrap();
+        keeper.waiting = [digest.clone()].into();
+        keeper.store.refuse_changes(true);
+        let chosen = tuned(3, Origin::Chosen);
+        keeper.handle(Job::Save(Change::SongSettings(
+            song.clone(),
+            chosen.clone(),
+        )));
+        keeper.store.refuse_changes(false);
+        keeper.handle(Job::Found(Finding::Changed {
+            scanned: Scanned {
+                path: song.clone(),
+                fingerprint: String::new(),
+                is_available: true,
+                content: Content::Skipped(String::new()),
+            },
+            digest: Some(digest),
+            is_new_song: false,
+        }));
+        let settings = keeper.store.kept().unwrap().song_settings;
+        assert_eq!(settings, [(song, chosen)].into());
         drop(keeper);
         fs::remove_dir_all(folder).unwrap();
     }

@@ -34,6 +34,10 @@ const FROM_OTHERS: f64 = 5.0 / 6.0;
 /// the folder.
 const FROM_ONE: f64 = 3.0 / 4.0;
 
+/// How full a file may be with new hints about edits. What other computers bring goes by how full this one is, so hints must
+/// leave room for what somebody did.
+const WITH_HINTS: f64 = 1.0 / 2.0;
+
 /// Why a file is left alone. The next look tries it again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SyncTrouble {
@@ -102,22 +106,37 @@ impl Shared {
         Ok(packed)
     }
 
-    /// Takes in what another computer knows, or nothing of it when that is too much. Gives whether it did.
+    /// Takes in what another computer knows, or nothing of it when that is too much. Its hints about edits never are what is too
+    /// much: without room for them, the rest comes in alone. Gives whether it did.
     pub fn take_in(&mut self, other: &Self) -> bool {
+        let before = self.size();
+        let has_room = |after| has_room_for_hints(after) && is_room_for(before, after);
+        let mut other = other.clone();
+        if self.take_if(other.clone(), has_room) {
+            return true;
+        }
+        for entry in other.history.values_mut() {
+            entry.edits.clear();
+        }
+        self.take_if(other, |after| is_room_for(before, after))
+    }
+
+    /// Takes it in when nothing of it is new, or when the file may be as full as it is then.
+    fn take_if(&mut self, other: Self, may_be: impl Fn([f64; 2]) -> bool) -> bool {
         let mut both = self.clone();
-        both.join(other.clone());
-        let fits = both == *self || is_room_for(self.size(), both.size());
+        both.join(other);
+        let fits = both == *self || may_be(both.size());
         if fits {
             *self = both;
         }
         fits
     }
 
-    /// Notes the edits that are here, or none of them when the file is nearly full. They only say where to show an entry, and
+    /// Notes the edits that are here, or none of them when there is no room for hints. They only say where to show an entry, and
     /// one song that is edited here can be a new edit of very many songs that somebody made up.
     pub fn take_edits(&mut self, kept: &Kept, files: &Files) {
         let mut noted = self.clone();
-        if noted.note_edits(kept, files) && noted.size().iter().all(|full| *full <= FROM_OTHERS) {
+        if noted.note_edits(kept, files) && has_room_for_hints(noted.size()) {
             *self = noted;
         }
     }
@@ -210,6 +229,10 @@ fn is_room_for(before: [f64; 2], after: [f64; 2]) -> bool {
         let room = (FROM_OTHERS - before) * FROM_ONE;
         after - before <= room.max(0.0)
     })
+}
+
+fn has_room_for_hints(after: [f64; 2]) -> bool {
+    after.iter().all(|full| *full <= WITH_HINTS)
 }
 
 /// Counts the bytes that are written, and keeps none.

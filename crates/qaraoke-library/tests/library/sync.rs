@@ -1174,7 +1174,9 @@ impl Computer {
             .map(|(before, _)| parts(before).map(|part| fs::read(part).unwrap()))
             .collect();
         for (before, _) in names {
-            parts(before).map(|part| fs::remove_file(part).unwrap());
+            for part in parts(before) {
+                fs::remove_file(part).unwrap();
+            }
         }
         for ((_, now), files) in names.iter().zip(files) {
             for (part, bytes) in parts(now).iter().zip(files) {
