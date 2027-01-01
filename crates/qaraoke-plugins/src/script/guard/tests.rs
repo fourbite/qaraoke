@@ -562,6 +562,26 @@ fn a_quarter_or_what_comes_too_late_begins_no_flash() {
     assert!(second_part(1100));
 }
 
+/// What got brighter before it was dark belongs to the flash before.
+#[test]
+fn only_what_gets_brighter_after_the_dark_is_another_flash() {
+    let allowed_at_the_end = |count: usize| {
+        let mut guard = Guard::default();
+        let early = (30, 100);
+        let frames = [
+            (0, vec![]),
+            (1000, vec![(0, 500)]),
+            (1150, vec![(0, 500), early]),
+            (1160, vec![early]),
+            (1200, vec![early, (18, count)]),
+        ];
+        let each = frames.map(|(at, sets)| guard.allows(&first_points(&sets), &[], ms(at)));
+        each[4]
+    };
+    assert!(allowed_at_the_end(396));
+    assert!(!allowed_at_the_end(397));
+}
+
 #[test]
 fn a_block_of_points_is_found_wherever_it_is() {
     let (right, bottom) = (COLUMNS - 44, ROWS - 36);

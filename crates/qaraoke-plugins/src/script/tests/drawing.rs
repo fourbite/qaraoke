@@ -928,6 +928,30 @@ fn texts_that_move_in_turn_do_not_flash_together() {
     assert_eq!(held(&json!([row(0), row(1)]), 0), 0);
 }
 
+/// Each of them changes only once, and nobody knows how much of its place gets bright with that.
+#[test]
+fn texts_that_change_in_turn_flash_together() {
+    let is_held = |first: &str, second: &str| {
+        let mut look = Look::new(0);
+        let frames = [(0, "a", "a"), (1000, first, "a"), (1200, first, second)];
+        let held = frames.map(|(at, one, other)| {
+            let row =
+                |text: &str, y: f32| json!({"text": text.repeat(16), "at": [80, y], "size": 10});
+            let both = layer(
+                shapes(json!([row(one, 30.), row(other, 50.)])),
+                Vec::new(),
+                true,
+            );
+            let words = |_: &Lyrics| Words::default();
+            look.follow(wanted(vec![both]), words, BEARABLE, ms(at))
+                .is_held
+        });
+        held[2]
+    };
+    assert!(is_held("b", "b"));
+    assert!(!is_held("b", "a"));
+}
+
 /// What the page says about scripts that go with the beat.
 #[test]
 fn a_pulse_of_the_whole_stage_is_held_above_120_beats() {
