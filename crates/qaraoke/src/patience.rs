@@ -10,8 +10,8 @@ pub const PATIENCE: Duration = Duration::from_secs(60);
 
 /// How long the other tests wait once one waited in vain. The run has failed by then, and what is broken often
 /// breaks many tests: a minute for each of them takes longer than a mutant may. The tests that draw run one after
-/// the other, so for them each second of this counts about 25 times.
-const PATIENCE_AFTER_THAT: Duration = Duration::from_secs(3);
+/// the other, so for them each second of this counts about 30 times.
+const PATIENCE_AFTER_THAT: Duration = Duration::from_secs(1);
 
 /// The one that all tests of a run share.
 pub static WAITING: Waiting = Waiting::new();
