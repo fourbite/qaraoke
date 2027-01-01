@@ -289,6 +289,47 @@ fn two_that_are_turned_on_at_once_are_both_on() {
 }
 
 #[test]
+fn all_off_forgets_what_only_comes_back_and_keeps_what_was_asked_for() {
+    let files = ["A", "B", "C"].map(|name| says(name, "top"));
+    let [a, b, c] = files.each_ref().map(|file| hash_of(file));
+    let mut party = Party::with_plugins(&files);
+    let toggle = |plugins: &mut Plugins, cx: &mut Context<Plugins>, are_off| {
+        assert_eq!(plugins.toggle_all(cx).ok(), Some(are_off));
+    };
+    party.act(|plugins, cx| {
+        plugins.set_on(&c, false, cx);
+        toggle(plugins, cx, true);
+        // One is at work and the other one waits.
+        toggle(plugins, cx, false);
+        assert!(plugins.is_busy());
+        toggle(plugins, cx, true);
+        assert!(!plugins.is_busy(), "nobody asked for these");
+        // Somebody asks for one behind them.
+        toggle(plugins, cx, false);
+        plugins.set_on(&c, true, cx);
+        toggle(plugins, cx, true);
+        assert!(plugins.is_busy());
+    });
+    party.settle();
+    assert_eq!(party.scripts_on(), [""; 0]);
+    assert_eq!(party.kept_on().1, [a.clone(), b.clone(), c.clone()]);
+    // Now that one is at work, and they wait.
+    party.act(|plugins, cx| {
+        plugins.set_on(&c, false, cx);
+        plugins.set_on(&c, true, cx);
+        toggle(plugins, cx, false);
+        toggle(plugins, cx, true);
+        assert!(plugins.is_busy());
+    });
+    party.settle();
+    assert_eq!(party.scripts_on(), [""; 0]);
+    assert_eq!(party.kept_on().1, [a, b, c]);
+    party.press(&command("shift-x"));
+    party.settle();
+    assert_eq!(party.scripts_on(), ["A", "B", "C"]);
+}
+
+#[test]
 fn a_yes_waits_until_the_folder_is_known() {
     let old = says("Truck", "stage");
     let mut party = Party::with_plugins(&[old]);
@@ -390,7 +431,8 @@ fn a_look_and_its_script_count_as_one() {
 #[test]
 fn a_backup_brings_no_script_and_leaves_those_that_run() {
     let (truck, zoo) = (says("Truck", "stage"), says("Zoo", "top"));
-    let mut party = Party::with_plugins(&[truck, zoo.clone()]);
+    // The look of another one is on too, and says nothing about the scripts.
+    let mut party = Party::with_plugins(&[truck, zoo.clone(), package(&json!({}))]);
     party.sing("Moon");
     party.settle_scripts();
     party.play(ms(60_000));
@@ -412,6 +454,7 @@ fn a_backup_brings_no_script_and_leaves_those_that_run() {
     party.settle();
     assert_eq!(party.kept_on(), kept);
     assert_eq!(party.scripts_on(), ["Truck"]);
+    assert!(party.looks_other());
     // One that began again would have no picture before its next song.
     let scripts = party.scripts();
     let picture = party.cx.read(|cx| scripts.read(cx).picture_of("Truck"));
@@ -717,14 +760,26 @@ fn another_answer_brings_no_picture_of_the_song_before() {
         });
     });
     assert_eq!(layers(&mut party), 1, "the last picture is still there");
-    party.settle_scripts();
-    party.cx.update(|_, cx| {
-        scripts.update(cx, |scripts, cx| {
-            scripts.begin_song("Sun".to_owned(), None, cx);
-            scripts.set_settings(&hash, lamps(2), cx);
+    // Whichever comes first.
+    for is_answer_first in [false, true] {
+        party.cx.update(|_, cx| {
+            scripts.update(cx, |scripts, cx| {
+                scripts.begin_song("Moon".to_owned(), None, cx);
+            });
         });
-    });
-    assert_eq!(layers(&mut party), 0);
+        party.settle_scripts();
+        assert_eq!(layers(&mut party), 1);
+        party.cx.update(|_, cx| {
+            scripts.update(cx, |scripts, cx| {
+                if is_answer_first {
+                    scripts.set_settings(&hash, lamps(3), cx);
+                }
+                scripts.begin_song("Sun".to_owned(), None, cx);
+                scripts.set_settings(&hash, lamps(2), cx);
+            });
+        });
+        assert_eq!(layers(&mut party), 0, "{is_answer_first}");
+    }
 }
 
 /// Flashing is dangerous for some people.

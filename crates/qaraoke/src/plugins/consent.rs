@@ -137,3 +137,30 @@ impl Consent {
         self.answers.insert(question.id.clone(), answer);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_yes_to_an_earlier_question_allows_nothing() {
+        let kept = |question: Value| {
+            let mut kept =
+                json!({"hash": "a", "by": "Somebody", "yes": ["home"], "no": ["phones"]});
+            if !question.is_null() {
+                kept["question"] = question;
+            }
+            Consent::read(Some(&kept.to_string()))
+        };
+        // The first question had no number yet.
+        for question in [Value::Null, json!(QUESTION - 1)] {
+            let consent = kept(question);
+            assert!(!consent.allows(&Use::Home) && consent.is_new(&Use::Home));
+            assert!(!consent.is_taken_back(&Use::Phones) && !consent.is_about_scripts());
+        }
+        let consent = kept(json!(QUESTION));
+        assert!(consent.allows(&Use::Home) && consent.is_taken_back(&Use::Phones));
+        assert!(consent.is_about_scripts());
+        assert_eq!(Consent::read(Some(&consent.write())), consent);
+    }
+}
