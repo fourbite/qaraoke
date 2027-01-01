@@ -210,6 +210,9 @@ nothing that happens to a microphone can stop a song.
   server would move the recording to a microphone that nobody chose. The app tries the chosen one again every 2 seconds.
 - **Without a speaker** it goes on for 5 seconds. The microphone of a wireless headset turns the speaker of that headset into
   another one, so the speaker is lost for a moment. Closing the microphone then would turn it back, and so on.
+- **At the end of the app** it closes, also when it is still being opened, and the app waits for that as it does for a
+  speaker: ten seconds at most, through a channel of its own. One task in the background has the microphone from before
+  it opens until it is closed. The interface thread never has it, because it takes nothing any more when the app ends.
 - **Permission:** on macOS, `AVCaptureDevice` says what the user allowed. Only a choice in the settings asks. A later
   choice drops the question, so a late yes means nothing. When macOS forgot the answer, nothing opens, because opening
   would ask. Windows asks nobody about a desktop app. There, a no is an error with the number `0x80070005` when the microphone
