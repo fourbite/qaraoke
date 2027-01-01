@@ -555,7 +555,7 @@ seconds. After a run that did not end normally, the app starts like this once, a
 
 ![More of it: no plugin yet, a question that just came, an answer, taking one away, another version, all off, the longest texts, the summary, the stage, and the start after a crash](images/settings-plugins-more.png)
 
-![The question before a script is added, the list with one that was stopped and one whose stage is off, and a fifth on top, in English and in Thai](images/settings-scripts.png)
+![The question before a script is added, the list with one that was stopped and one whose stage is off, the question for a fifth on top, and that one in the list, in English and in Thai](images/settings-scripts.png)
 
 ### Report a problem
 

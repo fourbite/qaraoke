@@ -281,7 +281,7 @@ fn a_plugin_is_added_after_somebody_read_what_it_is() {
 #[test]
 fn a_question_that_nobody_answers_is_a_no() {
     let mut party = Party::start(two_songs(), None, english());
-    assert_eq!(party.offer(&package(&json!({}))).len(), 6);
+    assert_eq!(party.offer(&package(&json!({}))).len(), 7);
     // The settings are closed while it is there.
     party.press(&command(","));
     party.press(&command(","));

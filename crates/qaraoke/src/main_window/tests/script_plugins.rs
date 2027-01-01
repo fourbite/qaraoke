@@ -510,7 +510,7 @@ fn a_look_without_its_stage_says_so_also_after_a_start() {
 #[test]
 fn turning_on_is_taken_back_while_it_opens() {
     let truck = says("Truck", "stage");
-    let mut party = Party::with_plugins(&[truck.clone()]);
+    let mut party = Party::with_plugins(std::slice::from_ref(&truck));
     party.press("left");
     assert_eq!(party.scripts_on(), [""; 0]);
     let page = party.plugins_page().unwrap();
