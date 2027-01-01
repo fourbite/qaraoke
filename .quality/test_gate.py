@@ -380,6 +380,11 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
         slow = 604 + (685 + 10 * 159 + 14 * 54) / 2
         self.assertGreater(gate.budget(["qaraoke"] * 11 + ["qaraoke-library"] * 14), slow * 1.25)
 
+    def test_mutants_that_run_all_tests_come_to_the_end(self):
+        # #278 on a slow machine: 57 s for the unchanged code, then two at a time. Each one that survives runs all tests
+        # of the engine, which took up to 85 s with its build.
+        self.assertGreater(gate.budget(["qaraoke-engine"] * 19), 57 + 19 * 85 / 2)
+
     def test_the_job_ends_later_than_the_gate(self):
         workflow = (Path(gate.__file__).parent.parent / ".github/workflows/quality.yml").read_text()
         job = re.search(r"^  mutants:\n(?:(?:    .*)?\n)+", workflow, re.M)[0]
