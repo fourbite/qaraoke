@@ -6,7 +6,7 @@ use std::{
 };
 
 use qaraoke_library::{
-    SongList, SongSettings, SyncContents, SyncFailure, SyncLeft, SyncTrouble, Synced,
+    Backup, SongList, SongSettings, SyncContents, SyncFailure, SyncLeft, SyncTrouble, Synced,
     delete_everything, look,
 };
 use rusqlite::Connection;
@@ -131,6 +131,37 @@ impl Computer {
         connection.execute_batch(sql).unwrap();
         drop(connection);
         Self::open(folder)
+    }
+
+    /// A backup that went through a file.
+    fn back_up(&self) -> Backup {
+        let backup = self.library.library.back_up().wait(|_| true).unwrap();
+        let file = self.folder.path().join("backup.json");
+        fs::write(&file, backup.to_bytes(Vec::new()).unwrap()).unwrap();
+        Backup::open(&file, |_| true).unwrap()
+    }
+
+    fn bring_back(self, backup: Backup) -> Self {
+        let Self {
+            folder, library, ..
+        } = self;
+        drop(library);
+        let brought = backup.bring_back(&folder.data(), &folder.songs(), |_| true);
+        brought.unwrap();
+        Self::open(folder)
+    }
+
+    /// One without songs, which get here later.
+    fn without_songs() -> Self {
+        Self::open(TestFolder::new())
+    }
+
+    /// Somebody copies Moon here as it is after it was edited.
+    fn get_moon(&mut self, words: &str) {
+        self.folder.write_song("Moon", "Moon");
+        self.folder.write_words("Moon", words);
+        self.library.library.add_folder(&self.folder.songs());
+        self.library.wait_for_scan();
     }
 
     fn list(&self, list: SongList) -> Vec<String> {
@@ -754,15 +785,9 @@ fn a_backup_from_before_an_edit_brings_no_entry_twice() {
     let mut one = Computer::new();
     one.sing("Moon", "Ann", 100);
     one.begin(&shared.path());
-    let backup = one.library.library.back_up().wait(|_| true).unwrap();
+    let backup = one.back_up();
     one.edit("Moon", "better");
-    let Computer {
-        folder, library, ..
-    } = one;
-    drop(library);
-    let brought = backup.bring_back(&folder.data(), &folder.songs(), |_| true);
-    brought.unwrap();
-    let mut one = Computer::open(folder);
+    let mut one = one.bring_back(backup);
     one.look(&shared.path());
     assert_eq!(one.times(), [100]);
     assert_eq!(one.list(SongList::Lately), ["Moon"]);
@@ -927,4 +952,146 @@ fn a_file_that_could_not_be_deleted_is_remembered_until_it_is_gone() {
     assert!(shared.files().is_empty());
     one.settle();
     assert!(one.reopen().library.library.take_left().is_empty());
+}
+
+/// One that shares the folder, and edited Moon after it was sung.
+fn with_edited_moon(shared: &Path) -> Computer {
+    let mut computer = Computer::new();
+    computer.sing("Moon", "Ann", 100);
+    computer.begin(shared);
+    computer.edit("Moon", "better");
+    computer.look(shared);
+    computer
+}
+
+#[test]
+fn a_new_computer_that_begins_from_a_backup_of_an_edited_song_has_no_entry_twice() {
+    for comes_first in [true, false] {
+        let shared = Shared::new();
+        let mut one = with_edited_moon(&shared.path());
+        one.sing("Moon", "Ann", 200);
+        let mut two = Computer::without_songs().bring_back(one.back_up());
+        if comes_first {
+            two.get_moon("better");
+        }
+        two.begin(&shared.path());
+        if !comes_first {
+            two.get_moon("better");
+        }
+        for _ in 0..2 {
+            one.look(&shared.path());
+            two.look(&shared.path());
+        }
+        for computer in [&one, &two] {
+            assert_eq!(computer.times(), [100, 200], "{comes_first}");
+            assert_eq!(computer.list(SongList::Lately), ["Moon"]);
+        }
+    }
+}
+
+#[test]
+fn a_backup_from_between_two_edits_brings_no_entry_twice() {
+    let shared = Shared::new();
+    let mut one = with_edited_moon(&shared.path());
+    let backup = one.back_up();
+    one.edit("Moon", "right");
+    let mut one = one.bring_back(backup);
+    for _ in 0..2 {
+        assert_eq!(one.times(), [100]);
+        assert_eq!(one.list(SongList::Lately), ["Moon"]);
+        one.look(&shared.path());
+    }
+}
+
+#[test]
+fn whoever_joins_after_an_edit_sees_the_entries_at_the_song() {
+    for comes_first in [true, false] {
+        let shared = Shared::new();
+        let mut one = with_edited_moon(&shared.path());
+        let mut two = Computer::without_songs();
+        if comes_first {
+            two.get_moon("better");
+        }
+        two.begin(&shared.path());
+        if !comes_first {
+            two.get_moon("better");
+        }
+        assert_eq!(two.list(SongList::Lately), ["Moon"], "{comes_first}");
+        two.look(&shared.path());
+        one.look(&shared.path());
+        assert_eq!((one.times(), two.times()), (vec![100], vec![100]));
+    }
+}
+
+/// Two that have key 2 for Moon.
+fn with_the_same_key(shared: &Path) -> [Computer; 2] {
+    let one = with_new_key(2, shared);
+    [one, Computer::sharing(shared)]
+}
+
+#[test]
+fn a_setting_that_only_moved_along_gives_way_to_a_choice() {
+    for looks_first in [true, false] {
+        // Without a rule, the one with the higher number wins, and that number is random.
+        for _ in 0..5 {
+            let shared = Shared::new();
+            let [mut one, mut two] = with_the_same_key(&shared.path());
+            one.edit("Moon", "better");
+            one.set_key("Moon", 5);
+            one.look(&shared.path());
+            if looks_first {
+                two.look(&shared.path());
+            }
+            two.edit("Moon", "better");
+            if looks_first {
+                assert_eq!(two.key("Moon"), 5);
+            }
+            two.look(&shared.path());
+            one.look(&shared.path());
+            let keys = (one.key("Moon"), two.key("Moon"));
+            assert_eq!(keys, (5, 5), "{looks_first}");
+            assert_eq!(two.reopen().key("Moon"), 5);
+        }
+    }
+}
+
+#[test]
+fn of_two_settings_that_moved_along_the_later_choice_wins() {
+    for looks_first in [true, false] {
+        for _ in 0..5 {
+            let shared = Shared::new();
+            let [mut one, mut two] = with_the_same_key(&shared.path());
+            // The first one did not see this when it edits the song.
+            two.set_key("Moon", 7);
+            let late = look(&shared.path()).unwrap();
+            two.look(&shared.path());
+            one.edit("Moon", "better");
+            let together = one.library.library.share(late).wait();
+            one.write(together);
+            if looks_first {
+                two.look(&shared.path());
+            }
+            two.edit("Moon", "better");
+            assert_eq!(two.key("Moon"), 7, "{looks_first}");
+            two.look(&shared.path());
+            one.look(&shared.path());
+            let keys = (one.key("Moon"), two.key("Moon"));
+            assert_eq!(keys, (7, 7), "{looks_first}");
+        }
+    }
+}
+
+#[test]
+fn a_backup_makes_no_old_setting_a_new_one() {
+    let shared = Shared::new();
+    let mut one = with_new_key(7, &shared.path());
+    // The drive with the songs is away while it joins.
+    let two = with_old_settings(with_key(1), &shared.path());
+    let backup = two.back_up();
+    let mut two = two.bring_back(backup);
+    two.library.scan();
+    assert_eq!(two.key("Moon"), 7);
+    two.look(&shared.path());
+    one.look(&shared.path());
+    assert_eq!((one.key("Moon"), two.key("Moon")), (7, 7));
 }
