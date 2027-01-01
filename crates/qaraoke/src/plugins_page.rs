@@ -516,7 +516,9 @@ impl PluginsPage {
             Ok(gone) => gone.map(|other| words::goes_for(place, &other.name())),
             Err(_) => Some(words::STAYS_OFF.into()),
         };
-        let lines = [words::SCRIPT_HEARS.into()].into_iter().chain(others);
+        let lines = [words::SCRIPT_HEARS.into(), words::SCRIPT_DOES.into()]
+            .into_iter()
+            .chain(others);
         lines.map(|line: Text<String>| line.get(cx)).collect()
     }
 

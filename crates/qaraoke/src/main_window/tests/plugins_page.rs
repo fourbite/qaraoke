@@ -413,12 +413,12 @@ fn answers_and_what_it_may_use_are_changed_on_its_page() {
     let offer = party.offer(&package(&fields));
     assert_eq!(offer[1], "A look, and draws on top");
     assert!(
-        offer[4..6]
+        offer[5..7]
             .iter()
             .any(|line| line.contains("example.com and send there"))
     );
     assert!(
-        offer[4..6]
+        offer[5..7]
             .iter()
             .any(|line| line.contains("never the sound"))
     );

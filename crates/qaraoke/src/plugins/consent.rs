@@ -7,8 +7,9 @@ use qaraoke_plugins::{PackageAbout, Question, Use};
 use serde_json::{Value, json};
 
 /// The number of the question that the app asks. A yes to an earlier one says nothing about what that one did not tell: the
-/// first did not say what a script hears, and asked about things that no version had yet.
-const QUESTION: u64 = 2;
+/// first did not say what a script hears, and asked about things that no version had yet. The second did not say that it hears
+/// the queue, and what it can do.
+const QUESTION: u64 = 3;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Consent {
@@ -29,6 +30,11 @@ pub struct Consent {
 /// The setting with it. It has the name that all versions of a package share.
 pub fn setting_of(about: &PackageAbout) -> String {
     format!("plugin:{}", about.id)
+}
+
+/// The setting with what its script remembers. It is no part of the consent, which is read all the time and is far smaller.
+pub fn memory_of(about: &PackageAbout) -> String {
+    format!("plugin_memory:{}", about.id)
 }
 
 impl Consent {

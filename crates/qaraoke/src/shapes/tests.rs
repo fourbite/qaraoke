@@ -262,6 +262,7 @@ fn picture(answer: &Value) -> Option<Picture> {
     let source = Source {
         text: String::new(),
         images: vec!["cat.png".to_owned()],
+        ..Source::default()
     };
     source.read(answer)
 }

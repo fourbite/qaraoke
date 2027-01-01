@@ -227,8 +227,11 @@ file that ends in `.qaraoke` or `.wasm`.
 - **Add one:** drop the file on the window. Or press Cmd + , go down to `Plugins`, press Enter, and choose the file with `Add a plugin`.
   Read the page that comes. It says who made it, where it draws and what it may use. Enter adds it, and Esc does not.
   Qaraoke does not check plugins, so add one only when you trust where it is from.
-- **What it may do:** one that draws hears the title, the words, who sings and the score. It cannot cover the lyrics, make them late, hear the
-  microphone, or get your files. What is marked `Not in this version yet` it does not get, and it runs without that.
+- **What it may do:** one that draws hears the title, the words, who sings, the score and the queue. It can search your songs, have up to three in the queue, pause
+  and skip, and change the key, the speed and the guide melody of this one song. It cannot cover the lyrics, make them late, get your files, or change your favourites and settings.
+  When it asks for the microphone, it hears how loud and how high somebody sings, and never the sound. What is marked `Not in this version yet` it does not get, and it runs without that.
+- **You always win.** For five seconds after you press a key, no plugin changes the same. `F1` to `F8` are for plugins, and each says what it does with them.
+  On a Mac, hold Fn with them.
 - **Turn it off or on:** press Left or Right on its row. Enter opens its page, with its own settings and a row that removes it.
   After a change there, the plugin begins anew when nothing was changed for 0.7 seconds.
 - **One has the stage, and one the background.** The last one that you turn on gets it, and the row of the other one says so. Up to four

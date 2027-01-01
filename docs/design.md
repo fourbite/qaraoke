@@ -162,6 +162,11 @@ behind them or behind the texts at the top, something dark is put there. When a 
 in the place of the title: `ปิด รถแห่ ไว้จนกว่าจะถึงเพลงหน้า เพราะวาดช้าเกินไป` or `Parade truck is off until the next song: it draws too slowly`.
 The text of an error says nothing to people who sing, so it is only in the settings.
 
+What a script does shows like the same thing from a key: a new key or place at the top. A line that it says stands there for 6 seconds too, behind the name of
+its package, so that nobody takes it for a sentence of the app: `รถแห่: ทีมส้มนำ` or `Parade truck: ทีมส้มนำ`.
+
+![A line that a script says over the song](images/script-says.png)
+
 ![Two scripts around the lyrics](images/scripts.png)
 
 While the app listens to a microphone, a dot in `accent` stands in the top right corner, with `ฟังอยู่` or `Listening` beside
@@ -536,7 +541,7 @@ the top goes on with the lyrics. It never flashes more than twice in a second.
 - **The last row adds one** from a file. A file can be dropped on the window too, on every screen.
 - **Before anything is added,** a page asks. That Qaraoke neither made nor checked the plugin stands at the top, where nothing moves it.
   Below that is what the plugin is, on a line without any word of its own, then its version and maker, what it takes the place of, whether that was from another maker, and what it may use, each in a
-  sentence. For a script, it says that it hears the title, the words, who sings and the score, and who loses the stage or the background, or that it stays off as a fifth on top. What no
+  sentence. For a script, it says what it hears, what it can do in the place of the keys, and who loses the stage or the background, or that it stays off as a fifth on top. What no
   version can give yet is marked `ยังไม่มีในรุ่นนี้` or `Not in this version yet`. For a reader, that includes the files next to a song that it gets, and the endings that it takes from another reader. What
   the version before did not want is marked as new. Its own words come last, smaller and in a quiet colour, under
   `ปลั๊กอินบอกเกี่ยวกับตัวเองว่า` or `It says about itself:`. Up and down read on when it is longer than the window. Every question
@@ -684,6 +689,8 @@ In a break, Enter starts the next song, Space waits or counts on, and Esc goes t
 | Cmd + H, only on macOS | Hide the app; a song goes on | The same |
 | Option + Cmd + H, only on macOS | Hide the other apps | The same |
 
+`F1` to `F8` are free for [plugins](plugins.md#what-it-asks-for), on every screen but under the countdown. The app uses none of them, now or later.
+
 These keys work on every screen. The queue is there again after the next start, so nobody is asked before the
 app ends. Windows and most Linux desktops have Alt + F4 for this.
 
@@ -801,7 +808,8 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | The same with plugins, each time | `ครั้งก่อน Qaraoke ไม่ได้ปิดตามปกติ รอบนี้เลยปิดปลั๊กอินไว้ กด Cmd+Shift+X เพื่อเปิดกลับ` | `Last time, Qaraoke did not close as usual, so plugins are off. Cmd+Shift+X turns them on` |
 | No plugin yet | `ปลั๊กอินเพิ่มหน้าตาหรือเวทีใหม่ หรือเปิดเพลงจากไฟล์แบบอื่น` | `A plugin adds a new look or a stage, or opens songs in other kinds of files` |
 | Before one is added | `Qaraoke ไม่ได้ทำและไม่ได้ตรวจปลั๊กอินนี้ เพิ่มเฉพาะเมื่อเชื่อใจคนที่ให้มา` | `Qaraoke neither made nor checked this plugin. Add it only when you trust where it is from` |
-| Before a script is added | `จะรู้ชื่อเพลง เนื้อเพลง ชื่อคนร้อง และคะแนนที่ได้` | `It hears the title, the words, who sings and the score` |
+| Before a script is added | `จะรู้ชื่อเพลง เนื้อเพลง ชื่อคนร้อง คะแนน และคิว ค้นเพลงทั้งหมดได้ และจำสิ่งที่รู้ไว้ได้` | `It hears the title, the words, who sings, the score and the queue. It can search all songs, and remember what it hears` |
+| What it does, on the next line | `จะเข้าคิวได้ครั้งละไม่เกิน 3 เพลง หยุดเพลง ข้ามเพลง เปลี่ยนคีย์ ความเร็ว และเสียงนำได้ แต่ถ้ามีคนกดปุ่ม คนกดชนะเสมอ` | `It can have up to 3 songs in the queue, pause and skip, and change the key, the speed and the guide melody. Whoever presses a key wins` |
 | The same for a fifth on top | `มีปลั๊กอินวาดทับด้านบนครบ 4 ตัวแล้ว เพิ่มได้ แต่ตัวนี้จะปิดอยู่จนกว่าจะปิดตัวอื่น` | `Four plugins draw on top already, so this one stays off until you turn one of them off` |
 | A fifth script on top | `มีปลั๊กอินวาดทับด้านบนครบ 4 ตัวแล้ว ตัวนี้เลยปิดอยู่ ปิดตัวอื่นก่อน แล้วค่อยเปิดตัวนี้` | `Four plugins draw on top already, so this one is off. Turn one of them off first` |
 | A script that was stopped, in its row | `หยุดไว้จนกว่าจะถึงเพลงหน้า เพราะวาดช้าเกินไป` | `Stopped until the next song: it draws too slowly` |

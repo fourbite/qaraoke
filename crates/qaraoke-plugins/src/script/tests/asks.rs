@@ -51,6 +51,32 @@ fn each_thing_to_do_is_read_and_has_its_name() {
     }
 }
 
+/// Each thing in the table of the page is taken as it stands there, and none is missing.
+#[test]
+fn the_page_has_every_thing_to_do() {
+    let page = include_str!("../../../../../docs/plugins.md");
+    let rows = page.lines().filter(|row| row.starts_with("| `{"));
+    let things = rows.flat_map(|row| {
+        let (cell, _) = row[2..].split_once(" |").unwrap();
+        cell.split(", `{")
+            .map(|one| one.trim_matches(['`', '{', '}']))
+    });
+    let things: Vec<_> = things.map(|one| format!("{{{one}}}")).collect();
+    let text = answers(&format!(
+        "if (event.what !== 'start') return {{do: [{}].slice(8 * event.line, 8 * event.line + 8)}};",
+        things.join(", ")
+    ));
+    let script = start(&text, patient());
+    tell(&script, [begin(true), line(0)]);
+    let mut names = wanted(&script);
+    tell(&script, [line(1)]);
+    names.extend(wanted(&script));
+    assert_eq!(script.end(), None);
+    names.dedup();
+    let all = "search add move remove pause next key speed place guide say sound";
+    assert_eq!(names.join(" "), all);
+}
+
 #[test]
 fn a_number_that_goes_too_far_is_cut() {
     let song = |from| match act(from) {

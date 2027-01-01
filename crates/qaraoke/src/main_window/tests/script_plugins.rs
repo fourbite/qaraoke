@@ -1,6 +1,9 @@
 //! Scripts from the settings: the question, turning on and off, what a row says, and what was answered.
 
-use qaraoke_plugins::{hash_of, script::Drawn};
+use qaraoke_plugins::{
+    hash_of,
+    script::{Drawn, Tuning},
+};
 use serde_json::{Value, json};
 
 use super::{
@@ -13,6 +16,7 @@ use crate::{
         tests::{COLORS, colors_json, zip},
     },
     plugins_page::PluginsPage,
+    scripts::Song,
 };
 
 /// Says what it got with the start of the song, and how many starts it has heard.
@@ -98,9 +102,10 @@ fn a_script_runs_after_the_question_and_a_yes() {
     let offer = party.offer(&file);
     assert_eq!(offer[1], "Draws the stage");
     assert_eq!(offer[2], "Version 1 by Somebody");
-    let hears = "It hears the title, the words, who sings and the score";
+    let hears = "It hears the title, the words, who sings, the score and the queue. It can search all songs, and remember what it hears";
     assert_eq!(offer[3], hears);
-    assert_eq!(offer[4], words::uses_nothing(&[]).english);
+    assert_eq!(offer[4], words::SCRIPT_DOES.english);
+    assert_eq!(offer[5], words::uses_nothing(&[]).english);
     assert_eq!(party.scripts_on(), [""; 0]);
     party.press("escape");
     assert_eq!(party.scripts_on(), [""; 0]);
@@ -116,8 +121,8 @@ fn a_script_runs_after_the_question_and_a_yes() {
     let mut party = again(party, english());
     assert_eq!(party.scripts_on(), ["Truck"]);
 
-    // A yes from before the question said what a script hears is none.
-    let old = json!({"hash": hash_of(&file), "by": "Somebody", "yes": ["home"]}).to_string();
+    // A yes from before the question said what a script does is none.
+    let old = json!({"hash": hash_of(&file), "by": "Somebody", "question": 2}).to_string();
     let window = party.window.clone();
     party.cx.update(|_, cx| {
         let host = window.read(cx).host.clone();
@@ -680,13 +685,14 @@ fn what_no_version_can_give_yet_is_said_and_never_allowed() {
     let not_yet = offer
         .iter()
         .filter(|line| line.starts_with(words::NOT_YET.english));
-    assert_eq!(not_yet.count(), 4);
+    assert_eq!(not_yet.count(), 3);
     party.press("enter");
     party.settle();
     // It runs without them.
     assert_eq!(party.scripts_on(), ["Truck"]);
     party.press("enter");
-    for (row, name) in ["Devices at home", "Microphone", "Phones of guests"]
+    assert_eq!(party.line_of("Microphone").end, "Yes");
+    for (row, name) in ["Devices at home", "Phones of guests"]
         .into_iter()
         .enumerate()
     {
@@ -697,7 +703,10 @@ fn what_no_version_can_give_yet_is_said_and_never_allowed() {
         assert_eq!(party.line_of(name).end, "Not yet", "{row}");
     }
     let kept: Value = serde_json::from_str(&party.setting("plugin:truck").unwrap()).unwrap();
-    assert_eq!((&kept["yes"], &kept["no"]), (&json!([]), &json!([])));
+    assert_eq!(
+        (&kept["yes"], &kept["no"]),
+        (&json!(["microphone"]), &json!([]))
+    );
 }
 
 #[test]
@@ -754,6 +763,10 @@ fn another_answer_brings_no_picture_of_the_song_before() {
     };
     assert_eq!(layers(&mut party), 1);
     let lamps = |lamps: u8| json!({"lamps": lamps}).as_object().unwrap().clone();
+    let named = |title: &str| Song {
+        title: title.to_owned(),
+        ..Song::default()
+    };
     party.cx.update(|_, cx| {
         scripts.update(cx, |scripts, cx| {
             scripts.set_settings(&hash, lamps(1), cx);
@@ -764,7 +777,7 @@ fn another_answer_brings_no_picture_of_the_song_before() {
     for is_answer_first in [false, true] {
         party.cx.update(|_, cx| {
             scripts.update(cx, |scripts, cx| {
-                scripts.begin_song("Moon".to_owned(), None, cx);
+                scripts.begin_song(named("Moon"), Tuning::default(), cx);
             });
         });
         party.settle_scripts();
@@ -774,7 +787,7 @@ fn another_answer_brings_no_picture_of_the_song_before() {
                 if is_answer_first {
                     scripts.set_settings(&hash, lamps(3), cx);
                 }
-                scripts.begin_song("Sun".to_owned(), None, cx);
+                scripts.begin_song(named("Sun"), Tuning::default(), cx);
                 scripts.set_settings(&hash, lamps(2), cx);
             });
         });
@@ -830,4 +843,176 @@ fn a_held_key_begins_a_script_anew_once_and_never_shows_an_empty_stage() {
         });
         party.settle_scripts();
     }
+}
+
+/// Keeps what it has heard from the one before, and adds a word with `F1`. With `F2` it remembers a name.
+const KEEPS: &str = "let kept = null;
+    function hear(event) {
+        if (event.what === 'start') kept = event.remembered;
+        const shapes = [{text: 'has ' + JSON.stringify(kept), at: [0, 0]}];
+        const answer = {keys: ['F1', 'F2'], parts: [{name: 'a', shapes}]};
+        if (event.key === 'F1') answer.remember = {points: [...(kept?.points ?? []), 7]};
+        if (event.key === 'F2') answer.remember = {singers: [{'พี่ Nok': 3}]};
+        return answer;
+    }";
+
+fn keeps(name: &str, more: &Value) -> Vec<u8> {
+    only_script(name, "top", more, KEEPS)
+}
+
+impl Party {
+    /// What the script with this name was given with the start of a song.
+    fn given(&mut self, name: &str) -> String {
+        self.press("escape escape escape");
+        self.sing("Moon");
+        self.heard(name)
+    }
+
+    fn press_for_scripts(&mut self, key: &str) {
+        self.press(key);
+        self.settle_scripts();
+    }
+}
+
+#[test]
+fn what_a_script_remembers_is_there_again_and_goes_with_it() {
+    let file = keeps("Count", &json!({}));
+    let mut party = Party::with_plugins(std::slice::from_ref(&file));
+    assert_eq!(party.given("Count"), "has null");
+    party.press_for_scripts("f1");
+    assert_eq!(party.setting("plugin_memory:count"), None);
+    // Not with each change, and then the last one.
+    party.cx.advance_clock(ms(2000));
+    let kept = party.setting("plugin_memory:count").unwrap();
+    let kept: Value = serde_json::from_str(&kept).unwrap();
+    assert_eq!(kept, json!({"by": "Somebody", "value": {"points": [7.0]}}));
+    assert_eq!(party.given("Count"), "has {\"points\":[7]}");
+    // One that is turned off has no time to wait.
+    party.press_for_scripts("f1");
+    party.press(&command("shift-x"));
+    party.press(&command("shift-x"));
+    party.settle();
+    let mut party = again(party, english());
+    assert_eq!(party.given("Count"), "has {\"points\":[7,7]}");
+    // Nobody else gets it, also with the same name for computers.
+    party.add_plugin(&keeps("Count", &json!({"by": "Another"})));
+    assert_eq!(party.given("Count"), "has null");
+    party.add_plugin(&keeps("Count", &json!({"version": "3"})));
+    assert_eq!(party.given("Count"), "has {\"points\":[7,7]}");
+    party.press_for_scripts("f1");
+    let hash = party.kept_on().1.remove(0);
+    party.act(|plugins, cx| plugins.remove(&hash, cx));
+    party.settle();
+    party.cx.advance_clock(ms(5000));
+    let gone = party.setting("plugin_memory:count");
+    assert_eq!(gone.as_deref(), Some(""));
+    party.add_plugin(&file);
+    assert_eq!(party.given("Count"), "has null");
+}
+
+#[test]
+fn a_name_that_somebody_deletes_goes_out_of_what_scripts_remember() {
+    let all = ["One", "Two", "Off"].map(|name| keeps(name, &json!({})));
+    let mut party = Party::with_plugins(&all);
+    party.given("One");
+    // All of them know the name.
+    party.press_for_scripts("f2");
+    party.cx.advance_clock(ms(2000));
+    let hashes = party.kept_on().1;
+    party.act(|plugins, cx| plugins.set_on(&hashes[2], false, cx));
+    let window = party.window.clone();
+    let host = party.cx.read(|cx| window.read(cx).host.clone());
+    let forget = |party: &mut Party, name: &str| {
+        party
+            .cx
+            .update(|_, cx| host.update(cx, |host, cx| host.forget_singer(name, cx)));
+    };
+    forget(&mut party, "Malee");
+    let knows = |party: &mut Party, name: &str| {
+        let kept = party.setting(&format!("plugin_memory:{name}")).unwrap();
+        kept.contains("Nok")
+    };
+    assert!(
+        ["one", "two", "off"]
+            .iter()
+            .all(|name| knows(&mut party, name))
+    );
+    // One of them remembers it again just before, which is not kept yet.
+    forget(&mut party, "พี่ NOK");
+    assert!(
+        !["one", "two", "off"]
+            .iter()
+            .any(|name| knows(&mut party, name))
+    );
+    party.cx.advance_clock(ms(5000));
+    assert!(
+        !["one", "two", "off"]
+            .iter()
+            .any(|name| knows(&mut party, name))
+    );
+    // It begins anew, so it has forgotten that too.
+    assert_eq!(party.heard("One"), "has null");
+}
+
+/// Writes down how often it heard a voice, how long it was between two times at least, and how loud and how high it was.
+const LISTENS: &str = "let count = 0, gap = 1000, before = -1000, last = '';
+    function hear(event) {
+        if (event.what === 'voice') {
+            count++;
+            gap = Math.min(gap, event.now - before);
+            before = event.now;
+            last = (event.loud > 0.1) + ' ' + Math.round(event.high);
+        }
+        return {parts: [{name: 'a', shapes: [{text: [count, gap, last].join(' '), at: [0, 0]}]}]};
+    }";
+
+#[test]
+fn a_script_hears_a_voice_only_after_a_yes() {
+    let folder = super::score::tunes();
+    let room = super::microphone::room(crate::microphones::Permission::Given);
+    let mut party = Party::start(folder, None, room);
+    party.use_sound_font();
+    party.add_folder();
+    party.choose_microphone("Mic");
+    party.press("escape");
+    let uses = json!({"uses": {"microphone": true}});
+    let offer = party.offer(&only_script("Meter", "top", &uses, LISTENS));
+    let asks = words::may_use(&qaraoke_plugins::Use::Microphone).thai;
+    assert!(offer.contains(&asks), "{offer:?}");
+    party.press("enter");
+    party.settle();
+    // This one never asked.
+    party.add_plugin(&only_script("Other", "top", &json!({}), LISTENS));
+    party.press("escape escape escape");
+    // A score is not needed for it.
+    let window = party.window.clone();
+    party.cx.update(|_, cx| {
+        let host = window.read(cx).host.clone();
+        host.update(cx, |host, _| host.set_setting("score", "off"));
+    });
+    party.sing("Tune");
+    party.desk(|desk| desk.tone = Some(440.));
+    for _ in 0..40 {
+        party.play(ms(50));
+        party.settle_scripts();
+    }
+    let heard = party.heard("Meter");
+    let numbers: Vec<u32> = heard.split(' ').map_while(|it| it.parse().ok()).collect();
+    assert!(numbers[0] >= 15 && numbers[1] >= 100, "{heard}");
+    assert!(heard.ends_with("true 69"), "{heard}");
+    assert_eq!(party.heard("Other"), "0 1000 ");
+    // Somebody takes the yes back.
+    party.act(|plugins, cx| {
+        let meter = plugins
+            .added()
+            .iter()
+            .find(|it| it.name().english == "Meter");
+        let meter = meter.unwrap().clone();
+        plugins.allow(&meter, &qaraoke_plugins::Use::Microphone, false, cx);
+    });
+    for _ in 0..10 {
+        party.play(ms(50));
+        party.settle_scripts();
+    }
+    assert_eq!(party.heard("Meter"), heard);
 }

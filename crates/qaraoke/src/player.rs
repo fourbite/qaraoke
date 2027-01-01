@@ -787,7 +787,8 @@ impl Player {
         self.go_to(to, cx);
     }
 
-    fn go_to(&mut self, place: Duration, cx: &mut Context<Self>) {
+    /// Goes to this place. At the end, the song is over.
+    pub fn go_to(&mut self, place: Duration, cx: &mut Context<Self>) {
         self.send(Command::Seek(place), cx);
         // The speaker may have come to the end already, and then it waits at the new place.
         if self.is_playing() && !self.is_held {

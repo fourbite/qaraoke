@@ -1,6 +1,6 @@
 //! The experimental score: follows the singer during a song, and has the result when it is over.
 
-use gpui::{App, Context, Entity, Subscription, Task};
+use gpui::{App, Context, Entity, EventEmitter, Subscription, Task};
 use qaraoke_engine::{Judge, Moment};
 use qaraoke_song::Channel;
 
@@ -25,6 +25,12 @@ pub struct Score {
     _player_events: Subscription,
 }
 
+/// The note of a singer now, when somebody sings. It comes while the microphone listens, also when songs get no score. The notes
+/// have only one reader, and this is it.
+pub struct Sung(pub Option<f32>);
+
+impl EventEmitter<Sung> for Score {}
+
 impl Score {
     pub fn new(
         host: Entity<Host>,
@@ -35,7 +41,10 @@ impl Score {
         let heard = microphone.read(cx).heard();
         let following = cx.spawn(async move |this, cx| {
             while let Ok(moments) = heard.recv().await {
-                let _ = this.update(cx, |this, cx| this.follow(&moments, cx));
+                let _ = this.update(cx, |this, cx| {
+                    cx.emit(Sung(moments.last().and_then(|moment| moment.note)));
+                    this.follow(&moments, cx);
+                });
             }
         });
         Self {

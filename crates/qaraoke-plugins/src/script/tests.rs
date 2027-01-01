@@ -831,7 +831,7 @@ fn the_examples_on_the_page_work() {
         assert!(!picture.at(Moment::default()).is_empty(), "{example}");
         count += 1;
     }
-    assert_eq!(count, 6);
+    assert_eq!(count, 8);
 }
 
 /// The numbers of the limits are on the page too.

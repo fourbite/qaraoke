@@ -1,5 +1,6 @@
 //! The window of the app: its screens, and what each key does on them.
 
+mod acts;
 mod held_key;
 #[cfg(target_os = "macos")]
 mod menu;
@@ -42,7 +43,7 @@ use crate::{
     player::{Place, Player, PlayerEvent, Trouble},
     plugins::Plugins,
     report_page::ReportPage,
-    score::Score,
+    score::{Score, Sung},
     score_page::{self, ScorePage},
     scripts::{self, Scripts, ScriptsEvent},
     search_box::{Edited, Move, SearchBox, take_typing},
@@ -61,6 +62,7 @@ use crate::{
     updates::{NoUpdates, Updater, Updates},
     words::{self, Text},
 };
+use acts::{Acts, Kind, by_hand};
 use held_key::HeldKey;
 use stage_window::StageWindow;
 use window_size::WindowSize;
@@ -406,6 +408,7 @@ pub struct MainWindow {
     phones: Entity<Phones>,
     plugins: Entity<Plugins>,
     scripts: Entity<Scripts>,
+    acts: Acts,
     /// What a key did that works on every screen, with the clock that ends it.
     notice: Option<(Text<String>, Task<()>)>,
     system: System,
@@ -415,7 +418,7 @@ pub struct MainWindow {
     display: Option<Box<dyn Any>>,
     /// Waits for what the system says about motion.
     motion: Task<()>,
-    _subscriptions: [Subscription; 18],
+    _subscriptions: [Subscription; 19],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -538,15 +541,20 @@ impl MainWindow {
             }),
             // The window of the lyrics has the same keys.
             cx.subscribe(&picker, |_, _, _: &NameFieldChanged, cx| cx.notify()),
-            cx.subscribe(&scripts, |this, _, event, cx| {
-                let ScriptsEvent::Stopped { sentence, kind } = event;
-                (this.system.log)(Event::ScriptStopped(kind));
-                on_open(
-                    &this.stage,
-                    |stage, cx| stage.show_sentence(sentence.clone(), cx),
-                    cx,
-                );
+            cx.subscribe(&scripts, |this, _, event, cx| match event {
+                ScriptsEvent::Stopped { sentence, kind } => {
+                    (this.system.log)(Event::ScriptStopped(kind));
+                    on_open(
+                        &this.stage,
+                        |stage, cx| stage.show_sentence(sentence.clone(), cx),
+                        cx,
+                    );
+                }
+                ScriptsEvent::Wants { hash, acts } => this.act_for(hash, acts, cx),
+                // That is for the plugins.
+                ScriptsEvent::Remembers { .. } => {}
             }),
+            cx.subscribe(&score, |this, _, Sung(note), cx| this.tell_voice(*note, cx)),
             cx.observe(&host, |this, _, cx| this.follow_host(cx)),
             cx.observe(&displays, |this, _, cx| this.place_lyrics(cx)),
             // Its sign is in both windows.
@@ -582,6 +590,7 @@ impl MainWindow {
                 }
             }),
             cx.observe(&player, |this, _, cx| {
+                this.tell_playing(cx);
                 this.keep_display_on(cx);
                 this.tell_trouble(cx);
                 // The picker says what to do. The clock would hide that.
@@ -629,6 +638,7 @@ impl MainWindow {
             phones,
             plugins,
             scripts,
+            acts: Acts::default(),
             notice: None,
             system,
             licenses: start.licenses,
@@ -772,7 +782,12 @@ impl MainWindow {
                 self.show_score(was_on_stage, cx);
             }
             HostEvent::Failed { trouble, .. } => self.on_failure(*trouble, cx),
-            HostEvent::WordsChanged | HostEvent::SingerForgotten => self.change_stage(cx),
+            HostEvent::WordsChanged => self.change_stage(cx),
+            HostEvent::SingerForgotten(name) => {
+                self.plugins
+                    .update(cx, |plugins, cx| plugins.forget_name(name, cx));
+                self.change_stage(cx);
+            }
             // Nothing can be kept, and the line says what may have to do with it.
             HostEvent::LibraryNotOpened => self.offer_report(cx),
             HostEvent::SongsChanged
@@ -856,6 +871,8 @@ impl MainWindow {
         if self.player.read(cx).song().is_some() {
             return;
         }
+        self.scripts
+            .update(cx, |scripts, cx| scripts.end_song(None, cx));
         // The next song found no speaker. One that goes while the break still counts may be back in time.
         let is_song = matches!(trouble, Trouble::Song(_));
         let is_over = |it: &Entity<Break>| it.read(cx).seconds_left() == 0;
@@ -885,14 +902,6 @@ impl MainWindow {
         if self.screen == Screen::Stage {
             self.summary = None;
         }
-    }
-
-    fn begin_scripts(&self, cx: &mut Context<Self>) {
-        let title = self.player.read(cx).song().map(|song| song.title.clone());
-        let singer = self.host.read(cx).singer_on().map(str::to_owned);
-        self.scripts.update(cx, |scripts, cx| {
-            scripts.begin_song(title.unwrap_or_default(), singer, cx);
-        });
     }
 
     /// The words of the song are other ones, or somebody deleted a name.
@@ -976,9 +985,8 @@ impl MainWindow {
     /// picker, and a song that is on its way is not kept waiting.
     fn show_score(&mut self, was_on_stage: bool, cx: &mut Context<Self>) {
         let score = self.score.update(cx, |score, _| score.take());
-        if let Some(points) = score {
-            self.scripts.read(cx).tell_points(points);
-        }
+        self.scripts
+            .update(cx, |scripts, cx| scripts.end_song(score, cx));
         let Some(score) = score.filter(|_| self.host.read(cx).is_silent()) else {
             return;
         };
@@ -1018,6 +1026,8 @@ impl MainWindow {
     }
 
     fn follow_host(&mut self, cx: &mut Context<Self>) {
+        self.tell_queue(cx);
+        self.tell_playing(cx);
         let host = self.host.read(cx);
         // Somebody took the last song out of the queue, or none of them opens.
         if self.between_songs.is_some() && host.is_silent() && host.next_song().is_none() {
@@ -1171,17 +1181,20 @@ impl MainWindow {
         }
     }
 
-    fn skip(&mut self, cx: &mut Context<Self>) {
+    fn skip(&mut self, who: Chooser, cx: &mut Context<Self>) {
         // A song would take the place of the music that somebody works on.
         if self.taps.is_some() {
             return;
         }
         self.host.update(cx, Host::skip);
         on_open(&self.between_songs, Break::start_now, cx);
-        // Somebody who types a name keeps the picker.
-        let is_naming = self.picker.read(cx).name_field().is_some();
-        let is_awaited = !is_naming && self.host.read(cx).opening_title().is_some();
-        self.awaits_stage = is_awaited.then_some(Chooser::Host);
+        let may_show = match who {
+            // Somebody who types a name keeps the picker.
+            Chooser::Host => self.picker.read(cx).name_field().is_none(),
+            Chooser::Guest => self.is_left_alone(cx),
+        };
+        let is_awaited = may_show && self.host.read(cx).opening_title().is_some();
+        self.awaits_stage = is_awaited.then_some(who);
     }
 
     fn remove(&mut self, cx: &mut Context<Self>) {
@@ -1190,7 +1203,10 @@ impl MainWindow {
             Keys::Settings if !self.countdown.read(cx).holds_song() => {
                 on_open(&self.settings, SettingsPage::remove, cx);
             }
-            Keys::Picker => self.picker.update(cx, Picker::remove_from_queue),
+            Keys::Picker => {
+                self.touched_by_hand(&[Kind::Queue], cx);
+                self.picker.update(cx, Picker::remove_from_queue);
+            }
             Keys::Taps if !self.countdown.read(cx).holds_song() => {
                 on_open(&self.taps, TapPage::remove_words, cx);
             }
@@ -1291,13 +1307,20 @@ impl MainWindow {
 
     /// Keys that do nothing while they are held down.
     fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let is_plain = !event.keystroke.modifiers.modified();
+        if is_plain && !self.held_key.is_repeat(event) {
+            self.press_free_key(&event.keystroke.key, cx);
+        }
         let Some(key) = OncePressed::new(event, cx) else {
             return;
         };
         cx.stop_propagation();
         match key {
             _ if self.held_key.is_repeat(event) => {}
-            OncePressed::Skip => self.skip(cx),
+            OncePressed::Skip => {
+                self.touched_by_hand(&[Kind::Playing], cx);
+                self.skip(Chooser::Host, cx);
+            }
             OncePressed::Remove => self.remove(cx),
             OncePressed::Toggle(page) => self.toggle(page, cx),
             OncePressed::OpenNews => self.open_news(cx),
@@ -1332,17 +1355,32 @@ impl MainWindow {
         let screen = on::<SelectPageDown>(screen, cx, moves(PAGE));
         let screen = on::<LeavePicker>(screen, cx, Self::leave_picker);
         let screen = on::<SwitchList>(screen, cx, acts(Picker::switch_list));
-        let screen = on_first_press(screen, cx, is_enter, acts(Picker::choose));
-        let screen = on::<SingNow>(screen, cx, acts(Picker::sing_selected));
-        let screen = on::<MoveUp>(screen, cx, acts(|picker, cx| picker.move_in_queue(-1, cx)));
-        let screen = on::<MoveDown>(screen, cx, acts(|picker, cx| picker.move_in_queue(1, cx)));
+        let screen = on_first_press(
+            screen,
+            cx,
+            is_enter,
+            by_hand(&[Kind::Queue, Kind::Playing], acts(Picker::choose)),
+        );
+        let screen = on::<SingNow>(
+            screen,
+            cx,
+            by_hand(&[Kind::Queue, Kind::Playing], acts(Picker::sing_selected)),
+        );
+        let carries = |by| {
+            by_hand(
+                &[Kind::Queue],
+                acts(move |picker, cx| picker.move_in_queue(by, cx)),
+            )
+        };
+        let screen = on::<MoveUp>(screen, cx, carries(-1));
+        let screen = on::<MoveDown>(screen, cx, carries(1));
         let screen = on::<NameSinger>(screen, cx, |this, cx| {
             // What is typed next is the name, also when a song that was chosen starts now.
             if this.picker.update(cx, Picker::name_singer) {
                 this.awaits_stage = None;
             }
         });
-        let takes_turns = acts(|picker, cx| picker.toggle_turns(cx));
+        let takes_turns = by_hand(&[Kind::Queue], acts(Picker::toggle_turns));
         let screen = on_press(screen, cx, is_turns_key, takes_turns);
         let screen = on::<ToggleSkipped>(screen, cx, acts(Picker::toggle_skipped));
         let shows = |list| acts(move |picker, cx| picker.open_list(list, cx));
@@ -1366,9 +1404,11 @@ impl MainWindow {
         };
         let screen = on::<SelectPrevious>(screen, cx, moves(-1));
         let screen = on::<SelectNext>(screen, cx, moves(1));
-        let screen = on_first_press(screen, cx, is_enter, |this, cx| {
+        // With turns, a name also changes the order.
+        let takes_name = by_hand(&[Kind::Queue], |this, cx| {
             this.picker.update(cx, Picker::use_name);
         });
+        let screen = on_first_press(screen, cx, is_enter, takes_name);
         let screen = on::<LeavePicker>(screen, cx, |this, cx| {
             this.picker.update(cx, Picker::end_naming);
         });
@@ -1522,7 +1562,7 @@ impl MainWindow {
         }
     }
 
-    fn go(&mut self, go: fn(&mut Player, &mut Context<Player>), cx: &mut Context<Self>) {
+    fn go(&mut self, go: impl FnOnce(&mut Player, &mut Context<Player>), cx: &mut Context<Self>) {
         let place = self.player.update(cx, |player, cx| {
             go(player, cx);
             let song = player.song().map(|song| (song.length, song.is_playing));
@@ -1551,11 +1591,17 @@ impl MainWindow {
         };
         let screen = on_seen::<SelectPreviousChoice>(screen, cx, moves(-1));
         let screen = on_seen::<SelectNextChoice>(screen, cx, moves(1));
-        let screen = on_seen::<UseChoice>(screen, cx, |this, cx| {
+        let uses = by_hand(&[Kind::Guide], |this, cx| {
             on_open(&this.song_page, SongPage::choose, cx)
         });
-        let screen = on_press(screen, cx, is_tab, Self::toggle_guide);
-        let screen = on_space(screen, cx, Self::toggle_pause);
+        let screen = on_seen::<UseChoice>(screen, cx, uses);
+        let screen = on_press(
+            screen,
+            cx,
+            is_tab,
+            by_hand(&[Kind::Guide], Self::toggle_guide),
+        );
+        let screen = on_space(screen, cx, by_hand(&[Kind::Playing], Self::toggle_pause));
         on_seen::<LeaveSongPage>(screen, cx, |this, cx| this.show(Screen::Stage, cx))
     }
 
@@ -1726,6 +1772,7 @@ impl MainWindow {
         let saved = taps.and_then(|taps| taps.read(cx).saved_song());
         match saved {
             Some(path) => {
+                self.touched_by_hand(&[Kind::Playing], cx);
                 self.host.update(cx, |host, cx| host.sing(&path, cx));
                 self.awaits_stage = Some(Chooser::Host);
             }
@@ -1810,12 +1857,14 @@ impl MainWindow {
 
     fn break_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
         let screen = on_seen::<LeaveStage>(screen, cx, |this, cx| this.show(Screen::Picker, cx));
-        let screen = on_seen::<Play>(screen, cx, |this, cx| {
+        let starts = by_hand(&[Kind::Playing], |this, cx| {
             on_open(&this.between_songs, Break::start_now, cx);
         });
-        on_space(screen, cx, |this, cx| {
+        let screen = on_seen::<Play>(screen, cx, starts);
+        let waits = by_hand(&[Kind::Playing], |this, cx| {
             on_open(&this.between_songs, Break::toggle_wait, cx);
-        })
+        });
+        on_space(screen, cx, waits)
     }
 
     /// The keys of the score when it stands alone. In a break they are the ones of the break.
@@ -1827,15 +1876,20 @@ impl MainWindow {
     fn stage_keys(&self, screen: gpui::Div, cx: &Context<Self>) -> gpui::Div {
         let play = |this: &mut Self, cx: &mut Context<Self>| this.player.update(cx, Player::play);
         let screen = on_seen::<LeaveStage>(screen, cx, |this, cx| this.show(Screen::Picker, cx));
-        let screen = on_space(screen, cx, Self::toggle_pause);
-        let screen = on_seen::<Play>(screen, cx, play);
-        let screen = on_seen::<KeyUp>(screen, cx, |this, cx| this.change_key(1, cx));
-        let screen = on_seen::<KeyDown>(screen, cx, |this, cx| this.change_key(-1, cx));
-        let screen = on_seen::<Back>(screen, cx, |this, cx| this.go(Player::go_back, cx));
-        let screen = on_seen::<Forward>(screen, cx, |this, cx| this.go(Player::go_forward, cx));
-        let screen = on_seen::<Slower>(screen, cx, |this, cx| this.change_speed(-SPEED_STEP, cx));
-        let screen = on_seen::<Faster>(screen, cx, |this, cx| this.change_speed(SPEED_STEP, cx));
-        let screen = on_press(screen, cx, is_tab, Self::toggle_guide);
+        let screen = on_space(screen, cx, by_hand(&[Kind::Playing], Self::toggle_pause));
+        let screen = on_seen::<Play>(screen, cx, by_hand(&[Kind::Playing], play));
+        let key = |by| by_hand(&[Kind::Key], move |this, cx| this.change_key(by, cx));
+        let screen = on_seen::<KeyUp>(screen, cx, key(1));
+        let screen = on_seen::<KeyDown>(screen, cx, key(-1));
+        let back = by_hand(&[Kind::Place], |this, cx| this.go(Player::go_back, cx));
+        let screen = on_seen::<Back>(screen, cx, back);
+        let forward = by_hand(&[Kind::Place], |this, cx| this.go(Player::go_forward, cx));
+        let screen = on_seen::<Forward>(screen, cx, forward);
+        let speed = |by| by_hand(&[Kind::Speed], move |this, cx| this.change_speed(by, cx));
+        let screen = on_seen::<Slower>(screen, cx, speed(-SPEED_STEP));
+        let screen = on_seen::<Faster>(screen, cx, speed(SPEED_STEP));
+        let guide = by_hand(&[Kind::Guide], Self::toggle_guide);
+        let screen = on_press(screen, cx, is_tab, guide);
         let screen = on_press(screen, cx, is_favourite_key, Self::toggle_favourite);
         on_seen::<OpenSongPage>(screen, cx, Self::open_song_page)
     }
@@ -2112,7 +2166,8 @@ impl MainWindow {
             // Every key has made the idle screen go already.
             _ => {
                 let screen = screen.key_context(IDLE);
-                on_press(screen, cx, is_enter, Self::sing_offered)
+                let sings = by_hand(&[Kind::Playing], Self::sing_offered);
+                on_press(screen, cx, is_enter, sings)
             }
         }
     }
@@ -2221,6 +2276,12 @@ impl MainWindow {
     /// With the lyrics away, the picker is there while the keys are for the stage. A click in it is for the
     /// picker.
     fn clicked(&mut self, cx: &mut Context<Self>) {
+        // A click chooses what Enter would.
+        match self.keys() {
+            Keys::Picker => self.touched_by_hand(&[Kind::Queue, Kind::Playing], cx),
+            Keys::Song => self.touched_by_hand(&[Kind::Guide], cx),
+            _ => {}
+        }
         let is_picker = self.view(self.keys()).is_none();
         if is_picker && self.screen != Screen::Picker && !self.countdown.read(cx).holds_song() {
             self.show(Screen::Picker, cx);
@@ -2230,6 +2291,10 @@ impl MainWindow {
 
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.are_lyrics_away() {
+            let room = title_bar::room(window);
+            self.scripts.update(cx, |it, _| it.expect_room(room));
+        }
         let screen = self.render_screen(cx);
         let screen = screen.capture_any_mouse_down(cx.listener(|this, _, _, cx| this.clicked(cx)));
         let screen = self.with_window_keys(screen, window, cx);

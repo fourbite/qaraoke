@@ -55,6 +55,8 @@ pub enum Event {
     PluginGivenUp,
     /// The script of a plugin was stopped until the next song. Only the kind of the reason: an error can hold a line of the lyrics.
     ScriptStopped(&'static str),
+    /// A script wanted to do more in a minute than it may. Only the kind of the first thing that was too much.
+    ScriptTooBusy(&'static str),
     /// With the frames in its buffers, when they are known. After one that was lost, this says how long it was
     /// silent.
     SpeakerOpened(Option<u32>),
@@ -106,6 +108,7 @@ impl Event {
             | Self::Plugin(_)
             | Self::PluginGivenUp
             | Self::ScriptStopped(_)
+            | Self::ScriptTooBusy(_)
             | Self::SpeakerOpened(_)
             | Self::LibraryFolder(_)
             | Self::NoUpdate(_) => return None, // untested: `fmt` has these itself
@@ -122,6 +125,7 @@ impl fmt::Display for Event {
                 f.write_str("a plugin reached a limit on many files, the scan stops asking it")
             }
             Self::ScriptStopped(why) => write!(f, "a script was stopped: {why}"),
+            Self::ScriptTooBusy(act) => write!(f, "a script does too much in a minute: {act}"),
             Self::SpeakerOpened(frames) => f.write_str(&speaker_opened(*frames)),
             Self::LibraryFolder(kind) => {
                 write!(f, "the folder of the library cannot be used: {kind:?}")

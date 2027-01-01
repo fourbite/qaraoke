@@ -69,8 +69,13 @@ pub const PAUSED: Text = text("พักไว้", "Paused");
 pub const STOPPED: Text = text("หยุดไว้", "Stopped");
 /// Before a script is added.
 pub const SCRIPT_HEARS: Text = text(
-    "จะรู้ชื่อเพลง เนื้อเพลง ชื่อคนร้อง และคะแนนที่ได้",
-    "It hears the title, the words, who sings and the score",
+    "จะรู้ชื่อเพลง เนื้อเพลง ชื่อคนร้อง คะแนน และคิว ค้นเพลงทั้งหมดได้ และจำสิ่งที่รู้ไว้ได้",
+    "It hears the title, the words, who sings, the score and the queue. It can search all songs, and remember what it hears",
+);
+/// The same about what it does.
+pub const SCRIPT_DOES: Text = text(
+    "จะเข้าคิวได้ครั้งละไม่เกิน 3 เพลง หยุดเพลง ข้ามเพลง เปลี่ยนคีย์ ความเร็ว และเสียงนำได้ แต่ถ้ามีคนกดปุ่ม คนกดชนะเสมอ",
+    "It can have up to 3 songs in the queue, pause and skip, and change the key, the speed and the guide melody. Whoever presses a key wins",
 );
 /// The same for a fifth on top.
 pub const STAYS_OFF: Text = text(
@@ -150,6 +155,14 @@ pub fn line(line: &Line) -> Text<String> {
     Text {
         thai: line.thai.clone(),
         english: line.english.clone(),
+    }
+}
+
+/// What a script says at the top of the stage.
+pub fn script_says(name: &Line, text: &str) -> Text<String> {
+    Text {
+        thai: format!("{}: {text}", name.thai),
+        english: format!("{}: {text}", name.english),
     }
 }
 
@@ -538,7 +551,7 @@ fn refused_part(refusal: &Refusal) -> Why {
                 "เสียงนี้เปิดไม่ได้ หรือยาวเกิน 10 วินาที",
                 "This sound does not open, or is longer than 10 seconds",
             ),
-            Some((*name).to_owned()),
+            Some(name.clone()),
         ),
         Refusal::Words(name) => (
             text(
@@ -734,7 +747,7 @@ mod tests {
             Refusal::Background(background::Refusal::Broken),
             Refusal::Picture(name(), background::Refusal::TooLarge),
             Refusal::Picture(name(), background::Refusal::Broken),
-            Refusal::Sound("start"),
+            Refusal::Sound("start".to_owned()),
             Refusal::Words("hello".to_owned()),
             Refusal::Damaged,
             Refusal::Folder,
@@ -844,7 +857,7 @@ mod tests {
                 Refusal::Picture("a.png".into(), background::Refusal::Broken),
                 "a.png",
             ),
-            (Refusal::Sound("end"), "end"),
+            (Refusal::Sound("end".to_owned()), "end"),
             (Refusal::Words("hello".into()), "hello"),
         ] {
             let Text { thai, english } = refused_plugin(&refusal);

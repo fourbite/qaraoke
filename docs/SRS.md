@@ -249,6 +249,9 @@ with their songs in the queue. It is kept like one that is typed at the computer
 From 0.5 on, a plugin that may use the network can send what it knows to the places that it names: which songs are sung, who
 sings, and what guests write on their phones. The app says so before somebody allows it. We get none of it.
 
+A plugin that draws hears who sings and the names in the queue, and can remember up to 64 KB on this computer. The app says so before it is added. A name that is deleted takes all that a plugin
+remembers with that name in it along, and the rest goes with the plugin.
+
 From 0.4 on, somebody can choose a folder that they sync already, to have the same favourites on [several computers](sync.md). It is off
 until then. The app writes a file there with the favourites, the history, the names of singers and the settings of songs, and says so
 first. The file is packed but not encrypted, so everybody who can open the folder can read it, and so can most services. Who can write there can also take
