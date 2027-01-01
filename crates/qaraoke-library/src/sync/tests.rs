@@ -717,3 +717,33 @@ fn a_name_that_is_only_in_the_history_is_not_shared() {
     let entries: Vec<_> = shared.history.values().collect();
     assert!(entries.len() == 1 && entries[0].singers.is_empty());
 }
+
+/// Names that older versions let somebody type.
+#[test]
+fn no_name_on_a_computer_stops_it_from_sharing() {
+    let hidden = "\u{200b}".repeat(100);
+    let names = [&format!("{hidden}Ann"), "B\u{202e}o", "\u{2066}\u{3164}"];
+    let mut world = World::new(|place, computer| {
+        for (at, name) in (100..).zip(names).filter(|_| place == 0) {
+            computer.sing(1, at, name);
+        }
+    });
+    world.look(0, 11);
+    let (file, _) = &world.folder[&1];
+    let bytes = file.to_bytes(Vec::new()).unwrap();
+    assert_eq!(Shared::from_bytes(&bytes).as_ref(), Ok(file));
+    world.look(1, 12);
+    world.look(2, 13);
+    for place in [1, 2] {
+        let kept = &world.computers[&place].kept;
+        let singers = kept.history.iter().map(|sung| sung.singer.as_deref());
+        // A name in which nobody sees anything is nobody's.
+        assert_eq!(singers.collect::<Vec<_>>(), [Some("Ann"), Some("Bo"), None]);
+        let known: BTreeMap<_, _> = kept.singers.clone().into_iter().collect();
+        let expected = [("Ann".to_owned(), 100), ("Bo".to_owned(), 101)];
+        assert_eq!(known, expected.into());
+    }
+    // The names that were here first stay as they are written.
+    let kept = &world.computers[&0].kept;
+    assert_eq!(kept.history[0].singer.as_deref(), Some(names[0]));
+}

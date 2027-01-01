@@ -120,8 +120,7 @@ fn a_file_with_one_wrong_thing_is_not_used_at_all() {
         ("names", json!([[11, "a", -1], [12, "b", 0]])),
         ("names", json!([[11, "a", LAST_TIME + 1], [12, "b", 0]])),
         ("names", json!([[11, "  ", 0], [12, "b", 0]])),
-        ("names", json!([[11, "a\u{7}", 0], [12, "b", 0]])),
-        ("names", json!([[11, "a".repeat(101), 0], [12, "b", 0]])),
+        ("names", json!([[11, "\u{200b}\u{202e}", 0], [12, "b", 0]])),
         ("history", entry(6, 1, true, json!([]), json!([]))),
         ("history", entry(0, -1, true, json!([]), json!([]))),
         ("history", entry(0, 1, false, json!([]), json!([]))),
@@ -152,6 +151,26 @@ fn a_file_with_one_wrong_thing_is_not_used_at_all() {
     ];
     for (part, value) in fine {
         assert!(with(part, value).is_ok(), "{part}");
+    }
+}
+
+#[test]
+fn a_name_from_a_file_is_tidied_like_one_that_is_typed() {
+    let hidden = "\u{200b}".repeat(100);
+    for (text, tidy) in [
+        ("Ann\nLee\u{2028}May\r\n".to_owned(), "Ann Lee May"),
+        ("\u{202e}A\u{7}nn\u{2069}".to_owned(), "Ann"),
+        (hidden + "Ann", "Ann"),
+        (
+            format!("{}bc", "a".repeat(99)),
+            &format!("{}b", "a".repeat(99)),
+        ),
+    ] {
+        let read = with("names", json!([[11, text, 5], [12, "b", 0]])).unwrap();
+        assert_eq!(read.names[&11].text, tidy, "{text:?}");
+        // What is written of it comes back the same.
+        let bytes = read.to_bytes(vec![]).unwrap();
+        assert_eq!(Shared::from_bytes(&bytes), Ok(read));
     }
 }
 
