@@ -509,13 +509,12 @@ impl On {
         self.song = None;
     }
 
-    fn tell(&mut self, seen: &Seen, song: &Song, width: f32, clock: &Clock, news: &Sender<()>) {
+    /// Starts its script for a new song, when there is none that goes on.
+    fn make_ready(&mut self, is_new_song: bool, clock: &Clock, news: &Sender<()>) {
         // Also when it has answered without a picture, or was stopped.
         if self.script.as_ref().is_some_and(Script::is_idle) {
             self.before = None;
         }
-        let at = seen.position;
-        let is_new_song = self.song != Some(song.number);
         let has_ended = |script: &Script| script.end().is_some();
         if is_new_song && self.script.as_ref().is_none_or(has_ended) {
             let news = news.clone();
@@ -525,6 +524,12 @@ impl On {
             self.script = Some(Script::start(source, clock.clone(), tell));
             self.is_end_told = false;
         }
+    }
+
+    fn tell(&mut self, seen: &Seen, song: &Song, width: f32, clock: &Clock, news: &Sender<()>) {
+        let at = seen.position;
+        let is_new_song = self.song != Some(song.number);
+        self.make_ready(is_new_song, clock, news);
         let Some(script) = &self.script else {
             // untested: there is one since its first song
             return;

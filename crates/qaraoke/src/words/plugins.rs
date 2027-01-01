@@ -81,13 +81,14 @@ pub const RUNS_WITHOUT: Text = text(
     "Not in this version yet. The plugin runs without it, and a version that has it asks first",
 );
 
-/// What a script draws on, in the middle of a sentence.
+/// What a script draws on, in the middle of a sentence. In English it has the name that `plugin.json` has for it.
 fn place_name(place: DrawsOn) -> Text {
-    match place {
-        DrawsOn::Stage => text("เวที", "stage"),
-        DrawsOn::Background => text("พื้นหลัง", "background"),
-        DrawsOn::Top => text("ด้านบน", "top"),
-    }
+    let thai = match place {
+        DrawsOn::Stage => "เวที",
+        DrawsOn::Background => "พื้นหลัง",
+        DrawsOn::Top => "ด้านบน",
+    };
+    text(thai, place.code())
 }
 
 /// Before a script is added that takes the place of another one.

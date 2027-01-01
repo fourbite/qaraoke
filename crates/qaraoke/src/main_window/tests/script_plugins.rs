@@ -568,6 +568,14 @@ fn the_answers_reach_the_start_of_a_script() {
     party.cx.advance_clock(ms(1));
     let changed = r#"Moon1{"left":"Red","lamps":10,"side":"a","flags":false}"#;
     assert_eq!(party.heard("Truck"), changed);
+    // One that was changed back does not begin anew.
+    let scripts = party.scripts();
+    let shown = |party: &mut Party| party.cx.read(|cx| scripts.read(cx).picture_of("Truck"));
+    let picture = shown(&mut party).unwrap();
+    party.press("left left");
+    party.cx.advance_clock(ms(700));
+    party.settle_scripts();
+    assert!(Arc::ptr_eq(&picture, &shown(&mut party).unwrap()));
     // They are there from its first start on, the next time.
     let mut party = again(party, english());
     party.sing("Moon");

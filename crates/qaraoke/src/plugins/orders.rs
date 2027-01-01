@@ -73,7 +73,16 @@ impl Plugins {
             return;
         };
         let (hash, only_shows) = (order.hash().to_owned(), order.only_shows());
-        let task = match order {
+        let task = self.begin(order, cx);
+        self.work = Some(Work {
+            hash,
+            only_shows,
+            _task: task,
+        });
+    }
+
+    fn begin(&self, order: Order, cx: &mut Context<Self>) -> Task<()> {
+        match order {
             Order::Show(hash) => self.wait_for(self.open(hash, cx), Self::show_again, cx),
             Order::TurnOn(hash) => self.wait_for(self.open(hash, cx), Self::turn_on, cx),
             Order::Add(offer) if offer.added.reader().is_some() => self.add_reader(*offer, cx),
@@ -88,12 +97,7 @@ impl Plugins {
                 };
                 self.wait_for(read_in_background(keep, cx), Self::add, cx)
             }
-        };
-        self.work = Some(Work {
-            hash,
-            only_shows,
-            _task: task,
-        });
+        }
     }
 
     /// Reads our copy of a package.
