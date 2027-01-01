@@ -1,14 +1,15 @@
-//! Reads the script of a package with its pictures. Nothing here turns one on, and neither do the settings yet.
+//! Reads the script of a package with its pictures. Nothing here turns one on.
 
 use std::{path::Path, sync::Arc};
 
 use gpui::RenderImage;
 use image::{Rgba, RgbaImage};
 use qaraoke_plugins::{
-    Package, Unfit,
+    Package, Unfit, hash_of,
     script::{Copies, ImagePixels, Source},
     shown,
 };
+use serde_json::Map;
 
 use super::Refusal;
 use crate::{background, scripts, shapes::Images};
@@ -43,19 +44,19 @@ pub(super) fn read_script(
         images.push(with_copies(image).ok_or_else(broken)?);
         names.push(name.clone());
     }
-    let about = package.about();
     Ok(Some(scripts::Ready {
         hash: hash.to_owned(),
-        id: about.id.clone(),
-        name: about.name.clone(),
+        name: package.about().name.clone(),
         on: drawing.on,
         source: Source {
             text: drawing.script.clone(),
             images: names,
         },
         images,
+        settings: Map::new(),
     }))
 }
+
 /// All copies together take a third more memory.
 pub(crate) fn with_copies(image: RgbaImage) -> Option<Images> {
     let mut next = Some(image);
@@ -104,6 +105,8 @@ impl AsRef<[u8]> for Frame {
 
 /// The script of the package in this folder, for a measurement.
 pub fn script_in(folder: &Path) -> Result<scripts::Ready, Refusal> {
-    let script = read_script(&Package::from_folder(folder)?, &"0".repeat(64))?;
+    let package = Package::from_folder(folder)?;
+    // A folder has no hash of its own, and two of them are not the same one.
+    let script = read_script(&package, &hash_of(package.about().id.as_bytes()))?;
     script.ok_or(Refusal::Package(Unfit::Empty))
 }

@@ -47,6 +47,8 @@ pub struct Library {
     changes: Cell<u64>,
     /// The folder that is shared with other computers.
     shared_folder: Option<PathBuf>,
+    /// The files there that were good before the library was opened.
+    good_files: Vec<u32>,
     /// The files of this computer in folders that it does not share any more.
     left: Vec<SyncLeft>,
     queue: Queue,
@@ -125,6 +127,7 @@ impl Library {
             is_saved: true,
             changes: Cell::new(0),
             shared_folder: saved.shared_folder,
+            good_files: saved.good_files,
             queue: saved.queue,
             taste: saved.taste,
             night: saved.night,
@@ -213,6 +216,10 @@ impl Library {
         self.taste = chosen.taste;
         self.night = chosen.night;
         self.singers = chosen.singers;
+        // Of two ways to write one name only one stays. The other one would come back with the next song.
+        let Self { queue, singers, .. } = self;
+        queue.write_names_as(singers);
+        self.save(Change::Queue(self.queue.clone()));
         self.ask(ShareJob::Taken);
     }
 
@@ -543,6 +550,12 @@ impl Library {
     /// The folder that this computer shares with others. `None` until somebody chooses one.
     pub fn shared_folder(&self) -> Option<&Path> {
         self.shared_folder.as_deref()
+    }
+
+    /// The numbers of the files in the shared folder that were good before the library was opened, for the
+    /// [`look`](crate::look) at it.
+    pub fn good_files(&self) -> &[u32] {
+        &self.good_files
     }
 
     /// Begins to share a folder, with everything that the look at it found. What was taken away here before does not

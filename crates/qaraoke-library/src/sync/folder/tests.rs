@@ -46,9 +46,7 @@ fn some(number: u64) -> Shared {
 /// No notices are known.
 const NONE: BTreeSet<u32> = BTreeSet::new();
 
-const NOT_OURS: [&str; 12] = [
-    // Not next to the same one in small letters: macOS and Windows take the two for one file.
-    "Qaraoke 7F3A91C3.sync",
+const NOT_OURS: [&str; 11] = [
     "Qaraoke 7f3a91c.sync",
     "Qaraoke 7f3a91c2a.sync",
     "Qaraoke 7f3a91c2.syn",
@@ -61,6 +59,14 @@ const NOT_OURS: [&str; 12] = [
     "Qaraoke 20261231.sync",
     "Qaraoke 20261231 my party.sync",
     "Qaraoke deleted 20261231.sync",
+];
+
+/// What macOS takes for `Qaraoke 00000aff.sync`. It keeps the name that was there first.
+const SPELLED: [&str; 4] = [
+    "QARAOKE 00000AFF.SYNC",
+    "QARAO\u{212a}E 00000AFF.SYNC",
+    "Qaraoke 00000aff.\u{17f}ync",
+    "Qaraoke 00000a\u{fb00}.sync",
 ];
 
 /// What services make of our files.
@@ -86,9 +92,17 @@ fn a_file_is_ours_by_its_name() {
     for name in NOT_OURS {
         assert_eq!(Kind::of(name), None, "{name}");
     }
-    for name in SET_ASIDE {
+    for name in &SET_ASIDE[..4] {
         assert_eq!(Kind::of(name), Some(Kind::Other(0x7f3a_91c2)), "{name}");
     }
+    let away = Kind::of(SET_ASIDE[4]);
+    assert_eq!(away, Some(Kind::Away(0x7f3a_91c2)));
+    assert_eq!(Kind::of(&SET_ASIDE[4].to_uppercase()), away);
+    for name in SPELLED {
+        assert_eq!(Kind::of(name), Some(Kind::Known(0xaff)), "{name}");
+    }
+    let notice = Kind::of("QARAOKE DELETED 000000FF.SYNC");
+    assert_eq!(notice, Some(Kind::Notice(255)));
     // Eight bytes that end in the middle of a letter.
     assert_eq!(Kind::of("Qaraoke กขค.sync"), None);
 }
@@ -103,7 +117,7 @@ fn what_is_written_is_found_and_the_rest_is_left_alone_with_a_reason() {
         folder.names(),
         ["Qaraoke 000000a1.sync", "Qaraoke 000000a2.sync"]
     );
-    let found = look(&folder.0).unwrap();
+    let found = look(&folder.0, &[]).unwrap();
     assert_eq!(found.computers, [(0xa1, some(1)), (0xa2, some(2))]);
     assert!(found.troubles.is_empty() && found.notices.is_empty());
 
@@ -114,7 +128,7 @@ fn what_is_written_is_found_and_the_rest_is_left_alone_with_a_reason() {
     fs::write(folder.0.join("Qaraoke deleted 000000a9.sync"), "").unwrap();
     fs::write(folder.0.join(SET_ASIDE[4]), "").unwrap();
     fs::write(folder.0.join(SET_ASIDE[0]), "").unwrap();
-    let mut found = look(&folder.0).unwrap();
+    let mut found = look(&folder.0, &[]).unwrap();
     assert_eq!(found.computers.len(), 2);
     assert_eq!(found.notices, [0xa9].into());
     assert_eq!(notices(&folder.0).unwrap(), [0xa9].into());
@@ -127,11 +141,36 @@ fn what_is_written_is_found_and_the_rest_is_left_alone_with_a_reason() {
     assert_eq!(found.troubles, [away, broken, broken, too_large]);
 }
 
+/// Somebody else who has the folder can put such a name there before our file.
+#[test]
+fn our_file_is_found_and_deleted_under_a_name_in_capital_letters() {
+    for name in SPELLED {
+        let folder = Folder::new();
+        let fill = || {
+            fs::write(folder.0.join(name), "made-up").unwrap();
+            put(
+                &folder.0,
+                "Qaraoke 00000aff",
+                &some(1).to_bytes(vec![]).unwrap(),
+            )
+            .unwrap();
+        };
+        fill();
+        let found = look(&folder.0, &[]).unwrap();
+        assert_eq!(found.computers, [(0xaff, some(1))], "{name}");
+        remove(&folder.0, 0xaff).unwrap();
+        assert!(folder.names().is_empty(), "{name}");
+        fill();
+        delete_everything(&folder.0, 0xa7, b"about").unwrap();
+        assert_eq!(folder.names(), ["Qaraoke deleted 000000a7.sync"], "{name}");
+    }
+}
+
 #[test]
 fn a_folder_that_is_not_there_is_an_error_and_is_not_made() {
     let folder = Folder::new();
     let none = folder.0.join("none");
-    assert!(look(&none).is_err() && notices(&none).is_err());
+    assert!(look(&none, &[]).is_err() && notices(&none).is_err());
     assert!(write(&none, 0xa1, &NONE, b"").is_err() && remove(&none, 0xa1).is_err());
     assert!(delete_everything(&none, 0xa1, b"").is_err());
     assert!(!none.exists());
@@ -143,12 +182,18 @@ fn a_file_that_never_comes_holds_up_none_of_the_others() {
     for id in 0xa1..0xa4 {
         write(&folder.0, id, &NONE, b"").unwrap();
     }
-    let found = look_for(&folder.0, Duration::from_millis(300), ours, |path, _| {
-        if path.ends_with("Qaraoke 000000a1.sync") {
-            thread::sleep(Duration::from_secs(60));
-        }
-        Shared::default().to_bytes(vec![])
-    });
+    let found = look_for(
+        &folder.0,
+        &[],
+        Duration::from_millis(300),
+        ours,
+        |path, _| {
+            if path.ends_with("Qaraoke 000000a1.sync") {
+                thread::sleep(Duration::from_secs(60));
+            }
+            Shared::default().to_bytes(vec![])
+        },
+    );
     let found = found.unwrap();
     let ids: Vec<_> = found.computers.iter().map(|(id, _)| *id).collect();
     assert_eq!(
@@ -164,7 +209,7 @@ fn a_list_that_never_comes_is_an_error() {
         thread::sleep(Duration::from_secs(60));
         Ok(Vec::new())
     };
-    let found = look_for(&folder.0, Duration::from_millis(300), list, read);
+    let found = look_for(&folder.0, &[], Duration::from_millis(300), list, read);
     assert_eq!(found.unwrap_err().kind(), io::ErrorKind::TimedOut);
 }
 
@@ -177,7 +222,7 @@ fn the_list_and_the_files_have_one_limit_together() {
         thread::sleep(PART);
         ours(folder)
     };
-    let found = look_for(&folder.0, Duration::from_secs(2), list, |_, _| {
+    let found = look_for(&folder.0, &[], Duration::from_secs(2), list, |_, _| {
         thread::sleep(PART);
         Shared::default().to_bytes(vec![])
     });
@@ -191,9 +236,47 @@ fn only_so_many_files_are_read() {
         write(&folder.0, id, &NONE, b"").unwrap();
     }
     let read = |_: &Path, _: &AtomicU64| Shared::default().to_bytes(vec![]);
-    let found = look_for(&folder.0, PATIENCE, ours, read).unwrap();
+    let found = look_for(&folder.0, &[], PATIENCE, ours, read).unwrap();
     assert_eq!(found.computers.len(), MOST_FILES);
     assert_eq!(found.troubles, [SyncTrouble::TooLarge]);
+}
+
+#[test]
+fn the_files_that_were_good_before_are_read_and_opened_first() {
+    let folder = Folder::new();
+    for id in (0xa00..).take(MOST_FILES) {
+        write(&folder.0, id, &NONE, b"").unwrap();
+    }
+    for id in [0xb01, 0xb02] {
+        write(&folder.0, id, &NONE, b"").unwrap();
+    }
+    // Three of the others would take all the room.
+    let read = |path: &Path, _: &AtomicU64| {
+        let large_ones = [0xa00, 0xa01, 0xa02].map(|id| format!("{}.sync", name_of(id)));
+        if large_ones.iter().any(|name| path.ends_with(name)) {
+            Ok(large())
+        } else {
+            some(1).to_bytes(vec![])
+        }
+    };
+    let found = look_for(&folder.0, &[0xb02, 0xc00, 0xb01], PATIENCE, ours, read).unwrap();
+    assert_eq!(found.computers[..2], [(0xb02, some(1)), (0xb01, some(1))]);
+}
+
+/// Somebody can make many files of one number where capital letters make another name.
+#[test]
+fn of_many_ways_to_write_a_number_only_one_is_read() {
+    let ours = PathBuf::from("Qaraoke 00000aff.sync");
+    let others = SPELLED.map(PathBuf::from);
+    let sort = |paths: Vec<&PathBuf>| {
+        let files = paths.into_iter().cloned();
+        let files = files.map(|path| (Kind::Known(0xaff), path));
+        sort_out(files.collect(), &[], &mut SyncFound::default())
+    };
+    let read = [(0xaff, ours.clone())];
+    assert_eq!(sort([&ours].into_iter().chain(&others).collect()), read);
+    assert_eq!(sort(others.iter().chain([&ours]).collect()), read);
+    assert_eq!(sort(others.iter().collect()).len(), 1);
 }
 
 #[test]
@@ -273,9 +356,9 @@ fn only_a_file_that_is_still_on_its_way_is_away() {
     for name in &SET_ASIDE[..4] {
         fs::write(folder.0.join(name), "").unwrap();
     }
-    assert_eq!(look(&folder.0).unwrap().troubles, []);
+    assert_eq!(look(&folder.0, &[]).unwrap().troubles, []);
     fs::write(folder.0.join(SET_ASIDE[4]), "").unwrap();
-    assert_eq!(look(&folder.0).unwrap().troubles, [SyncTrouble::Away]);
+    assert_eq!(look(&folder.0, &[]).unwrap().troubles, [SyncTrouble::Away]);
 }
 
 #[test]
@@ -287,6 +370,15 @@ fn the_longest_file_is_still_read() {
     assert_eq!(bytes.len() as u64, LONGEST);
 }
 
+/// A file of a newer version, as large as one may be after it is unpacked.
+fn large() -> Vec<u8> {
+    let mut packed = GzEncoder::new(Vec::new(), Compression::fast());
+    let mut text = br#"{"format": 9}"#.to_vec();
+    text.resize(LONGEST as usize, b' ');
+    packed.write_all(&text).unwrap();
+    packed.finish().unwrap()
+}
+
 #[test]
 fn many_large_files_do_not_take_all_memory() {
     let folder = Folder::new();
@@ -294,14 +386,8 @@ fn many_large_files_do_not_take_all_memory() {
         write(&folder.0, id, &NONE, b"").unwrap();
     }
     // Each is as large as one may be, and there is room for three.
-    let read = |_: &Path, _: &AtomicU64| {
-        let mut packed = GzEncoder::new(Vec::new(), Compression::fast());
-        let mut text = br#"{"format": 9}"#.to_vec();
-        text.resize(LONGEST as usize, b' ');
-        packed.write_all(&text).unwrap();
-        Ok(packed.finish().unwrap())
-    };
-    let found = look_for(&folder.0, PATIENCE, ours, read).unwrap();
+    let read = |_: &Path, _: &AtomicU64| Ok(large());
+    let found = look_for(&folder.0, &[], PATIENCE, ours, read).unwrap();
     let count = |trouble| {
         let same = found.troubles.iter().filter(|one| **one == trouble);
         same.count()
@@ -327,13 +413,15 @@ fn a_link_under_our_name_leads_nowhere() {
 }
 
 #[test]
-fn files_take_their_room_before_they_are_read() {
+fn large_files_take_their_room_before_they_are_read_and_small_ones_need_none() {
     let folder = Folder::new();
     let path = folder.0.join("Qaraoke 000000a1.sync");
-    fs::write(&path, "12345").unwrap();
-    let room = AtomicU64::new(9);
-    assert_eq!(read(&path, &room), Ok(b"12345".to_vec()));
+    File::create(&path).unwrap().set_len(SMALL + 1).unwrap();
+    let room = AtomicU64::new(SMALL + 5);
+    assert_eq!(read(&path, &room).unwrap().len() as u64, SMALL + 1);
     assert_eq!(read(&path, &room), Err(SyncTrouble::TooLarge));
+    File::create(&path).unwrap().set_len(SMALL).unwrap();
+    assert_eq!(read(&path, &room).unwrap().len() as u64, SMALL);
     assert_eq!(room.into_inner(), 4);
 }
 

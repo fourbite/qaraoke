@@ -523,8 +523,10 @@ flowchart LR
   Otherwise it goes back to the last step that helped. After a while it tries more again. In 4K without a graphics card, the darkness behind the lyrics alone takes
   about 45 ms, so it is only drawn where something is dark.
 - **`Scripts`** in the app knows which ones are on and what each has heard, and tells it what is new when the stage asks for a frame. Without a
-  stage nothing is told. Only tests and measurements turn one on. In the app that comes with the question for it, and until then `Plugins` takes the look of a package with both
-  and refuses one that has only a script.
+  stage nothing is told. `Plugins` says which ones are on and in which order, see [Adding plugins](#adding-plugins).
+- **Another answer to its questions** begins a script anew in the same place, with the same owner. Its last picture stays as a layer until the new one has
+  answered, so neither the guard nor anybody else sees an empty stage in between. One that was turned off while the guard holds a picture of it is drawn until
+  the guard lets go, because the next picture is compared with that one.
 - **`Shapes`** draws, and knows nothing of plugins. GPUI keeps a picture of every letter in every size and never lets go of it, so texts come
   in four sizes between one and twice as large, and no new letter is drawn once they take 64 MB. A path is cut at the edge of the screen,
   because GPUI divides all of it into tiles.
@@ -627,17 +629,25 @@ our own files, so there is one set of checks.
 
 ### Adding plugins
 
-`Plugins` in `plugins.rs` also adds and removes both kinds, and `plugins_page.rs` shows them. `Host` runs the readers, because the
-library needs them before its first scan.
+`Plugins` in `plugins.rs` adds and removes all kinds, and `plugins_page.rs` shows them. `Scripts` runs the scripts, and `Host` the readers,
+because the library needs them before its first scan.
 
 - **The folder with the copies is the list** of what was added (`plugins/added.rs`). No other list could say something else after the
-  app was ended by force. A copy with other content is listed as damaged, and can only be removed.
+  app was ended by force. A copy with other content is listed as damaged, and can only be turned off and removed.
 - **An `Offer`** holds the bytes that were read and checked. A yes takes these, whatever is in the file by then, and nothing is written
   before it. The new version is kept and on before the old copy goes.
+- **What is on** is in two settings: `look` has the SHA-256 of one package, and `scripts` a list of `<SHA-256>:<place>` in the order in which they were
+  turned on. A package with both can have only one of them on, when the other went for another package. `ChosenScripts` (`plugins/chosen.rs`) is the only
+  place that says who goes: one has the stage, one the background, and four lie on top. It needs no files, so it is the same while all are off.
+  Neither setting is in a backup. What has no copy any more is taken out of them once the folder was read. When it cannot be read, nothing is.
+- **One after the other** (`plugins/orders.rs`): what is turned on waits in a row, is read in the background, and is written into the settings only when all
+  of it fits. Showing what the settings have already changes nothing in them. A yes waits there too until the folder was read, because only that says which
+  versions have to go.
 - **What somebody allowed** is in the setting `plugin:<id>`, with the answers and the SHA-256 of the file that they said yes to
   and its maker (`plugins/consent.rs`). What was taken back stays there, also when a version does not ask for it. A package with the
   same `id` from another maker gets nothing of it. It is written before the look is on. Another file with the same `id` may use nothing and is offered again before it can be turned on. The setting
-  is not in a backup.
+  is not in a backup. It has the number of the question too: a yes from before the question said what a script hears lets none run. What this
+  version cannot give (`Plugins::gives`) is not written down as a yes.
 - **All off** is the setting `plugins`. After an end that was not normal, `Host` starts as if it were set, for this run only. What is on is
   not touched by either.
 - **`Host::follow_readers`** is the one place that says which readers run: none while all are off, or those in the setting. What has to
@@ -719,9 +729,13 @@ it opens in any editor, with some lines for people first and a format number.
 - **Whatever asks the folder gives up** after `PATIENCE`, through `in_time`, which leaves the work to a thread of its own. Each folder has
   its own lock for changes, so one that hangs holds up no other. In one folder there is a single change at a time, and a
   computer that left is noted there, so a write that comes late brings nothing back.
-- **Names** are texts in the database and ids in `Shared`. Two ids whose names differ only in case or spaces are one name here. A name
-  that is deleted elsewhere leaves the queue too, or the next song would bring it back. It leaves the saved one in the same
-  transaction, because the app may end before the interface knows.
+- **The files that were good before are read and opened first.** `Member` keeps their numbers in the column `good`, the oldest in
+  front, and `Library::good_files` gives them to the next look. A small file can always be read, and only larger ones share the room.
+- **Names** are texts in the database and ids in `Shared`. Two ids whose names differ only in case, spaces or signs that nobody can see
+  are one name here. A name that is deleted elsewhere leaves the queue too, or the next song would bring it back. For the
+  same reason the queue takes the way to write a name that stays. Both happen to the saved queue in the same transaction,
+  because the app may end before the interface knows. One from an older version in which nobody sees anything stays
+  on its computer and is not shared, and it is left out of a file that has it.
 - **An entry of the history keeps its song** in the column `song` once it was shared, and from the moment when a scan finds another
   file at its path, whether a folder is shared or not. By the digest of the file alone the entry would be a new one, and the
   old one would come back beside it.
@@ -774,6 +788,10 @@ the end of the history is read for it.
 - **Songs that keep their place** were moved by hand, or started. So the song that was cut off is still the first one after a
   crash. A song that cannot be reached keeps its place until another one starts, and is no turn for its singer.
 - **Names** are kept with the time of their last use. The one that is typed takes the spelling that is there already.
+- **Every name goes through `tidy`** in `singers.rs`, whether it is typed or comes from a phone, a backup or another computer. Signs
+  that nobody can see go first, then every line break and space becomes one space, and then it is cut at 100 letters, where a
+  letter goes with all of its marks. In another order, hidden signs alone could fill the 100. `known_as` is the form in which two names are compared. The phones have
+  the same list of signs in `wish.rs`, because that crate shares nothing with the library.
 - **A deleted name is gone from the file**, because SQLite overwrites what is deleted. A damaged database that was moved
   aside is not touched, so it still has its names.
 - While somebody types a name, the picker has a second `SearchBox` with the same focus, and the window has other keys. The names

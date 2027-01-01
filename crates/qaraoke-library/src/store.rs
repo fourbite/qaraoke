@@ -131,6 +131,10 @@ const STEPS: &[&str] = &[
     ALTER TABLE song_settings ADD COLUMN song TEXT;
     CREATE TABLE last_look (path TEXT PRIMARY KEY, song TEXT NOT NULL) STRICT;
 ",
+    // The numbers of the files in the folder that were good before, in the order in which they are read.
+    "
+    ALTER TABLE sharing ADD COLUMN good TEXT NOT NULL DEFAULT '';
+",
 ];
 
 /// The tables with something about a song that a scan cannot find again.
@@ -203,6 +207,8 @@ pub(crate) struct Saved {
     pub singers: Singers,
     /// The one that this computer shares with others.
     pub shared_folder: Option<PathBuf>,
+    /// The numbers of the files there that were good before.
+    pub good_files: Vec<u32>,
     /// The files of this computer in folders that it does not share any more.
     pub left_behind: Vec<(PathBuf, u32)>,
 }
@@ -284,18 +290,28 @@ impl Store {
 
     fn load(&self) -> rusqlite::Result<Saved> {
         let settings: HashMap<_, _> = self.by_name("SELECT name, value FROM settings")?;
-        let folder = "SELECT folder AS path FROM sharing";
-        let shared_folder: Vec<_> = self.rows(folder, path)?;
+        let (shared_folder, good_files) = self.shared_folder()?.unzip();
         Ok(Saved {
             queue: self.queue(&settings)?,
             settings,
             folders: self.rows("SELECT path FROM folders ORDER BY id", path)?,
             waiting: self.waiting()?,
             scanned: self.scanned()?,
-            shared_folder: shared_folder.into_iter().next(),
+            shared_folder,
+            good_files: good_files.unwrap_or_default(),
             left_behind: self.left_behind()?,
             ..self.chosen()?
         })
+    }
+
+    /// The folder that is shared, with the numbers of its good files. All that the others know stays packed.
+    fn shared_folder(&self) -> rusqlite::Result<Option<(PathBuf, Vec<u32>)>> {
+        let sql = "SELECT folder AS path, good FROM sharing";
+        let read = |row: &Row| {
+            let good: String = row.get("good")?;
+            Ok((path(row)?, numbers(&good)))
+        };
+        self.connection.query_row(sql, [], read).optional()
     }
 
     fn left_behind(&self) -> rusqlite::Result<Vec<(PathBuf, u32)>> {
@@ -898,16 +914,22 @@ fn share(
 fn member(db: &Connection) -> rusqlite::Result<Option<Member>> {
     let read = |row: &Row| {
         let notices: String = row.get("notices")?;
+        let good: String = row.get("good")?;
         let shared: Option<Vec<u8>> = row.get("shared")?;
         Ok(Member {
             folder: row.get::<_, String>("folder").map(PathBuf::from)?,
             id: row.get("id")?,
-            notices: notices.split_whitespace().flat_map(str::parse).collect(),
+            notices: numbers(&notices),
+            good: numbers(&good),
             // Nobody else writes it. Should it be unreadable all the same, the next look is like the first one.
             shared: shared.and_then(|shared| Shared::from_bytes(&shared).ok()),
         })
     };
     db.query_row("SELECT * FROM sharing", [], read).optional()
+}
+
+fn numbers<C: FromIterator<u32>>(text: &str) -> C {
+    text.split_whitespace().flat_map(str::parse).collect()
 }
 
 fn pack(member: &Member) -> Result<Option<Vec<u8>>, SyncFailure> {
@@ -918,8 +940,11 @@ fn pack(member: &Member) -> Result<Option<Vec<u8>>, SyncFailure> {
 
 fn save_member(db: &Connection, member: &Member, shared: Option<Vec<u8>>) -> rusqlite::Result<()> {
     let notices: Vec<_> = member.notices.iter().map(u32::to_string).collect();
-    let values = params![text(&member.folder), member.id, notices.join(" "), shared];
-    let sql = "INSERT OR REPLACE INTO sharing VALUES (1, ?, ?, ?, ?)";
+    let good: Vec<_> = member.good.iter().map(u32::to_string).collect();
+    let (folder, notices, good) = (text(&member.folder), notices.join(" "), good.join(" "));
+    let values = params![folder, member.id, notices, good, shared];
+    let sql = "INSERT OR REPLACE INTO sharing (one, folder, id, notices, good, shared)
+        VALUES (1, ?, ?, ?, ?, ?)";
     run(db, sql, values)
 }
 

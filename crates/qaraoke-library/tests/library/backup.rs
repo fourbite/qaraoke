@@ -365,6 +365,23 @@ fn strange_values_do_no_harm() {
 }
 
 #[test]
+fn a_name_from_a_backup_is_tidied_like_one_that_is_typed() {
+    let folder = TestFolder::new();
+    let hidden = r"\u200b".repeat(100);
+    let text = format!(
+        r#"{{"format": 1, "settings": {{}}, "names": {{"{hidden}Ann\nLee": 7, "\u202eann lee": 9}},
+        "songs": [{{"song": "/a.song", "favourite": false, "settings": null, "made_here": null}}],
+        "history": [{{"song": 0, "at": 5, "singer": "Ann\u2028L\u2066ee", "seconds": 5}}]}}"#
+    );
+    bring_back(open_text(&folder, &text).unwrap(), &folder);
+    let library = TestLibrary::open(&folder, &TestReader::default());
+    let name = library.library.singers("", 9)[0].to_lowercase();
+    assert_eq!((name.as_str(), names(&library).len()), ("ann lee", 1));
+    let top = library.library.night().top_singer();
+    assert_eq!(top.map(|(name, _)| name.to_lowercase()), Some(name));
+}
+
+#[test]
 fn a_broken_or_newer_file_says_so() {
     let (folder, library) = first();
     let open = |bytes: &[u8]| {

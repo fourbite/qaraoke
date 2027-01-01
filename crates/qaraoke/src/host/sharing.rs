@@ -218,7 +218,7 @@ impl Host {
         };
         let place = folder.clone();
         let read = on_a_thread(move || {
-            let found = look(&place).map_err(SyncFailure::from)?;
+            let found = look(&place, &[]).map_err(SyncFailure::from)?;
             let contents = found.brings(here)?;
             Ok((found, contents))
         });
@@ -264,11 +264,14 @@ impl Host {
 
     /// Reads the folder when the app starts. Nobody waits for it.
     pub(crate) fn look_at_shared(&mut self, cx: &mut Context<Self>) {
-        let folder = self.library().and_then(Library::shared_folder);
-        let Some(folder) = folder.map(Path::to_owned) else {
+        let Some(library) = self.library() else {
             return;
         };
-        let read = on_a_thread(move || look(&folder));
+        let Some(folder) = library.shared_folder().map(Path::to_owned) else {
+            return;
+        };
+        let good = library.good_files().to_vec();
+        let read = on_a_thread(move || look(&folder, &good));
         let take = |this: &mut Self, found: std::io::Result<SyncFound>, cx: &mut Context<Self>| {
             match found {
                 Ok(found) => {

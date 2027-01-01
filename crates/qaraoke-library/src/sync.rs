@@ -27,10 +27,13 @@ pub use folder::{SyncFound, look};
 pub(crate) use local::Random;
 pub(crate) use shared::Shared;
 
+use folder::MOST_FILES;
+
 use crate::{
     backup::BackupOnItsWay,
     keeper::{Job, Question, ShareJob},
     kept::{Files, Kept, Origin},
+    singers::known_as,
 };
 
 /// Why nothing was shared this time. Everything on this computer is as it was.
@@ -72,6 +75,9 @@ pub(crate) struct Member {
     pub id: u32,
     /// The ones that were there when somebody chose the folder. A new one ends the sharing.
     pub notices: BTreeSet<u32>,
+    /// The numbers of the files that were good before, and its own. The ones that were good first are in front, so that no
+    /// file can take the room of an older one.
+    pub good: Vec<u32>,
     /// What it knew after the last look. `None` before the first one.
     pub shared: Option<Shared>,
 }
@@ -88,6 +94,7 @@ impl Member {
             folder,
             id: random.id(),
             notices: found.notices.clone(),
+            good: Vec::new(),
             shared: None,
         }
     }
@@ -127,12 +134,15 @@ impl Member {
         }
         let is_there = |id, shared: &Shared| others.iter().any(|(i, s)| *i == id && s == shared);
         let had = others.iter().any(|(id, _)| *id == before);
-        for (_, other) in &others {
-            if !shared.take_in(other) {
+        for (id, other) in &others {
+            if shared.take_in(other) {
+                self.remember(*id);
+            } else {
                 troubles.push(SyncTrouble::TooLarge);
             }
         }
         shared.take_edits(&kept, files);
+        self.remember(self.id);
         let file = SyncFile {
             left: (before != self.id && had).then_some(before),
             is_there: is_there(self.id, &shared),
@@ -145,6 +155,14 @@ impl Member {
         let kept = shared.put_into(kept, files);
         self.shared = Some(shared);
         Together { kept, file }
+    }
+
+    /// Keeps as many numbers as files are read. No number goes for a newer one, also when its file is not there: it can be
+    /// away for one look only, and whoever can write in the folder could take its place for good by then.
+    fn remember(&mut self, id: u32) {
+        if self.good.len() < MOST_FILES && !self.good.contains(&id) {
+            self.good.push(id);
+        }
     }
 }
 
@@ -274,7 +292,7 @@ impl SyncFound {
         shared.note(&kept, &files, 0, true, &mut random);
         let count = |shared: &Shared| {
             let names = shared.names.values();
-            let names: BTreeSet<_> = names.map(|name| shared::known_as(&name.text)).collect();
+            let names: BTreeSet<_> = names.map(|name| known_as(&name.text)).collect();
             [shared.favourites.len(), shared.history.len(), names.len()]
         };
         let before = count(&shared);
