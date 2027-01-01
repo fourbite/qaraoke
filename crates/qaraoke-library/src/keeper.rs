@@ -16,6 +16,7 @@ use crate::{
     folder,
     kept::{Files, Kept, Tuned},
     scan::{Between, Finding, Known, Target, Task},
+    singers::known_as,
     song::{News, ScanProgress},
     store::{Change, Content, InFiles, Meets, Saved, Scanned, Store},
     sync::{self, Member, Random, SyncFailure, SyncFile, SyncFound, SyncLeft, Synced, Together},
@@ -632,8 +633,10 @@ impl Keeper {
         let ids = after.history.iter().map(|sung| sung.id);
         self.unseen.extend(ids.filter(|id| !known.contains(id)));
         self.waiting = self.store.waiting()?;
+        // Of two ways to write one name only one stays. Its songs in the queue keep their singer.
+        let known: HashSet<_> = after.singers.keys().map(|name| known_as(name)).collect();
         let gone = before.singers.keys();
-        let gone = gone.filter(|name| !after.singers.contains_key(*name));
+        let gone = gone.filter(|name| !known.contains(&known_as(name)));
         self.tell_came_in(gone.cloned().collect());
         let encoding = |tuned: &Tuned| tuned.settings.encoding.clone();
         for (path, tuned) in &after.song_settings {

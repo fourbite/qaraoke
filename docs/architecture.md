@@ -731,8 +731,10 @@ it opens in any editor, with some lines for people first and a format number.
   computer that left is noted there, so a write that comes late brings nothing back.
 - **The files that were good before are read and opened first.** `Member` keeps their numbers in the column `good`, the oldest in
   front, and `Library::good_files` gives them to the next look. A small file can always be read, and only larger ones share the room.
-- **Names** are texts in the database and ids in `Shared`. Two ids whose names differ only in case or spaces are one name here. A name
-  that is deleted elsewhere leaves the queue too, or the next song would bring it back.
+- **Names** are texts in the database and ids in `Shared`. Two ids whose names differ only in case, spaces or signs that nobody can see
+  are one name here. A name that is deleted elsewhere leaves the queue too, or the next song would bring it back. For the
+  same reason the queue takes the way to write a name that stays. One from an older version in which nobody sees anything stays
+  on its computer and is not shared, and it is left out of a file that has it.
 - **An entry of the history keeps its song** in the column `song` once it was shared, and from the moment when a scan finds another
   file at its path, whether a folder is shared or not. By the digest of the file alone the entry would be a new one, and the
   old one would come back beside it.
@@ -785,6 +787,10 @@ the end of the history is read for it.
 - **Songs that keep their place** were moved by hand, or started. So the song that was cut off is still the first one after a
   crash. A song that cannot be reached keeps its place until another one starts, and is no turn for its singer.
 - **Names** are kept with the time of their last use. The one that is typed takes the spelling that is there already.
+- **Every name goes through `tidy`** in `singers.rs`, whether it is typed or comes from a phone, a backup or another computer. Signs
+  that nobody can see go first, then every line break and space becomes one space, and then it is cut at 100 letters, where a
+  letter goes with all of its marks. In another order, hidden signs alone could fill the 100. `known_as` is the form in which two names are compared. The phones have
+  the same list of signs in `wish.rs`, because that crate shares nothing with the library.
 - **A deleted name is gone from the file**, because SQLite overwrites what is deleted. A damaged database that was moved
   aside is not touched, so it still has its names.
 - While somebody types a name, the picker has a second `SearchBox` with the same focus, and the window has other keys. The names

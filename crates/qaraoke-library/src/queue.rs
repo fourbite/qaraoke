@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::singers::{Singers, known_as};
+
 /// One place in the queue. The same song can have several.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct QueueEntry {
@@ -148,14 +150,30 @@ impl Queue {
         place.is_some()
     }
 
-    /// The songs of this singer have none any more.
+    /// The songs of this singer have none any more, in whatever way the name is written there.
     pub(crate) fn forget_singer(&mut self, name: &str) {
-        let singers = self.entries.iter_mut().map(|entry| &mut entry.singer);
-        let others = [&mut self.singer].into_iter().chain(&mut self.sang_last);
-        for singer in singers.chain(others) {
-            singer.take_if(|singer| *singer == name);
+        let name = known_as(name);
+        for singer in self.singers() {
+            singer.take_if(|singer| known_as(singer) == name);
         }
         self.take_turns();
+    }
+
+    /// Writes each name as it is written here, because two ways to write one would be two singers who take turns.
+    pub(crate) fn write_names_as(&mut self, here: &Singers) {
+        for singer in self.singers().flatten() {
+            let known = known_as(singer);
+            if let Some(name) = here.written(&known).filter(|_| !known.is_empty()) {
+                name.clone_into(singer);
+            }
+        }
+        self.take_turns();
+    }
+
+    /// Everywhere that a name can be.
+    fn singers(&mut self) -> impl Iterator<Item = &mut Option<String>> {
+        let singers = self.entries.iter_mut().map(|entry| &mut entry.singer);
+        singers.chain([&mut self.singer]).chain(&mut self.sang_last)
     }
 
     fn place(&self, id: u64) -> Option<usize> {
@@ -355,6 +373,11 @@ mod tests {
         assert_eq!(paths(&queue), ["b1", "-1"]);
         queue.forget_singer("b");
         assert!(queue.entries().iter().all(|entry| entry.singer.is_none()));
+        // The app may have closed before the queue got the way to write the name that stayed.
+        let mut queue = turns("A\u{202e}1 b1");
+        queue.forget_singer("a");
+        let singers = queue.entries().iter().map(|entry| entry.singer.as_deref());
+        assert_eq!(singers.collect::<Vec<_>>(), [None, Some("b")]);
     }
 
     /// Every queue of up to five songs by three singers, each of them moved by hand or not.

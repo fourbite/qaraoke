@@ -33,6 +33,7 @@ use crate::{
     backup::BackupOnItsWay,
     keeper::{Job, Question, ShareJob},
     kept::{Files, Kept, Origin},
+    singers::known_as,
 };
 
 /// Why nothing was shared this time. Everything on this computer is as it was.
@@ -291,7 +292,7 @@ impl SyncFound {
         shared.note(&kept, &files, 0, true, &mut random);
         let count = |shared: &Shared| {
             let names = shared.names.values();
-            let names: BTreeSet<_> = names.map(|name| shared::known_as(&name.text)).collect();
+            let names: BTreeSet<_> = names.map(|name| known_as(&name.text)).collect();
             [shared.favourites.len(), shared.history.len(), names.len()]
         };
         let before = count(&shared);
