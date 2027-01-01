@@ -82,6 +82,12 @@ impl Computer {
         self.write(together)
     }
 
+    /// Saves what comes in, and the window does not know of it yet.
+    fn take_in_unseen(&mut self, shared: &Path) {
+        let together = self.library.library.share(look(shared).unwrap()).wait();
+        assert!(matches!(together, Ok(Synced::Together(_))));
+    }
+
     fn write(&mut self, together: Result<Synced, SyncFailure>) -> Vec<SyncTrouble> {
         let Ok(Synced::Together(file)) = together else {
             panic!("{together:?}");
@@ -483,6 +489,58 @@ fn what_the_user_does_while_something_comes_in_stays() {
     assert_eq!(two.list(SongList::Lately), ["Moon", "Rain", "Sun"]);
     assert_eq!(two.list(SongList::Favourites), ["Rain"]);
     assert!(two.history().contains(&(600, Some("Bo".into()), 42, None)));
+}
+
+#[test]
+fn a_name_that_is_deleted_elsewhere_leaves_the_saved_queue_in_the_same_step() {
+    // Who was named last also sings the songs that are added next.
+    for (names, queue, next) in [
+        (["Bo", "Ann"], [Some("Bo"), None], None),
+        (["Ann", "Bo"], [None, Some("Bo")], Some("Bo")),
+    ] {
+        let shared = Shared::new();
+        let mut one = Computer::sharing(&shared.path());
+        let mut two = Computer::sharing(&shared.path());
+        for (title, name) in ["Moon", "Sun"].into_iter().zip(names) {
+            let song = two.song(title);
+            let id = two.library.library.edit_queue(|queue| queue.add(&song));
+            two.library.library.name_singer(id, name, 300);
+        }
+        two.look(&shared.path());
+        one.look(&shared.path());
+        one.library.library.forget_singer("Ann");
+        one.look(&shared.path());
+        // The app ends before its window hears of anything.
+        two.take_in_unseen(&shared.path());
+        let two = two.reopen();
+        assert_eq!(two.names(), ["Bo"]);
+        let saved = two.library.library.queue();
+        let singers = saved.entries().iter().map(|entry| entry.singer.as_deref());
+        assert_eq!(singers.collect::<Vec<_>>(), queue);
+        assert_eq!(saved.singer(), next);
+    }
+}
+
+#[test]
+fn what_comes_in_while_a_song_starts_goes_before_it() {
+    let shared = Shared::new();
+    let mut one = Computer::sharing(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    two.sing("Moon", "Bo", 500);
+    for at in [900, 910, 920] {
+        one.sing("Sun", "Ann", at);
+    }
+    one.look(&shared.path());
+    two.take_in_unseen(&shared.path());
+    two.sing("Rain", "Bo", 1000);
+    two.settle();
+    assert_eq!(two.times(), [500, 900, 910, 920, 1000]);
+    // The next ones go behind it.
+    one.sing("Sun", "Ann", 1100);
+    one.look(&shared.path());
+    two.look(&shared.path());
+    two.sing("Rain", "Bo", 1200);
+    assert_eq!(two.times(), [500, 900, 910, 920, 1000, 1100, 1200]);
 }
 
 #[test]
