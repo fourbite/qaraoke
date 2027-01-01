@@ -46,8 +46,8 @@ result.
   the compiler reports an error in the mutated file. Everything else has no clear result, and that is a
   failure.
 - **More runners for a larger change.** The mutants are shared out to 1 to 32 runners, 16 at a time, by the time they take.
-  `PACES` in `gate.py` has a time for each crate, from 15 seconds for a mutant of `qaraoke-song` to 330 for one of the app. 32 runners
-  are enough for 320 of the app. `Changed code with mutation` is good only when all of them are.
+  `PACES` in `gate.py` has a time for each crate, from 15 seconds for a mutant of `qaraoke-song` to 330 for one of the library or the
+  app. 32 runners are enough for 320 of the app. `Changed code with mutation` is good only when all of them are.
 - **Time budget.** 12 to 60 minutes for each runner, by its number of mutants. When it runs out, the mutants that
   are left have no result, so the check fails, but the report still says what was found. The job itself ends after
   85 minutes, because on a slow machine about 18 pass before the first mutant.
