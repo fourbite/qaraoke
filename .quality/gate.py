@@ -42,22 +42,31 @@ MEMORY_LIMIT = 6 * 1024**3
 
 
 class Pace(NamedTuple):
-    """The seconds for a build with a test run of the unchanged code, and for one mutant."""
+    """The seconds before the first mutant, and for one mutant that runs all tests of its crate with another one beside it."""
 
     before: int
     mutant: int
 
 
-# On a GitHub runner the unchanged code took 10 to 26 seconds, and a mutant 3 to 8 on average. A bit more leaves room.
-PACE = Pace(60, 10)
-# On a slow runner the first build took 516 seconds and its tests 88. GPUI is built again then, for the second mutant
-# at a time, which took up to 685, and the first one goes on alone meanwhile. After that a mutant took 159 on average.
-APP_PACE = Pace(30 * 60, 160)
+# On the slow ones of GitHub's runners, as README.md says. A mutant that survives runs all tests, also when it has a
+# reason, and a change can have many of those. So this counts with them and not with the average.
+PACES = {
+    "qaraoke-song": Pace(60, 15),
+    "qaraoke-engine": Pace(90, 110),
+    "qaraoke-library": Pace(150, 110),
+    "qaraoke-plugins": Pace(150, 110),
+    "qaraoke-plugin": Pace(60, 15),
+    "qaraoke-remote": Pace(60, 15),
+    # The first build took up to 516 seconds and its tests 211. GPUI is built again then, for the second mutant at a
+    # time, which took up to 685, and the first one goes on alone meanwhile. After that a mutant took up to 336.
+    "qaraoke": Pace(30 * 60, 330),
+}
 # The job in quality.yml has to end later than LONGEST, so that the report is always printed.
-SHORTEST, LONGEST = 5 * 60, 60 * 60
+# A single mutant that hangs in the library took up to 8 minutes, and about 2 pass before it.
+SHORTEST, LONGEST = 12 * 60, 60 * 60
 # The mutants of a change are shared out, so that each runner has about this many seconds of them.
 SHARD_SECONDS = 15 * 60
-# Enough for 360 mutants of the app. quality.yml lets 16 run at once, so the last ones of a very large change wait.
+# Enough for 320 mutants of the app. quality.yml lets 16 run at once, so the last ones of a very large change wait.
 MOST_SHARDS = 32
 # The tests of the app mostly wait for the sound and the drawing, so all but the app itself is optimized: about a
 # minute instead of more than two. Only mutation gains from it, because the first build takes longer. Many mutants make
@@ -371,17 +380,13 @@ def compile_error(log: str, path: str) -> bool:
     return False
 
 
-def pace(package: str) -> Pace:
-    return APP_PACE if package == "qaraoke" else PACE
-
-
 def work(packages: list[str]) -> int:
     """The seconds that the mutants of these packages take, without what comes before them."""
-    return sum(pace(package).mutant for package in packages) // MUTANTS_AT_ONCE
+    return sum(PACES[package].mutant for package in packages) // MUTANTS_AT_ONCE
 
 
 def budget(packages: list[str]) -> int:
-    before = sum(one.before for one in {pace(package) for package in packages})
+    before = sum(PACES[package].before for package in set(packages))
     return min(max(before + work(packages), SHORTEST), LONGEST)
 
 
