@@ -94,7 +94,7 @@ pub fn ready_script(
     ready.unwrap_or_else(|refusal| panic!("{refusal:?}"))
 }
 
-/// Reads the script of a package, as the app will.
+/// Reads only the script of a package.
 fn script_of(file: &[u8]) -> Result<scripts::Ready, Refusal> {
     let script = read_script(&Package::from_zip(file)?, &hash_of(file))?;
     Ok(script.expect("it has a script"))
@@ -172,10 +172,6 @@ fn each_part_that_does_not_fit_has_its_own_reason() {
     assert_eq!(refusal(words, &[]), Refusal::Words("press_enter".into()));
     let missing = Refusal::Package(Unfit::Missing("b".into()));
     assert_eq!(refusal(json!({"typeface": "b"}), &[]), missing);
-
-    let script = br#"{"api": 1, "id": "abc", "name": "a", "about": "a", "version": "1", "by": "a", "license": "a", "script": "a"}"#;
-    let script = zip(&[("plugin.json", script), ("a", b"")]);
-    assert_eq!(Ready::new(&script).err(), Some(Refusal::NoLook));
 }
 
 #[test]
@@ -197,6 +193,7 @@ fn our_own_look_fits() {
     let package = Package::from_folder(&folder).unwrap();
     let ready = Ready::of(&package, "0".repeat(64)).unwrap_or_else(|refusal| panic!("{refusal:?}"));
     assert_eq!(package.about().name.english, "Temple fair");
+    let ready = ready.look.expect("it is a look");
     assert!(ready.colors.is_some() && ready.background.is_some());
     let Clips {
         start,
@@ -249,7 +246,14 @@ fn a_look_with_a_large_background_can_have_a_script() {
     ]);
     let script = script_of(&package).unwrap_or_else(|refusal| panic!("{refusal:?}"));
     assert_eq!(script.source.images, ["b.png"]);
-    assert!(Ready::new(&package).unwrap().background.is_some());
+    assert!(
+        Ready::new(&package)
+            .unwrap()
+            .look
+            .unwrap()
+            .background
+            .is_some()
+    );
 }
 
 /// Each counts as large as it is kept, whichever comes first.
@@ -317,7 +321,7 @@ fn the_scripts_to_try_fit() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../qaraoke-plugins/examples/scripts");
     for name in ["truck", "teams", "paper", "greedy"] {
         let ready = script_in(&folder.join(name)).unwrap_or_else(|refusal| panic!("{refusal:?}"));
-        assert_eq!(ready.id, format!("try-{name}"));
+        assert!(!ready.source.text.is_empty(), "{name}");
     }
     let look = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/temple-fair");
     let empty = Refusal::Package(Unfit::Empty);
@@ -325,9 +329,11 @@ fn the_scripts_to_try_fit() {
 }
 
 #[test]
-fn a_package_with_only_a_script_is_not_taken_yet() {
-    let script = scripted("a", "top", "", &[]);
-    assert_eq!(Ready::new(&script).err(), Some(Refusal::NoLook));
+fn a_package_with_only_a_script_has_no_look() {
+    let ready = Ready::new(&scripted("a", "stage", "", &[])).unwrap_or_else(|it| panic!("{it:?}"));
+    assert!(ready.look.is_none() && ready.script.is_some());
+    assert_eq!(ready.added.place(), Some(DrawsOn::Stage));
+    assert!(!ready.added.has_look());
 }
 
 #[test]

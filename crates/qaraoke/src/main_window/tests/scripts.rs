@@ -25,23 +25,16 @@ fn listens(color: &str, x: u32) -> String {
 }
 
 impl Party {
-    fn scripts(&mut self) -> Entity<Scripts> {
+    pub(super) fn scripts(&mut self) -> Entity<Scripts> {
         let window = self.window.clone();
         self.cx.read(|cx| window.read(cx).scripts.clone())
     }
 
-    /// Turns it on when there is room. Nothing in the app does that yet.
-    fn add_script(&mut self, ready: Ready) -> bool {
+    /// Turns it on without the settings. What those do is in `script_plugins.rs`.
+    fn add_script(&mut self, ready: Ready) {
         let scripts = self.scripts();
-        self.cx.update(|_, cx| {
-            scripts.update(cx, |scripts, cx| {
-                let has_room = scripts.has_room(&ready);
-                if has_room {
-                    scripts.turn_on(ready, cx);
-                }
-                has_room
-            })
-        })
+        self.cx
+            .update(|_, cx| scripts.update(cx, |scripts, cx| scripts.turn_on(ready, cx)));
     }
 
     fn turn_script_off(&mut self, hash: &str) {
@@ -51,13 +44,13 @@ impl Party {
     }
 
     /// The names of the packages whose script is on, from the lowest to the highest on the stage.
-    fn scripts_on(&mut self) -> Vec<String> {
+    pub(super) fn scripts_on(&mut self) -> Vec<String> {
         let scripts = self.scripts();
         self.cx.read(|cx| scripts.read(cx).names())
     }
 
     /// Shows the stage until every script has answered.
-    fn settle_scripts(&mut self) {
+    pub(super) fn settle_scripts(&mut self) {
         let scripts = self.scripts();
         self.wait_until(|party| {
             party.cx.run_until_parked_with_frame();
@@ -67,7 +60,7 @@ impl Party {
     }
 
     /// What the script with this name has heard last.
-    fn heard(&mut self, name: &str) -> String {
+    pub(super) fn heard(&mut self, name: &str) -> String {
         self.settle_scripts();
         let scripts = self.scripts();
         let picture = self.cx.read(|cx| scripts.read(cx).picture_of(name));
@@ -83,7 +76,7 @@ impl Party {
         texts.concat()
     }
 
-    fn value_there(&mut self) -> Option<String> {
+    pub(super) fn value_there(&mut self) -> Option<String> {
         let window = self.window.clone();
         self.cx.read(|cx| {
             let stage = window.read(cx).stage.as_ref()?;
@@ -97,30 +90,30 @@ fn package(name: &str, place: &str) -> Ready {
 }
 
 #[test]
-fn the_last_one_has_the_stage_and_four_lie_on_top() {
+fn a_stage_is_over_the_background_and_below_what_lies_on_top() {
     let mut party = Party::new(two_songs());
-    for (name, place) in [
+    let all = [
         ("top1", "top"),
-        ("stage1", "stage"),
-        ("back1", "background"),
+        ("stage", "stage"),
+        ("back", "background"),
         ("top2", "top"),
-    ] {
-        assert!(party.add_script(package(name, place)));
-    }
-    assert_eq!(party.scripts_on(), ["back1", "stage1", "top1", "top2"]);
-    party.add_script(package("stage2", "stage"));
-    party.add_script(package("back2", "background"));
-    party.add_script(package("top3", "top"));
-    party.add_script(package("top4", "top"));
-    let all = ["back2", "stage2", "top1", "top2", "top3", "top4"];
-    assert_eq!(party.scripts_on(), all);
-    // Nothing goes away for a fifth.
-    assert!(!party.add_script(package("top5", "top")));
-    assert_eq!(party.scripts_on(), all);
-    // Another version of one that is there needs no more room.
-    assert!(party.add_script(ready_script("top1", "top", "function hear() {}", &[])));
-    let all = ["back2", "stage2", "top2", "top3", "top4", "top1"];
-    assert_eq!(party.scripts_on(), all);
+    ];
+    let all = all.map(|(name, place)| package(name, place));
+    let hashes = all.clone().map(|ready| ready.hash);
+    all.clone()
+        .into_iter()
+        .for_each(|ready| party.add_script(ready));
+    assert_eq!(party.scripts_on(), ["back", "stage", "top1", "top2"]);
+    // In the order of the settings, whichever came first.
+    let scripts = party.scripts();
+    let order = [3, 0, 1, 2].map(|number| hashes[number].as_str());
+    party
+        .cx
+        .update(|_, cx| scripts.update(cx, |scripts, cx| scripts.arrange(&order, cx)));
+    assert_eq!(party.scripts_on(), ["back", "stage", "top2", "top1"]);
+    // The same one again is there once.
+    party.add_script(all[3].clone());
+    assert_eq!(party.scripts_on(), ["back", "stage", "top1", "top2"]);
 }
 
 #[test]
@@ -273,7 +266,7 @@ fn one_that_was_stopped_is_named_and_is_there_again_with_the_next_song() {
         party.cx.run_until_parked_with_frame();
         party.value_there().is_some()
     });
-    let expected = "ปิด ไทย bad ไว้จนกว่าจะถึงเพลงหน้า เพราะมีข้อผิดพลาด Error: lost the words";
+    let expected = "ปิด ไทย bad ไว้จนกว่าจะถึงเพลงหน้า เพราะมีข้อผิดพลาด";
     assert_eq!(party.value_there().as_deref(), Some(expected));
     let logged = crate::log::Event::ScriptStopped("threw an error");
     assert!(party.logged().contains(&logged));

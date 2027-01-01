@@ -33,7 +33,7 @@ pub(super) fn package(fields: &Value) -> Vec<u8> {
     ])
 }
 
-fn questions() -> Value {
+pub(super) fn questions() -> Value {
     json!([
         {"id": "left", "name": "Left team", "kind": "text", "start": "Red"},
         {"id": "lamps", "name": "Lamps", "kind": "number", "from": 0, "to": 10, "step": 5, "start": 5},
@@ -49,7 +49,7 @@ pub(super) fn english() -> Arc<Mutex<Room>> {
     room
 }
 
-fn crashed(code: &str) -> Arc<Mutex<Room>> {
+pub(super) fn crashed(code: &str) -> Arc<Mutex<Room>> {
     let room = english();
     let code = Some(code.to_owned());
     room.lock().unwrap().unfinished = Some(Unfinished { code });
@@ -57,7 +57,7 @@ fn crashed(code: &str) -> Arc<Mutex<Room>> {
 }
 
 /// Ends the app and starts it again with the same data.
-fn again(party: Party, room: Arc<Mutex<Room>>) -> Party {
+pub(super) fn again(party: Party, room: Arc<Mutex<Room>>) -> Party {
     let mut next = None;
     drop_party(party, |folder| {
         let sound_font = folder.sound_font();
@@ -69,18 +69,18 @@ fn again(party: Party, room: Arc<Mutex<Room>>) -> Party {
 }
 
 impl Party {
-    fn plugins_page(&mut self) -> Option<Entity<PluginsPage>> {
+    pub(super) fn plugins_page(&mut self) -> Option<Entity<PluginsPage>> {
         let settings = self.settings()?;
         self.cx.read(|cx| settings.read(cx).plugins_page())
     }
 
-    fn page<T>(&mut self, read: impl FnOnce(&PluginsPage, &App) -> T) -> T {
+    pub(super) fn page<T>(&mut self, read: impl FnOnce(&PluginsPage, &App) -> T) -> T {
         let page = self.plugins_page().expect("the plugins are open");
         self.cx.read(|cx| read(page.read(cx), cx))
     }
 
     /// Until nothing is read or tidied up, and somebody had the time to read a question.
-    fn settle(&mut self) {
+    pub(super) fn settle(&mut self) {
         let window = self.window.clone();
         self.wait_until(|party| {
             party.cx.read(|cx| {
@@ -91,7 +91,16 @@ impl Party {
         self.cx.advance_clock(ms(700));
     }
 
-    fn open_plugins(&mut self) {
+    /// As in a version that can give everything a package can ask for.
+    fn give_all(&mut self) {
+        let window = self.window.clone();
+        self.cx.update(|_, cx| {
+            let plugins = window.read(cx).plugins.clone();
+            plugins.update(cx, |plugins, _| plugins.give_all());
+        });
+    }
+
+    pub(super) fn open_plugins(&mut self) {
         let row = self.plugins_row();
         self.select_setting(&row);
         self.press("enter");
@@ -110,7 +119,7 @@ impl Party {
         })
     }
 
-    fn write_plugin(&mut self, name: &str, file: &[u8]) -> PathBuf {
+    pub(super) fn write_plugin(&mut self, name: &str, file: &[u8]) -> PathBuf {
         let path = self.folder.0.join(name);
         fs::write(&path, file).unwrap();
         path
@@ -126,7 +135,7 @@ impl Party {
         self.settle();
     }
 
-    fn offer(&mut self, file: &[u8]) -> Vec<String> {
+    pub(super) fn offer(&mut self, file: &[u8]) -> Vec<String> {
         let path = self.write_plugin("offered", file);
         self.drop_file(path);
         self.page(PluginsPage::shown_offer)
@@ -138,7 +147,7 @@ impl Party {
         self.settle();
     }
 
-    fn plugin_lines(&mut self) -> Vec<Line> {
+    pub(super) fn plugin_lines(&mut self) -> Vec<Line> {
         self.page(PluginsPage::shown_lines)
     }
 
@@ -149,18 +158,18 @@ impl Party {
             .collect()
     }
 
-    fn line_of(&mut self, text: &str) -> Line {
+    pub(super) fn line_of(&mut self, text: &str) -> Line {
         let lines = self.plugin_lines();
         let line = lines.iter().find(|line| line.text == text);
         line.unwrap_or_else(|| panic!("{lines:?}")).clone()
     }
 
-    fn said_there(&mut self) -> Option<String> {
+    pub(super) fn said_there(&mut self) -> Option<String> {
         self.page(PluginsPage::shown_foot).map(|(text, _)| text)
     }
 
     /// The files that the app keeps.
-    fn copies(&self) -> Vec<String> {
+    pub(super) fn copies(&self) -> Vec<String> {
         let copies = fs::read_dir(self.folder.0.join("data/plugins"));
         let copies = copies.into_iter().flatten().flatten();
         let mut names: Vec<_> = copies
@@ -171,7 +180,7 @@ impl Party {
     }
 
     /// How many are on, as the settings count them.
-    fn count_on(&mut self) -> usize {
+    pub(super) fn count_on(&mut self) -> usize {
         let window = self.window.clone();
         self.cx
             .read(|cx| window.read(cx).plugins.read(cx).count(cx))
@@ -197,7 +206,7 @@ impl Party {
         self.cx.read(|cx| window.read(cx).notice_here(cx))
     }
 
-    fn picker_line(&mut self) -> Option<String> {
+    pub(super) fn picker_line(&mut self) -> Option<String> {
         self.picker(|picker| picker.last_run_text().map(|text| text.english))
     }
 }
@@ -324,6 +333,7 @@ fn a_file_that_was_taken_away_can_come_back_at_once() {
 #[test]
 fn a_reader_is_there_with_its_songs_and_goes_without_its_files() {
     let mut party = with_reader(two_songs(), english());
+    party.give_all();
     assert!(!party.songs_there("Moon"));
     let offer = party.offer(&made::plugin("1", "abc", &[]));
     assert_eq!(
@@ -389,17 +399,18 @@ fn a_reader_is_there_with_its_songs_and_goes_without_its_files() {
 #[test]
 fn answers_and_what_it_may_use_are_changed_on_its_page() {
     let mut party = Party::start(two_songs(), None, english());
+    party.give_all();
     let uses = json!({"network": ["example.com"], "microphone": true});
     let fields = json!({"settings": questions(), "uses": uses, "script": "script.js"});
     let offer = party.offer(&package(&fields));
-    assert_eq!(offer[1], "1  by Somebody  A look and a script");
+    assert_eq!(offer[1], "1  by Somebody  A look, and draws on top");
     assert!(
-        offer[2..4]
+        offer[3..5]
             .iter()
             .any(|line| line.contains("example.com and send there"))
     );
     assert!(
-        offer[2..4]
+        offer[3..5]
             .iter()
             .any(|line| line.contains("never the sound"))
     );
@@ -460,6 +471,7 @@ fn answers_and_what_it_may_use_are_changed_on_its_page() {
 
     // All of it is there after the next start.
     let mut party = again(party, english());
+    party.give_all();
     party.open_plugins();
     party.press("enter");
     assert_eq!(
@@ -481,6 +493,7 @@ fn answers_and_what_it_may_use_are_changed_on_its_page() {
 #[test]
 fn another_version_takes_the_place_and_asks_for_what_is_new() {
     let mut party = Party::start(two_songs(), None, english());
+    party.give_all();
     party.add_plugin(&package(
         &json!({"uses": {"microphone": true, "home": true}}),
     ));
@@ -557,6 +570,7 @@ fn another_version_of_a_reader_reads_its_songs() {
 #[test]
 fn a_copy_that_nobody_said_yes_to_asks_first() {
     let mut party = Party::start(two_songs(), None, english());
+    party.give_all();
     party.add_plugin(&package(&json!({"uses": {"home": true}})));
     let newer = package(&json!({"version": "2", "uses": {"home": true, "microphone": true}}));
     // As when the app is ended between two steps.
@@ -566,6 +580,7 @@ fn a_copy_that_nobody_said_yes_to_asks_first() {
         .with_extension("qaraoke");
     fs::write(copy, newer).unwrap();
     let mut party = again(party, english());
+    party.give_all();
     party.open_plugins();
     // The later version is the first one.
     assert_eq!(party.plugin_lines()[0].below, "2  by Somebody  A look");
@@ -746,8 +761,8 @@ fn a_report_right_after_the_start_has_the_number_of_plugins() {
     let count = party.cx.update(|_, cx| {
         let window = window.read(cx);
         let (host, player) = (window.host.clone(), window.player.clone());
-        let countdown = window.countdown.clone();
-        let plugins = cx.new(|cx| Plugins::new(&data, host, player, &countdown, cx));
+        let (scripts, countdown) = (window.scripts.clone(), window.countdown.clone());
+        let plugins = cx.new(|cx| Plugins::new(&data, host, player, scripts, &countdown, cx));
         plugins.read(cx).count_for_report(cx)
     });
     assert_eq!(count, 2);
@@ -882,6 +897,7 @@ fn a_question_leaves_the_plugins_as_they_are() {
 #[test]
 fn what_is_allowed_again_is_no_longer_taken_back() {
     let mut party = Party::start(two_songs(), None, english());
+    party.give_all();
     let uses = json!({"microphone": true});
     party.add_plugin(&package(&json!({"uses": uses})));
     party.press("enter down left");
@@ -900,6 +916,7 @@ fn what_is_allowed_again_is_no_longer_taken_back() {
 #[test]
 fn two_looks_share_nothing() {
     let mut party = Party::start(two_songs(), None, english());
+    party.give_all();
     let uses = json!({"microphone": true});
     party.add_plugin(&package(&json!({"uses": uses})));
     party.add_plugin(&package(&json!({"id": "zoo", "name": "Zoo"})));
@@ -1139,7 +1156,7 @@ fn why_a_reader_is_not_on_is_said_like_everything_else() {
 }
 
 #[test]
-fn a_damaged_copy_can_only_go() {
+fn a_damaged_copy_can_go() {
     let mut party = with_reader(two_songs(), english());
     party.add_plugin(&made::plugin("1", "abc", &[]));
     party.wait_until(|party| party.songs_there("Moon"));
@@ -1562,6 +1579,7 @@ fn a_question_says_which_files_a_reader_gets_and_takes_over() {
 #[test]
 fn a_yes_and_the_answers_stay_with_the_maker() {
     let mut party = Party::start(two_songs(), None, english());
+    party.give_all();
     let uses = json!({"microphone": true, "home": true});
     party.add_plugin(&package(&json!({"uses": uses, "settings": questions()})));
     party.press("enter down down right down down down left");
@@ -1587,6 +1605,7 @@ fn a_yes_and_the_answers_stay_with_the_maker() {
 #[test]
 fn what_was_taken_back_stays_so_after_a_version_that_does_not_ask() {
     let mut party = Party::start(two_songs(), None, english());
+    party.give_all();
     let uses = json!({"microphone": true});
     party.add_plugin(&package(&json!({"uses": uses})));
     party.press("enter down left escape");
@@ -1694,24 +1713,6 @@ fn a_copy_that_cannot_be_kept_leaves_nothing() {
     assert_eq!(fs::read_dir(folder.0.join("plugins")).unwrap().count(), 1);
 }
 
-/// They come with their own question later. Until then nothing in the app turns one on.
-#[test]
-fn the_script_of_a_package_with_a_look_does_not_run() {
-    let draws = json!({"script": "script.js", "place": "stage"});
-    let mut party = Party::start(two_songs(), None, english());
-    party.open_plugins();
-    party.add_plugin(&package(&draws));
-    let are_on = |party: &mut Party| {
-        let window = party.window.clone();
-        party
-            .cx
-            .read(|cx| window.read(cx).scripts.read(cx).are_on())
-    };
-    assert!(party.looks_other() && !are_on(&mut party));
-    let mut party = again(party, english());
-    assert!(party.looks_other() && !are_on(&mut party));
-}
-
 /// Flashing is dangerous for some people. On X11 a repeat looks like a press.
 #[test]
 fn a_key_that_is_held_down_turns_a_look_on_or_off_once() {
@@ -1737,6 +1738,7 @@ fn a_key_that_is_held_down_turns_a_look_on_or_off_once() {
 #[test]
 fn only_numbers_and_choices_repeat_on_the_page_of_a_plugin() {
     let mut party = Party::start(two_songs(), None, english());
+    party.give_all();
     let settings = json!([
         {"id": "speed", "name": "Speed", "kind": "number", "from": 0, "to": 100, "step": 1, "start": 0},
         {"id": "place", "name": "Place", "kind": "choice", "start": "near",

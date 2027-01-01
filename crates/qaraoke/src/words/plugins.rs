@@ -1,11 +1,11 @@
 //! What the app says about plugins. What a plugin says about itself stands between it, on one line.
 
-use qaraoke_plugins::{Line, Refusal as NotAReader, Token, Unfit, Use};
+use qaraoke_plugins::{DrawsOn, Line, Refusal as NotAReader, Token, Unfit, Use, script::Miss};
 
-use super::{PLUGINS_KEY, REPORT_KEY, Text, songs, text};
+use super::{PLUGINS_KEY, REPORT_KEY, Text, songs, text, why_stopped};
 use crate::{
     background,
-    plugins::{Added, Refusal, What},
+    plugins::{Added, Refusal, State, What},
 };
 
 pub const PLUGINS: Text = text("ปลั๊กอิน", "Plugins");
@@ -13,8 +13,8 @@ pub const DAMAGED_PLUGIN: Text = text("ปลั๊กอินที่ไฟ�
 pub const ADD_PLUGIN: Text = text("เพิ่มปลั๊กอิน", "Add a plugin");
 /// Below that row, as long as there is none.
 pub const WHAT_FOR: Text = text(
-    "ปลั๊กอินเพิ่มหน้าตาใหม่ หรือเปิดเพลงจากไฟล์แบบอื่น",
-    "A plugin adds a new look, or opens songs in other kinds of files",
+    "ปลั๊กอินเพิ่มหน้าตาหรือเวทีใหม่ หรือเปิดเพลงจากไฟล์แบบอื่น",
+    "A plugin adds a new look or a stage, or opens songs in other kinds of files",
 );
 pub const DROP_PLUGIN: Text = text(
     "เลือกไฟล์ หรือลากไฟล์มาวางบนหน้าต่าง",
@@ -65,6 +65,74 @@ pub const COPY_LOST: Text = text(
 );
 /// At the end of the row of one that is on, while all are off.
 pub const PAUSED: Text = text("พักไว้", "Paused");
+/// The same for a script that was stopped.
+pub const STOPPED: Text = text("หยุดไว้", "Stopped");
+/// Before a script is added.
+pub const SCRIPT_HEARS: Text = text(
+    "จะรู้ชื่อเพลง เนื้อเพลง และชื่อคนร้อง",
+    "It hears the title, the words and who sings",
+);
+/// In front of a use that no version has so far. The plugin runs without it.
+pub const NOT_YET: Text = text("ยังไม่มีในรุ่นนี้:", "Not in this version yet:");
+/// The same at the end of its row, and below it.
+pub const NOT_YET_HERE: Text = text("ยังไม่มี", "Not yet");
+pub const RUNS_WITHOUT: Text = text(
+    "ยังไม่มีในรุ่นนี้ ปลั๊กอินทำงานได้โดยไม่ใช้ รุ่นที่มีจะถามก่อน",
+    "Not in this version yet. The plugin runs without it, and a version that has it asks first",
+);
+
+/// What a script draws on, in the middle of a sentence.
+fn place_name(place: DrawsOn) -> Text {
+    match place {
+        DrawsOn::Stage => text("เวที", "stage"),
+        DrawsOn::Background => text("พื้นหลัง", "background"),
+        DrawsOn::Top => text("ด้านบน", "top"),
+    }
+}
+
+/// Before a script is added that takes the place of another one.
+pub fn goes_for(place: DrawsOn, other: &Text<String>) -> Text<String> {
+    let place = place_name(place);
+    Text {
+        thai: format!("จะใช้{}แทน {}", place.thai, other.thai),
+        english: format!("Takes the {} from {}", place.english, other.english),
+    }
+}
+
+/// Below the name of a plugin, in the place of what it is, when something of it does not show.
+pub fn state_of_plugin(state: &State) -> Text<String> {
+    match state {
+        State::Stopped(why) => stopped_with_error(why),
+        State::GaveWay(place, other) => {
+            let place = place_name(*place);
+            Text {
+                thai: format!("{}ปิดอยู่ เพราะตอนนี้ {} ใช้แทน", place.thai, other.thai),
+                english: format!(
+                    "Its {} is off. {} has that now",
+                    place.english, other.english
+                ),
+            }
+        }
+        State::OtherLook => text(
+            "เปิดเฉพาะสิ่งที่วาด หน้าตามาจากปลั๊กอินอื่น",
+            "Only what it draws is on. The look is from another plugin",
+        )
+        .into(),
+    }
+}
+
+/// With the error itself, which helps the person who made it.
+fn stopped_with_error(why: &Miss) -> Text<String> {
+    let Text { thai, english } = why_stopped(why);
+    let error = match why {
+        Miss::Threw(error) | Miss::Wrong(error) => format!(": {error}"),
+        Miss::Late | Miss::Stuck | Miss::TooMuchMemory | Miss::Broken => String::new(),
+    };
+    Text {
+        thai: format!("หยุดไว้จนกว่าจะถึงเพลงหน้า เพราะ{thai}{error}"),
+        english: format!("Stopped until the next song: {english}{error}"),
+    }
+}
 
 /// A text of a package.
 pub fn line(line: &Line) -> Text<String> {
@@ -148,9 +216,8 @@ fn kind_with(
 ) -> Text<String> {
     let about = match &added.what {
         What::Package {
-            has_script: true, ..
-        } => return text("หน้าตาและสคริปต์", "A look and a script").into(),
-        What::Package { .. } => return text("หน้าตา", "A look").into(),
+            has_look, place, ..
+        } => return kind_of_package(*has_look, *place),
         What::Damaged(_) => return COPY_LOST.into(),
         What::Reader(about) => about,
     };
@@ -164,6 +231,25 @@ fn kind_with(
         kind.english += &format!(", {}", read.english);
     }
     kind
+}
+
+/// A package has one of the two at least.
+fn kind_of_package(has_look: bool, place: Option<DrawsOn>) -> Text<String> {
+    let draws = match place {
+        None => return text("หน้าตา", "A look").into(),
+        Some(DrawsOn::Stage) => text("วาดเวที", "the stage"),
+        Some(DrawsOn::Background) => text("วาดพื้นหลัง", "the background"),
+        Some(DrawsOn::Top) => text("วาดทับด้านบน", "on top"),
+    };
+    let start = if has_look {
+        text("หน้าตา และ", "A look, and draws ")
+    } else {
+        text("", "Draws ")
+    };
+    Text {
+        thai: [start.thai, draws.thai].concat(),
+        english: [start.english, draws.english].concat(),
+    }
 }
 
 /// Below the name of a plugin: its version, who made it, and what it is.
@@ -335,7 +421,8 @@ const ASK_MAKER: Text = text(
     "It was not made right. Ask who made it",
 );
 
-/// Why a plugin is not on, or could not go.
+/// Why a plugin is not on, or could not go. Here and below, every reason is named in each `match`, so that a new one does not
+/// compile without words.
 pub fn refused_plugin(refusal: &Refusal) -> Text<String> {
     if let Some(trouble) = trouble_of_app(refusal) {
         return trouble.into();
@@ -344,7 +431,17 @@ pub fn refused_plugin(refusal: &Refusal) -> Text<String> {
         Refusal::Package(unfit) => refused_package(unfit),
         Refusal::Reader(why) => refused_reader(why),
         Refusal::TooClose(colors) => return too_close(*colors),
-        _ => refused_look(refusal),
+        Refusal::Typeface
+        | Refusal::Background(_)
+        | Refusal::Sound(_)
+        | Refusal::Words(_)
+        | Refusal::Picture(..)
+        | Refusal::NoRoom
+        | Refusal::Damaged
+        | Refusal::Folder
+        | Refusal::NotSaved
+        | Refusal::NotRemoved
+        | Refusal::NoLibrary => refused_part(refusal),
     };
     let after = |text: &str| match &part {
         Some(part) => format!("{text}: {part}"),
@@ -364,10 +461,22 @@ fn trouble_of_app(refusal: &Refusal) -> Option<Text> {
         Refusal::NotSaved => Some(NOT_SAVED),
         Refusal::NotRemoved => Some(NOT_REMOVED),
         Refusal::NoLibrary => Some(NEEDS_LIBRARY),
-        _ => None,
+        Refusal::NoRoom => Some(NO_ROOM),
+        Refusal::Package(_)
+        | Refusal::Reader(_)
+        | Refusal::TooClose(_)
+        | Refusal::Typeface
+        | Refusal::Background(_)
+        | Refusal::Sound(_)
+        | Refusal::Words(_)
+        | Refusal::Picture(..) => None,
     }
 }
 
+const NO_ROOM: Text = text(
+    "มีปลั๊กอินวาดทับด้านบนครบ 4 ตัวแล้ว ตัวนี้เลยปิดอยู่ ปิดตัวอื่นก่อน แล้วค่อยเปิดตัวนี้",
+    "Four plugins draw on top already, so this one is off. Turn one of them off first",
+);
 const NOT_SONGS: Text = text(
     "นี่คือโฟลเดอร์ ถ้าเป็นเพลง ให้ใช้ “เพิ่มโฟลเดอร์” ในหน้าตั้งค่า",
     "This is a folder. For songs, use “Add a folder” in the settings",
@@ -389,7 +498,8 @@ pub const NEEDS_LIBRARY: Text = text(
 /// A sentence, and the part that it is about.
 type Why = (Text, Option<String>);
 
-fn refused_look(refusal: &Refusal) -> Why {
+/// A part of the look or of the script.
+fn refused_part(refusal: &Refusal) -> Why {
     match refusal {
         Refusal::Typeface => (
             text(
@@ -402,7 +512,7 @@ fn refused_look(refusal: &Refusal) -> Why {
             text("ภาพพื้นหลังใหญ่เกินไป", "Its background picture is too big"),
             None,
         ),
-        Refusal::Background(_) => (
+        Refusal::Background(background::Refusal::Broken | background::Refusal::NotSaved) => (
             text("เปิดภาพพื้นหลังไม่ได้", "Its background picture does not open"),
             None,
         ),
@@ -427,21 +537,22 @@ fn refused_look(refusal: &Refusal) -> Why {
             ),
             Some(name.clone()),
         ),
-        Refusal::Picture(name, _) => (
+        Refusal::Picture(name, background::Refusal::Broken | background::Refusal::NotSaved) => (
             text(
                 "เปิดภาพของสคริปต์นี้ไม่ได้",
                 "This picture of its script does not open",
             ),
             Some(name.clone()),
         ),
-        // The others have a sentence of their own.
-        _ => (
-            text(
-                "มีแต่สคริปต์ ซึ่ง Qaraoke รุ่นนี้ยังใช้ไม่ได้",
-                "It has only a script, which this version of Qaraoke cannot use yet",
-            ),
-            None,
-        ),
+        Refusal::Package(_)
+        | Refusal::Reader(_)
+        | Refusal::TooClose(_)
+        | Refusal::NoRoom
+        | Refusal::Damaged
+        | Refusal::Folder
+        | Refusal::NotSaved
+        | Refusal::NotRemoved
+        | Refusal::NoLibrary => (ASK_MAKER, None), // untested: these have words of their own, above
     }
 }
 
@@ -455,7 +566,14 @@ fn refused_package(unfit: &Unfit) -> Why {
             text("ไฟล์ข้างในนี้ใช้ไม่ได้", "A file in it cannot be used"),
             name.clone(),
         ),
-        _ => return (refused_as_a_whole(unfit), None),
+        Unfit::TooLarge
+        | Unfit::TooManyFiles
+        | Unfit::BrokenZip
+        | Unfit::Unreadable
+        | Unfit::NoManifest
+        | Unfit::OtherApi(_)
+        | Unfit::Empty
+        | Unfit::BadScript => return (refused_as_a_whole(unfit), None),
     };
     (why, Some(part))
 }
@@ -476,7 +594,15 @@ fn refused_as_a_whole(unfit: &Unfit) -> Text {
             "Its script is no text, or has more than 512 KB",
         ),
         Unfit::Empty => text("ไม่มีทั้งหน้าตาและสคริปต์", "It has neither a look nor a script"),
-        _ => NOT_A_PLUGIN,
+        // Those after the first one have a part, and words of their own above.
+        Unfit::BrokenZip
+        | Unfit::BadId
+        | Unfit::BadManifest(_)
+        | Unfit::BadLook(_)
+        | Unfit::Missing(_)
+        | Unfit::BadName(_)
+        | Unfit::NoFile(_)
+        | Unfit::SameName(_) => NOT_A_PLUGIN,
     }
 }
 
@@ -502,7 +628,11 @@ fn refused_reader(why: &NotAReader) -> Why {
         NotAReader::TooLarge => return (TOO_LARGE, None),
         NotAReader::OtherApi(_) => return (NEEDS_NEWER, None),
         NotAReader::NotWebAssembly => return (NOT_A_PLUGIN, None),
-        _ => return (refused_code(why), None),
+        NotAReader::TooMuchCode
+        | NotAReader::NoSection
+        | NotAReader::Imports
+        | NotAReader::CannotStart
+        | NotAReader::Unsupported => return (refused_code(why), None),
     };
     (why, Some(part))
 }
@@ -520,7 +650,14 @@ fn refused_code(why: &NotAReader) -> Text {
             "It wants something that it cannot get, such as files or the network",
         ),
         NotAReader::CannotStart => text("เริ่มทำงานไม่ได้", "It does not start"),
-        _ => text(
+        // Those after the first one have words of their own above.
+        NotAReader::Unsupported
+        | NotAReader::OpensOurs(_)
+        | NotAReader::Missing(_)
+        | NotAReader::BadSection
+        | NotAReader::TooLarge
+        | NotAReader::OtherApi(_)
+        | NotAReader::NotWebAssembly => text(
             "ใช้ความสามารถที่ Qaraoke ไม่มี หรือเสียหายข้างใน",
             "It needs something that Qaraoke does not have, or is damaged inside",
         ),
@@ -573,7 +710,7 @@ mod tests {
             NotAReader::CannotStart,
         ];
         let others = [
-            Refusal::NoLook,
+            Refusal::NoRoom,
             Refusal::TooClose([Token::Muted, Token::Surface]),
             Refusal::Typeface,
             Refusal::Background(background::Refusal::TooLarge),
@@ -605,6 +742,56 @@ mod tests {
                     "{one:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_package_says_what_it_has_and_where_it_draws() {
+        use DrawsOn::{Background, Stage, Top};
+        for (has_look, place, thai, english) in [
+            (true, None, "หน้าตา", "A look"),
+            (false, Some(Stage), "วาดเวที", "Draws the stage"),
+            (false, Some(Background), "วาดพื้นหลัง", "Draws the background"),
+            (false, Some(Top), "วาดทับด้านบน", "Draws on top"),
+            (
+                true,
+                Some(Stage),
+                "หน้าตา และวาดเวที",
+                "A look, and draws the stage",
+            ),
+        ] {
+            let kind = kind_of_package(has_look, place);
+            assert_eq!([&*kind.thai, &*kind.english], [thai, english]);
+        }
+    }
+
+    #[test]
+    fn a_row_says_why_something_of_it_does_not_show() {
+        let other = Text {
+            thai: "รถแห่".to_owned(),
+            english: "Truck".to_owned(),
+        };
+        let gone = |place| state_of_plugin(&State::GaveWay(place, other.clone()));
+        let stage = gone(DrawsOn::Stage);
+        assert_eq!(stage.thai, "เวทีปิดอยู่ เพราะตอนนี้ รถแห่ ใช้แทน");
+        assert_eq!(stage.english, "Its stage is off. Truck has that now");
+        let background = gone(DrawsOn::Background).english;
+        assert_eq!(background, "Its background is off. Truck has that now");
+        // None goes from there, so nobody reads this.
+        assert!(gone(DrawsOn::Top).english.contains("top"));
+        for (why, reason) in [
+            (Miss::Late, "it draws too slowly"),
+            (
+                Miss::Threw("Error: a".to_owned()),
+                "it has a mistake: Error: a",
+            ),
+            (
+                Miss::Wrong("no name".to_owned()),
+                "it has a mistake: no name",
+            ),
+        ] {
+            let said = state_of_plugin(&State::Stopped(why)).english;
+            assert_eq!(said, format!("Stopped until the next song: {reason}"));
         }
     }
 

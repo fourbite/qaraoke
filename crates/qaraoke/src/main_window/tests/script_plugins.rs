@@ -1,0 +1,664 @@
+//! Scripts from the settings: the question, turning on and off, what a row says, and what was answered.
+
+use qaraoke_plugins::{hash_of, script::Drawn};
+use serde_json::{Value, json};
+
+use super::{
+    plugins_page::{again, crashed, english, package, questions},
+    *,
+};
+use crate::{
+    plugins::{
+        Plugins,
+        tests::{COLORS, colors_json, zip},
+    },
+    plugins_page::PluginsPage,
+};
+
+/// Says what it got with the start of the song, and how many starts it has heard.
+const SAYS: &str = "let starts = 0;
+    function hear(event) {
+        if (event.what !== 'start') return;
+        starts += 1;
+        const text = event.title + starts + JSON.stringify(event.settings);
+        return {parts: [{name: 'a', shapes: [{text, at: [0, 0]}]}]};
+    }";
+
+/// It has three letters at least.
+fn id_of(name: &str) -> String {
+    format!("{:-<3}", name.to_lowercase())
+}
+
+/// A package with this script and no look.
+fn only_script(name: &str, place: &str, more: &Value, script: &str) -> Vec<u8> {
+    let mut manifest = json!({
+        "api": 1, "id": id_of(name), "name": name, "about": "Draws", "version": "1",
+        "by": "Somebody", "license": "CC0-1.0", "script": "script.js", "place": place,
+    });
+    for (field, value) in more.as_object().unwrap() {
+        manifest[field] = value.clone();
+    }
+    zip(&[
+        ("plugin.json", manifest.to_string().as_bytes()),
+        ("script.js", script.as_bytes()),
+    ])
+}
+
+fn says(name: &str, place: &str) -> Vec<u8> {
+    only_script(name, place, &json!({}), SAYS)
+}
+
+/// The same with a look.
+fn with_look(name: &str, place: &str) -> Vec<u8> {
+    let manifest = json!({
+        "api": 1, "id": id_of(name), "name": name, "about": "Draws", "version": "1",
+        "by": "Somebody", "license": "CC0-1.0", "script": "script.js", "place": place, "look": "look.json",
+    });
+    let look = json!({"colors": colors_json(COLORS)});
+    zip(&[
+        ("plugin.json", manifest.to_string().as_bytes()),
+        ("look.json", look.to_string().as_bytes()),
+        ("script.js", SAYS.as_bytes()),
+    ])
+}
+
+impl Party {
+    fn with_plugins(packages: &[Vec<u8>]) -> Self {
+        let folder = two_songs();
+        let sound_font = folder.sound_font();
+        let mut party = Self::start(folder, Some(sound_font), english());
+        party.add_folder();
+        packages.iter().for_each(|file| party.add_plugin(file));
+        party
+    }
+
+    fn act<T>(&mut self, act: impl FnOnce(&mut Plugins, &mut Context<Plugins>) -> T) -> T {
+        let plugins = self.plugins();
+        self.cx.update(|_, cx| plugins.update(cx, act))
+    }
+
+    /// What the settings have as on: the look and the scripts, without their places.
+    fn kept_on(&mut self) -> (String, Vec<String>) {
+        let scripts = self.setting("scripts").unwrap_or_default();
+        let hashes = scripts.split_whitespace();
+        let hashes = hashes.map(|one| one.split_once(':').unwrap().0.to_owned());
+        let hashes = hashes.collect();
+        (self.setting("look").unwrap_or_default(), hashes)
+    }
+
+    fn end_at(&mut self, name: &str) -> String {
+        self.line_of(name).end
+    }
+}
+
+#[test]
+fn a_script_runs_after_the_question_and_a_yes() {
+    let mut party = Party::with_plugins(&[]);
+    let file = says("Truck", "stage");
+    let offer = party.offer(&file);
+    assert_eq!(offer[1], "1  by Somebody  Draws the stage");
+    assert_eq!(offer[2], "It hears the title, the words and who sings");
+    assert_eq!(offer[3], words::uses_nothing(&[]).english);
+    assert_eq!(party.scripts_on(), [""; 0]);
+    party.press("escape");
+    assert_eq!(party.scripts_on(), [""; 0]);
+    party.add_plugin(&file);
+    assert_eq!(party.scripts_on(), ["Truck"]);
+    let line = party.line_of("Truck");
+    assert_eq!(
+        (&*line.end, &*line.below),
+        ("On", "1  by Somebody  Draws the stage")
+    );
+    party.sing("Moon");
+    assert_eq!(party.heard("Truck"), "Moon1{}");
+    let mut party = again(party, english());
+    assert_eq!(party.scripts_on(), ["Truck"]);
+
+    // A yes from before the question said what a script hears is none.
+    let old = json!({"hash": hash_of(&file), "by": "Somebody", "yes": ["home"]}).to_string();
+    let window = party.window.clone();
+    party.cx.update(|_, cx| {
+        let host = window.read(cx).host.clone();
+        host.update(cx, |host, _| host.set_setting("plugin:truck", &old));
+    });
+    let mut party = again(party, english());
+    assert_eq!(party.scripts_on(), [""; 0]);
+    assert_eq!(party.kept_on(), (String::new(), vec![]));
+    party.open_plugins();
+    party.press("right");
+    party.settle();
+    assert!(!party.page(PluginsPage::shown_offer).is_empty());
+    party.press("enter");
+    party.settle();
+    assert_eq!(party.scripts_on(), ["Truck"]);
+}
+
+#[test]
+fn the_question_says_where_it_draws_and_who_goes() {
+    let mut party = Party::with_plugins(&[says("Truck", "stage"), says("Sky", "background")]);
+    for (place, kind, goes) in [
+        (
+            "stage",
+            "Draws the stage",
+            Some("Takes the stage from Truck"),
+        ),
+        (
+            "background",
+            "Draws the background",
+            Some("Takes the background from Sky"),
+        ),
+        ("top", "Draws on top", None),
+    ] {
+        let offer = party.offer(&says("New", place));
+        assert!(offer[1].ends_with(kind), "{offer:?}");
+        let said = offer.iter().find(|line| line.starts_with("Takes the"));
+        assert_eq!(said.map(String::as_str), goes);
+        party.press("escape");
+    }
+    // Another version of it goes anyway, and so does the very same file.
+    let newer = only_script("Truck", "stage", &json!({"version": "2"}), SAYS);
+    for file in [newer, says("Truck", "stage")] {
+        let offer = party.offer(&file);
+        let takes = |line: &&String| line.starts_with("Takes the stage");
+        assert_eq!(offer.iter().find(takes), None);
+        party.press("escape");
+    }
+}
+
+#[test]
+fn one_that_goes_takes_nothing_of_another_one_along() {
+    let (fair, zoo) = (
+        with_look("Fair", "stage"),
+        package(&json!({"id": "zoo", "name": "Zoo"})),
+    );
+    let mut party = Party::with_plugins(&[fair.clone(), zoo.clone()]);
+    let (fair, zoo) = (hash_of(&fair), hash_of(&zoo));
+    // The script of one, and the look of the other.
+    assert_eq!(party.kept_on(), (zoo.clone(), vec![fair.clone()]));
+    assert_eq!(party.count_on(), 2);
+    let below = "Only what it draws is on. The look is from another plugin";
+    assert_eq!(party.line_of("Fair").below, below);
+    // It is the same after a start, and when all were off.
+    let mut party = again(party, english());
+    for _ in 0..2 {
+        assert_eq!(party.kept_on(), (zoo.clone(), vec![fair.clone()]));
+        assert_eq!(party.scripts_on(), ["Fair"]);
+        assert!(party.looks_other());
+        party.press(&command("shift-x"));
+        party.press(&command("shift-x"));
+        party.settle();
+    }
+    party.act(|plugins, cx| plugins.set_on(&fair, false, cx));
+    assert_eq!(party.kept_on(), (zoo.clone(), vec![]));
+    assert!(party.looks_other() && party.scripts_on().is_empty());
+    party.act(|plugins, cx| plugins.set_on(&fair, true, cx));
+    party.settle();
+    assert_eq!(party.kept_on(), (fair.clone(), vec![fair.clone()]));
+    // The look that went is off, and taking it away changes nothing.
+    party.act(|plugins, cx| plugins.remove(&zoo, cx));
+    party.settle();
+    assert!(party.looks_other() && party.scripts_on() == ["Fair"]);
+    party.act(|plugins, cx| plugins.remove(&fair, cx));
+    party.settle();
+    assert_eq!(party.kept_on(), (String::new(), vec![]));
+    assert!(!party.looks_other() && party.scripts_on().is_empty());
+    assert_eq!(party.setting("plugin:fair").as_deref(), Some(""));
+}
+
+#[test]
+fn a_new_version_takes_all_of_the_old_one_with_it() {
+    let look = |version: &str| package(&json!({"version": version}));
+    let script = |version| only_script("Fair", "stage", &json!({"version": version}), SAYS);
+    let both = |version| package(&json!({"version": version, "script": "script.js"}));
+    for are_off in [false, true] {
+        for (old, new) in [
+            (look("1"), script("2")),
+            (script("1"), look("2")),
+            (both("1"), look("2")),
+            (both("1"), script("2")),
+        ] {
+            let mut party = Party::with_plugins(&[old]);
+            if are_off {
+                party.press(&command("shift-x"));
+            }
+            party.add_plugin(&new);
+            let hash = hash_of(&new);
+            let is_look = new == look("2");
+            let (on, scripts) = party.kept_on();
+            assert_eq!(on, if is_look { &*hash } else { "" });
+            assert_eq!(scripts, if is_look { vec![] } else { vec![hash] });
+            assert_eq!((party.copies().len(), party.count_on()), (1, 1));
+            assert_eq!(party.looks_other(), is_look && !are_off);
+            let count = usize::from(!is_look && !are_off);
+            assert_eq!(party.scripts_on().len(), count);
+        }
+    }
+}
+
+#[test]
+fn a_new_version_takes_a_damaged_old_one_with_it() {
+    let old = says("Truck", "stage");
+    let party = Party::with_plugins(&[old]);
+    let copy = party.folder.0.join("data/plugins");
+    let copy = copy.join(party.copies().remove(0));
+    fs::write(copy, "broken").unwrap();
+    let mut party = again(party, english());
+    let new = only_script("Truck", "top", &json!({"version": "2"}), SAYS);
+    party.add_plugin(&new);
+    assert_eq!(party.kept_on().1, [hash_of(&new)]);
+}
+
+#[test]
+fn two_that_are_turned_on_at_once_are_both_on() {
+    let files = ["A", "B", "C"].map(|name| says(name, "top"));
+    let [a, b, c] = files.each_ref().map(|file| hash_of(file));
+    let mut party = Party::with_plugins(&files);
+    party.act(|plugins, cx| {
+        plugins.set_on(&a, false, cx);
+        plugins.set_on(&b, false, cx);
+        plugins.set_on(&b, true, cx);
+        plugins.set_on(&a, true, cx);
+        // Nobody waits for it twice.
+        plugins.set_on(&a, true, cx);
+    });
+    party.settle();
+    assert_eq!(party.scripts_on(), ["C", "B", "A"]);
+    // While those of the last time still open.
+    party.act(|plugins, cx| {
+        plugins.set_on(&a, false, cx);
+        assert_eq!(plugins.toggle_all(cx).ok(), Some(true));
+        assert_eq!(plugins.toggle_all(cx).ok(), Some(false));
+        plugins.set_on(&a, true, cx);
+        assert!(plugins.is_busy());
+    });
+    party.settle();
+    assert_eq!(party.scripts_on(), ["C", "B", "A"]);
+    assert_eq!(party.kept_on().1, [c.clone(), b.clone(), a.clone()]);
+    // One that is taken back before it is there does not come, and the next one does.
+    party.act(|plugins, cx| {
+        plugins.set_on(&a, false, cx);
+        plugins.set_on(&b, false, cx);
+        plugins.set_on(&a, true, cx);
+        plugins.set_on(&b, true, cx);
+        plugins.set_on(&a, false, cx);
+    });
+    party.settle();
+    assert_eq!(party.kept_on().1, [c, b]);
+}
+
+#[test]
+fn a_yes_waits_until_the_folder_is_known() {
+    let old = says("Truck", "stage");
+    let mut party = Party::with_plugins(&[old]);
+    let new = only_script("Truck", "stage", &json!({"version": "2"}), SAYS);
+    let (first, second) = (
+        party.write_plugin("first", &new),
+        party.write_plugin("second", &says("Other", "top")),
+    );
+    let (window, data) = (party.window.clone(), party.folder.0.join("data"));
+    // As the app has them before it looked into the folder.
+    let plugins = party.cx.update(|_, cx| {
+        let window = window.read(cx);
+        let (host, player) = (window.host.clone(), window.player.clone());
+        let (scripts, countdown) = (window.scripts.clone(), window.countdown.clone());
+        cx.new(|cx| Plugins::new(&data, host, player, scripts, &countdown, cx))
+    });
+    let yes = |party: &mut Party, file: PathBuf| {
+        party
+            .cx
+            .update(|_, cx| plugins.update(cx, |plugins, cx| plugins.look_at(file, cx)));
+        party.wait_until(|party| party.cx.read(|cx| plugins.read(cx).offer().is_some()));
+        party.cx.update(|_, cx| {
+            plugins.update(cx, |plugins, cx| {
+                plugins.accept(cx);
+                // Whoever closes the page takes nothing back.
+                plugins.close();
+                assert!(plugins.is_busy());
+            });
+        });
+    };
+    yes(&mut party, first);
+    yes(&mut party, second);
+    party.cx.run_until_parked();
+    assert_eq!(party.copies().len(), 1, "nothing is written yet");
+    party
+        .cx
+        .update(|_, cx| plugins.update(cx, Plugins::restore));
+    party.wait_until(|party| {
+        party.cx.read(|cx| {
+            let plugins = plugins.read(cx);
+            !plugins.is_busy() && !plugins.is_tidying()
+        })
+    });
+    let all = [hash_of(&new), hash_of(&says("Other", "top"))];
+    assert_eq!(party.kept_on().1, all);
+    assert_eq!(party.copies().len(), 2);
+}
+
+#[test]
+fn one_key_stops_all_scripts_and_brings_them_back_in_their_order() {
+    let mut party = Party::with_plugins(&[
+        says("Zoo", "top"),
+        says("Truck", "stage"),
+        with_look("Ant", "top"),
+    ]);
+    let all = ["Truck", "Zoo", "Ant"];
+    assert_eq!(party.scripts_on(), all);
+    let key = command("shift-x");
+    party.press(&key);
+    assert_eq!(party.scripts_on(), [""; 0]);
+    assert_eq!(party.end_at("Zoo"), "Paused");
+    party.press(&key);
+    party.settle();
+    assert_eq!(party.scripts_on(), all);
+    let mut party = again(party, english());
+    assert_eq!(party.scripts_on(), all);
+
+    // After a crash with only scripts, too.
+    party.act(|plugins, cx| {
+        let ant = plugins.added()[0].hash.clone();
+        plugins.remove(&ant, cx);
+    });
+    party.settle();
+    let mut party = again(party, crashed("QK-0001"));
+    assert_eq!(party.scripts_on(), [""; 0]);
+    let line = words::without_plugins(true).english;
+    assert_eq!(party.picker_line(), Some(line));
+    party.press(&key);
+    party.settle();
+    assert_eq!(party.scripts_on(), ["Truck", "Zoo"]);
+}
+
+#[test]
+fn a_look_and_its_script_count_as_one() {
+    let mut party = Party::with_plugins(&[with_look("Fair", "top")]);
+    assert_eq!(party.count_on(), 1);
+    let (window, data) = (party.window.clone(), party.folder.0.join("data"));
+    let counts = party.cx.update(|_, cx| {
+        let window = window.read(cx);
+        let (host, player) = (window.host.clone(), window.player.clone());
+        let (scripts, countdown) = (window.scripts.clone(), window.countdown.clone());
+        let known = window.plugins.read(cx).count_for_report(cx);
+        let plugins = cx.new(|cx| Plugins::new(&data, host, player, scripts, &countdown, cx));
+        [known, plugins.read(cx).count_for_report(cx)]
+    });
+    assert_eq!(counts, [1, 1]);
+}
+
+#[test]
+fn a_backup_brings_no_script_and_leaves_those_that_run() {
+    let (truck, zoo) = (says("Truck", "stage"), says("Zoo", "top"));
+    let mut party = Party::with_plugins(&[truck, zoo.clone()]);
+    party.sing("Moon");
+    party.settle_scripts();
+    party.play(ms(60_000));
+    party.press("escape");
+    let window = party.window.clone();
+    let host = party.cx.read(|cx| window.read(cx).host.clone());
+    party.wait_until(|party| party.cx.read(|cx| host.read(cx).is_silent()));
+    let backup = party.cx.update(|_, cx| {
+        let backup = host.read(cx).back_up().unwrap();
+        backup.wait(|_| true).unwrap()
+    });
+    // This one was on when the backup was made.
+    party.act(|plugins, cx| plugins.set_on(&hash_of(&zoo), false, cx));
+    let kept = party.kept_on();
+    party.cx.update(|_, cx| {
+        host.update(cx, |host, cx| assert!(host.bring_back(backup, cx)));
+    });
+    party.wait_until(Party::has_library);
+    party.settle();
+    assert_eq!(party.kept_on(), kept);
+    assert_eq!(party.scripts_on(), ["Truck"]);
+    // One that began again would have no picture before its next song.
+    let scripts = party.scripts();
+    let picture = party.cx.read(|cx| scripts.read(cx).picture_of("Truck"));
+    assert!(picture.is_some());
+}
+
+#[test]
+fn a_fifth_on_top_is_kept_and_off() {
+    let names = ["A", "B", "C", "D"];
+    let mut party = Party::with_plugins(&names.map(|name| says(name, "top")));
+    party.add_plugin(&with_look("E", "top"));
+    let why = "Four plugins draw on top already, so this one is off. Turn one of them off first";
+    assert_eq!(party.said_there().as_deref(), Some(why));
+    assert_eq!(party.end_at("E"), "Off");
+    assert_eq!((party.copies().len(), party.count_on()), (5, 4));
+    // All of it is off, not only what has no room.
+    assert!(!party.looks_other());
+    assert_eq!(party.scripts_on(), names);
+    party.press("right");
+    party.settle();
+    assert_eq!(party.said_there().as_deref(), Some(why));
+    party.press("up left down right");
+    party.settle();
+    assert_eq!(party.scripts_on(), ["A", "B", "C", "E"]);
+    assert!(party.looks_other() && party.said_there().is_none());
+}
+
+#[test]
+fn a_stage_that_went_for_another_one_says_so() {
+    let mut party = Party::with_plugins(&[says("Truck", "stage"), says("Boat", "stage")]);
+    assert_eq!(party.scripts_on(), ["Boat"]);
+    let gone = "Its stage is off. Boat has that now";
+    let line = party.line_of("Truck");
+    assert_eq!((&*line.end, &*line.below), ("Off", gone));
+    party.press("down enter");
+    assert_eq!(party.line_of(words::USE_PLUGIN.english).below, gone);
+    party.press("right");
+    party.settle();
+    assert_eq!(party.scripts_on(), ["Truck"]);
+    let below = party.line_of(words::USE_PLUGIN.english).below;
+    assert_eq!(below, "Draws the stage");
+    // Who turns it off knows why.
+    party.press("left escape");
+    assert_eq!(party.end_at("Truck"), "Off");
+    let below = party.line_of("Truck").below;
+    assert!(below.ends_with("Draws the stage"), "{below}");
+}
+
+#[test]
+fn a_row_says_why_a_script_was_stopped_until_the_next_song() {
+    let throws = "let title;
+        function hear(event) {
+            title = event.title ?? title;
+            if (title === 'Moon') throw new Error('lost the words');
+            return {parts: [{name: 'a', shapes: []}]};
+        }";
+    let bad = only_script("Bad", "stage", &json!({}), throws);
+    let mut party = Party::with_plugins(&[bad]);
+    party.sing("Moon");
+    party.wait_until(|party| {
+        party.cx.run_until_parked_with_frame();
+        party.value_there().is_some()
+    });
+    let said = "Bad is off until the next song: it has a mistake";
+    assert_eq!(party.value_there().as_deref(), Some(said));
+    party.open_plugins();
+    let line = party.line_of("Bad");
+    let why = "Stopped until the next song: it has a mistake: Error: lost the words";
+    assert_eq!((&*line.end, &*line.below), ("Stopped", why));
+    // It is still on, for the next one.
+    assert_eq!(party.count_on(), 1);
+    party.sing("Sun");
+    party.open_plugins();
+    assert_eq!(party.end_at("Bad"), "On");
+}
+
+#[test]
+fn a_damaged_script_can_be_turned_off_and_removed() {
+    let party = Party::with_plugins(&[says("Truck", "stage")]);
+    let copy = party.folder.0.join("data/plugins");
+    let copy = copy.join(party.copies().remove(0));
+    fs::write(copy, "broken").unwrap();
+    let mut party = again(party, english());
+    assert_eq!(party.scripts_on(), [""; 0]);
+    party.open_plugins();
+    let name = words::DAMAGED_PLUGIN.english;
+    assert_eq!(party.end_at(name), "On");
+    party.press("enter");
+    let rows = |party: &mut Party| party.plugin_lines().len();
+    assert_eq!(rows(&mut party), 2);
+    party.press("left");
+    assert_eq!((rows(&mut party), party.count_on()), (1, 0));
+    assert_eq!(party.kept_on().1, [""; 0]);
+    party.press("enter enter");
+    party.settle();
+    assert_eq!(party.copies(), [""; 0]);
+}
+
+#[test]
+fn one_without_a_copy_keeps_no_place() {
+    let names = ["A", "B", "C", "D"];
+    let party = Party::with_plugins(&names.map(|name| says(name, "top")));
+    let copy = hash_of(&says("B", "top"));
+    let copies = party.folder.0.join("data/plugins");
+    fs::remove_file(copies.join(copy).with_extension("qaraoke")).unwrap();
+    let mut party = again(party, english());
+    assert_eq!(party.kept_on().1.len(), 3);
+    party.add_plugin(&says("E", "top"));
+    assert_eq!(party.scripts_on(), ["A", "C", "D", "E"]);
+}
+
+#[test]
+fn what_no_version_can_give_yet_is_said_and_never_allowed() {
+    let uses =
+        json!({"network": ["example.com"], "home": true, "phones": true, "microphone": true});
+    let file = only_script("Truck", "stage", &json!({"uses": uses}), SAYS);
+    let mut party = Party::with_plugins(&[]);
+    let offer = party.offer(&file);
+    let not_yet = offer
+        .iter()
+        .filter(|line| line.starts_with(words::NOT_YET.english));
+    assert_eq!(not_yet.count(), 4);
+    party.press("enter");
+    party.settle();
+    // It runs without them.
+    assert_eq!(party.scripts_on(), ["Truck"]);
+    party.press("enter");
+    for (row, name) in ["Devices at home", "Microphone", "Phones of guests"]
+        .into_iter()
+        .enumerate()
+    {
+        let line = party.line_of(name);
+        assert_eq!(line.end, "Not yet");
+        assert_eq!(line.below, words::RUNS_WITHOUT.english);
+        party.press("down right");
+        assert_eq!(party.line_of(name).end, "Not yet", "{row}");
+    }
+    let kept: Value = serde_json::from_str(&party.setting("plugin:truck").unwrap()).unwrap();
+    assert_eq!((&kept["yes"], &kept["no"]), (&json!([]), &json!([])));
+}
+
+#[test]
+fn the_answers_reach_the_start_of_a_script() {
+    let file = only_script("Truck", "top", &json!({"settings": questions()}), SAYS);
+    let mut party = Party::with_plugins(&[file]);
+    party.sing("Moon");
+    let start = r#"Moon1{"left":"Red","lamps":5,"side":"a","flags":true}"#;
+    assert_eq!(party.heard("Truck"), start);
+    // The stage is on the television, and the settings are here.
+    party.move_to_tv();
+    let start = party.heard("Truck");
+    party.open_plugins();
+    party.press("enter down down right down down left");
+    party.cx.advance_clock(ms(699));
+    assert_eq!(party.heard("Truck"), start);
+    party.cx.advance_clock(ms(1));
+    let changed = r#"Moon1{"left":"Red","lamps":10,"side":"a","flags":false}"#;
+    assert_eq!(party.heard("Truck"), changed);
+    // They are there from its first start on, the next time.
+    let mut party = again(party, english());
+    party.sing("Moon");
+    assert_eq!(party.heard("Truck"), changed);
+}
+
+/// The stage may not have shown the new song yet.
+#[test]
+fn another_answer_brings_no_picture_of_the_song_before() {
+    let hears_moon = "function hear(event) {
+        if (event.title === 'Moon') return {parts: [{name: 'a', shapes: [{rect: [0, 0, 9, 9]}]}]};
+    }";
+    let file = only_script(
+        "Truck",
+        "top",
+        &json!({"settings": questions()}),
+        hears_moon,
+    );
+    let hash = hash_of(&file);
+    let mut party = Party::with_plugins(&[file]);
+    party.sing("Moon");
+    party.settle_scripts();
+    let scripts = party.scripts();
+    let layers = |party: &mut Party| {
+        party.cx.run_until_parked_with_frame();
+        party.cx.read(|cx| scripts.read(cx).shown().layers.len())
+    };
+    assert_eq!(layers(&mut party), 1);
+    let lamps = |lamps: u8| json!({"lamps": lamps}).as_object().unwrap().clone();
+    party.cx.update(|_, cx| {
+        scripts.update(cx, |scripts, cx| {
+            scripts.set_settings(&hash, lamps(1), cx);
+        });
+    });
+    assert_eq!(layers(&mut party), 1, "the last picture is still there");
+    party.settle_scripts();
+    party.cx.update(|_, cx| {
+        scripts.update(cx, |scripts, cx| {
+            scripts.begin_song("Sun".to_owned(), None, cx);
+            scripts.set_settings(&hash, lamps(2), cx);
+        });
+    });
+    assert_eq!(layers(&mut party), 0);
+}
+
+/// Flashing is dangerous for some people.
+#[test]
+fn a_held_key_begins_a_script_anew_once_and_never_shows_an_empty_stage() {
+    let light = "function hear(event) {
+        if (event.what !== 'start') return;
+        const color = event.settings.side === 'a' ? '#ffffff' : '#101010';
+        return {parts: [{name: 'a', shapes: [{rect: [0, 0, 400, 100], color}]}]};
+    }";
+    let settings = json!([{"id": "side", "name": "Side", "kind": "choice", "start": "a",
+        "choices": [{"id": "a", "name": "Light"}, {"id": "b", "name": "Dark"}]}]);
+    let file = only_script("Lamp", "top", &json!({"settings": settings}), light);
+    let mut party = Party::with_plugins(&[file]);
+    party.sing("Moon");
+    party.settle_scripts();
+    party.move_to_tv();
+    party.settle_scripts();
+    party.open_plugins();
+    party.press("enter down");
+    let scripts = party.scripts();
+    /// What is drawn of it in the next frame.
+    fn color(party: &mut Party, scripts: &Entity<Scripts>) -> Option<f32> {
+        party.cx.run_until_parked_with_frame();
+        party.cx.read(|cx| {
+            let shown = scripts.read(cx).shown();
+            let layer = shown.layers.first()?;
+            let shapes: Vec<Drawn> = layer.picture.at(shown.moment);
+            Some(shapes.first()?.color[0])
+        })
+    }
+    use crate::scripts::Scripts;
+    for marks_repeats in [true, false] {
+        let before = color(&mut party, &scripts).expect("it is there");
+        let of_script = scripts.clone();
+        let changes = party.changes_while_held("right", marks_repeats, move |party| {
+            color(party, &of_script)
+        });
+        assert_eq!(changes, 0, "it stays as it was while the key is down");
+        party.let_go_of("right");
+        // One more, so that the answer is another one than before.
+        party.press("right");
+        party.cx.advance_clock(ms(700));
+        party.wait_until(|party| {
+            let now = color(party, &scripts);
+            assert!(now.is_some(), "the stage is never empty");
+            now != Some(before)
+        });
+        party.settle_scripts();
+    }
+}

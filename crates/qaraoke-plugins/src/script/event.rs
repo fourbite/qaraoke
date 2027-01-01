@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 /// Each has the place in the song at which it happens.
 #[derive(Clone, Debug, PartialEq)]
@@ -22,6 +22,8 @@ pub enum What {
         number: u32,
         /// Who sings it, or nothing.
         singer: String,
+        /// What somebody answered to the questions of its package, by the id of each.
+        settings: Map<String, Value>,
         is_new_song: bool,
     },
     Line {
@@ -54,10 +56,11 @@ impl Event {
                 title,
                 number,
                 singer,
+                settings,
                 is_new_song: _,
             } => (
                 "start",
-                json!({"width": width, "title": title, "number": number, "singer": singer, "settings": {}}),
+                json!({"width": width, "title": title, "number": number, "singer": singer, "settings": settings}),
             ),
             What::Line { line, text } => ("line", json!({"line": line, "text": text})),
             What::Beat { beat, bar, every } => (

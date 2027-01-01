@@ -6,12 +6,18 @@ use std::collections::BTreeMap;
 use qaraoke_plugins::{PackageAbout, Question, Use};
 use serde_json::{Value, json};
 
+/// The number of the question that the app asks. A yes to an earlier one says nothing about what that one did not tell: the
+/// first did not say what a script hears, and asked about things that no version had yet.
+const QUESTION: u64 = 2;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Consent {
     /// The SHA-256 of the file that somebody said yes to.
     pub hash: String,
     /// Who made that file.
     pub by: String,
+    /// Which question that was.
+    question: u64,
     /// The codes of what it may use.
     yes: Vec<String>,
     /// The codes of what was asked, and taken back since then. They stay when a version does not ask, for the next one that does.
@@ -37,14 +43,23 @@ impl Consent {
             list.map(str::to_owned).collect()
         };
         let text_of = |name: &str| value[name].as_str().unwrap_or_default().to_owned();
+        let question = value["question"].as_u64().unwrap_or(1);
+        let uses = |name| {
+            if question < QUESTION {
+                Vec::new()
+            } else {
+                list(name)
+            }
+        };
         let answers = value["answers"].as_object().into_iter().flatten();
         let answers =
             answers.filter_map(|(id, answer)| Some((id.clone(), answer.as_str()?.into())));
         Self {
             hash: text_of("hash"),
             by: text_of("by"),
-            yes: list("yes"),
-            no: list("no"),
+            question,
+            yes: uses("yes"),
+            no: uses("no"),
             answers: answers.collect(),
         }
     }
@@ -53,16 +68,19 @@ impl Consent {
         let Self {
             hash,
             by,
+            question,
             yes,
             no,
             answers,
         } = self;
-        json!({"hash": hash, "by": by, "yes": yes, "no": no, "answers": answers}).to_string()
+        json!({"hash": hash, "by": by, "question": question, "yes": yes, "no": no, "answers": answers}).to_string()
     }
 
-    /// The one for this file, after a yes to all that was shown. What somebody took back before stays that way.
-    pub fn for_file(&self, hash: &str, about: &PackageAbout) -> Self {
-        let codes = about.uses.iter().map(Use::code);
+    /// The one for this file, after a yes to all that was shown. What somebody took back before stays that way. A yes to what this
+    /// version cannot give (`gives`) is none, so that the one that can has to ask.
+    pub fn for_file(&self, hash: &str, about: &PackageAbout, gives: fn(&Use) -> bool) -> Self {
+        let given = about.uses.iter().filter(|wanted| gives(wanted));
+        let codes = given.map(Use::code);
         let yes = codes.filter(|code| !self.no.contains(code)).collect();
         let of_question = |question: &Question| {
             let answer = self.answers.get(&question.id)?;
@@ -71,10 +89,16 @@ impl Consent {
         Self {
             hash: hash.to_owned(),
             by: about.by.clone(),
+            question: QUESTION,
             yes,
             no: self.no.clone(),
             answers: about.questions.iter().filter_map(of_question).collect(),
         }
+    }
+
+    /// Whether somebody heard what its script does before they said yes.
+    pub fn is_about_scripts(&self) -> bool {
+        self.question >= QUESTION
     }
 
     pub fn allows(&self, wanted: &Use) -> bool {

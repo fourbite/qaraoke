@@ -52,7 +52,7 @@ fn colors_only() -> Vec<u8> {
 }
 
 impl Party {
-    fn plugins(&mut self) -> Entity<Plugins> {
+    pub(super) fn plugins(&mut self) -> Entity<Plugins> {
         let window = self.window.clone();
         self.cx.read(|cx| window.read(cx).plugins.clone())
     }
@@ -94,7 +94,7 @@ impl Party {
         self.cx.read(|cx| plugins.read(cx).has_look())
     }
 
-    fn setting(&mut self, name: &str) -> Option<String> {
+    pub(super) fn setting(&mut self, name: &str) -> Option<String> {
         let window = self.window.clone();
         self.cx.read(|cx| {
             let host = window.read(cx).host.read(cx);

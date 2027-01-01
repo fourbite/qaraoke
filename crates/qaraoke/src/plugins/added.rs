@@ -7,7 +7,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use qaraoke_plugins::{About, Package, PackageAbout, Plugin, Question, Use, hash_of, is_hash};
+use qaraoke_plugins::{
+    About, DrawsOn, Package, PackageAbout, Plugin, Question, Use, hash_of, is_hash,
+};
 
 use crate::{
     host::plugins::copy as copy_of_reader,
@@ -28,7 +30,9 @@ pub struct Added {
 pub enum What {
     Package {
         about: PackageAbout,
-        has_script: bool,
+        has_look: bool,
+        /// Where its script draws, when it has one.
+        place: Option<DrawsOn>,
     },
     /// Reads another kind of song files.
     Reader(About),
@@ -40,7 +44,8 @@ impl Added {
     pub fn of_package(package: &Package, hash: String) -> Self {
         let what = What::Package {
             about: package.about().clone(),
-            has_script: package.has_script(),
+            has_look: package.look().is_some(),
+            place: package.drawing().map(|drawing| drawing.on),
         };
         Self { hash, what }
     }
@@ -84,6 +89,18 @@ impl Added {
             What::Package { about, .. } => Some(about),
             _ => None,
         }
+    }
+
+    /// Where its script draws.
+    pub fn place(&self) -> Option<DrawsOn> {
+        match self.what {
+            What::Package { place, .. } => place,
+            _ => None,
+        }
+    }
+
+    pub fn has_look(&self) -> bool {
+        matches!(self.what, What::Package { has_look: true, .. })
     }
 
     pub fn reader(&self) -> Option<&About> {
