@@ -18,9 +18,11 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::mpsc::{Receiver, Sender},
+    time::Duration,
 };
 
 pub use file::SyncTrouble;
+use folder::{PATIENCE, in_time};
 pub use folder::{SyncFound, look};
 pub(crate) use local::Random;
 pub(crate) use shared::Shared;
@@ -38,7 +40,7 @@ pub enum SyncFailure {
     NotSaved,
     /// It is more than one file can hold.
     TooLarge,
-    /// The folder is not there, or nothing can be written there.
+    /// The folder is not there or does not answer, or nothing can be written there.
     Folder,
 }
 
@@ -160,17 +162,23 @@ impl SyncFile {
     /// Writes it, with these lines at its start for the person who opens it. When somebody deleted everything in the
     /// meantime, nothing is written, and the next look ends the sharing.
     ///
-    /// The folder may never answer, so call it on a thread that nobody waits for without a limit.
+    /// It can take half a minute when the folder does not answer, so call it on a thread that nobody waits for. The file is
+    /// still written when the folder answers after that.
     pub fn write(&self, about: Vec<String>) -> Result<(), SyncFailure> {
-        if !self.is_there {
-            let bytes = self.shared.to_bytes(about);
-            let bytes = bytes.map_err(|_| SyncFailure::TooLarge)?;
-            folder::write(&self.folder, self.id, &self.notices, &bytes)?;
-        }
-        if let Some(left) = self.left {
-            folder::leave(&self.folder, left)?;
-        }
-        Ok(())
+        self.write_in(PATIENCE, about)
+    }
+
+    fn write_in(&self, patience: Duration, about: Vec<String>) -> Result<(), SyncFailure> {
+        let bytes = (!self.is_there).then(|| self.shared.to_bytes(about));
+        let bytes = bytes.transpose().map_err(|_| SyncFailure::TooLarge)?;
+        let (folder, id, left) = (self.folder.clone(), self.id, self.left);
+        let notices = self.notices.clone();
+        Ok(in_time(patience, move || {
+            if let Some(bytes) = bytes {
+                folder::write(&folder, id, &notices, &bytes)?;
+            }
+            left.map_or(Ok(()), |left| folder::leave(&folder, left))
+        })?)
     }
 }
 
@@ -188,26 +196,42 @@ impl SyncLeft {
     /// Deletes the file of this computer. What it told the others is in their files too. When this does not work,
     /// [`Library::take_left`](crate::Library::take_left) gives it again after the next start.
     ///
-    /// The folder may never answer, so call it on a thread that nobody waits for without a limit.
+    /// It can take half a minute when the folder does not answer, so call it on a thread that nobody waits for. The file
+    /// still goes when the folder answers after that.
     pub fn remove(self) -> Result<(), SyncFailure> {
-        folder::remove(&self.folder, self.id)?;
-        let removed = ShareJob::Removed(self.folder, self.id);
-        // Without a library, the next start finds that the file is gone.
-        let _ = self.jobs.send(Job::Answer(Question::Share(removed)));
-        Ok(())
+        self.remove_in(PATIENCE)
+    }
+
+    fn remove_in(self, patience: Duration) -> Result<(), SyncFailure> {
+        let Self { folder, id, jobs } = self;
+        Ok(in_time(patience, move || {
+            folder::remove(&folder, id)?;
+            let removed = ShareJob::Removed(folder, id);
+            // Without a library, the next start finds that the file is gone.
+            let _ = jobs.send(Job::Answer(Question::Share(removed)));
+            Ok(())
+        })?)
     }
 }
 
 /// Deletes the files of all computers, and leaves a notice that ends the sharing on each of them. It is a text with
 /// these lines and has nothing about anybody.
+///
+/// It can take half a minute when the folder does not answer, so call it on a thread that nobody waits for. They still go
+/// when the folder answers after that.
 pub fn delete_everything(folder: &Path, about: &[String]) -> Result<(), SyncFailure> {
-    let mut random = random()?;
-    let about = about.join("\n");
-    Ok(folder::delete_everything(
-        folder,
-        random.id(),
-        about.as_bytes(),
-    )?)
+    delete_everything_in(PATIENCE, folder, about)
+}
+
+fn delete_everything_in(
+    patience: Duration,
+    folder: &Path,
+    about: &[String],
+) -> Result<(), SyncFailure> {
+    let notice = random()?.id();
+    let (folder, about) = (folder.to_owned(), about.join("\n"));
+    let delete = move || folder::delete_everything(&folder, notice, about.as_bytes());
+    Ok(in_time(patience, delete)?)
 }
 
 pub(crate) fn random() -> Result<Random, SyncFailure> {

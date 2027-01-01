@@ -1,12 +1,12 @@
 //! The files in the folder that a person syncs. Nothing here touches one that is not ours.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{self, Read, Write as _},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicU64, Ordering::Relaxed},
         mpsc::{self, Receiver},
     },
@@ -19,9 +19,9 @@ use super::{
     shared::Shared,
 };
 
-/// How long all files together have to be read. A service may load one from the cloud first, and without a network that
-/// can go on for good.
-const PATIENCE: Duration = Duration::from_secs(30);
+/// How long the folder has to answer: for its list and all files together, or for one change. A service may load a file
+/// from the cloud first, and without a network that can go on for good, as it can with a drive on the network.
+pub(super) const PATIENCE: Duration = Duration::from_secs(30);
 
 /// The most files that are read. Each has a thread, so that one that never comes holds up none of the others.
 const MOST_FILES: usize = 50;
@@ -82,8 +82,22 @@ fn number(text: &str) -> Option<u32> {
     id.filter(|id| is_number && is_id(*id))
 }
 
+/// Does this on a thread of its own, and gives up waiting for it when the folder does not answer. Nothing can end the
+/// work, so it goes on and is still done when the folder answers later.
+pub(super) fn in_time<T: Send + 'static>(
+    patience: Duration,
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    let (send, done) = mpsc::channel();
+    thread::spawn(move || send.send(work()));
+    let done = done.recv_timeout(patience);
+    done.unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
+}
+
+type Ours = Vec<(Kind, PathBuf)>;
+
 /// The files that are ours.
-fn ours(folder: &Path) -> io::Result<Vec<(Kind, PathBuf)>> {
+fn ours(folder: &Path) -> io::Result<Ours> {
     let mut ours = Vec::new();
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
@@ -103,24 +117,27 @@ pub struct SyncFound {
     pub troubles: Vec<SyncTrouble>,
 }
 
-/// Reads the files of all computers. It can take half a minute, and the folder itself may never answer, so call it on a
-/// thread that nobody waits for.
+/// Reads the files of all computers. It can take half a minute, so call it on a thread that nobody waits for.
+/// A folder that does not answer by then is an error.
 pub fn look(folder: &Path) -> io::Result<SyncFound> {
-    look_for(folder, PATIENCE, read)
+    look_for(folder, PATIENCE, ours, read)
 }
 
 fn look_for(
     folder: &Path,
     patience: Duration,
+    list: fn(&Path) -> io::Result<Ours>,
     read: fn(&Path, &AtomicU64) -> Result<Vec<u8>, SyncTrouble>,
 ) -> io::Result<SyncFound> {
     let mut found = SyncFound::default();
-    let known = sort_out(ours(folder)?, &mut found);
+    let end = Instant::now() + patience;
+    let folder = folder.to_owned();
+    let ours = in_time(patience, move || list(&folder))?;
+    let known = sort_out(ours, &mut found);
     let waits_for = known.len();
     let answers = read_all(known, read);
     // One after the other, because a file takes much more memory while it is read than it has bytes.
     let mut room = LONGEST_TOGETHER;
-    let end = Instant::now() + patience;
     for _ in 0..waits_for {
         let left = end.saturating_duration_since(Instant::now());
         let answer = answers.recv_timeout(left);
@@ -136,7 +153,7 @@ fn look_for(
 }
 
 /// Gives the files to read, and notes what the names of the others say.
-fn sort_out(ours: Vec<(Kind, PathBuf)>, found: &mut SyncFound) -> Vec<(u32, PathBuf)> {
+fn sort_out(ours: Ours, found: &mut SyncFound) -> Vec<(u32, PathBuf)> {
     let mut known = Vec::new();
     for (kind, path) in ours {
         match kind {
@@ -209,12 +226,20 @@ fn notices(folder: &Path) -> io::Result<BTreeSet<u32>> {
     Ok(notices.collect())
 }
 
-/// The files that nobody writes any more, by their folder and computer. Whoever changes something in a folder holds it. So
-/// a slow write that was begun before somebody stopped or deleted everything never brings the names back after that.
-static LEFT: Mutex<BTreeSet<(PathBuf, u32)>> = Mutex::new(BTreeSet::new());
+/// The computers that left one folder. Nobody writes their files any more.
+type Left = Arc<Mutex<BTreeSet<u32>>>;
 
-fn left() -> MutexGuard<'static, BTreeSet<(PathBuf, u32)>> {
-    LEFT.lock().unwrap_or_else(PoisonError::into_inner)
+/// By their folder, so that one that never answers holds up no other. This is never held while a folder is asked. Two paths
+/// to one folder are two here, because only the folder itself could tell. Each computer keeps to the one that it was given.
+static LEFT: Mutex<BTreeMap<PathBuf, Left>> = Mutex::new(BTreeMap::new());
+
+/// Changes something in a folder while nobody else does. So a slow write that was begun before somebody stopped or
+/// deleted everything never brings the names back after that.
+fn alone<T>(folder: &Path, change: impl FnOnce(&mut BTreeSet<u32>) -> T) -> T {
+    let mut all = LEFT.lock().unwrap_or_else(PoisonError::into_inner);
+    let left = all.entry(folder.to_owned()).or_default().clone();
+    drop(all);
+    change(&mut left.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 /// Writes the file of a computer under another name first, so that no service sends half of it. Does nothing when there is
@@ -225,11 +250,12 @@ pub(super) fn write(
     known: &BTreeSet<u32>,
     bytes: &[u8],
 ) -> io::Result<()> {
-    let left = left();
-    if left.contains(&(folder.to_owned(), computer)) || !notices(folder)?.is_subset(known) {
-        return Ok(());
-    }
-    put(folder, &format!("Qaraoke {computer:08x}"), bytes)
+    alone(folder, |left| {
+        if left.contains(&computer) || !notices(folder)?.is_subset(known) {
+            return Ok(());
+        }
+        put(folder, &format!("Qaraoke {computer:08x}"), bytes)
+    })
 }
 
 fn put(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
@@ -249,15 +275,15 @@ fn put(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
 /// Deletes the file of one computer, and what a service made of it. This computer never writes it again: whoever begins
 /// once more has another number.
 pub(super) fn remove(folder: &Path, computer: u32) -> io::Result<()> {
-    let mut left = left();
-    left.insert((folder.to_owned(), computer));
-    remove_files(folder, computer)
+    alone(folder, |left| {
+        left.insert(computer);
+        remove_files(folder, computer)
+    })
 }
 
 /// The same for the file from before this computer was copied. The other one may still write it.
 pub(super) fn leave(folder: &Path, computer: u32) -> io::Result<()> {
-    let _left = left();
-    remove_files(folder, computer)
+    alone(folder, |_| remove_files(folder, computer))
 }
 
 fn remove_files(folder: &Path, computer: u32) -> io::Result<()> {
@@ -270,9 +296,10 @@ fn remove_files(folder: &Path, computer: u32) -> io::Result<()> {
 /// Deletes the files of all computers. The notice goes in first, so that no other computer goes on when this ends in the
 /// middle.
 pub(super) fn delete_everything(folder: &Path, notice: u32, about: &[u8]) -> io::Result<()> {
-    let _left = left();
-    put(folder, &format!("Qaraoke deleted {notice:08x}"), about)?;
-    remove_all(folder, |kind| kind != Kind::Notice(notice))
+    alone(folder, |_| {
+        put(folder, &format!("Qaraoke deleted {notice:08x}"), about)?;
+        remove_all(folder, |kind| kind != Kind::Notice(notice))
+    })
 }
 
 /// Goes on when one of them cannot be deleted, and says so at the end.
