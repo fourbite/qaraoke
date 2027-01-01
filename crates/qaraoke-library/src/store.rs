@@ -20,7 +20,7 @@ use crate::{
     scan::Known,
     singers::Singers,
     song::{SongDetails, SongSettings},
-    sync::{Member, Shared, SyncFailure},
+    sync::{self, Member, Shared, SyncFailure},
     taste::{Sung, Taste, TasteChange},
 };
 
@@ -135,10 +135,22 @@ const STEPS: &[&str] = &[
     "
     ALTER TABLE sharing ADD COLUMN good TEXT NOT NULL DEFAULT '';
 ",
+    // The song for which a favourite was marked, because its file can get another name. The ones from before were marked for
+    // the song of the last look, or for the one that is there.
+    "
+    ALTER TABLE favourites ADD COLUMN song TEXT;
+    UPDATE favourites SET song = CASE WHEN path LIKE 'digest:%' THEN substr(path, 8) ELSE coalesce(
+        (SELECT song FROM last_look WHERE path = favourites.path),
+        (SELECT digest FROM digests WHERE path = favourites.path)) END;
+",
 ];
 
 /// The tables with something about a song that a scan cannot find again.
 const KEPT: [&str; 4] = ["favourites", "history", "song_settings", "made_here"];
+
+/// Without a folder nobody compares, and a favourite stays at the name of its file.
+const MARKED: &str = "SELECT path, song FROM favourites
+    WHERE song IS NOT NULL AND EXISTS (SELECT 1 FROM sharing WHERE shared IS NOT NULL)";
 
 /// Settings that belong to the queue: who sings the next songs, and whether singers take turns.
 const SINGER: &str = "queue_singer";
@@ -461,6 +473,8 @@ impl Store {
         let shared = pack(member)?;
         let transaction = self.connection.transaction()?;
         save_difference(&transaction, before, after)?;
+        // Before the member, which says whether this is the first look.
+        save_marked(&transaction, is_partial)?;
         save_member(&transaction, member, shared)?;
         if !is_partial {
             save_last_look(&transaction)?;
@@ -536,6 +550,7 @@ fn files(db: &Connection) -> rusqlite::Result<Files> {
         away: rows(db, "SELECT path FROM scanned WHERE NOT is_available", path)?,
         is_partial: false,
         last_look: songs_at(db, "SELECT path, song FROM last_look")?,
+        marked: songs_at(db, MARKED)?,
     })
 }
 
@@ -554,6 +569,16 @@ fn save_last_look(db: &Connection) -> rusqlite::Result<()> {
         SELECT path, digest FROM digests JOIN scanned USING (path)
         WHERE is_available AND (path, digest) NOT IN (SELECT path, song FROM last_look)";
     run(db, new, params![])
+}
+
+/// From now on, each favourite is marked for the song that is in its file now. At the first look all of them went along for
+/// that one. Later, the ones out of reach still wait, and in the middle of a scan all do.
+fn save_marked(db: &Connection, is_partial: bool) -> rusqlite::Result<()> {
+    let sql = "UPDATE favourites SET song = digests.digest FROM digests
+        WHERE digests.path = favourites.path
+            AND (NOT EXISTS (SELECT 1 FROM sharing WHERE shared IS NOT NULL)
+                OR NOT ?1 AND favourites.path IN (SELECT path FROM scanned WHERE is_available))";
+    run(db, sql, params![is_partial])
 }
 
 /// Opens the file and checks that SQLite can read all of it.
@@ -672,6 +697,10 @@ fn save_found(
             "DELETE FROM song_settings WHERE path = ? AND (is_from_before OR song IS NOT NULL)";
         run(db, sql, params![path])?;
     }
+    // The mark that is here may be the one of a song that had this name before. Now it is also the one that waited.
+    let marked = "UPDATE favourites SET song = ?1
+        WHERE path = ?2 AND EXISTS (SELECT 1 FROM favourites WHERE path = ?3)";
+    run(db, marked, params![song.as_str(), path, waiting])?;
     for table in KEPT {
         let sql = format!("UPDATE OR IGNORE {table} SET path = ?1 WHERE path = ?2");
         run(db, &sql, params![path, waiting])?;
@@ -682,24 +711,25 @@ fn save_found(
 }
 
 fn save_kept(db: &Connection, kept: &Kept) -> rusqlite::Result<()> {
-    for table in KEPT {
+    // Nobody marks them now, and the ones that were here stay marked for their song.
+    let before = rows(db, "SELECT path FROM favourites", path)?;
+    save_favourites_difference(db, &before, &kept.favourites)?;
+    for table in KEPT.iter().filter(|table| **table != "favourites") {
         run(db, &format!("DELETE FROM {table}"), params![])?;
     }
     let mut changes = changes(kept);
     changes.try_for_each(|change| save(db, &change))
 }
 
-/// What to save for all of it, with new ids for the history. The library is closed, and [`make_room`] puts them apart
-/// when it opens.
+/// What to save for all of it but the favourites, with new ids for the history. The library is closed, and [`make_room`]
+/// puts them apart when it opens.
 fn changes(kept: &Kept) -> impl Iterator<Item = Change> {
-    let favourites = kept.favourites.iter().cloned();
-    let favourites = favourites.map(|path| TasteChange::Favourite(path, true));
     let made_here = kept.made_here.iter().cloned().map(TasteChange::MadeHere);
     let history = (1..).zip(kept.history.iter().cloned());
     let history = history.map(|(id, song)| TasteChange::Sung(SungSong { id, ..song }));
     let singers = kept.singers.iter();
     let singers = singers.map(|(name, at)| TasteChange::Singer(name.clone(), *at));
-    let taste = favourites.chain(made_here).chain(history).chain(singers);
+    let taste = made_here.chain(history).chain(singers);
 
     let songs = kept.song_settings.clone().into_iter();
     let songs = songs.map(|(path, tuned)| Change::SongSettings(path, tuned));
@@ -720,6 +750,9 @@ fn save_scanned(
         run(db, keep, params![text(&scanned.path)])?;
         let sql = "INSERT OR REPLACE INTO digests VALUES (?, ?)";
         run(db, sql, params![text(&scanned.path), digest.as_str()])?;
+        // Nobody had read the song when it was marked.
+        let marked = "UPDATE favourites SET song = ? WHERE path = ? AND song IS NULL";
+        run(db, marked, params![digest.as_str(), text(&scanned.path)])?;
         if let Some(meets) = awaited {
             save_found(db, &scanned.path, digest, meets.gives_way)?;
         }
@@ -842,17 +875,39 @@ fn save_taste(db: &Connection, change: &TasteChange) -> rusqlite::Result<()> {
 }
 
 fn put_favourite(db: &Connection, path: &Path, is_favourite: bool) -> rusqlite::Result<()> {
-    let add = "INSERT OR IGNORE INTO favourites VALUES (?)";
-    let remove = "DELETE FROM favourites WHERE path = ?";
-    add_or_remove(db, path, is_favourite, [add, remove])
+    if !is_favourite {
+        let sql = "DELETE FROM favourites WHERE path = ?";
+        return run(db, sql, params![text(path)]);
+    }
+    let song = song_at(db, path)?;
+    let song = song.as_ref().map(Digest::as_str);
+    let sql = "INSERT OR IGNORE INTO favourites (path, song) VALUES (?, ?)";
+    run(db, sql, params![text(path), song])
 }
 
 fn save_favourite(db: &Connection, path: &Path, is_favourite: bool) -> rusqlite::Result<()> {
     put_favourite(db, path, is_favourite)?;
-    if is_favourite {
-        return Ok(());
+    share(db, |shared, computer| {
+        if is_favourite {
+            mark_favourite(db, path, shared, computer)
+        } else {
+            take_favourite(db, path, shared)
+        }
+    })
+}
+
+/// The song is one from now on, also when its file gets another name before the next look.
+fn mark_favourite(
+    db: &Connection,
+    path: &Path,
+    shared: &mut Shared,
+    computer: u32,
+) -> rusqlite::Result<()> {
+    let song = song_at(db, path)?;
+    if let Some((song, mut random)) = song.zip(sync::random().ok()) {
+        shared.mark_favourite(song, computer, &mut random);
     }
-    share(db, |shared| take_favourite(db, path, shared))
+    Ok(())
 }
 
 /// The song is no favourite any more on the other computers either, unless another copy of it still is one here.
@@ -860,11 +915,13 @@ fn take_favourite(db: &Connection, path: &Path, shared: &mut Shared) -> rusqlite
     let Some(song) = song_at(db, path)? else {
         return Ok(());
     };
-    let sql = "SELECT COUNT(*) FROM favourites WHERE path = ?2
-        OR path IN (SELECT path FROM digests WHERE digest = ?1)";
-    let waiting = song.waiting_path();
-    let copies = params![song.as_str(), text(&waiting)];
-    let copies: u32 = db.query_row(sql, copies, |row| row.get(0))?;
+    // A mark at a name that the file had before is no copy.
+    let sql = "DELETE FROM favourites WHERE path NOT IN (SELECT path FROM scanned)
+        AND (song = ?1 OR path IN (SELECT path FROM digests WHERE digest = ?1))";
+    run(db, sql, params![song.as_str()])?;
+    let sql = "SELECT COUNT(*) FROM favourites JOIN scanned USING (path) JOIN digests USING (path)
+        WHERE digest = ?";
+    let copies: u32 = db.query_row(sql, params![song.as_str()], |row| row.get(0))?;
     if copies == 0 {
         shared.take_favourite(&song);
     }
@@ -882,7 +939,7 @@ fn song_at(db: &Connection, path: &Path) -> rusqlite::Result<Option<Digest>> {
 
 /// Leaves the entries with these ids, which came from another computer in this moment.
 fn clear_history(db: &Connection, unseen: &BTreeSet<i64>) -> rusqlite::Result<()> {
-    share(db, |shared| {
+    share(db, |shared, _| {
         // The ones that stay here go in again at the next look.
         shared.clear_history();
         Ok(())
@@ -896,17 +953,20 @@ fn remove_sung(db: &Connection, mut ids: impl Iterator<Item = i64>) -> rusqlite:
     ids.try_for_each(|id| run(db, "DELETE FROM history WHERE id = ?", params![id]))
 }
 
-/// Tells the other computers that somebody took something away here. They hear of everything else by itself. Does nothing
-/// when no folder is shared.
+/// Tells the other computers that somebody marked a favourite or took something away here. They hear of everything else by
+/// itself. Does nothing when no folder is shared.
 fn share(
     db: &Connection,
-    change: impl FnOnce(&mut Shared) -> rusqlite::Result<()>,
+    change: impl FnOnce(&mut Shared, u32) -> rusqlite::Result<()>,
 ) -> rusqlite::Result<()> {
     let Some(mut member) = member(db)? else {
         return Ok(());
     };
-    member.shared.as_mut().map(change).transpose()?;
-    // It always fits: what is taken away only goes from one list to another one that is counted with it.
+    let computer = member.id;
+    let shared = member.shared.as_mut();
+    shared.map(|shared| change(shared, computer)).transpose()?;
+    // What is taken away always fits: it only goes from one list to another one that is counted with it. A mark without room
+    // is seen at the next look, which says so.
     let shared = pack(&member).ok();
     shared.map_or(Ok(()), |shared| save_member(db, &member, shared))
 }
@@ -950,9 +1010,7 @@ fn save_member(db: &Connection, member: &Member, shared: Option<Vec<u8>>) -> rus
 
 /// Saves only what is not the same, and tells no other computer that something was taken away.
 fn save_difference(db: &Connection, before: &Kept, after: &Kept) -> rusqlite::Result<()> {
-    for (path, is_favourite) in changed(&before.favourites, &after.favourites) {
-        put_favourite(db, path, is_favourite)?;
-    }
+    save_favourites_difference(db, &before.favourites, &after.favourites)?;
     for (path, is_made_here) in changed(&before.made_here, &after.made_here) {
         let add = "INSERT OR IGNORE INTO made_here VALUES (?)";
         let remove = "DELETE FROM made_here WHERE path = ?";
@@ -961,6 +1019,15 @@ fn save_difference(db: &Connection, before: &Kept, after: &Kept) -> rusqlite::Re
     save_settings_difference(db, &before.song_settings, &after.song_settings)?;
     save_names_difference(db, &before.singers, &after.singers)?;
     save_history_difference(db, &before.history, &after.history)
+}
+
+fn save_favourites_difference(
+    db: &Connection,
+    before: &BTreeSet<PathBuf>,
+    after: &BTreeSet<PathBuf>,
+) -> rusqlite::Result<()> {
+    let mut changed = changed(before, after);
+    changed.try_for_each(|(path, is_favourite)| put_favourite(db, path, is_favourite))
 }
 
 fn save_settings_difference(
@@ -1017,7 +1084,7 @@ fn changed<'a>(
 
 /// The songs stay in the history, without the scores.
 fn forget_singer(db: &Connection, name: &str, queue: &Queue) -> rusqlite::Result<()> {
-    share(db, |shared| {
+    share(db, |shared, _| {
         shared.forget_name(name);
         Ok(())
     })?;

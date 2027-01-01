@@ -55,7 +55,7 @@ is made like a backup: JSON, with lines for people at its start and a format num
 the other computer. The files need a little more than a backup for that:
 
 - **Numbers in place of a clock.** Clocks of computers are wrong. What changed on a computer between two looks at the folder is
-  one *write*. It has the id of the computer, a number that is one higher than every number that this computer has seen, and
+  one *write*, and each new favourite is one of its own. It has the id of the computer, a number that is one higher than every number that this computer has seen, and
   a random mark. Each file has the list of all writes that it has seen. So it is known whether a change was made after
   another one was seen, or while the two were apart.
 - **Taking a favourite away** takes away only what was seen by then. When it was marked on the other computer while they were
@@ -78,7 +78,21 @@ the other computer. The files need a little more than a backup for that:
   for an edit until every folder was scanned once since the start and no file in them is still written to. The same goes for files on
   a drive that is away. What is new elsewhere comes in at once. What is open stays as it is until the first look after that, also
   when the app closes before.
-- **A choice that was not shared yet** belongs to the path. When the files swap their names before the next look, it stays at the name.
+- **A setting that was not shared yet** belongs to the path. When the files swap their names before the next look, it stays at the name.
+- **A favourite** goes with its song when files only get other names, and an edited song stays one, by the same rules as a setting. But
+  the edited one gets a new write: a computer that knew the old write, and not the edited song, would count as having taken it
+  away. A mark is written down for the others at the moment when somebody makes it, and the library remembers for which song it
+  was. So a name that changes before the next look does no harm, also for songs that came since the last one. Five things between
+  two looks still end in another way:
+  - A marked song is deleted, and one that came since the last look gets its name. That looks like an edit, so it becomes a favourite.
+  - Files get other names, a favourite is taken away, and its file gets the old name back. Then it is a favourite again.
+  - An edited song that has a copy of the old file beside it, which was not there at the last look, is no favourite any more. The
+    copy is.
+  - A favourite gets another name, a scan sees that, and then the song is edited. The edited song is no favourite any more.
+  - A backup is brought back while a folder is shared, and then files get other names. The favourites that came from the backup
+    can get lost.
+
+  Without a shared folder there is no last look to compare with, and a favourite stays at the name of the file.
 - **An entry of the history** is known by its song and second, as in a backup, and also has its write. Entries from before have
   none and go by song and second alone. The song is what was in its files before somebody edited them, or when the entry was
   first shared. So it stays the same entry on every computer, and a backup says by which song it is known.
@@ -108,7 +122,7 @@ unless somebody took it away. Only when one setting was changed on both can one 
 history that was cleared on the others before this computer came along: it is there again on all of them. The app says first
 how much will come in, as before a backup.
 
-**What was taken away** is written down at the moment when somebody does it. The app never finds out by comparing: a song whose
+**What was taken away**, and a new favourite, is written down at the moment when somebody does it. The app never finds out by comparing: a song whose
 file was edited, or whose drive is gone, would look the same.
 
 **When it happens:** at the start of the app and at its end. Files are read, checked and put together in the background.

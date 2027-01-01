@@ -63,6 +63,8 @@ pub(crate) struct Files {
     pub is_partial: bool,
     /// What was where when the folder that is shared was looked at last, with all files known.
     pub last_look: HashMap<PathBuf, Digest>,
+    /// The song for which each favourite was marked, while a folder is shared. Another one may be in its file by now.
+    pub marked: HashMap<PathBuf, Digest>,
 }
 
 impl Files {
@@ -82,6 +84,12 @@ impl Files {
     /// another name while a scan goes on, and a file out of reach can be from a scan that did not end.
     pub fn is_settled(&self, path: &Path) -> bool {
         !self.is_partial && !self.away.contains(path)
+    }
+
+    /// The song for which this path was marked, when another one is there now.
+    pub fn marked_before(&self, path: &Path) -> Option<&Digest> {
+        let before = self.marked.get(path);
+        before.filter(|before| self.digest(path).as_ref() != Some(*before))
     }
 
     /// The song of an entry, as other computers know it.
@@ -195,6 +203,15 @@ impl Kept {
     pub fn put_together(self, other: Self, files: &Files) -> Self {
         let (mut here, copies) = self.at_the_songs(files);
         copies.add(&mut here.favourites, &other.favourites);
+        // A mark at a file that has another song by now counts for the one before. So this one also waits at the song itself,
+        // and the next look finds it there.
+        let is_sure =
+            |path: &Path| here.favourites.contains(path) && files.marked_before(path).is_none();
+        let marked = other.favourites.into_iter();
+        let unsure: Vec<_> = marked
+            .filter(|song| !copies.is_any(song, is_sure))
+            .collect();
+        here.favourites.extend(unsure);
         copies.add(&mut here.made_here, &other.made_here);
         for (path, settings) in other.song_settings {
             if !copies.is_any(&path, |path| here.song_settings.contains_key(path)) {

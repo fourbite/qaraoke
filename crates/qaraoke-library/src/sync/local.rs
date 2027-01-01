@@ -1,7 +1,7 @@
 //! Between what is kept on this computer and what is shared: what changed here goes in, and what came in goes out.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, btree_map},
     path::{Path, PathBuf},
 };
 
@@ -97,6 +97,12 @@ impl<'a> Moves<'a> {
     fn is_edit(&self, path: &Path, before: &Digest, now: &Digest) -> bool {
         self.files.is_settled(path) && !self.came.contains(before) && !self.is_move(path, now)
     }
+
+    /// Whether both songs were here at the last look, and this one is at its path again. Then they only had the name of each
+    /// other for a while.
+    fn is_back(&self, path: &Path, before: &Digest, now: &Digest) -> bool {
+        self.files.last_look.get(path) == Some(now) && self.had.contains(before)
+    }
 }
 
 /// Where to show an entry.
@@ -190,7 +196,7 @@ impl Shared {
         let write = self.next_write(computer, random);
         let ids = self.note_names(kept, random);
         let is_changed = [
-            self.note_favourites(kept, files, write),
+            self.note_favourites(kept, files, write, is_first),
             self.note_settings(kept, files, write),
             self.note_history(kept, files, (!is_first).then_some(write), &ids),
         ];
@@ -257,13 +263,41 @@ impl Shared {
         ids
     }
 
-    fn note_favourites(&mut self, kept: &Kept, files: &Files, write: Write) -> bool {
-        let before = self.favourites.len();
-        for song in kept.favourites.iter().filter_map(|path| files.digest(path)) {
-            let new = || [write].into();
-            self.favourites.entry(song).or_insert_with(new);
+    /// Whoever marks a song here shares that at once. So a mark that was made for another song than the one in the file now goes
+    /// along only when somebody edited that.
+    fn note_favourites(
+        &mut self,
+        kept: &Kept,
+        files: &Files,
+        write: Write,
+        is_first: bool,
+    ) -> bool {
+        let moves = Moves::new(files);
+        let mut new = BTreeSet::new();
+        for path in &kept.favourites {
+            let song = files.digest(path);
+            let song = song.filter(|song| !self.favourites.contains_key(song));
+            let before = files.marked_before(path).filter(|_| !is_first);
+            let goes_in = |song: &Digest| {
+                before.is_none_or(|before| {
+                    moves.is_edit(path, before, song) && !moves.is_back(path, before, song)
+                })
+            };
+            new.extend(song.filter(goes_in));
         }
-        self.favourites.len() > before
+        let is_changed = !new.is_empty();
+        let new = new.into_iter().map(|song| (song, [write].into()));
+        self.favourites.extend(new);
+        is_changed
+    }
+
+    /// Somebody marked a song here.
+    pub fn mark_favourite(&mut self, song: Digest, computer: u32, random: &mut Random) {
+        let write = self.next_write(computer, random);
+        if let btree_map::Entry::Vacant(new) = self.favourites.entry(song) {
+            new.insert([write].into());
+            self.seen.insert(write);
+        }
     }
 
     /// Of two copies of a song with other settings that somebody chose, the first one that is not as before counts for both.
@@ -413,10 +447,14 @@ impl Shared {
         Names { texts }
     }
 
+    /// The mark of the song before stays at a path as long as nobody can say whether somebody edited that.
     fn put_favourites(&self, kept: &mut Kept, files: &Files, copies: &Copies) {
         kept.favourites.retain(|path| {
-            let song = files.digest(path);
-            song.is_none_or(|song| self.favourites.contains_key(&song))
+            let Some(song) = files.digest(path) else {
+                return true;
+            };
+            let waits = files.marked_before(path).is_some() && !files.is_settled(path);
+            self.favourites.contains_key(&song) || waits
         });
         let all = self.favourites.keys().map(Digest::waiting_path).collect();
         copies.add(&mut kept.favourites, &all);
