@@ -457,14 +457,11 @@ impl Store {
         let shared = pack(member)?;
         let transaction = self.connection.transaction()?;
         save_difference(&transaction, before, after)?;
-        let sql = "SELECT EXISTS (SELECT 1 FROM sharing WHERE shared IS NOT NULL)";
-        let is_first = !transaction.query_row(sql, [], |row| row.get::<_, bool>(0))?;
+        // Before the member, which says whether this is the first look.
+        save_marked(&transaction, is_partial)?;
         save_member(&transaction, member, shared)?;
         if !is_partial {
             save_last_look(&transaction)?;
-        }
-        if is_first || !is_partial {
-            save_marked(&transaction, is_first)?;
         }
         Ok(transaction.commit()?)
     }
@@ -559,12 +556,13 @@ fn save_last_look(db: &Connection) -> rusqlite::Result<()> {
 }
 
 /// From now on, each favourite is marked for the song that is in its file now. At the first look all of them went along for
-/// that one, and later the ones out of reach still wait.
-fn save_marked(db: &Connection, is_first: bool) -> rusqlite::Result<()> {
+/// that one. Later, the ones out of reach still wait, and in the middle of a scan all do.
+fn save_marked(db: &Connection, is_partial: bool) -> rusqlite::Result<()> {
     let sql = "UPDATE favourites SET song = digests.digest FROM digests
-        WHERE digests.path = favourites.path AND (?1 OR favourites.path IN
-            (SELECT path FROM scanned WHERE is_available))";
-    run(db, sql, params![is_first])
+        WHERE digests.path = favourites.path
+            AND (NOT EXISTS (SELECT 1 FROM sharing WHERE shared IS NOT NULL)
+                OR NOT ?1 AND favourites.path IN (SELECT path FROM scanned WHERE is_available))";
+    run(db, sql, params![is_partial])
 }
 
 /// Opens the file and checks that SQLite can read all of it.
