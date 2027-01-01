@@ -368,11 +368,14 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 
     def test_the_budget_follows_the_change_between_its_limits(self):
         song, app = ["qaraoke-song"], ["qaraoke"]
-        self.assertEqual(gate.budget(song), 5 * 60)
+        self.assertEqual(gate.budget(song), 12 * 60)
         self.assertEqual(gate.budget(song * 100_000), 60 * 60)
-        self.assertEqual(gate.budget(song * 100), 60 + 500)
+        self.assertEqual(gate.budget(song * 100), 60 + 750)
         self.assertEqual(gate.budget(app * 10), 1800 + 800)
-        self.assertEqual(gate.budget(["qaraoke-engine"] + song + app * 10), 60 + 1800 + 810)
+        self.assertEqual(gate.budget(["qaraoke-engine"] * 2 + song * 2 + app * 10), 90 + 60 + 1800 + 90 + 15 + 800)
+
+    def test_every_crate_has_its_own_time(self):
+        self.assertEqual(set(gate.PACES), set(gate.PACKAGES))
 
     def test_a_slow_machine_comes_to_the_end(self):
         # Part 5 of 16 of #154: 604 s for the unchanged code, then two at a time: 685 s for the mutant that builds GPUI
@@ -385,6 +388,10 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
         # of the engine, which took up to 85 s with its build.
         self.assertGreater(gate.budget(["qaraoke-engine"] * 19), 57 + 19 * 85 / 2)
 
+    def test_one_mutant_that_hangs_comes_to_the_end(self):
+        # In the library: 120 s for the unchanged code, then 32 s to build and 451 s until the tests count as hung.
+        self.assertGreater(gate.budget(["qaraoke-library"]), 120 + 32 + 451)
+
     def test_the_job_ends_later_than_the_gate(self):
         workflow = (Path(gate.__file__).parent.parent / ".github/workflows/quality.yml").read_text()
         job = re.search(r"^  mutants:\n(?:(?:    .*)?\n)+", workflow, re.M)[0]
@@ -394,8 +401,10 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
     def test_a_larger_change_gets_more_runners(self):
         for packages, count in [
             ([], 1),
-            (["qaraoke-song"] * 180, 1),
-            (["qaraoke-song"] * 181, 2),
+            (["qaraoke-song"] * 120, 1),
+            (["qaraoke-song"] * 121, 2),
+            (["qaraoke-engine"] * 20, 1),
+            (["qaraoke-engine"] * 21, 2),
             (["qaraoke"] * 11, 1),
             (["qaraoke"] * 12, 2),
             (["qaraoke"] * 200, 18),
@@ -520,7 +529,7 @@ class WholeRun(unittest.TestCase):
     def test_good_code_passes(self):
         status, printed = self.judge()
         self.assertEqual(status, 0, printed)
-        self.assertRegex(printed, r"Mutants: 1, {'killed': 1}, in \d{1,2} s of 300 s\.")
+        self.assertRegex(printed, r"Mutants: 1, {'killed': 1}, in \d{1,2} s of 720 s\.")
         self.assertIn("Control: the unchanged copy passes the same tests", printed)
         self.assertIn("### Mutation: passed", (self.root.parent / "summary.md").read_text())
 
@@ -555,7 +564,7 @@ class WholeRun(unittest.TestCase):
         return printed.getvalue()
 
     def test_the_plan_counts_the_mutants_of_the_change(self):
-        self.play["outcomes"] += [self.mutant("CaughtMutant", KILLED_LOG)] * 180
+        self.play["outcomes"] += [self.mutant("CaughtMutant", KILLED_LOG)] * 120
         self.assertEqual(self.plan(), 'shards=["0/2", "1/2"]\n')
         (self.root / KAR).write_text(OLD)
         self.assertEqual(self.plan(), 'shards=["0/1"]\n')

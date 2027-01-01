@@ -45,10 +45,10 @@ result.
   a mutant is *killed* only when its log shows that tests started and then failed or hung, and *unviable* only when
   the compiler reports an error in the mutated file. Everything else has no clear result, and that is a
   failure.
-- **More runners for a larger change.** The mutants are shared out to 1 to 32 runners, 16 at a time, by the time they take. One of the
-  app takes about 16 times as long as one of another crate, 160 seconds. 32 runners are enough for 360 of them. `Changed code with mutation` is good only
-  when all of them are.
-- **Time budget.** 5 to 60 minutes for each runner, by its number of mutants. When it runs out, the mutants that
+- **More runners for a larger change.** The mutants are shared out to 1 to 32 runners, 16 at a time, by the time they take.
+  `PACES` in `gate.py` has a time for each crate, from 15 seconds for a mutant of `qaraoke-song` to 160 for one of the app. 32 runners
+  are enough for 360 of the app. `Changed code with mutation` is good only when all of them are.
+- **Time budget.** 12 to 60 minutes for each runner, by its number of mutants. When it runs out, the mutants that
   are left have no result, so the check fails, but the report still says what was found. The job itself ends after
   85 minutes, because on a slow machine about 12 pass before the first mutant.
 - **Where the times come from.** GitHub's machines are not equally fast, so the budget counts on the slow ones, as
@@ -56,6 +56,9 @@ result.
   The unchanged code of the app took 365 to 516 seconds to build and 63 to 89 for its tests. GPUI is built once more
   for the second mutant at a time, which took up to 685. After that a mutant of the app took 159 on average on the
   slowest machine. The report names the processor and the time of the first build, so that a slow machine is seen.
+  The other crates were [measured on 1 January 2027](https://github.com/fourbite/qaraoke/actions/runs/53095134514), about 30
+  mutants of each. They count with a mutant that runs all tests, which takes much longer than the average one: 85 seconds
+  in the engine, where most end after 5. When the tests of a crate get much slower, measure again and change `PACES`.
 - **6 GB of memory for each process, on Linux.** Some mutants make a test ask for memory without an end. That test then fails
   alone, and does not take the runner with it.
 - **An optimized build for the app.** With a mutant of the app, everything but the app itself is optimized. Its tests
