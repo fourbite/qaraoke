@@ -734,9 +734,13 @@ it opens in any editor, with some lines for people first and a format number.
   the table `last_look`: which song was at which path at the last look. `Origin::FromBefore` gives way to all others. When a scan
   finds a song that settings wait for, `gives_way` in `store.rs` goes by the writes too. It cannot know yet whether the song of
   before comes under another name in the same scan, so the next look has the last word.
+- **A favourite is a path,** and does not say for which song it was marked. So `mark_favourite` puts a new one into `Shared` in the
+  transaction that saves it. What is left at a file with another song than at the last look is then the mark of the song before, and
+  `note_favourites` shares the song of now only when `Moves` calls it an edit. A backup that is brought back is no new mark: when its
+  favourite comes to such a file, `Kept::put_together` also leaves it at the song itself for the next look.
 - **A look in the middle of a scan** sees some files as they are and others as they were. `Keeper::is_partial` says so: a folder is being
   scanned or waits for that, was not scanned since the start, or has files that are still written to. Then, and for files out of
-  reach, nothing counts as an edit. Settings of the song of before stay at the path as they are, and `last_look` stays too, so the first
+  reach, nothing counts as an edit. Settings and the favourite of the song of before stay at the path as they are, and `last_look` stays too, so the first
   look after the scan decides it with all that is needed.
 - **`Shared::take_in` takes a file whole or not at all.** Other computers can fill at most five sixths of the limits, and one file at most
   three quarters of what is left of that. So a change here always has room, and so has the next file. Only hints may be left out:
@@ -744,8 +748,8 @@ it opens in any editor, with some lines for people first and a format number.
 - **A file that has to go is remembered** in `left_behind`, in the transaction that ends the sharing, until `SyncLeft::remove` worked
   or somebody gives up on it. In a folder without any file of ours, `remove` is an error.
 - **Two copies of one file** are one song: a favourite goes when no copy is one, and settings go to every copy that has some. A file
-  that was edited is another song, as in a backup, but for its entries in the history and its settings. What else the old one had
-  waits for it.
+  that was edited is another song, as in a backup, but for its entries in the history, its settings and whether it is a favourite. The old one
+  stays a favourite too, and what else it had waits for it.
 
 ### The last night
 

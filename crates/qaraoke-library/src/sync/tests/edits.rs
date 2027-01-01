@@ -24,6 +24,8 @@ fn place(song: u8) -> PathBuf {
 enum Step {
     Sing(usize, u8),
     Tune(usize, u8),
+    Like(usize, u8),
+    Unlike(usize, u8),
     /// The file of a song is this one from now on.
     Edit(usize, u8, u8),
     /// The files of two songs get the name of each other.
@@ -41,7 +43,9 @@ enum Step {
     Clear(usize),
 }
 
-use self::Step::{BringBack, Clear, Edit, Half, Look, Replace, Rest, Save, Sing, Swap, Tune};
+use self::Step::{
+    BringBack, Clear, Edit, Half, Like, Look, Replace, Rest, Save, Sing, Swap, Tune, Unlike,
+};
 
 struct Computer {
     kept: Kept,
@@ -96,6 +100,34 @@ impl Computer {
             }
         }
         self.files[usize::from(at)] = file;
+        let waiting = version(file.0, file.1).waiting_path();
+        if self.kept.favourites.remove(&waiting) {
+            self.kept.favourites.insert(place(at));
+        }
+    }
+
+    /// As the store does it.
+    fn like(&mut self, song: u8) {
+        let files = self.files();
+        if self.kept.favourites.insert(place(song)) {
+            let digest = files.digest(&place(song)).unwrap();
+            let (id, random) = (self.member.id, &mut self.random);
+            if let Some(shared) = &mut self.member.shared {
+                shared.mark_favourite(digest, id, random);
+            }
+        }
+    }
+
+    fn unlike(&mut self, song: u8) {
+        let files = self.files();
+        if self.kept.favourites.remove(&place(song)) {
+            let digest = files.digest(&place(song)).unwrap();
+            let mut others = self.kept.favourites.iter();
+            let is_last = others.all(|path| files.digest(path).as_ref() != Some(&digest));
+            if let Some(shared) = self.member.shared.as_mut().filter(|_| is_last) {
+                shared.take_favourite(&digest);
+            }
+        }
     }
 }
 
@@ -119,6 +151,8 @@ impl World {
     fn go(&mut self, step: Step, now: usize) {
         let (Sing(at, _)
         | Tune(at, _)
+        | Like(at, _)
+        | Unlike(at, _)
         | Edit(at, ..)
         | Swap(at, ..)
         | Replace(at, ..)
@@ -154,6 +188,8 @@ impl World {
                 let tuned = tuned(key, Origin::Chosen);
                 computer.kept.song_settings.insert(place(song), tuned);
             }
+            Like(_, song) => computer.like(song),
+            Unlike(_, song) => computer.unlike(song),
             Edit(_, song, number) => computer.put_file(song, (song, number)),
             Swap(_, one, other) => {
                 let files = [one, other].map(|song| computer.files[usize::from(song)]);
@@ -252,6 +288,13 @@ impl World {
                 assert_eq!(once, self.sung, "{steps:?}");
             }
             for song in 0..SONGS {
+                let is_liked = |kept: &Kept| kept.favourites.contains(&place(song));
+                assert_eq!(is_liked(&computer.kept), is_liked(first), "{steps:?}");
+                let likes = |step: &Step| matches!(step, Like(_, one) if *one == song);
+                let is_any = steps.iter().any(likes);
+                if !is_moved && !steps.iter().any(|step| matches!(step, Unlike(..))) {
+                    assert_eq!(is_liked(first), is_any, "{steps:?}");
+                }
                 let tuned = |kept: &Kept| kept.song_settings.get(&place(song)).cloned();
                 let tuned = [&computer.kept, first].map(tuned);
                 assert_eq!(tuned[0], tuned[1], "{steps:?}");
@@ -284,6 +327,11 @@ fn run(steps: &[Step]) {
 }
 
 #[test]
+fn a_mark_from_between_two_edits_stays() {
+    run(&[Look(0), Edit(0, 1, 1), Like(0, 1), Edit(0, 1, 2)]);
+}
+
+#[test]
 fn an_edit_that_is_taken_back_keeps_the_later_choice() {
     run(&[
         Tune(0, 1),
@@ -310,13 +358,15 @@ fn edits_and_backups_end_the_same_everywhere() {
             .map(|now| {
                 let computers = if now < late { 2 } else { 3 };
                 let (at, song) = (random.usize(0..computers), random.u8(0..SONGS));
-                match random.u8(0..16) {
+                match random.u8(0..18) {
                     0..3 => Sing(at, song),
                     3..5 => Tune(at, song),
                     5..8 => Edit(random.usize(0..3), song, random.u8(0..4)),
                     8 => Save(at),
                     9 | 10 => BringBack(random.usize(0..3)),
                     11 if clears => Clear(at),
+                    12 => Like(at, song),
+                    13 if clears => Unlike(at, song),
                     _ => Look(at),
                 }
             })
@@ -335,7 +385,7 @@ fn files_that_move_end_the_same_everywhere() {
             .map(|_| {
                 let (at, song) = (random.usize(0..3), random.u8(0..SONGS));
                 let other = (song + random.u8(1..SONGS)) % SONGS;
-                match random.u8(0..16) {
+                match random.u8(0..18) {
                     0..3 => Sing(at, song),
                     3..5 => Tune(at, song),
                     5 | 6 => Edit(at, song, random.u8(0..4)),
@@ -344,6 +394,8 @@ fn files_that_move_end_the_same_everywhere() {
                     9 => Replace(at, song, other),
                     10 => Save(at),
                     11 => BringBack(at),
+                    12 => Like(at, song),
+                    13 => Unlike(at, song),
                     _ => Look(at),
                 }
             })
@@ -360,13 +412,14 @@ fn files_that_only_swap_their_names_keep_everything() {
         let mut world = World::new();
         let mut keys = BTreeMap::new();
         let mut entries = BTreeSet::new();
+        let mut liked = BTreeSet::new();
         (0..3).for_each(|at| world.look(at));
         for now in 1..random.usize(5..40) {
             let (at, song) = (random.usize(0..3), random.u8(0..SONGS));
             // It knows all that happened before, and the others hear of this.
             world.look(at);
             let (own, _) = world.computers[at].files[usize::from(song)];
-            let step = match random.u8(0..4) {
+            let step = match random.u8(0..6) {
                 0 => {
                     keys.insert(own, now as i8);
                     Tune(at, song)
@@ -376,6 +429,14 @@ fn files_that_only_swap_their_names_keep_everything() {
                     Sing(at, song)
                 }
                 2 => Swap(at, song, (song + 1) % SONGS),
+                3 => {
+                    liked.insert(own);
+                    Like(at, song)
+                }
+                4 => {
+                    liked.remove(&own);
+                    Unlike(at, song)
+                }
                 _ => Half(at, song, (song + 1) % SONGS),
             };
             world.go(step, now);
@@ -390,6 +451,8 @@ fn files_that_only_swap_their_names_keep_everything() {
                 let tuned = kept.song_settings.get(&place(place_of));
                 let key = tuned.map(|tuned| tuned.settings.key);
                 assert_eq!(key.as_ref(), keys.get(own), "case {case}");
+                let is_liked = kept.favourites.contains(&place(place_of));
+                assert_eq!(is_liked, liked.contains(own), "case {case}");
             }
             let own = |sung: &SungSong| {
                 let here = (0..SONGS).find(|one| place(*one) == sung.path).unwrap();
@@ -400,6 +463,58 @@ fn files_that_only_swap_their_names_keep_everything() {
             assert!(world.folder.values().all(|(shared, _)| {
                 shared.history.values().all(|entry| entry.edits.is_empty())
             }));
+        }
+    }
+}
+
+/// Somebody marks songs and takes that away while the files get other names, also before a look and in the middle of a scan.
+/// What they saw at that moment counts. Between two looks, files get other names only once: of a mark from between two times
+/// nobody knows that it is from there.
+#[test]
+fn favourites_go_with_their_songs_whenever_files_swap_their_names() {
+    for case in 0..600 {
+        let mut random = Rng::with_seed(case);
+        let mut world = World::new();
+        let mut liked = BTreeSet::new();
+        let mut steps = Vec::new();
+        (0..3).for_each(|at| world.look(at));
+        for _ in 0..random.usize(1..8) {
+            let at = random.usize(0..3);
+            world.look(at);
+            let mut is_moved = false;
+            for now in 0..random.usize(1..8) {
+                let song = random.u8(0..SONGS);
+                let other = (song + random.u8(1..SONGS)) % SONGS;
+                let step = match random.u8(0..8) {
+                    0..4 => {
+                        world.computers[at].end_scan();
+                        let Computer { kept, files, .. } = &world.computers[at];
+                        let (own, _) = files[usize::from(song)];
+                        if kept.favourites.contains(&place(song)) {
+                            liked.remove(&own);
+                            Unlike(at, song)
+                        } else {
+                            liked.insert(own);
+                            Like(at, song)
+                        }
+                    }
+                    4 if !is_moved => Swap(at, song, other),
+                    5 | 6 if !is_moved => Half(at, song, other),
+                    _ => Look(at),
+                };
+                is_moved |= matches!(step, Swap(..) | Half(..));
+                steps.push(step);
+                world.go(step, now);
+            }
+            world.go(Rest(at), 0);
+            world.look(at);
+        }
+        for at in [0, 1, 2] {
+            world.look(at);
+            let Computer { kept, files, .. } = &world.computers[at];
+            let marked = (0..SONGS).filter(|one| kept.favourites.contains(&place(*one)));
+            let marked: BTreeSet<_> = marked.map(|one| files[usize::from(one)].0).collect();
+            assert_eq!(marked, liked, "case {case} {steps:?}");
         }
     }
 }

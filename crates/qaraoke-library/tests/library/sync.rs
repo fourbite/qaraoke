@@ -1564,6 +1564,30 @@ fn what_somebody_marks_after_the_files_changed_their_names_stays() {
     assert_eq!(two.list(SongList::Favourites), ["Moon", "Rain"]);
 }
 
+/// The app did not look at the folder since that.
+#[test]
+fn a_new_mark_goes_with_its_song_too() {
+    let shared = Shared::new();
+    let [mut one, mut two] = with_favourites(&shared.path(), &[]);
+    one.like("Moon");
+    one.rename(&CIRCLE);
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+    assert_eq!(two.list(SongList::Favourites), ["Moon"]);
+}
+
+/// The database has nothing of what was shared that can be read, so the next look is like the first one.
+#[test]
+fn favourites_stay_when_what_was_shared_cannot_be_read() {
+    let shared = Shared::new();
+    let [one, _] = with_favourites(&shared.path(), &["Moon"]);
+    let mut one = one.reopen_with("UPDATE sharing SET shared = x'00'");
+    one.edit("Moon", "better");
+    one.look(&shared.path());
+    let moon = one.song("Moon");
+    assert!(one.library.library.is_favourite(&moon));
+}
+
 #[test]
 fn a_backup_after_the_files_changed_their_names_brings_only_its_own_favourites() {
     for is_rain_in_it in [false, true] {
@@ -1576,7 +1600,11 @@ fn a_backup_after_the_files_changed_their_names_brings_only_its_own_favourites()
         let mut one = one.bring_back(backup);
         one.library.scan();
         look_at_each_other(&shared.path(), [&mut one, &mut two]);
-        let expected: &[_] = if is_rain_in_it { &["Moon", "Rain"] } else { &["Moon"] };
+        let expected: &[_] = if is_rain_in_it {
+            &["Moon", "Rain"]
+        } else {
+            &["Moon"]
+        };
         assert_eq!(one.list(SongList::Favourites), expected);
         assert_eq!(two.list(SongList::Favourites), expected);
     }
