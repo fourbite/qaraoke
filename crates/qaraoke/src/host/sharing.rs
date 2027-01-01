@@ -200,11 +200,10 @@ impl Host {
 
     /// Tries no more to delete what is left, and says nothing about it any more.
     pub fn forget_left(&mut self, cx: &mut Context<Self>) {
-        if let Some(library) = self.library_mut() {
-            library.forget_left();
-            self.sharing.is_left = false;
-            cx.notify();
-        }
+        let library = self.library_mut().into_iter();
+        library.for_each(Library::forget_left);
+        self.sharing.is_left = false;
+        cx.notify();
     }
 
     fn done(&mut self, result: Result<(), NotShared>) {
