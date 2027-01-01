@@ -6,8 +6,8 @@ use std::{
 };
 
 use qaraoke_library::{
-    Backup, SongList, SongSettings, SyncContents, SyncFailure, SyncLeft, SyncTrouble, Synced,
-    delete_everything, look,
+    Backup, Library, SongList, SongSettings, SyncContents, SyncFailure, SyncLeft, SyncTrouble,
+    Synced, delete_everything, look,
 };
 use rusqlite::Connection;
 
@@ -37,7 +37,10 @@ impl Computer {
 
     /// One with what is in this folder.
     fn open(folder: TestFolder) -> Self {
-        let reader = TestReader::default();
+        Self::open_with(folder, TestReader::default())
+    }
+
+    fn open_with(folder: TestFolder, reader: TestReader) -> Self {
         let library = TestLibrary::open(&folder, &reader);
         Self {
             folder,
@@ -1166,6 +1169,12 @@ fn a_choice_that_was_seen_stays_when_the_song_is_edited_and_the_sharing_ends() {
 impl Computer {
     /// Somebody gives the files of songs other names, all at once. Each pair has the name of before and the one of now.
     fn rename(&mut self, names: &[(&str, &str)]) {
+        self.rename_files(names);
+        self.library.scan();
+    }
+
+    /// The same before anybody looks for it.
+    fn rename_files(&self, names: &[(&str, &str)]) {
         let songs = self.folder.songs();
         let parts =
             |name: &str| ["song", "words"].map(|part| songs.join(name).with_extension(part));
@@ -1183,7 +1192,12 @@ impl Computer {
                 fs::write(part, bytes).unwrap();
             }
         }
-        self.library.scan();
+    }
+
+    fn delete(&self, title: &str) {
+        for part in ["song", "words"] {
+            fs::remove_file(self.song(title).with_extension(part)).unwrap();
+        }
     }
 
     fn keys<const N: usize>(&self, titles: [&str; N]) -> [i8; N] {
@@ -1253,9 +1267,7 @@ fn songs_that_move_up_after_one_was_deleted_keep_their_keys() {
     let keys = [("Rain", 2), ("Sun", 3), ("Moon", 1)];
     let [mut one, mut two] = with_keys(&shared.path(), &keys);
     one.rename(&[("Moon", "gone"), ("Rain", "Moon"), ("Sun", "Rain")]);
-    for part in ["song", "words"] {
-        fs::remove_file(one.folder.songs().join("gone").with_extension(part)).unwrap();
-    }
+    one.delete("gone");
     one.library.scan();
     look_at_each_other(&shared.path(), [&mut one, &mut two]);
     assert_eq!(one.keys(["Moon", "Rain"]), [2, 3]);
@@ -1284,4 +1296,122 @@ fn an_entry_of_a_song_that_was_replaced_goes_to_its_own_song_when_that_comes() {
     two.look(&shared.path());
     assert_eq!(two.list(SongList::Lately), ["Moon"]);
     assert_eq!(two.times(), [100]);
+}
+
+#[test]
+fn an_entry_of_an_edited_song_stays_with_it_when_files_swap_their_names() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.sing("Moon", "Ann", 100);
+    one.begin(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    one.edit("Moon", "better");
+    two.edit("Moon", "better");
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    for _ in 0..2 {
+        one.rename(&[("Moon", "Sun"), ("Sun", "Moon")]);
+        look_at_each_other(&shared.path(), [&mut one, &mut two]);
+        for computer in [&one, &two] {
+            assert_eq!(computer.list(SongList::Lately), ["Moon"]);
+            assert_eq!(computer.times(), [100]);
+        }
+    }
+}
+
+/// The song that gets the name of the one that is gone was here before, and nobody chose anything for it.
+#[test]
+fn a_song_without_settings_takes_nothing_from_one_that_was_deleted() {
+    let shared = Shared::new();
+    let [mut one, mut two] = with_keys(&shared.path(), &[("Moon", 4)]);
+    one.sing("Moon", "Ann", 100);
+    one.look(&shared.path());
+    one.delete("Moon");
+    one.rename(&[("Rain", "Moon")]);
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.key("Moon"), 0);
+    assert_eq!(one.list(SongList::Lately), [""; 0]);
+    assert_eq!(two.keys(["Moon", "Rain"]), [4, 0]);
+    assert_eq!(two.list(SongList::Lately), ["Moon"]);
+}
+
+#[test]
+fn a_copy_that_was_there_before_does_not_keep_the_key_from_an_edited_song() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.folder.write_song("Copy", "Moon");
+    one.library.scan();
+    one.set_key("Moon", 4);
+    one.begin(&shared.path());
+    one.edit("Moon", "better");
+    one.look(&shared.path());
+    assert_eq!(one.keys(["Moon", "Copy"]), [4, 4]);
+}
+
+/// At the start, the app scans and looks at the same time.
+#[test]
+fn a_look_in_the_middle_of_a_scan_takes_nothing_for_an_edit() {
+    for closes in [false, true] {
+        let shared = Shared::new();
+        let [mut one, mut two] = with_keys(&shared.path(), &[("Moon", 4)]);
+        one.sing("Moon", "Ann", 100);
+        one.look(&shared.path());
+        one.folder.write_song("New", "New");
+        one.rename_files(&[
+            ("New", "Moon"),
+            ("Moon", "Rain"),
+            ("Rain", "Sun"),
+            ("Sun", "Tree"),
+        ]);
+        let Computer {
+            folder, library, ..
+        } = one;
+        drop(library);
+        let (reader, turn) = TestReader::with_turns();
+        let mut one = Computer::open_with(folder, reader);
+        one.library.library.scan();
+        turn.send(()).unwrap();
+        let moon = one.song("Moon");
+        let is_read =
+            |library: &Library| library.song(&moon).is_some_and(|song| song.title == "New");
+        one.library.wait_until(is_read);
+        // What is new elsewhere comes in all the same.
+        two.like("Sun");
+        two.look(&shared.path());
+        one.look(&shared.path());
+        assert!(one.library.library.has_favourites());
+        two.look(&shared.path());
+        assert_eq!(two.key("Moon"), 4);
+        drop(turn);
+        if closes {
+            one = one.reopen();
+            // Nobody knows yet what the last scan did not get to.
+            one.look(&shared.path());
+            one.library.scan();
+        } else {
+            one.library.wait_for_scan();
+        }
+        look_at_each_other(&shared.path(), [&mut one, &mut two]);
+        let keys = one.keys(["Moon", "Rain", "Sun", "Tree"]);
+        assert_eq!(keys, [0, 4, 0, 0], "{closes}");
+        assert_eq!(two.keys(["Moon", "Rain", "Sun"]), [4, 0, 0]);
+        assert_eq!(one.list(SongList::Lately), ["Moon"]);
+        assert_eq!(two.list(SongList::Lately), ["Moon"]);
+    }
+}
+
+/// An edit that is found by a scan which did not end counts as soon as one did.
+#[test]
+fn an_edit_that_waits_for_the_scan_does_not_get_lost() {
+    let shared = Shared::new();
+    let [mut one, _] = with_keys(&shared.path(), &[("Moon", 4)]);
+    one.edit("Moon", "better");
+    let mut one = one.reopen();
+    one.look(&shared.path());
+    let mut one = one.reopen();
+    one.library.scan();
+    one.look(&shared.path());
+    let mut late = Computer::without_songs();
+    late.get_moon("better");
+    late.begin(&shared.path());
+    assert_eq!((one.key("Moon"), late.key("Moon")), (4, 4));
 }
