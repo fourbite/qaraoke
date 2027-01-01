@@ -3,6 +3,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use flate2::{Compression, write::GzEncoder};
 
 use super::*;
+use crate::{
+    keeper::{Job, Question, ShareJob},
+    sync::{SyncFailure, SyncFile, SyncLeft, delete_everything_in},
+};
 
 struct Folder(PathBuf);
 
@@ -139,7 +143,7 @@ fn a_file_that_never_comes_holds_up_none_of_the_others() {
     for id in 0xa1..0xa4 {
         write(&folder.0, id, &NONE, b"").unwrap();
     }
-    let found = look_for(&folder.0, Duration::from_millis(300), |path, _| {
+    let found = look_for(&folder.0, Duration::from_millis(300), ours, |path, _| {
         if path.ends_with("Qaraoke 000000a1.sync") {
             thread::sleep(Duration::from_secs(60));
         }
@@ -154,13 +158,40 @@ fn a_file_that_never_comes_holds_up_none_of_the_others() {
 }
 
 #[test]
+fn a_list_that_never_comes_is_an_error() {
+    let folder = Folder::new();
+    let list = |_: &Path| {
+        thread::sleep(Duration::from_secs(60));
+        Ok(Vec::new())
+    };
+    let found = look_for(&folder.0, Duration::from_millis(300), list, read);
+    assert_eq!(found.unwrap_err().kind(), io::ErrorKind::TimedOut);
+}
+
+#[test]
+fn the_list_and_the_files_have_one_limit_together() {
+    const PART: Duration = Duration::from_millis(1200);
+    let folder = Folder::new();
+    write(&folder.0, 0xa1, &NONE, b"").unwrap();
+    let list = |folder: &Path| {
+        thread::sleep(PART);
+        ours(folder)
+    };
+    let found = look_for(&folder.0, Duration::from_secs(2), list, |_, _| {
+        thread::sleep(PART);
+        Shared::default().to_bytes(vec![])
+    });
+    assert_eq!(found.unwrap().troubles, [SyncTrouble::Away]);
+}
+
+#[test]
 fn only_so_many_files_are_read() {
     let folder = Folder::new();
     for id in (0xa00..).take(MOST_FILES + 1) {
         write(&folder.0, id, &NONE, b"").unwrap();
     }
     let read = |_: &Path, _: &AtomicU64| Shared::default().to_bytes(vec![]);
-    let found = look_for(&folder.0, PATIENCE, read).unwrap();
+    let found = look_for(&folder.0, PATIENCE, ours, read).unwrap();
     assert_eq!(found.computers.len(), MOST_FILES);
     assert_eq!(found.troubles, [SyncTrouble::TooLarge]);
 }
@@ -258,7 +289,7 @@ fn many_large_files_do_not_take_all_memory() {
         packed.write_all(&text).unwrap();
         Ok(packed.finish().unwrap())
     };
-    let found = look_for(&folder.0, PATIENCE, read).unwrap();
+    let found = look_for(&folder.0, PATIENCE, ours, read).unwrap();
     let count = |trouble| {
         let same = found.troubles.iter().filter(|one| **one == trouble);
         same.count()
@@ -311,4 +342,86 @@ fn a_late_write_brings_nothing_back() {
     // Somebody who chose the folder after that knows of the notice.
     write(&folder.0, 0xa4, &[0xa9].into(), b"new").unwrap();
     assert_eq!(folder.names().len(), 2);
+}
+
+/// Nobody else can change anything there until the sender is dropped, as while a write hangs.
+fn hold(folder: &Path) -> mpsc::Sender<()> {
+    let (release, is_released) = mpsc::channel::<()>();
+    let (send, is_held) = mpsc::channel();
+    let folder = folder.to_owned();
+    thread::spawn(move || {
+        alone(&folder, |_| {
+            send.send(()).unwrap();
+            let _ = is_released.recv();
+        });
+    });
+    is_held.recv().unwrap();
+    release
+}
+
+#[test]
+fn a_folder_that_never_answers_holds_up_no_other() {
+    let (stuck, other) = (Folder::new(), Folder::new());
+    let _held = hold(&stuck.0);
+    let place = other.0.clone();
+    let changed = in_time(Duration::from_secs(20), move || {
+        write(&place, 0xa1, &NONE, b"one")?;
+        write(&place, 0xa2, &NONE, b"two")?;
+        remove(&place, 0xa1)?;
+        leave(&place, 0xa2)?;
+        delete_everything(&place, 0xa9, b"about")
+    });
+    changed.unwrap();
+    assert_eq!(other.names(), ["Qaraoke deleted 000000a9.sync"]);
+}
+
+#[test]
+fn a_change_in_a_folder_that_does_not_answer_is_given_up_and_still_done_later() {
+    const SOON: Duration = Duration::from_millis(50);
+    let folder = Folder::new();
+    write(&folder.0, 0xa1, &NONE, b"one").unwrap();
+    let held = hold(&folder.0);
+    let file = SyncFile {
+        folder: folder.0.clone(),
+        id: 0xa1,
+        notices: NONE,
+        shared: some(1),
+        is_there: false,
+        left: None,
+        troubles: vec![],
+    };
+    let (jobs, done) = mpsc::channel();
+    let left = SyncLeft {
+        folder: folder.0.clone(),
+        id: 0xa1,
+        jobs,
+    };
+    assert_eq!(file.write_in(SOON, vec![]), Err(SyncFailure::Folder));
+    assert_eq!(left.remove_in(SOON), Err(SyncFailure::Folder));
+    drop(held);
+    // The library hears of it, so the next start does not try again.
+    let Job::Answer(Question::Share(ShareJob::Removed(place, 0xa1))) = done.recv().unwrap() else {
+        panic!("another job");
+    };
+    assert_eq!(place, folder.0);
+    // In whichever order the two went on, the names are gone for good.
+    file.write(vec![]).unwrap();
+    assert!(folder.names().is_empty());
+
+    write(&folder.0, 0xa2, &NONE, b"two").unwrap();
+    let held = hold(&folder.0);
+    let deleted = delete_everything_in(SOON, &folder.0, &[]);
+    assert_eq!(deleted, Err(SyncFailure::Folder));
+    assert_eq!(folder.names(), ["Qaraoke 000000a2.sync"]);
+    drop(held);
+    let is_only_a_notice = || {
+        let names = folder.names();
+        let kinds: Vec<_> = names.iter().map(|name| Kind::of(name)).collect();
+        matches!(kinds[..], [Some(Kind::Notice(_))])
+    };
+    let end = Instant::now() + Duration::from_secs(20);
+    while !is_only_a_notice() {
+        assert!(Instant::now() < end, "{:?}", folder.names());
+        thread::sleep(Duration::from_millis(5));
+    }
 }

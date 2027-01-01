@@ -109,6 +109,11 @@ In the settings, under the backup, a person chooses a folder. On the other compu
 - **A service may keep a file only in the cloud** until somebody opens it. Opening it can take long, or never end without a
   network. So each file is read on a thread of its own, and after 30 seconds the app goes on without the ones that are not
   there. They come in at another start.
+- **A folder may never answer,** as on a drive whose network is gone. Its list and its files have the same 30 seconds together, and
+  so has each change: writing, stopping and deleting. After that the app says so, and another folder can be chosen. Nothing can end
+  such a change, so it is still done when the folder answers later, and until then nothing else is changed in that folder. So
+  a deletion that the app gave up on can still end the sharing of somebody who chose the folder again meanwhile. When
+  the app ends before, only the own file is tried again, at a later start.
 - **A copied or restored computer** goes on with an id and numbers that were used already. The random mark tells its writes
   from the others with the same number, so nothing is taken for something that is known. When a computer sees a write with
   its id that it did not make, it takes a new id, so that two do not write one file. It deletes the file that it had, after

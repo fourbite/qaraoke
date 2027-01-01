@@ -713,6 +713,9 @@ it opens in any editor, with some lines for people first and a format number.
   the last window, and quitting.
 - **Files are read at once and opened one after the other.** One that never comes holds up none of the others, and the room for all of
   them together has a limit.
+- **Whatever asks the folder gives up** after `PATIENCE`, through `in_time`, which leaves the work to a thread of its own. Each folder has
+  its own lock for changes, so one that hangs holds up no other. In one folder there is a single change at a time, and a
+  computer that left is noted there, so a write that comes late brings nothing back.
 - **Names** are texts in the database and ids in `Shared`. Two ids whose names differ only in case or spaces are one name here. A name
   that is deleted elsewhere leaves the queue too, or the next song would bring it back.
 - **An entry of the history keeps its song** in the column `song` once it was shared. The files at its path may be edited, and by
