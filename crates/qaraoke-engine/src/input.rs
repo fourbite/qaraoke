@@ -9,7 +9,7 @@ use cpal::{
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::device::{
-    Signs, SoundDevice, host, is_microphone, is_there, since_start, stream_config,
+    Signs, SoundDevice, host, is_microphone, number, number_now, since_start, stream_config,
 };
 
 /// Samples that travel together.
@@ -160,7 +160,8 @@ impl Input {
     fn open_with(device: &Device, config: StreamConfig, ear: Ear) -> Result<Self, cpal::Error> {
         let signs = Signs::default();
         // Without it, the server would let the app listen to another microphone.
-        let watch = SoundDevice::new(device).map(|about| about.watch(&signs, is_there))?;
+        let watch = SoundDevice::new(device)
+            .map(|about| about.watch(&signs, number(device), number_now))?;
         build_stream(device, config, ear, &signs).map(|stream| Self {
             stream,
             signs,

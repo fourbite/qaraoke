@@ -777,6 +777,10 @@ html[data-system] #midnight .clock {
   .search {
     font-size: 4.6cqw;
   }
+  /* The English words are too long for a phone at that size. */
+  .search .quiet {
+    font-size: 4.1cqw;
+  }
   .columns {
     grid-template-columns: 64% 1fr;
   }

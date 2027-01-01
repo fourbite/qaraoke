@@ -210,6 +210,9 @@ nothing that happens to a microphone can stop a song.
   server would move the recording to a microphone that nobody chose. The app tries the chosen one again every 2 seconds.
 - **Without a speaker** it goes on for 5 seconds. The microphone of a wireless headset turns the speaker of that headset into
   another one, so the speaker is lost for a moment. Closing the microphone then would turn it back, and so on.
+- **At the end of the app** it closes, also when it is still being opened, and the app waits for that as it does for a
+  speaker: ten seconds at most, through a channel of its own. One task in the background has the microphone from before
+  it opens until it is closed. The interface thread never has it, because it takes nothing any more when the app ends.
 - **Permission:** on macOS, `AVCaptureDevice` says what the user allowed. Only a choice in the settings asks. A later
   choice drops the question, so a late yes means nothing. When macOS forgot the answer, nothing opens, because opening
   would ask. Windows asks nobody about a desktop app. There, a no is an error with the number `0x80070005` when the microphone
@@ -271,7 +274,8 @@ A speaker counts as gone when the audio system says so, and when it has not aske
 seconds. It also counts as gone when the system moves the sound to another device. On macOS the stream
 would play on there by itself, but nobody would know that the delay is another one. Windows ends the
 stream at that moment. The sound server of Linux says nothing, so there the engine looks every half second whether the
-speaker is still in its list, over the connection that the whole app shares. It also has a speaker that is none, for when the last one goes, and that does not count.
+speaker is still in its list, over the connection that the whole app shares, and with the same number. One that went and came
+back between two looks has another number, and counts as gone too. The server also has a speaker that is none, for when the last one goes, and that does not count.
 
 Windows can refuse its default speaker from the moment one was away, although it is back. Then the app opens the
 device that the default one stands for. Windows does not tell that stream when the sound moves to another device, so
@@ -1016,7 +1020,7 @@ The font is inside the program, and on Windows the icon and the C runtime are to
   ![On Windows 11: the first start, a lost speaker, a search in Thai and the settings](images/windows.png)
 - **Tried on Ubuntu and Fedora:** `packaging/linux/try.sh` runs in clean containers of both in CI. It first gives them only
   what every desktop has and looks for missing libraries. Then it opens the AppImage on X11 and on Wayland, presses keys
-  with a Thai layout, measures the window before and after full screen, and takes the speaker of a real PipeWire away three times, and once the chosen microphone while another one is there. On X11 it also plays through ALSA with no
+  with a Thai layout, measures the window before and after full screen, and takes the speaker of a real PipeWire away three times, and once the chosen microphone while another one is there. It also brings each of them back at once. On X11 it also plays through ALSA with no
   sound server in sight. The display is a virtual one, there is no sound card, and Weston stands in for GNOME, so a person
   tries a real desktop.
   ![On Fedora: the first start, the stage, a search in Thai and the settings](images/linux.png)
