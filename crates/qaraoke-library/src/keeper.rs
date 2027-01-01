@@ -166,8 +166,27 @@ struct Scans {
     waiting: VecDeque<Target>,
     /// The single songs for the scan that runs. Only this thread adds to them.
     between: Between,
+    /// The folders that no scan went through since the library opened. The last one before may have been cut short.
+    unread: HashSet<PathBuf>,
     /// Over all folders, from the first scan until none waits.
     progress: Option<ScanProgress>,
+}
+
+impl Scans {
+    /// Whether some files of the folders may be known as they were before. A single song says nothing about the others.
+    fn is_partial(&self) -> bool {
+        let running = self.running.iter().map(|(target, _)| target);
+        let mut targets = running.chain(&self.waiting);
+        !self.unread.is_empty() || targets.any(|target| target.folder().is_some())
+    }
+
+    fn end(&mut self) {
+        if let Some((target, _)) = self.running.take()
+            && let Some(folder) = target.folder()
+        {
+            self.unread.remove(folder);
+        }
+    }
 }
 
 impl Keeper {
@@ -180,6 +199,10 @@ impl Keeper {
         watches: Watches,
         notify: impl Fn() + Send + 'static,
     ) -> Self {
+        let scans = Scans {
+            unread: folders.iter().cloned().collect(),
+            ..Scans::default()
+        };
         Self {
             store,
             folders,
@@ -187,7 +210,7 @@ impl Keeper {
             tasks,
             updates,
             notify: Box::new(notify),
-            scans: Scans::default(),
+            scans,
             watches,
             waiting,
             listeners: Vec::new(),
@@ -292,6 +315,7 @@ impl Keeper {
         self.watches.forget(folder);
         let is_in_it = |target: &Target| target.folder() == Some(folder);
         self.scans.waiting.retain(|waiting| !is_in_it(waiting));
+        self.scans.unread.remove(folder);
         if self.scans.running.as_ref().is_some_and(|r| is_in_it(&r.0)) {
             self.stop_scan();
         }
@@ -386,7 +410,7 @@ impl Keeper {
     fn take(&mut self, finding: Finding) {
         match finding {
             Finding::Done => {
-                self.scans.running = None;
+                self.scans.end();
                 self.start_next();
             }
             // It is no part of the scan that runs, which may be stopped by now.
@@ -581,13 +605,25 @@ impl Keeper {
         found: SyncFound,
         random: &mut Random,
     ) -> Result<SyncFile, SyncFailure> {
-        let (before, files) = (self.store.kept()?, self.store.files()?);
+        let before = self.store.kept()?;
+        let files = Files {
+            is_partial: self.is_partial(),
+            ..self.store.files()?
+        };
         let Together { kept, file } = member.come_together(before.clone(), &files, found, random);
-        self.store.save_together(&before, &kept, &member)?;
+        self.store
+            .save_together(&before, &kept, &member, files.is_partial)?;
         if kept != before {
             self.take_in(&before, &kept)?;
         }
         Ok(file)
+    }
+
+    /// Whether files may have other songs by now than the library knows. A scan leaves out the ones that are still written to.
+    fn is_partial(&self) -> bool {
+        let mut folders = self.folders.iter();
+        let is_unsettled = |folder: &PathBuf| !self.watches.unsettled(folder).is_empty();
+        self.scans.is_partial() || folders.any(is_unsettled)
     }
 
     /// Everything is saved already, and now the others have to know.
@@ -850,6 +886,56 @@ mod tests {
         keeper.handle(Job::Read(song.clone()));
         keeper.handle(Job::Found(Finding::Done));
         assert_eq!(tasks.try_recv().unwrap().target, Target::Song(song));
+        drop(keeper);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// Only then is a song that is not at its path any more really gone.
+    #[test]
+    fn files_are_known_when_every_folder_was_scanned_and_nothing_is_still_written() {
+        let folder = data_folder("partial");
+        let (mut keeper, _tasks, _updates) = keeper_in(&folder);
+        assert!(!keeper.is_partial());
+        // As after a start: one was there before, and nobody looked into it yet.
+        keeper.folders.push("/a".into());
+        keeper.scans.unread.insert("/a".into());
+        assert!(keeper.is_partial());
+        keeper.handle(Job::Folder("/b".into(), true));
+        keeper.handle(Job::Found(Finding::Done));
+        assert!(keeper.is_partial());
+        keeper.handle(Job::Scan(Target::Folder));
+        keeper.handle(Job::Found(Finding::Done));
+        // The other folder is read now.
+        assert!(keeper.is_partial());
+        keeper.handle(Job::Found(Finding::Done));
+        assert!(!keeper.is_partial());
+        // A single song says nothing about the others.
+        keeper.handle(Job::Read("/a/1.song".into()));
+        assert!(!keeper.is_partial());
+        keeper.handle(Job::Scan(Target::Changes));
+        assert!(keeper.is_partial());
+        (0..3).for_each(|_| keeper.handle(Job::Found(Finding::Done)));
+        assert!(!keeper.is_partial());
+
+        keeper.handle(Job::Watch(WatchJob::Look {
+            now: Instant::now(),
+            ends_rest: false,
+        }));
+        for is_written in [true, false] {
+            let file = is_written.then(|| PathBuf::from("/a/2.song"));
+            keeper.handle(Job::Watch(WatchJob::Looked(Looked {
+                folder: "/a".into(),
+                needs_scan: false,
+                is_available: None,
+                unsettled: file.into_iter().collect(),
+            })));
+            assert_eq!(keeper.is_partial(), is_written);
+        }
+
+        // One that is taken out holds up nothing.
+        keeper.scans.unread.insert("/a".into());
+        keeper.handle(Job::Folder("/a".into(), false));
+        assert!(!keeper.is_partial());
         drop(keeper);
         fs::remove_dir_all(folder).unwrap();
     }

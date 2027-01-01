@@ -14,6 +14,13 @@ pub(crate) struct Tuned {
     pub origin: Origin,
 }
 
+impl Tuned {
+    /// Whether they were shared for another song than this one.
+    pub fn is_of_another(&self, song: &Digest) -> bool {
+        matches!(&self.origin, Origin::SharedFor(before) if before != song)
+    }
+}
+
 /// Tells other computers what somebody chose from what is only still there. It goes in this order when two copies of a
 /// song have other settings.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -52,6 +59,10 @@ pub(crate) struct Files {
     pub here: BTreeSet<PathBuf>,
     /// The ones of these that are out of reach now.
     pub away: HashSet<PathBuf>,
+    /// A scan did not get to all of them yet.
+    pub is_partial: bool,
+    /// What was where when the folder that is shared was looked at last, with all files known.
+    pub last_look: HashMap<PathBuf, Digest>,
 }
 
 impl Files {
@@ -71,6 +82,12 @@ impl Files {
     pub fn songs(&self) -> HashSet<&Digest> {
         let here = self.here.iter();
         here.filter_map(|path| self.digests.get(path)).collect()
+    }
+
+    /// Whether what is known about this file can be compared with the others. A song that seems to be gone may come under
+    /// another name while a scan goes on, and a file out of reach can be from a scan that did not end.
+    pub fn is_settled(&self, path: &Path) -> bool {
+        !self.is_partial && !self.away.contains(path)
     }
 
     /// The song of an entry, as other computers know it.

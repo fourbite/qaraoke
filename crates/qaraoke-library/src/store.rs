@@ -125,9 +125,11 @@ const STEPS: &[&str] = &[
     ALTER TABLE song_settings ADD COLUMN is_from_before INTEGER NOT NULL DEFAULT 0;
     CREATE TABLE left_behind (folder TEXT NOT NULL, id INTEGER NOT NULL, PRIMARY KEY (folder, id)) STRICT;
 ",
-    // The song for which all computers have these settings. Nothing for the ones that somebody chose since the last look.
+    // The song for which all computers have these settings. Nothing for the ones that somebody chose since the last look. And
+    // which songs were where at that look, to tell a file that moved from one that somebody edited.
     "
     ALTER TABLE song_settings ADD COLUMN song TEXT;
+    CREATE TABLE last_look (path TEXT PRIMARY KEY, song TEXT NOT NULL) STRICT;
 ",
 ];
 
@@ -431,17 +433,22 @@ impl Store {
         member(&self.connection)
     }
 
-    /// Saves what came of bringing everything together, or nothing.
+    /// Saves what came of bringing everything together, or nothing. In the middle of a scan, the look before still counts as the
+    /// last one.
     pub fn save_together(
         &mut self,
         before: &Kept,
         after: &Kept,
         member: &Member,
+        is_partial: bool,
     ) -> Result<(), SyncFailure> {
         let shared = pack(member)?;
         let transaction = self.connection.transaction()?;
         save_difference(&transaction, before, after)?;
         save_member(&transaction, member, shared)?;
+        if !is_partial {
+            save_last_look(&transaction)?;
+        }
         Ok(transaction.commit()?)
     }
 
@@ -451,6 +458,7 @@ impl Store {
         transaction.execute_batch(
             "INSERT OR IGNORE INTO left_behind SELECT folder, id FROM sharing;
              DELETE FROM sharing;
+             DELETE FROM last_look;
              UPDATE song_settings SET is_from_before = 0, song = NULL;",
         )?;
         transaction.commit()
@@ -506,16 +514,30 @@ fn rows<T, C: FromIterator<T>>(
 }
 
 fn files(db: &Connection) -> rusqlite::Result<Files> {
-    let digests: Vec<_> = rows(db, "SELECT path, digest FROM digests", |row| {
-        Ok((path(row)?, row.get::<_, String>("digest")?))
-    })?;
-    let digests = digests.into_iter();
-    let digests = digests.filter_map(|(path, digest)| Some((path, Digest::from_text(&digest)?)));
     Ok(Files {
-        digests: digests.collect(),
+        digests: songs_at(db, "SELECT path, digest FROM digests")?,
         here: rows(db, "SELECT path FROM scanned", path)?,
         away: rows(db, "SELECT path FROM scanned WHERE NOT is_available", path)?,
+        is_partial: false,
+        last_look: songs_at(db, "SELECT path, song FROM last_look")?,
     })
+}
+
+fn songs_at(db: &Connection, sql: &str) -> rusqlite::Result<HashMap<PathBuf, Digest>> {
+    let songs: Vec<_> = rows(db, sql, |row| Ok((path(row)?, row.get::<_, String>(1)?)))?;
+    let songs = songs.into_iter();
+    let songs = songs.filter_map(|(path, song)| Some((path, Digest::from_text(&song)?)));
+    Ok(songs.collect())
+}
+
+/// Writes down which song is where, for the next look. About a file out of reach, the last one still counts.
+fn save_last_look(db: &Connection) -> rusqlite::Result<()> {
+    let gone = "DELETE FROM last_look WHERE path NOT IN (SELECT path FROM scanned)";
+    run(db, gone, params![])?;
+    let new = "INSERT OR REPLACE INTO last_look
+        SELECT path, digest FROM digests JOIN scanned USING (path)
+        WHERE is_available AND (path, digest) NOT IN (SELECT path, song FROM last_look)";
+    run(db, new, params![])
 }
 
 /// Opens the file and checks that SQLite can read all of it.
