@@ -10,10 +10,10 @@ use serde::{Deserialize, Serialize};
 
 use super::shared::{Entry, Name, NameId, Shared, Write, Writes};
 use crate::{
-    backup::{LAST_TIME, LONGEST_TEXT, short},
+    backup::{LAST_TIME, LONGEST_TEXT},
     digest::Digest,
-    index::fold,
     kept::{Files, Kept},
+    singers::tidy,
     song::SongSettings,
 };
 
@@ -380,8 +380,8 @@ fn write((number, computer, mark): WrittenWrite) -> Write {
 }
 
 fn name((id, text, at): &(NameId, String, i64)) -> Option<(NameId, Name)> {
-    let is_fine = is_time(*at) && short(text) == *text && !fold(text).is_empty();
-    let text = text.clone();
+    let text = tidy(text);
+    let is_fine = is_time(*at) && !text.is_empty();
     is_fine.then_some((*id, Name { text, at: *at }))
 }
 

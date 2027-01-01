@@ -743,7 +743,10 @@ fn no_name_on_a_computer_stops_it_from_sharing() {
         let expected = [("Ann".to_owned(), 100), ("Bo".to_owned(), 101)];
         assert_eq!(known, expected.into());
     }
-    // The names that were here first stay as they are written.
+    // Where they were typed, they stay as they are, each with its score.
     let kept = &world.computers[&0].kept;
-    assert_eq!(kept.history[0].singer.as_deref(), Some(names[0]));
+    let singers = kept.history.iter().map(|sung| sung.singer.as_deref());
+    assert_eq!(singers.collect::<Vec<_>>(), names.map(Some));
+    assert!(kept.history.iter().all(|sung| sung.score == Some(80)));
+    assert_eq!(kept.singers.len(), 3);
 }

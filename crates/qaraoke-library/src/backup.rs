@@ -34,9 +34,6 @@ const LONGEST_HISTORY: u64 = 8_000_000;
 /// The end of the year 9999, in seconds since 1970. Later times, and ones before 1970, are no times of a song.
 pub(crate) const LAST_TIME: i64 = 253_402_300_799;
 
-/// The most letters in the name of a singer.
-const LONGEST_NAME: usize = 100;
-
 /// The most bytes in a path, in the value of a setting and in the name of an encoding.
 pub(crate) const LONGEST_TEXT: usize = 4096;
 
@@ -322,7 +319,7 @@ impl Written {
         }
         kept.history = history(self.history, &self.songs)?;
         let names = self.names.into_iter();
-        kept.singers = names.map(|(name, at)| (short(&name), time(at))).collect();
+        kept.singers = names.map(|(name, at)| (name, time(at))).collect();
         let mut made = Vec::new();
         for song in self.songs {
             if song.favourite {
@@ -379,7 +376,7 @@ fn history(history: Vec<WrittenSung>, songs: &[WrittenSong]) -> Result<Vec<SungS
         Some(SungSong {
             id: 0,
             path: path(&sung)?.clone(),
-            singer: sung.singer.as_deref().map(short),
+            singer: sung.singer,
             at: time(sung.at),
             seconds: sung.seconds,
             score: sung.score.filter(|score| (1..=100).contains(score)),
@@ -388,12 +385,6 @@ fn history(history: Vec<WrittenSung>, songs: &[WrittenSong]) -> Result<Vec<SungS
     };
     let entries: Option<_> = history.into_iter().map(entry).collect();
     entries.ok_or(BackupError::Broken)
-}
-
-/// Without signs that nobody sees. Spaces of every kind are for [`Spellings`](crate::singers::Spellings).
-pub(crate) fn short(name: &str) -> String {
-    let is_seen = |c: &char| !c.is_control() || c.is_whitespace();
-    name.chars().filter(is_seen).take(LONGEST_NAME).collect()
 }
 
 pub(crate) fn time(at: i64) -> i64 {

@@ -161,6 +161,7 @@ fn a_name_from_a_file_is_tidied_like_one_that_is_typed() {
         ("Ann\nLee\u{2028}May\r\n".to_owned(), "Ann Lee May"),
         ("\u{202e}A\u{7}nn\u{2069}".to_owned(), "Ann"),
         (hidden + "Ann", "Ann"),
+        (format!("{} bc", "a".repeat(99)), &"a".repeat(99)),
         (
             format!("{}bc", "a".repeat(99)),
             &format!("{}b", "a".repeat(99)),

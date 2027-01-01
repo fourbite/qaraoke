@@ -337,6 +337,28 @@ fn what_is_taken_away_goes_from_the_other_one_too() {
     }
 }
 
+/// An older version took the two for two names.
+#[test]
+fn of_two_ways_to_write_a_name_one_stays_and_the_queue_keeps_its_singers() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.sing("Moon", "Mali\u{202e}", 100);
+    one.sing("Sun", "Mali", 200);
+    one.sing("Rain", "\u{2800}", 300);
+    let sql = "INSERT INTO queue (path, singer, is_placed) VALUES ('/a', 'Mali\u{202e}', 0),
+        ('/b', '\u{2800}', 0)";
+    let mut one = one.reopen_with(sql);
+    one.begin(&shared.path());
+    assert_eq!(one.names(), ["\u{2800}", "Mali"]);
+    let singers = one.history().into_iter().map(|(_, singer, ..)| singer);
+    let expected = ["Mali", "Mali", "\u{2800}"].map(|name| Some(name.to_owned()));
+    assert_eq!(singers.collect::<Vec<_>>(), expected);
+    let queue = one.library.library.queue().entries().iter();
+    let singers: Vec<_> = queue.map(|entry| entry.singer.as_deref()).collect();
+    assert_eq!(singers, [Some("Mali\u{202e}"), Some("\u{2800}")]);
+    assert_eq!(Computer::sharing(&shared.path()).names(), ["Mali"]);
+}
+
 #[test]
 fn the_question_says_how_much_comes_in_and_changes_nothing() {
     let shared = Shared::new();
