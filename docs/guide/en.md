@@ -1,7 +1,7 @@
 # How to use Qaraoke
 
 From the download to a whole evening of songs, in a few minutes of reading. Everything works from the keyboard.
-This is about version 0.2, for macOS and Windows. On Windows, press Ctrl wherever this guide says Cmd. The app speaks
+This is about version 0.3, for macOS and Windows. On Windows, press Ctrl wherever this guide says Cmd. The app speaks
 Thai and English, and most pictures here show it in Thai.
 
 [อ่านภาษาไทย](th.md)
@@ -47,8 +47,8 @@ From 1.0 on, there is also a file for Linux, for Ubuntu 24.04, Fedora 40 and lat
 the whole app, so there is nothing to install, and you remove it by deleting the file. The keys are the
 ones of Windows. The lyrics can go to a television of their own when the desktop uses Wayland, as Ubuntu and Fedora do.
 
-**You have 0.1?** It does not update itself. Download 0.2 once by hand and put it over the old one in Applications. After
-that, updates come by themselves.
+**You have 0.1?** It does not update itself. Download 0.3 once by hand and put it over the old one in Applications. After
+that, updates come by themselves. From 0.2, the app gets 0.3 by itself.
 
 Qaraoke updates itself. It looks for a new version when it starts and once a day, and installs it when you
 close the app, never during a song. The next start says what is new, and Cmd + U shows the rest. The app only asks GitHub for the list of versions
@@ -155,8 +155,8 @@ The app remembers the key, the speed and the guide melody of each song.
 - **Television:** connect it, let it show the same picture as the computer, and fill the screen with Cmd + Ctrl + F, or F11 on Windows. Or keep the laptop free to [look for songs](#lyrics-on-the-television-songs-on-the-laptop).
 - **Choose a speaker:** press Cmd + , and go down to the one you want, then press Enter. When a speaker goes away, the song waits, and goes on by itself when there is one.
 - **Wireless speakers:** when the words come before the sound, press Cmd + , and choose `Lyric timing`, then Enter. Press Left or Right until the light blinks with the drum. The app keeps this for each speaker.
-- **Microphone:** connect it to the speaker, because the app does not play its sound. From 0.3 on, the app can listen to one: press Cmd + , go down to `Microphone` and press Enter on yours. macOS asks once whether Qaraoke may use it. While a song plays, a bar shows how loud you are. A dot with `Listening` beside it is in the top right corner of every screen for as long as it listens. In the last minutes of the year the dot stands alone, next to the time that is left. It listens only while a song plays, also one that a guest starts from a phone, and for up to 5 seconds when the speaker goes away and the song waits. The sound is never saved, sent or played. A wireless headset often sounds worse while its microphone is on, so choose the one of the computer then.
-- **Score:** from 0.3 on, a song that you sing to its end with a microphone gets a score for fun. It compares your voice with the guide melody, in any octave. It is an experiment: it depends on the microphone and the room, and a loud speaker next to the microphone makes it lower. A song without a guide melody has no score. With a name on your song, your best score is in the summary of the night. To turn it off, press Cmd + , go down to `Score` and press Enter.
+- **Microphone:** connect it to the speaker, because the app does not play its sound. For a score, the app can listen to one: press Cmd + , go down to `Microphone` and press Enter on yours. macOS asks once whether Qaraoke may use it. Click Allow. After a no, everything else works as before, and the [known problems](../known-problems.md#the-microphone) say where to change it. While a song plays, a bar shows how loud you are. A dot with `Listening` beside it is in the top right corner of every screen for as long as it listens. In the last minutes of the year the dot stands alone, next to the time that is left. It listens only while a song plays, also one that a guest starts from a phone, and for up to 5 seconds when the speaker goes away and the song waits. The sound is never saved, sent or played. A wireless headset often sounds worse while its microphone is on, so choose the one of the computer then.
+- **Score:** a song that you sing to its end with a microphone gets a score for fun. It compares your voice with the guide melody, in any octave. It is an experiment: it depends on the microphone and the room, and a loud speaker next to the microphone makes it lower. A song without a guide melody has no score. With a name on your song, your best score is in the summary of the night. To turn it off, press Cmd + , go down to `Score` and press Enter.
 - **Nobody knows what to sing?** After a minute without a song, the screen shows a clock and offers a song that you never sang or not for a long time, another one each minute. Enter sings it.
 - **Guess the song:** the clock also shows a line from one of your songs, and its title 10 seconds later. Who knows it first? Enter sings it, also before the title is there. After 15 minutes without a key everything stands still and the display may sleep, and any key brings the app back. To turn it off, press Cmd + , go down to `Guess the song`, then press Enter.
 - **Between songs:** there is a break of 10 seconds. Enter starts the next song at once, and Space waits.
@@ -178,23 +178,24 @@ The app remembers the key, the speed and the guide melody of each song.
 
 ![The countdown and the greeting](../images/released/new-year.png)
 
-![The score of a song, from 0.3 on](../images/score.png)
+![The score of a song](../images/released/score.png)
 
 ### Songs from your guests' phones
 
-From 0.3 on, guests can look for songs and add them with their own phones. They need no app, only the same Wi-Fi as the
+Guests can look for songs and add them with their own phones. They need no app, only the same Wi-Fi as the
 computer.
 
 1. Press Cmd + , and go down to `Songs from phones`. Press Enter. The first time, Qaraoke says who can use it, and Enter again turns it on.
 2. Guests scan the code, or type the address next to it into their browser. The clock and the break between songs have a small code too.
 3. A guest gives a name once. It stands before their songs in the queue. You can move or remove these songs like all others.
 
-![The settings while phones can join](../images/settings-phones.png)
+![The settings while phones can join](../images/released/settings-phones.png)
 
 - **Somebody plays tricks?** Press Cmd + Shift + P on any screen. All phones are out at once, and only who scans the new code comes back.
 - **A phone cannot open it?** Look whether it is in the same Wi-Fi, and not in one for guests that keeps devices apart. When the
-  computer asks whether Qaraoke may take connections, allow it. On a Mac you find that later in System Settings, Network, Firewall, and on
-  Windows in Windows Security, Firewall. Fedora and other Linux systems may need the port opened in their firewall. A VPN on the phone or the computer can be in the way too.
+  computer asks whether Qaraoke may take connections, allow it. A VPN on the phone or the computer can be in the way too. The
+  [known problems](../known-problems.md#a-phone-cannot-open-the-page) go through it one by one. From 1.0 on, Fedora and other Linux systems may
+  need the port opened in their firewall.
 - **Nothing starts in the night.** When nobody touched the computer and no song was on for 15 minutes, a song from a phone waits. The
   clock says who wants to sing what, and Enter starts it.
 - **It is not clear which network is yours?** On Windows, Qaraoke lets phones in only through the Wi-Fi or the cable of the computer
@@ -275,7 +276,7 @@ With a wireless speaker, set the lyric timing first, as [above](#at-a-party).
 
 ## When something is wrong
 
-The [known problems](../known-problems.md#known-problems-in-02) have a way around what comes up often, such as
+The [known problems](../known-problems.md#known-problems-in-03) have a way around what comes up often, such as
 garbled lyrics, or a melody that plays on with the guide melody off. Not there? See [where to ask](../../SUPPORT.md).
 
 Press Cmd + R to report a problem. You see all that is sent: the version, the system and a problem code when

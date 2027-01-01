@@ -206,7 +206,7 @@ export const words: Record<Language, Words> = {
       },
       microphone: {
         title: "ต้องมีไมค์ไหม",
-        text: "ไม่ต้อง ร้องสดได้เลย ถ้าจะใช้ไมค์ ให้ต่อเข้าลำโพงโดยตรง แอปไม่ส่งเสียงไมค์ออกลำโพงให้",
+        text: "ไม่ต้อง ร้องสดได้เลย ถ้าจะใช้ไมค์ ให้ต่อเข้าลำโพงโดยตรง แอปไม่ส่งเสียงไมค์ออกลำโพงให้ แต่ฟังแล้วให้คะแนนไว้เล่นสนุก ๆ ได้",
       },
       cost: {
         title: "ราคาเท่าไร",
@@ -225,7 +225,7 @@ export const words: Record<Language, Words> = {
         "ตอนร้องไม่ต้องใช้ ใช้เน็ตตอนดาวน์โหลด และตอนที่แอปถาม GitHub ว่ามีรุ่นใหม่ไหม ซึ่งปิดได้ในหน้าตั้งค่า",
       sends: {
         title: "แอปส่งข้อมูลอะไรออกไปบ้าง",
-        text: "ไม่ส่งอะไรเลย ถ้ามีปัญหา คุณเป็นคนเลือกเองว่าจะส่งรายงานไหม หน้าเว็บนี้ก็ไม่มีคุกกี้และไม่ติดตามใคร",
+        text: "ไม่ส่งอะไรมาให้เรา ถ้าเปิดให้มือถือจองเพลง มือถือใน Wi-Fi บ้านที่มีโค้ดจะเห็นรายชื่อเพลงและคิว ถ้ามีปัญหา คุณเป็นคนเลือกเองว่าจะส่งรายงานไหม หน้าเว็บนี้ก็ไม่มีคุกกี้และไม่ติดตามใคร",
       },
     },
     links: {
@@ -359,7 +359,7 @@ export const words: Record<Language, Words> = {
       },
       microphone: {
         title: "Do I need a microphone?",
-        text: "No, just sing. If you use one, connect it to the speaker. The app does not play the sound of a microphone",
+        text: "No, just sing. If you use one, connect it to the speaker. The app does not play the sound of a microphone, but it can listen to one and give you a score for fun",
       },
       cost: {
         title: "What does it cost?",
@@ -378,7 +378,7 @@ export const words: Record<Language, Words> = {
         "Singing needs none. You need it for the download, and the app asks GitHub for newer versions. You can turn that off in the settings",
       sends: {
         title: "What does it send?",
-        text: "Nothing. When something is wrong, you decide whether to send a report. This page has no cookies and follows nobody either",
+        text: "Nothing to us. While you let phones add songs, the ones in your Wi-Fi that have the code see your songs and the queue. When something is wrong, you decide whether to send a report. This page has no cookies and follows nobody either",
       },
     },
     links: {

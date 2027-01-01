@@ -33,10 +33,12 @@
 - Keeps your favourites, and what you sing most or never sang
 - Changes the key and the speed in the middle of a song, and remembers both for that song
 - Has four themes, a background of your own or one that moves with the music, and a song to guess while nobody sings
+- Lets guests look for songs and add them with their own phones, in the same Wi-Fi and without an app
+- Gives who sings with a microphone a score for fun. It is an experiment, and the sound is never saved or sent
 - Counts down to the new year. Whoever was singing goes on after midnight
 - Speaks Thai and English, and updates itself, never during a song
 
-Next, in 0.3: guests add songs from their own phones, and an experimental score for who sings with a microphone. The
+Next, in 0.4: put words on a MIDI file by tapping along, correct a wrong word, and keep the same favourites on two computers. The
 [roadmap](docs/roadmap.md) has the rest, and the [known problems](docs/known-problems.md) say what does not work yet.
 
 ## Songs
