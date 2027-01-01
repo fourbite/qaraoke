@@ -625,8 +625,8 @@ Qaraoke reads in one.
 
 - **Settings, Plugins** adds one from a file, turns it on and off, and removes it. Before that it shows the name, the version,
   who makes it, what it does and may use, and that Qaraoke neither made nor checked it.
-- **A script says where it draws:** the stage, the background, or on top. The question also says that it hears the title, the words and who
-  sings, and which plugin loses the stage or the background to it. The row of that one says so later.
+- **A script says where it draws:** the stage, the background, or on top. The question also says that it hears the title, the words, who sings
+  and the score, and which plugin loses the stage or the background to it. The row of that one says so later.
 - **One that was stopped** says so in its row, with the reason, until the next song.
 - **Cmd + Shift + X** turns all of them off at once, on every screen, and on again.
 - **A reader that reaches a limit on 5 files in a row** is not asked by the scan any more, until somebody turns it off and on. So it

@@ -199,11 +199,14 @@ impl Scripts {
         cx.notify();
     }
 
-    /// Stops these at once.
+    /// Stops these at once. Only one that the guard shows is kept, because its pictures take memory, and without a stage nothing
+    /// else would let go of it.
     fn let_go(&mut self, is_one: impl Fn(&On) -> bool) {
         for mut on in self.on.extract_if(.., |on| is_one(on)) {
             on.script = None;
-            self.leaving.push(on);
+            if on.is_in(&self.look.shown().layers) {
+                self.leaving.push(on);
+            }
         }
         // Without any, the stage draws nothing of them.
         if self.on.is_empty() {
@@ -293,6 +296,11 @@ impl Scripts {
     /// How many shapes were drawn in the last frame. For measurements.
     pub fn shapes(&self) -> usize {
         self.look.shown().drawn.iter().map(Vec::len).sum()
+    }
+
+    #[cfg(test)]
+    pub fn leaving(&self) -> usize {
+        self.leaving.len()
     }
 
     /// How many are stopped until the next song.

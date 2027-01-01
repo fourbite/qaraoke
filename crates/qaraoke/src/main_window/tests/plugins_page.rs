@@ -242,7 +242,8 @@ fn a_plugin_is_added_after_somebody_read_what_it_is() {
         offer,
         [
             words::NOT_CHECKED.english,
-            "1  by Somebody  A look",
+            "A look",
+            "Version 1 by Somebody",
             &words::uses_nothing(&[]).english,
             words::SAYS_ITSELF.english,
             "Lights of a fair",
@@ -265,7 +266,10 @@ fn a_plugin_is_added_after_somebody_read_what_it_is() {
     party.settle();
     assert_eq!(party.texts(), ["Fair", "Add a plugin"]);
     let line = party.line_of("Fair");
-    assert_eq!((&*line.end, &*line.below), ("On", "1  by Somebody  A look"));
+    assert_eq!(
+        (&*line.end, &*line.below),
+        ("On", "A look  Version 1 by Somebody")
+    );
     assert!(party.looks_other());
     let last = party.plugin_lines().pop().unwrap();
     assert_eq!(last.below, words::DROP_PLUGIN.english);
@@ -340,14 +344,15 @@ fn a_reader_is_there_with_its_songs_and_goes_without_its_files() {
         offer,
         [
             words::NOT_CHECKED.english,
-            "1  by Us  Reads .abc",
+            "Reads .abc",
+            "Version 1 by Us",
             &words::uses_nothing(&[]).english,
         ]
     );
     party.press("enter");
     party.settle();
     party.wait_until(|party| party.songs_there("Moon"));
-    party.wait_until(|party| party.line_of("Test").below == "1  by Us  Reads .abc, 1 song");
+    party.wait_until(|party| party.line_of("Test").below == "Reads .abc, 1 song  Version 1 by Us");
 
     // The page follows a scan, and a reader has nothing that somebody could allow.
     let window = party.window.clone();
@@ -368,7 +373,10 @@ fn a_reader_is_there_with_its_songs_and_goes_without_its_files() {
     party.press("left");
     party.wait_until(|party| !party.songs_there("Moon"));
     let line = party.line_of("Test");
-    assert_eq!((&*line.end, &*line.below), ("Off", "1  by Us  Reads .abc"));
+    assert_eq!(
+        (&*line.end, &*line.below),
+        ("Off", "Reads .abc  Version 1 by Us")
+    );
     party.press("right");
     party.wait_until(|party| party.songs_there("Moon"));
 
@@ -403,14 +411,14 @@ fn answers_and_what_it_may_use_are_changed_on_its_page() {
     let uses = json!({"network": ["example.com"], "microphone": true});
     let fields = json!({"settings": questions(), "uses": uses, "script": "script.js"});
     let offer = party.offer(&package(&fields));
-    assert_eq!(offer[1], "1  by Somebody  A look, and draws on top");
+    assert_eq!(offer[1], "A look, and draws on top");
     assert!(
-        offer[3..5]
+        offer[4..6]
             .iter()
             .any(|line| line.contains("example.com and send there"))
     );
     assert!(
-        offer[3..5]
+        offer[4..6]
             .iter()
             .any(|line| line.contains("never the sound"))
     );
@@ -512,7 +520,7 @@ fn another_version_takes_the_place_and_asks_for_what_is_new() {
 
     let uses = json!({"microphone": true, "home": true, "phones": true});
     let offer = party.offer(&package(&json!({"version": "2", "uses": uses})));
-    assert_eq!(offer[2], "Takes the place of Fair 1 by Somebody");
+    assert_eq!(offer[3], "Takes the place of Fair 1 by Somebody");
     let has = |start: &str| offer.iter().filter(|line| line.starts_with(start)).count();
     assert_eq!((has("New in this version: "), has("Stays off")), (1, 1));
     assert!(
@@ -548,7 +556,7 @@ fn another_version_of_a_reader_reads_its_songs() {
     party.add_plugin(&made::plugin("1", "abc", &[]));
     party.wait_until(|party| party.songs_there("Moon"));
     let offer = party.offer(&made::plugin("2", "abc", &[]));
-    assert_eq!(offer[2], "Takes the place of Test 1 by Us");
+    assert_eq!(offer[3], "Takes the place of Test 1 by Us");
     party.press("enter");
     party.settle();
     assert_eq!(
@@ -556,12 +564,12 @@ fn another_version_of_a_reader_reads_its_songs() {
         Some("Version 2 took the place of 1")
     );
     assert_eq!(party.count_on(), 1);
-    party.wait_until(|party| party.line_of("Test").below == "2  by Us  Reads .abc, 1 song");
+    party.wait_until(|party| party.line_of("Test").below == "Reads .abc, 1 song  Version 2 by Us");
     assert_eq!(party.copies().len(), 1);
 
     // One with another name is another plugin, and the last one reads the files.
     party.add_plugin(&made::named_plugin("Xylo", "1", "abc", &[]));
-    party.wait_until(|party| party.line_of("Xylo").below.ends_with("1 song"));
+    party.wait_until(|party| party.line_of("Xylo").below.contains(", 1 song  "));
     party.press("up up");
     let said = "Xylo reads .abc instead. It was turned on later";
     assert_eq!(party.said_there().as_deref(), Some(said));
@@ -583,7 +591,10 @@ fn a_copy_that_nobody_said_yes_to_asks_first() {
     party.give_all();
     party.open_plugins();
     // The later version is the first one.
-    assert_eq!(party.plugin_lines()[0].below, "2  by Somebody  A look");
+    assert_eq!(
+        party.plugin_lines()[0].below,
+        "A look  Version 2 by Somebody"
+    );
     party.press("enter");
     assert_eq!(party.line_of("Devices at home").end, "No");
     party.press("down right");
@@ -603,7 +614,7 @@ fn a_copy_that_nobody_said_yes_to_asks_first() {
     party.press("up right");
     party.settle();
     let offer = party.page(PluginsPage::shown_offer);
-    assert_eq!(offer[2], "Takes the place of Fair 1 by Somebody");
+    assert_eq!(offer[3], "Takes the place of Fair 1 by Somebody");
     party.press("enter");
     party.settle();
     assert_eq!(party.texts(), ["Fair", "Add a plugin"]);
@@ -1001,11 +1012,11 @@ fn a_reader_that_works_is_not_read_again_for_another_one() {
     party.add_plugin(&made::named_plugin("Xylo", "1", "abc", &[]));
     party.press("up up down left");
     assert_eq!(party.line_of("Xylo").end, "Off");
-    party.wait_until(|party| party.line_of("Test").below.ends_with("1 song"));
+    party.wait_until(|party| party.line_of("Test").below.contains(", 1 song  "));
     // It is at work already, so nobody needs its copy now.
     fs::remove_file(party.folder.0.join("data/plugins").join(&first)).unwrap();
     party.press("right");
-    party.wait_until(|party| party.line_of("Xylo").below.ends_with("1 song"));
+    party.wait_until(|party| party.line_of("Xylo").below.contains(", 1 song  "));
     let window = party.window.clone();
     let hash = first.trim_end_matches(".wasm").to_owned();
     let is_lost = |cx: &App| window.read(cx).host.read(cx).is_reader_lost(&hash);
@@ -1425,7 +1436,7 @@ fn no_reader_moves_the_warning_out_of_sight() {
         room.lock().unwrap().language = language;
         let (mut party, mut screen) = drawn_party_in(two_songs(), room);
         let offer = party.offer(&file);
-        assert!(offer[2].contains(".mmmmmmmmmmmmmmm7"), "{offer:?}");
+        assert!(offer[3].contains(".mmmmmmmmmmmmmmm7"), "{offer:?}");
         for keys in ["", "down down down down down down down down"] {
             party.press(keys);
             picture(&mut party, &mut screen);
@@ -1538,7 +1549,7 @@ fn what_a_plugin_says_about_itself_stands_apart() {
     let text = party
         .cx
         .update(|window, _| theme::text_size(crate::title_bar::room(window)));
-    let [ours, last, own, first, second] = ["offer 0", "offer 1", "own", "own 0", "own 1"]
+    let [ours, last, own, first, second] = ["offer 0", "offer 2", "own", "own 0", "own 1"]
         .map(|name| party.cx.debug_bounds(name).expect(name));
     let same = |one: Pixels, other: Pixels| (one - other).abs() < px(1.);
     assert!(same(own.top() - last.bottom(), text * (1. / 3. + 1. / 2.)));
@@ -1553,7 +1564,7 @@ fn a_question_says_which_files_a_reader_gets_and_takes_over() {
     let offer = party.offer(&made::plugin("1", "abc", &["mid", "txt"]));
     let with = "It uses no network, no microphone and no phones of guests. \
         It also reads the .mid .txt with the name of a song, and no other file";
-    assert_eq!(offer[2..], [with]);
+    assert_eq!(offer[3..], [with]);
     party.press("enter");
     party.settle();
     let takes = "Reads .abc from now on, in the place of Test";
@@ -1587,10 +1598,10 @@ fn a_yes_and_the_answers_stay_with_the_maker() {
     let offer = party.offer(&package(
         &json!({"by": "Else", "uses": uses, "settings": questions()}),
     ));
-    assert_eq!(offer[2], "Takes the place of Fair 1 by Somebody");
+    assert_eq!(offer[3], "Takes the place of Fair 1 by Somebody");
     let other =
         "This one is by Else, not by Somebody. What was set and allowed before does not go along";
-    assert_eq!(offer[3], other);
+    assert_eq!(offer[4], other);
     let marked = |line: &&String| line.starts_with("New in") || line.starts_with("Stays off");
     assert_eq!(offer.iter().find(marked), None);
     party.press("enter");

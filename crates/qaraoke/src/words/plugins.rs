@@ -69,8 +69,13 @@ pub const PAUSED: Text = text("พักไว้", "Paused");
 pub const STOPPED: Text = text("หยุดไว้", "Stopped");
 /// Before a script is added.
 pub const SCRIPT_HEARS: Text = text(
-    "จะรู้ชื่อเพลง เนื้อเพลง และชื่อคนร้อง",
-    "It hears the title, the words and who sings",
+    "จะรู้ชื่อเพลง เนื้อเพลง ชื่อคนร้อง และคะแนนที่ได้",
+    "It hears the title, the words, who sings and the score",
+);
+/// The same for a fifth on top.
+pub const STAYS_OFF: Text = text(
+    "มีปลั๊กอินวาดทับด้านบนครบ 4 ตัวแล้ว เพิ่มได้ แต่ตัวนี้จะปิดอยู่จนกว่าจะปิดตัวอื่น",
+    "Four plugins draw on top already, so this one stays off until you turn one of them off",
 );
 /// In front of a use that no version has so far. The plugin runs without it.
 pub const NOT_YET: Text = text("ยังไม่มีในรุ่นนี้:", "Not in this version yet:");
@@ -114,9 +119,14 @@ pub fn state_of_plugin(state: &State) -> Text<String> {
                 ),
             }
         }
-        State::OtherLook => text(
-            "เปิดเฉพาะสิ่งที่วาด หน้าตามาจากปลั๊กอินอื่น",
-            "Only what it draws is on. The look is from another plugin",
+        State::OnlyLook => text(
+            "เปิดเฉพาะหน้าตา สิ่งที่วาดปิดอยู่",
+            "Only its look is on. What it draws is off",
+        )
+        .into(),
+        State::OnlyScript => text(
+            "เปิดเฉพาะสิ่งที่วาด หน้าตาปิดอยู่",
+            "Only what it draws is on. Its look is off",
         )
         .into(),
     }
@@ -253,24 +263,30 @@ fn kind_of_package(has_look: bool, place: Option<DrawsOn>) -> Text<String> {
     }
 }
 
-/// Below the name of a plugin: its version, who made it, and what it is.
+/// Below the name of a plugin: what it is, its version, and who made it. The words of the plugin come last, so that none of them
+/// reads like ours.
 pub fn about_plugin(added: &Added, read: Option<usize>) -> Text<String> {
-    about_with(added, kind_of_plugin(added, read))
-}
-
-/// The same before it is added, with every ending that it reads.
-pub fn about_offered(added: &Added) -> Text<String> {
-    about_with(added, kind_with(added, endings_of, None))
-}
-
-fn about_with(added: &Added, kind: Text<String>) -> Text<String> {
+    let kind = kind_of_plugin(added, read);
     if added.is_damaged() {
         return kind;
     }
+    let by = made_by(added);
+    Text {
+        thai: [kind.thai, by.thai].join("  "),
+        english: [kind.english, by.english].join("  "),
+    }
+}
+
+/// What it is before it is added, with every ending that it reads.
+pub fn kind_offered(added: &Added) -> Text<String> {
+    kind_with(added, endings_of, None)
+}
+
+pub fn made_by(added: &Added) -> Text<String> {
     let [version, by] = added.facts();
     Text {
-        thai: format!("{version}  โดย {by}  {}", kind.thai),
-        english: format!("{version}  by {by}  {}", kind.english),
+        thai: format!("รุ่น {version} โดย {by}"),
+        english: format!("Version {version} by {by}"),
     }
 }
 

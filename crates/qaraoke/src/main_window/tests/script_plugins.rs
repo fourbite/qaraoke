@@ -96,9 +96,11 @@ fn a_script_runs_after_the_question_and_a_yes() {
     let mut party = Party::with_plugins(&[]);
     let file = says("Truck", "stage");
     let offer = party.offer(&file);
-    assert_eq!(offer[1], "1  by Somebody  Draws the stage");
-    assert_eq!(offer[2], "It hears the title, the words and who sings");
-    assert_eq!(offer[3], words::uses_nothing(&[]).english);
+    assert_eq!(offer[1], "Draws the stage");
+    assert_eq!(offer[2], "Version 1 by Somebody");
+    let hears = "It hears the title, the words, who sings and the score";
+    assert_eq!(offer[3], hears);
+    assert_eq!(offer[4], words::uses_nothing(&[]).english);
     assert_eq!(party.scripts_on(), [""; 0]);
     party.press("escape");
     assert_eq!(party.scripts_on(), [""; 0]);
@@ -107,7 +109,7 @@ fn a_script_runs_after_the_question_and_a_yes() {
     let line = party.line_of("Truck");
     assert_eq!(
         (&*line.end, &*line.below),
-        ("On", "1  by Somebody  Draws the stage")
+        ("On", "Draws the stage  Version 1 by Somebody")
     );
     party.sing("Moon");
     assert_eq!(party.heard("Truck"), "Moon1{}");
@@ -150,7 +152,7 @@ fn the_question_says_where_it_draws_and_who_goes() {
         ("top", "Draws on top", None),
     ] {
         let offer = party.offer(&says("New", place));
-        assert!(offer[1].ends_with(kind), "{offer:?}");
+        assert_eq!(offer[1], kind);
         let said = offer.iter().find(|line| line.starts_with("Takes the"));
         assert_eq!(said.map(String::as_str), goes);
         party.press("escape");
@@ -176,7 +178,7 @@ fn one_that_goes_takes_nothing_of_another_one_along() {
     // The script of one, and the look of the other.
     assert_eq!(party.kept_on(), (zoo.clone(), vec![fair.clone()]));
     assert_eq!(party.count_on(), 2);
-    let below = "Only what it draws is on. The look is from another plugin";
+    let below = "Only what it draws is on. Its look is off";
     assert_eq!(party.line_of("Fair").below, below);
     // It is the same after a start, and when all were off.
     let mut party = again(party, english());
@@ -420,6 +422,15 @@ fn a_backup_brings_no_script_and_leaves_those_that_run() {
 fn a_fifth_on_top_is_kept_and_off() {
     let names = ["A", "B", "C", "D"];
     let mut party = Party::with_plugins(&names.map(|name| says(name, "top")));
+    let stays_off = words::STAYS_OFF.english.to_owned();
+    // One of the four needs no more room, and neither does its next version or one in another place.
+    let newer = only_script("A", "top", &json!({"version": "2"}), SAYS);
+    for file in [says("A", "top"), newer, says("E", "stage")] {
+        assert!(!party.offer(&file).contains(&stays_off));
+        party.press("escape");
+    }
+    assert!(party.offer(&with_look("E", "top")).contains(&stays_off));
+    party.press("escape");
     party.add_plugin(&with_look("E", "top"));
     let why = "Four plugins draw on top already, so this one is off. Turn one of them off first";
     assert_eq!(party.said_there().as_deref(), Some(why));
@@ -455,7 +466,98 @@ fn a_stage_that_went_for_another_one_says_so() {
     party.press("left escape");
     assert_eq!(party.end_at("Truck"), "Off");
     let below = party.line_of("Truck").below;
-    assert!(below.ends_with("Draws the stage"), "{below}");
+    assert_eq!(below, "Draws the stage  Version 1 by Somebody");
+}
+
+#[test]
+fn a_row_names_who_has_the_stage_now() {
+    let files = ["Truck", "Boat", "Train"].map(|name| says(name, "stage"));
+    let [truck, boat, train] = files.each_ref().map(|file| hash_of(file));
+    let mut party = Party::with_plugins(&files[..2]);
+    let set = |party: &mut Party, hash: &str, is_on| {
+        party.act(|plugins, cx| plugins.set_on(hash, is_on, cx));
+        party.settle();
+        party.line_of("Truck").below
+    };
+    let usual = "Draws the stage  Version 1 by Somebody";
+    assert_eq!(set(&mut party, &boat, false), usual, "nobody has it");
+    let of_boat = "Its stage is off. Boat has that now";
+    assert_eq!(set(&mut party, &boat, true), of_boat);
+    party.add_plugin(&files[2]);
+    let of_train = "Its stage is off. Train has that now";
+    assert_eq!(party.line_of("Truck").below, of_train);
+    assert_eq!(party.line_of("Boat").below, of_train);
+    // Who turned it off knows why, whoever has the stage.
+    set(&mut party, &truck, true);
+    assert_eq!(set(&mut party, &truck, false), usual);
+    assert_eq!(set(&mut party, &train, true), usual);
+}
+
+#[test]
+fn a_look_without_its_stage_says_so_also_after_a_start() {
+    let boat = says("Boat", "stage");
+    let party = Party::with_plugins(&[with_look("Truck", "stage"), boat.clone()]);
+    let mut party = again(party, english());
+    party.open_plugins();
+    let line = party.line_of("Truck");
+    let gone = "Its stage is off. Boat has that now";
+    assert_eq!((&*line.end, &*line.below), ("On", gone));
+    party.act(|plugins, cx| plugins.set_on(&hash_of(&boat), false, cx));
+    let below = party.line_of("Truck").below;
+    assert_eq!(below, "Only its look is on. What it draws is off");
+}
+
+#[test]
+fn turning_on_is_taken_back_while_it_opens() {
+    let truck = says("Truck", "stage");
+    let mut party = Party::with_plugins(&[truck.clone()]);
+    party.press("left");
+    assert_eq!(party.scripts_on(), [""; 0]);
+    let page = party.plugins_page().unwrap();
+    for (presses, on) in [(2, vec![]), (3, vec!["Truck"])] {
+        party.cx.update(|_, cx| {
+            page.update(cx, |page, cx| {
+                (0..presses).for_each(|_| page.change(1, false, cx));
+            });
+        });
+        party.settle();
+        assert_eq!(party.scripts_on(), on, "{presses}");
+    }
+}
+
+#[test]
+fn a_folder_that_cannot_be_read_turns_nothing_off() {
+    let (fair, truck) = (package(&json!({})), says("Truck", "stage"));
+    let party = Party::with_plugins(&[fair, truck]);
+    let [folder, away] = ["data/plugins", "data/away"].map(|name| party.folder.0.join(name));
+    fs::rename(&folder, &away).unwrap();
+    // No system reads this as a folder.
+    fs::write(&folder, "").unwrap();
+    let mut party = again(party, english());
+    let kept = party.kept_on();
+    assert!(!kept.0.is_empty() && kept.1.len() == 1, "{kept:?}");
+    let plugins = party.plugins();
+    let count = party.cx.read(|cx| plugins.read(cx).count_for_report(cx));
+    assert_eq!(count, 2);
+    // A yes does not wait for ever, and changes nothing.
+    party.add_plugin(&says("Zoo", "top"));
+    let why = "Cannot keep the plugin. See if the disk still has room";
+    assert_eq!(party.said_there().as_deref(), Some(why));
+    assert_eq!(party.kept_on(), kept);
+
+    fs::remove_file(&folder).unwrap();
+    fs::rename(&away, &folder).unwrap();
+    let mut party = again(party, english());
+    assert_eq!(party.kept_on(), kept);
+    assert!(party.looks_other());
+    assert_eq!(party.scripts_on(), ["Truck"]);
+
+    // Later, those that are known stay in the list.
+    fs::rename(&folder, &away).unwrap();
+    fs::write(&folder, "").unwrap();
+    party.act(Plugins::restore);
+    party.settle();
+    assert_eq!((party.kept_on(), party.count_on()), (kept, 2));
 }
 
 #[test]

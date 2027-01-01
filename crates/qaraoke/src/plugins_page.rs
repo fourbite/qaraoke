@@ -315,7 +315,7 @@ impl PluginsPage {
             }
             Some(Item::Remove) => {}
             Some(Item::Switch) | None => {
-                let is_on = plugins.is_on(&added.hash, cx);
+                let is_on = plugins.will_be_on(&added.hash, cx);
                 plugins.set_on(&added.hash, !is_on, cx);
             }
         });
@@ -489,7 +489,9 @@ impl PluginsPage {
     /// What somebody reads before a plugin is added. What matters most comes first, so that it is in sight.
     fn offer_lines(&self, added: &Added, cx: &App) -> Vec<String> {
         let plugins = self.plugins.read(cx);
-        let mut lines = vec![words::about_offered(added).get(cx)];
+        // Words of the plugin never stand in front of what we say on a line.
+        let about = [words::kind_offered(added), words::made_by(added)];
+        let mut lines = about.map(|line| line.get(cx)).to_vec();
         for old in plugins.replaced_by(added) {
             lines.push(words::takes_place_of(old).get(cx));
             if old.maker() != added.maker() {
@@ -505,15 +507,18 @@ impl PluginsPage {
         lines
     }
 
-    /// What its script hears, and who has to go for it.
+    /// What its script hears, and who has to go for it, or that it has no room.
     fn lines_of_script(&self, added: &Added, cx: &App) -> Vec<String> {
         let Some(place) = added.place() else {
             return Vec::new();
         };
-        let gone = self.plugins.read(cx).goes_for(added, cx);
+        let plugins = self.plugins.read(cx);
+        let gone = plugins.goes_for(added, cx);
         let gone = gone.map(|other| words::goes_for(place, &other.name()).get(cx));
-        let hears = words::SCRIPT_HEARS.get(cx).to_owned();
-        [hears].into_iter().chain(gone).collect()
+        let stays_off = plugins.has_no_room(added, cx).then_some(words::STAYS_OFF);
+        let ours = [Some(words::SCRIPT_HEARS), stays_off].into_iter().flatten();
+        let ours = ours.map(|text| text.get(cx).to_owned());
+        ours.chain(gone).collect()
     }
 
     /// Each thing that it may use after a yes, or that it uses nothing.

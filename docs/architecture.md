@@ -639,7 +639,7 @@ because the library needs them before its first scan.
 - **What is on** is in two settings: `look` has the SHA-256 of one package, and `scripts` a list of `<SHA-256>:<place>` in the order in which they were
   turned on. A package with both can have only one of them on, when the other went for another package. `ChosenScripts` (`plugins/chosen.rs`) is the only
   place that says who goes: one has the stage, one the background, and four lie on top. It needs no files, so it is the same while all are off.
-  Neither setting is in a backup. What has no copy any more is taken out of them once the folder was read.
+  Neither setting is in a backup. What has no copy any more is taken out of them once the folder was read. When it cannot be read, nothing is.
 - **One after the other** (`plugins/orders.rs`): what is turned on waits in a row, is read in the background, and is written into the settings only when all
   of it fits. Showing what the settings have already changes nothing in them. A yes waits there too until the folder was read, because only that says which
   versions have to go.

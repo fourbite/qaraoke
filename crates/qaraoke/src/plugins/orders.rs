@@ -2,8 +2,8 @@
 //! which somebody turned them on.
 
 use super::{
-    Context, Duration, Offer, Package, Plugins, Ready, Refusal, Task, copy_of_package, hash_of,
-    keep, read_in_background,
+    Context, Duration, List, Offer, Package, Plugins, Ready, Refusal, Task, copy_of_package,
+    hash_of, keep, read_in_background,
 };
 
 pub(super) enum Order {
@@ -53,6 +53,7 @@ impl Plugins {
         self.orders.retain(|order| order.hash() != hash);
         self.work.take_if(|work| work.hash == hash);
         self.next_order(cx);
+        cx.notify();
     }
 
     /// All are off. What somebody has just asked for still comes, for the time when they are on again.
@@ -64,9 +65,9 @@ impl Plugins {
 
     pub(super) fn next_order(&mut self, cx: &mut Context<Self>) {
         // A copy that is going may be the same file. And only the folder says which versions have to go for a new one.
-        let is_folder_known = self.has_looked && self.leaving.is_empty();
+        let has_looked = self.list != List::Unknown && self.leaving.is_empty();
         let adds = matches!(self.orders.front(), Some(Order::Add(_)));
-        if self.work.is_some() || (adds && !is_folder_known) {
+        if self.work.is_some() || (adds && !has_looked) {
             return;
         }
         let Some(order) = self.orders.pop_front() else {

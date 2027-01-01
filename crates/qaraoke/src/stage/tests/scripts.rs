@@ -312,6 +312,26 @@ fn what_the_guard_holds_is_drawn_also_when_its_script_is_off() {
     assert_eq!(corner(&later), 1.);
 }
 
+/// The pictures of one can take 42 MB, and the stage may not be drawn for hours.
+#[test]
+fn without_a_stage_only_what_the_guard_shows_is_kept() {
+    let light = draws(shapes(json!([whole("#ffffff")])));
+    let other = Ready {
+        on: DrawsOn::Top,
+        ..draws(shapes(json!([whole("#202020")])))
+    };
+    let mut drawn = Drawn::new(WINDOWS[0], two_lines(), vec![light.clone(), other]);
+    drawn.settle(secs(50));
+    let scripts = drawn.scripts.clone();
+    scripts.update(&mut *drawn.screen.cx, |scripts, cx| {
+        for _ in 0..3 {
+            scripts.turn_off(&light.hash, cx);
+            assert_eq!(scripts.leaving(), 1);
+            scripts.turn_on(light.clone(), cx);
+        }
+    });
+}
+
 #[test]
 fn every_kind_of_shape_is_where_the_script_puts_it() {
     let red = json!("#ff0000");

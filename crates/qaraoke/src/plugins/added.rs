@@ -3,7 +3,7 @@
 
 use std::{
     cmp::Reverse,
-    fs,
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -50,15 +50,20 @@ impl Added {
         Self { hash, what }
     }
 
-    /// What there is in the folder, by name, with the latest file of the same name first.
-    pub fn all(folder: &Path) -> Vec<Self> {
-        let files = fs::read_dir(folder).into_iter().flatten().flatten();
-        let mut all: Vec<_> = files.filter_map(|file| Self::read(&file.path())).collect();
+    /// What there is in the folder, by name, with the latest file of the same name first. An error says nothing about that. Before
+    /// the first plugin there is no folder.
+    pub fn all(folder: &Path) -> io::Result<Vec<Self>> {
+        let files = match fs::read_dir(folder) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            files => files?.collect::<io::Result<Vec<_>>>()?,
+        };
+        let all = files.iter().filter_map(|file| Self::read(&file.path()));
+        let mut all: Vec<_> = all.collect();
         all.sort_by_cached_key(|one| {
             let name = one.name().english.to_lowercase();
             (name, Reverse(one.version().to_owned()), one.hash.clone())
         });
-        all
+        Ok(all)
     }
 
     /// Gives `None` for a file that is none of our copies, such as one that was not written to its end.
