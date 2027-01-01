@@ -109,8 +109,7 @@ impl Shared {
     /// Takes in what another computer knows, or nothing of it when that is too much. Its hints about edits never are what is too
     /// much: without room for them, the rest comes in alone. Gives whether it did.
     pub fn take_in(&mut self, other: &Self) -> bool {
-        let before = self.size();
-        let has_room = |after| has_room_for_hints(after) && is_room_for(before, after);
+        let has_room = |before, after| has_room_for_hints(after) && is_room_for(before, after);
         let mut other = other.clone();
         if self.take_if(other.clone(), has_room) {
             return true;
@@ -118,14 +117,14 @@ impl Shared {
         for entry in other.history.values_mut() {
             entry.edits.clear();
         }
-        self.take_if(other, |after| is_room_for(before, after))
+        self.take_if(other, is_room_for)
     }
 
-    /// Takes it in when nothing of it is new, or when the file may be as full as it is then.
-    fn take_if(&mut self, other: Self, may_be: impl Fn([f64; 2]) -> bool) -> bool {
+    /// Takes it in when nothing of it is new, or when this says so about how full the file is before and after that.
+    fn take_if(&mut self, other: Self, fits: impl Fn([f64; 2], [f64; 2]) -> bool) -> bool {
         let mut both = self.clone();
         both.join(other);
-        let fits = both == *self || may_be(both.size());
+        let fits = both == *self || fits(self.size(), both.size());
         if fits {
             *self = both;
         }
