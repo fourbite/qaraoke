@@ -123,6 +123,7 @@ impl Computer {
                 folder: PathBuf::new(),
                 id,
                 notices: BTreeSet::new(),
+                good: Vec::new(),
                 shared: None,
             },
             random: id as u8,
@@ -716,4 +717,37 @@ fn a_name_that_is_only_in_the_history_is_not_shared() {
     assert!(shared.names.is_empty());
     let entries: Vec<_> = shared.history.values().collect();
     assert!(entries.len() == 1 && entries[0].singers.is_empty());
+}
+
+/// Brings together what a look found in which these files were good.
+fn look_found(member: &mut Member, good: &[u32]) {
+    let found = SyncFound {
+        computers: good.iter().map(|id| (*id, Shared::default())).collect(),
+        ..SyncFound::default()
+    };
+    let mut random = Random::new([1; 32]);
+    member.come_together(Kept::default(), &Files::default(), found, &mut random);
+}
+
+#[test]
+fn the_files_that_were_good_first_stay_in_front() {
+    let mut member = Member::new(
+        PathBuf::new(),
+        &SyncFound::default(),
+        &mut Random::new([2; 32]),
+    );
+    let own = member.id;
+    look_found(&mut member, &[7]);
+    look_found(&mut member, &[7, 3]);
+    assert_eq!(member.good, [7, own, 3]);
+    // Neither one that is broken or away for once, nor a look at nothing, changes that.
+    look_found(&mut member, &[3]);
+    look_found(&mut member, &[]);
+    assert_eq!(member.good, [7, own, 3]);
+
+    // There are more than can be read. The ones from before stay, although their files are not there.
+    let many: Vec<_> = (100..150).collect();
+    look_found(&mut member, &many);
+    let all: Vec<_> = [7, own, 3].into_iter().chain(100..147).collect();
+    assert_eq!(member.good, all);
 }
