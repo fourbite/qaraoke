@@ -18,7 +18,7 @@ use qaraoke_song::{Catcher, catch};
 use rustysynth::SynthesizerError;
 
 use crate::{
-    device::{Signs, SoundDevice, host, is_there, since_start, stream_config},
+    device::{Signs, SoundDevice, host, number, number_now, since_start, stream_config},
     dropouts::Dropouts,
     renderer::{Controls, Renderer, connect},
     sound_font::SoundFont,
@@ -136,7 +136,7 @@ impl Output {
         let signs = Signs::default();
         let output = Self {
             stream: build_stream(device, config, renderer, &signs, dropouts)?,
-            _watch: about.watch(&signs, is_there),
+            _watch: about.watch(&signs, number(device), number_now),
             device: about,
             signs,
         };

@@ -26,6 +26,9 @@ const SERVER: &str = "pulseaudio:";
 /// The time between two looks whether a device of the server is still there.
 const LOOK: Duration = Duration::from_millis(500);
 
+/// The devices of a connection: the id of each, and its number.
+type Devices = BTreeSet<(String, u32)>;
+
 static HOST: Kept<Host> = Kept(Mutex::new(None));
 
 /// What everybody here asks for devices. A host of the server is a connection that can stay when the host is dropped,
@@ -35,17 +38,17 @@ pub(crate) fn host() -> Arc<Host> {
     HOST.get(connected_devices, cpal::default_host)
 }
 
-/// The ids of what is there now. Only the server has a connection, and `None` is for one that has ended, or for another
+/// What is there now. Only the server has a connection, and `None` is for one that has ended, or for another
 /// system.
 // untested: the computers of the tests have no server. `packaging/linux/try.sh` has one and starts it again
-fn connected_devices(host: &Host) -> Option<BTreeSet<String>> {
+fn connected_devices(host: &Host) -> Option<Devices> {
     if !is_server(&format!("{}:", host.id())) {
         return None;
     }
     match host.devices() {
         Ok(devices) => Some(
             devices
-                .filter_map(|it| Some(it.id().ok()?.to_string()))
+                .filter_map(|it| Some((it.id().ok()?.to_string(), number(&it))))
                 .collect(),
         ),
         Err(error) => (!is_gone(&error)).then(BTreeSet::new),
@@ -57,25 +60,38 @@ fn is_gone(error: &cpal::Error) -> bool {
     error.kind() == ErrorKind::StreamInvalidated
 }
 
-/// Whether this device is connected now, for [`SoundDevice::watch`].
+/// The number of the device that has this id now, or `None` when there is none, for [`SoundDevice::watch`].
 // untested: the computers of the tests may have none
-pub(crate) fn is_there(id: &str) -> bool {
-    let id = id.parse().ok();
-    id.is_some_and(|id| host().device_by_id(&id).is_some())
+pub(crate) fn number_now(id: &str) -> Option<u32> {
+    Some(number(&host().device_by_id(&id.parse().ok()?)?))
+}
+
+/// The server gives a device another number each time it comes, also under the same id. It is 0 on the other systems.
+// untested: the computers of the tests have no server. `packaging/linux/try.sh` brings devices back at once
+pub(crate) fn number(device: &Device) -> u32 {
+    #[cfg(target_os = "linux")]
+    if let cpal::platform::DeviceInner::PulseAudio(device) = device.as_inner() {
+        return printed_number(&format!("{device:?}")).unwrap_or_default();
+    }
+    let _ = device;
+    0
+}
+
+/// `cpal` shows the number only in what it prints for a programmer. Without it, only the id counts.
+#[cfg(any(target_os = "linux", test))]
+fn printed_number(device: &str) -> Option<u32> {
+    let (_, rest) = device.split_once("Info { index: ")?;
+    rest.split_once(',')?.0.parse().ok()
 }
 
 /// A connection, with the devices that were there when it was opened.
-struct Kept<T>(Mutex<Option<(Arc<T>, BTreeSet<String>)>>);
+struct Kept<T>(Mutex<Option<(Arc<T>, Devices)>>);
 
 impl<T> Kept<T> {
     /// Opens another one only when the old one has ended or the devices are not the same any more. PipeWire 1.0, which
     /// Ubuntu 24.04 has, lists a speaker that came later, but does not tell an old connection that it is the default.
     /// This holds the lock all the time, so that two threads never open two.
-    fn get(
-        &self,
-        devices: impl Fn(&T) -> Option<BTreeSet<String>>,
-        open: impl FnOnce() -> T,
-    ) -> Arc<T> {
+    fn get(&self, devices: impl Fn(&T) -> Option<Devices>, open: impl FnOnce() -> T) -> Arc<T> {
         let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let old = kept.take();
         let old = old.filter(|(it, known)| devices(it).as_ref() == Some(known));
@@ -118,18 +134,20 @@ impl SoundDevice {
     }
 
     /// The server moves the sound of a device that went to another one, or to none, and says nothing. So this looks
-    /// for the device, until what it gives is dropped. The other systems say it themselves.
+    /// for the device, until what it gives is dropped. One with another `number` was away between two looks. The other
+    /// systems say it themselves.
     pub(crate) fn watch(
         &self,
         signs: &Signs,
-        is_there: impl Fn(&str) -> bool + Send + 'static,
+        number: u32,
+        number_now: impl Fn(&str) -> Option<u32> + Send + 'static,
     ) -> Option<Sender<()>> {
         let (id, signs) = (self.id.clone(), signs.clone());
         is_server(&self.id).then(|| {
             let (open, closed) = mpsc::channel();
             thread::spawn(move || {
                 while closed.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout) {
-                    if !is_there(&id) {
+                    if number_now(&id) != Some(number) {
                         return signs.fail();
                     }
                 }
@@ -249,8 +267,8 @@ mod tests {
         }
     }
 
-    fn ids(ids: &[&str]) -> Option<BTreeSet<String>> {
-        Some(ids.iter().map(|&id| id.to_owned()).collect())
+    fn ids(ids: &[&str]) -> Option<Devices> {
+        Some(ids.iter().map(|&id| (id.to_owned(), 1)).collect())
     }
 
     #[test]
@@ -264,6 +282,10 @@ mod tests {
         assert_eq!(*kept.get(|_| ids(&["a", "b"]), never), 2);
         assert_eq!(*kept.get(|_| ids(&["b"]), || 3), 3);
         assert_eq!(*kept.get(|_| ids(&["b"]), never), 3);
+        // It went and came back.
+        let back = |_: &i32| Some(Devices::from([("b".to_owned(), 2)]));
+        assert_eq!(*kept.get(back, || 4), 4);
+        assert_eq!(*kept.get(back, never), 4);
     }
 
     #[test]
@@ -318,31 +340,55 @@ mod tests {
         assert_eq!(size("pulseaudio:a", slow), BufferSize::Fixed(1));
     }
 
-    #[test]
-    fn a_device_that_the_server_does_not_have_any_more_is_lost() {
+    /// Opens a device with the number 7, and looks for it until it is lost. Each look finds the next one of these.
+    fn is_lost_after(found: &[Option<u32>]) {
         let signs = Signs::default();
         let (look, looks) = mpsc::channel();
-        let is_there = move |id: &str| {
+        let number_now = move |id: &str| {
             assert_eq!(id, "pulseaudio:a");
             looks.recv().unwrap()
         };
-        let watch = device("pulseaudio:a").watch(&signs, is_there);
-        look.send(true).unwrap();
-        look.send(false).unwrap();
+        let watch = device("pulseaudio:a").watch(&signs, 7, number_now);
+        for &number in found {
+            assert!(!signs.has_failed());
+            look.send(number).unwrap();
+        }
         let end = std::time::Instant::now() + Duration::from_secs(20);
         while !signs.has_failed() {
             assert!(std::time::Instant::now() < end, "nobody looks");
             thread::sleep(Duration::from_millis(5));
         }
         assert!(watch.is_some());
-        assert!(device("alsa:a").watch(&signs, |_| false).is_none());
+    }
+
+    #[test]
+    fn a_device_that_the_server_does_not_have_any_more_is_lost() {
+        is_lost_after(&[Some(7), None]);
+        let signs = Signs::default();
+        assert!(device("alsa:a").watch(&signs, 0, |_| None).is_none());
+    }
+
+    #[test]
+    fn a_device_that_was_away_between_two_looks_is_lost() {
+        is_lost_after(&[Some(7), Some(8)]);
+    }
+
+    #[test]
+    fn the_number_of_a_device_is_in_what_cpal_prints() {
+        let printed = r#"Source { client: Client("unix:/run/user/1000/pulse/native"), info: SourceInfo { index: 57, name: "a", owner_module_index: Some(3) } }"#;
+        assert_eq!(printed_number(printed), Some(57));
+        assert_eq!(printed_number("Source { name: 57, }"), None);
+        assert_eq!(printed_number("SinkInfo { index: a, }"), None);
     }
 
     #[test]
     fn nobody_looks_for_a_device_that_was_closed() {
         let signs = Signs::default();
         let (asked, is_asked) = mpsc::channel();
-        let watch = device("pulseaudio:a").watch(&signs, move |_| asked.send(()).is_ok());
+        let watch = device("pulseaudio:a").watch(&signs, 7, move |_| {
+            asked.send(()).ok()?;
+            Some(7)
+        });
         is_asked.recv().unwrap();
         drop(watch);
         // The thread ends, and what it asks with goes too.
