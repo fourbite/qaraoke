@@ -100,12 +100,31 @@ fn key(key: &str) -> Event {
     }
 }
 
+/// Long enough for a busy computer. Only a broken test waits for all of it.
+const PATIENCE: Duration = ms(60_000);
+
+/// How long the other tests wait once one waited in vain. The run has failed by then, and what is broken often
+/// breaks many tests: a minute for each of them takes longer than a mutant may.
+const PATIENCE_AFTER_THAT: Duration = ms(1000);
+
+/// Whether a test of this run waited in vain.
+static WAITED_IN_VAIN: AtomicBool = AtomicBool::new(false);
+
 /// Waits in real time, and fails when nothing happens for a very long one.
 #[track_caller]
 pub fn wait(what: &str, is_done: impl Fn() -> bool) {
     let start = Instant::now();
     while !is_done() {
-        assert!(start.elapsed() < ms(60_000), "{what}");
+        let waited = start.elapsed();
+        if waited >= PATIENCE {
+            WAITED_IN_VAIN.store(true, Ordering::Relaxed);
+            panic!("{what}");
+        }
+        let is_short = WAITED_IN_VAIN.load(Ordering::Relaxed);
+        assert!(
+            !is_short || waited < PATIENCE_AFTER_THAT,
+            "{what}, in the short time after another test waited in vain"
+        );
         thread::sleep(ms(1));
     }
 }

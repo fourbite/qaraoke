@@ -209,12 +209,15 @@ fn the_row_that_looks_again_says_how_far_it_is() {
     party.press("enter");
     let nothing = Some(words::NO_NEW_SONGS.thai);
     party.wait_until(|party| {
-        let row = party.selected_setting();
-        // On a busy computer a scan can come to its end between two looks at the row.
-        if row.as_deref() == nothing {
+        if party.selected_setting().as_deref() == nothing {
             party.press("enter");
         }
-        row.is_some_and(|row| row.starts_with("กำลังหาเพลง พบแล้ว "))
+        // A scan of files that did not change is often over within one pause of this wait, so it looks many times.
+        (0..100).any(|_| {
+            party.cx.advance_clock(ms(100));
+            let row = party.selected_setting();
+            row.is_some_and(|row| row.starts_with("กำลังหาเพลง พบแล้ว "))
+        })
     });
     party.wait_until(|party| party.selected_setting().as_deref() == nothing);
 }

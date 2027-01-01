@@ -73,12 +73,22 @@ impl Screen {
     }
 
     fn picture_at(&mut self, time: Duration) -> Picture {
+        self.set_time(time);
+        self.cx.run_until_parked();
+        self.picture()
+    }
+
+    /// Draws as [`Self::picture_at`] does, and reads no picture.
+    fn frame_at(&mut self, time: Duration) {
+        self.set_time(time);
+        self.cx.run_until_parked_with_frame();
+    }
+
+    fn set_time(&mut self, time: Duration) {
         self.time.set(time);
         self.window
             .update(&mut *self.cx, |_, _, cx| cx.notify())
             .unwrap();
-        self.cx.run_until_parked();
-        self.picture()
     }
 
     fn picture(&mut self) -> Picture {
