@@ -11,7 +11,10 @@ use qaraoke_remote::{Ask, Home, Remote, StartError};
 use serde_json::{Value, json};
 
 use super::{offers::at, report::read_codes, taps::with_music, *};
-use crate::phones::{NoPhones, Phones};
+use crate::{
+    patience::PATIENCE,
+    phones::{NoPhones, Phones},
+};
 
 /// The network of the test. It is there and lets the app listen, until the test says something else.
 #[derive(Clone, Default)]
