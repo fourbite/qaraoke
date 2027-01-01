@@ -1162,3 +1162,124 @@ fn a_choice_that_was_seen_stays_when_the_song_is_edited_and_the_sharing_ends() {
     two.begin(&shared.path());
     assert_eq!(two.reopen().key("Moon"), 3);
 }
+
+impl Computer {
+    /// Somebody gives the files of songs other names, all at once. Each pair has the name of before and the one of now.
+    fn rename(&mut self, names: &[(&str, &str)]) {
+        let songs = self.folder.songs();
+        let parts =
+            |name: &str| ["song", "words"].map(|part| songs.join(name).with_extension(part));
+        let files: Vec<_> = names
+            .iter()
+            .map(|(before, _)| parts(before).map(|part| fs::read(part).unwrap()))
+            .collect();
+        for (before, _) in names {
+            parts(before).map(|part| fs::remove_file(part).unwrap());
+        }
+        for ((_, now), files) in names.iter().zip(files) {
+            for (part, bytes) in parts(now).iter().zip(files) {
+                fs::write(part, bytes).unwrap();
+            }
+        }
+        self.library.scan();
+    }
+
+    fn keys<const N: usize>(&self, titles: [&str; N]) -> [i8; N] {
+        titles.map(|title| self.key(title))
+    }
+}
+
+/// Two that share these keys, each chosen after the one before it.
+fn with_keys(shared: &Path, keys: &[(&str, i8)]) -> [Computer; 2] {
+    let mut one = Computer::sharing(shared);
+    for (title, key) in keys {
+        one.set_key(title, *key);
+        one.look(shared);
+    }
+    [one, Computer::sharing(shared)]
+}
+
+fn look_at_each_other(shared: &Path, [one, two]: [&mut Computer; 2]) {
+    for _ in 0..2 {
+        one.look(shared);
+        two.look(shared);
+    }
+}
+
+#[test]
+fn songs_that_swap_their_names_keep_their_keys() {
+    let shared = Shared::new();
+    let [mut one, mut two] = with_keys(&shared.path(), &[("Moon", 2), ("Sun", 7)]);
+    one.sing("Moon", "Ann", 100);
+    let names = [("Moon", "Sun"), ("Sun", "Moon")];
+    for moon_is_at in ["Sun", "Moon"] {
+        one.rename(&names);
+        look_at_each_other(&shared.path(), [&mut one, &mut two]);
+        let expected = if moon_is_at == "Sun" { [7, 2] } else { [2, 7] };
+        assert_eq!(one.keys(["Moon", "Sun"]), expected);
+        assert_eq!(two.keys(["Moon", "Sun"]), [2, 7]);
+        let title = |computer: &Computer| computer.list(SongList::Lately);
+        assert_eq!(
+            (title(&one), title(&two)),
+            (vec!["Moon".into()], vec!["Moon".into()])
+        );
+    }
+}
+
+#[test]
+fn a_new_song_in_front_of_numbered_ones_takes_no_key() {
+    let shared = Shared::new();
+    let keys = [("Moon", 1), ("Rain", 2), ("Sun", 3)];
+    let [mut one, mut two] = with_keys(&shared.path(), &keys);
+    one.folder.write_song("New", "New");
+    one.rename(&[
+        ("New", "Moon"),
+        ("Moon", "Rain"),
+        ("Rain", "Sun"),
+        ("Sun", "Tree"),
+    ]);
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.keys(["Moon", "Rain", "Sun", "Tree"]), [0, 1, 2, 3]);
+    assert_eq!(two.keys(["Moon", "Rain", "Sun"]), [1, 2, 3]);
+}
+
+/// The other way round: the first one goes, and the song that gets its name was here before.
+#[test]
+fn songs_that_move_up_after_one_was_deleted_keep_their_keys() {
+    let shared = Shared::new();
+    // The one that goes has the last choice.
+    let keys = [("Rain", 2), ("Sun", 3), ("Moon", 1)];
+    let [mut one, mut two] = with_keys(&shared.path(), &keys);
+    one.rename(&[("Moon", "gone"), ("Rain", "Moon"), ("Sun", "Rain")]);
+    for part in ["song", "words"] {
+        fs::remove_file(one.folder.songs().join("gone").with_extension(part)).unwrap();
+    }
+    one.library.scan();
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.keys(["Moon", "Rain"]), [2, 3]);
+    assert_eq!(two.keys(["Moon", "Rain", "Sun"]), [1, 2, 3]);
+}
+
+/// Nobody can tell that from an edit. So the entry is at the other song, but only until its own comes.
+#[test]
+fn an_entry_of_a_song_that_was_replaced_goes_to_its_own_song_when_that_comes() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.sing("Moon", "Ann", 100);
+    one.begin(&shared.path());
+    one.folder.write_song("Moon", "Star");
+    one.library.scan();
+    one.look(&shared.path());
+    let mut two = Computer::without_songs();
+    two.folder.write_song("Star", "Star");
+    let songs = two.folder.songs();
+    two.library.library.add_folder(&songs);
+    two.library.wait_for_scan();
+    two.begin(&shared.path());
+    assert_eq!(two.list(SongList::Lately), ["Star"]);
+    two.folder.write_song("Moon", "Moon");
+    two.library.scan();
+    two.look(&shared.path());
+    assert_eq!(two.list(SongList::Lately), ["Moon"]);
+    assert_eq!(two.times(), [100]);
+}

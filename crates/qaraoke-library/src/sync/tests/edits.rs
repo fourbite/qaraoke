@@ -22,6 +22,10 @@ enum Step {
     Tune(usize, u8),
     /// The file of a song is this one from now on.
     Edit(usize, u8, u8),
+    /// The files of two songs get the name of each other.
+    Swap(usize, u8, u8),
+    /// The file of the first song is a copy of the second one from now on.
+    Replace(usize, u8, u8),
     Look(usize),
     Save(usize),
     /// Brings back the last backup, of whichever computer.
@@ -29,12 +33,13 @@ enum Step {
     Clear(usize),
 }
 
-use self::Step::{BringBack, Clear, Edit, Look, Save, Sing, Tune};
+use self::Step::{BringBack, Clear, Edit, Look, Replace, Save, Sing, Swap, Tune};
 
 struct Computer {
     kept: Kept,
     member: Member,
-    files: [u8; SONGS as usize],
+    /// The song and the version that is at each place.
+    files: [(u8, u8); SONGS as usize],
     random: Random,
     /// The choices that were made here or came in, each by its key. Every one has another.
     knows: BTreeSet<i8>,
@@ -55,7 +60,7 @@ struct World {
 impl Computer {
     fn files(&self) -> Files {
         let songs = (0..SONGS).zip(self.files);
-        let digests = songs.map(|(song, number)| (place(song), version(song, number)));
+        let digests = songs.map(|(at, (song, number))| (place(at), version(song, number)));
         Files {
             digests: digests.collect(),
             here: (0..SONGS).map(place).collect(),
@@ -64,14 +69,14 @@ impl Computer {
     }
 
     /// As the store does it when a scan finds another file.
-    fn edit(&mut self, song: u8, number: u8) {
+    fn put_file(&mut self, at: u8, file: (u8, u8)) {
         let before = self.files();
         for sung in &mut self.kept.history {
-            if sung.path == place(song) {
+            if sung.path == place(at) {
                 sung.song = before.sung(sung);
             }
         }
-        self.files[usize::from(song)] = number;
+        self.files[usize::from(at)] = file;
     }
 }
 
@@ -80,7 +85,7 @@ impl World {
         let computer = |id: u32| Computer {
             kept: Kept::default(),
             member: super::Computer::new(id).member,
-            files: [0; SONGS as usize],
+            files: std::array::from_fn(|song| (song as u8, 0)),
             random: Random::new([id as u8; 32]),
             knows: BTreeSet::new(),
         };
@@ -94,6 +99,8 @@ impl World {
         let (Sing(at, _)
         | Tune(at, _)
         | Edit(at, ..)
+        | Swap(at, ..)
+        | Replace(at, ..)
         | Look(at)
         | Save(at)
         | BringBack(at)
@@ -121,7 +128,15 @@ impl World {
                 let tuned = tuned(key, Origin::Chosen);
                 computer.kept.song_settings.insert(place(song), tuned);
             }
-            Edit(_, song, number) => computer.edit(song, number),
+            Edit(_, song, number) => computer.put_file(song, (song, number)),
+            Swap(_, one, other) => {
+                let files = [one, other].map(|song| computer.files[usize::from(song)]);
+                computer.put_file(one, files[1]);
+                computer.put_file(other, files[0]);
+            }
+            Replace(_, song, other) => {
+                computer.put_file(song, computer.files[usize::from(other)]);
+            }
             Look(_) => self.look(at),
             // The same as in `Backup::new`.
             Save(_) => {
@@ -174,7 +189,7 @@ impl World {
     /// Everybody gets the same files and looks until nothing is new, and then all have the same.
     fn check(mut self, steps: &[Step]) {
         for computer in &mut self.computers {
-            (0..SONGS).for_each(|song| computer.edit(song, 9));
+            (0..SONGS).for_each(|song| computer.put_file(song, (song, 9)));
         }
         for at in [0, 1, 2, 0, 1, 2, 0, 1, 2] {
             self.look(at);
@@ -185,10 +200,16 @@ impl World {
             let history: Vec<_> = history.map(|sung| (sung.at, sung.path.clone())).collect();
             let once: BTreeSet<_> = history.iter().cloned().collect();
             assert_eq!(history.len(), once.len(), "{steps:?}");
-            if steps.iter().any(|step| matches!(step, Clear(_))) {
+            let is_moved = steps
+                .iter()
+                .any(|step| matches!(step, Swap(..) | Replace(..)));
+            if is_moved || steps.iter().any(|step| matches!(step, Clear(_))) {
                 let first = first.history.iter();
                 let first: BTreeSet<_> = first.map(|sung| (sung.at, sung.path.clone())).collect();
                 assert_eq!(once, first, "{steps:?}");
+                if !steps.iter().any(|step| matches!(step, Clear(_))) {
+                    assert_eq!(once.len(), self.sung.len(), "{steps:?}");
+                }
             } else {
                 // Each at its song, also for who got the file late.
                 assert_eq!(once, self.sung, "{steps:?}");
@@ -197,7 +218,9 @@ impl World {
                 let tuned = |kept: &Kept| kept.song_settings.get(&place(song)).cloned();
                 let tuned = [&computer.kept, first].map(tuned);
                 assert_eq!(tuned[0], tuned[1], "{steps:?}");
-                self.check_key(song, tuned[0].as_ref().map(|one| one.settings.key), steps);
+                if !is_moved {
+                    self.check_key(song, tuned[0].as_ref().map(|one| one.settings.key), steps);
+                }
             }
         }
     }
@@ -262,6 +285,81 @@ fn edits_and_backups_end_the_same_everywhere() {
             })
             .collect();
         run(&steps);
+    }
+}
+
+/// The same when files also get other names, and when another song replaces one. Nobody can say then where an entry of a song
+/// that is gone belongs, but it is there once, and at the same place everywhere.
+#[test]
+fn files_that_move_end_the_same_everywhere() {
+    for case in 0..600 {
+        let mut random = Rng::with_seed(case);
+        let steps: Vec<_> = (0..random.usize(5..80))
+            .map(|_| {
+                let (at, song) = (random.usize(0..3), random.u8(0..SONGS));
+                let other = (song + random.u8(1..SONGS)) % SONGS;
+                match random.u8(0..16) {
+                    0..3 => Sing(at, song),
+                    3..5 => Tune(at, song),
+                    5 | 6 => Edit(at, song, random.u8(0..4)),
+                    7 | 8 => Swap(at, song, other),
+                    9 => Replace(at, song, other),
+                    10 => Save(at),
+                    11 => BringBack(at),
+                    _ => Look(at),
+                }
+            })
+            .collect();
+        run(&steps);
+    }
+}
+
+/// Without an edit, each song keeps the last choice for it and its entries, whatever the names of the files are.
+#[test]
+fn files_that_only_swap_their_names_keep_everything() {
+    for case in 0..300 {
+        let mut random = Rng::with_seed(case);
+        let mut world = World::new();
+        let mut keys = BTreeMap::new();
+        let mut entries = BTreeSet::new();
+        (0..3).for_each(|at| world.look(at));
+        for now in 1..random.usize(5..40) {
+            let (at, song) = (random.usize(0..3), random.u8(0..SONGS));
+            // It knows all that happened before, and the others hear of this.
+            world.look(at);
+            let (own, _) = world.computers[at].files[usize::from(song)];
+            let step = match random.u8(0..4) {
+                0 => {
+                    keys.insert(own, now as i8);
+                    Tune(at, song)
+                }
+                1 => {
+                    entries.insert((now as i64, own));
+                    Sing(at, song)
+                }
+                _ => Swap(at, song, (song + 1) % SONGS),
+            };
+            world.go(step, now);
+            world.look(at);
+        }
+        for at in [0, 1, 2] {
+            world.look(at);
+            let Computer { kept, files, .. } = &world.computers[at];
+            for (place_of, (own, _)) in (0..SONGS).zip(files) {
+                let tuned = kept.song_settings.get(&place(place_of));
+                let key = tuned.map(|tuned| tuned.settings.key);
+                assert_eq!(key.as_ref(), keys.get(own), "case {case}");
+            }
+            let own = |sung: &SungSong| {
+                let here = (0..SONGS).find(|one| place(*one) == sung.path).unwrap();
+                (sung.at, files[usize::from(here)].0)
+            };
+            let shown: BTreeSet<_> = kept.history.iter().map(own).collect();
+            assert_eq!(shown, entries, "case {case}");
+            assert!(world.folder.values().all(|(shared, _)| {
+                shared.history.values().all(|entry| entry.edits.is_empty())
+            }));
+        }
     }
 }
 
@@ -380,4 +478,52 @@ fn the_highest_number_that_somebody_made_up_is_no_harm() {
     assert!(shared.note_edits(&kept, &files));
     assert_eq!(shared.history[&moment].edits[&version(0, 2)], u32::MAX);
     assert!(!shared.note_edits(&kept, &files));
+}
+
+/// A made-up file has very many songs that became a real one, and as many hints as it likes. Then somebody edits that song.
+#[test]
+fn hints_never_keep_what_else_is_new_from_the_others() {
+    for (songs, more) in [(70_000, 100_000), (50_000, 60_000), (70_000, 0)] {
+        let edits: BTreeMap<_, _> = [(version(0, 0), 1)].into();
+        let entries = many(songs).map(|(song, at)| ((song, at.into()), old_entry(edits.clone())));
+        let mut made_up = Shared {
+            history: entries.collect(),
+            ..Shared::default()
+        };
+        let hints =
+            (songs..songs + more).map(|number| (Digest::of_bytes(&number.to_le_bytes()), 1));
+        made_up
+            .history
+            .insert((version(1, 0), 0), old_entry(hints.collect()));
+        let mut random = Random::new([1; 32]);
+        let mut look = |computer: &mut (Kept, Member), number: u8, others: Vec<(u32, Shared)>| {
+            let (_, files) = here(number, Vec::new());
+            let found = SyncFound {
+                computers: others,
+                ..SyncFound::default()
+            };
+            let kept = std::mem::take(&mut computer.0);
+            let together = computer.1.come_together(kept, &files, found, &mut random);
+            computer.0 = together.kept;
+            assert!(together.file.troubles.is_empty(), "{songs} {more}");
+            (computer.1.id, together.file.shared)
+        };
+        let computer = |id| (Kept::default(), super::Computer::new(id).member);
+        let (mut one, mut two) = (computer(1), computer(2));
+        look(&mut one, 0, vec![(9, made_up.clone())]);
+        look(&mut two, 0, vec![(9, made_up)]);
+        // Each edit could bring as many hints again.
+        for number in 1..4 {
+            for sung in &mut one.0.history {
+                if sung.path == place(0) {
+                    sung.song.get_or_insert(version(0, number - 1));
+                }
+            }
+            look(&mut one, number, Vec::new());
+        }
+        one.0.favourites.insert(place(0));
+        let file = look(&mut one, 3, Vec::new());
+        look(&mut two, 3, vec![file]);
+        assert!(two.0.favourites.contains(&place(0)), "{songs} {more}");
+    }
 }
