@@ -24,10 +24,15 @@ use super::{
 pub(super) const PATIENCE: Duration = Duration::from_secs(30);
 
 /// The most files that are read. Each has a thread, so that one that never comes holds up none of the others.
-const MOST_FILES: usize = 50;
+pub(super) const MOST_FILES: usize = 50;
 
-/// The most bytes in all files together, unpacked. What is read of them is in memory at once.
+/// The most bytes in all files together, unpacked. What is read of them is in memory at once, and there are as many bytes
+/// again for files that are [`SMALL`].
 const LONGEST_TOGETHER: u64 = 3 * LONGEST;
+
+/// A file with so many bytes is always read, so that large ones cannot take its room. Ten years with 10 songs each day
+/// are less.
+const SMALL: u64 = LONGEST_TOGETHER / MOST_FILES as u64;
 
 /// What a file in the folder is, by its name alone. The number is the one of a computer, or of a notice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,29 +41,42 @@ enum Kind {
     Known(u32),
     /// Somebody deleted everything.
     Notice(u32),
-    /// Such a file that is not finished, or one that the service set aside or has only in the cloud. It has names in it
-    /// too.
+    /// The same, but the service has it only in the cloud.
+    Away(u32),
+    /// Such a file that is not finished, or one that the service set aside. It has names in it too.
     Other(u32),
 }
 
 impl Kind {
     /// `None` for a file that is not ours.
     fn of(name: &str) -> Option<Self> {
+        let name = &in_one_case(name);
         // How iCloud Drive on older systems shows a file that is only in the cloud.
         let cloud = name.strip_prefix('.');
         let cloud = cloud.and_then(|name| name.strip_suffix(".icloud"));
-        let rest = cloud.unwrap_or(name).strip_prefix("Qaraoke ")?;
+        let rest = cloud.unwrap_or(name).strip_prefix("qaraoke ")?;
         // A notice says all by its name, so one that is only in the cloud is as good.
         if let Some(rest) = rest.strip_prefix("deleted ") {
             return Some(Self::Notice(number(rest.strip_suffix(".sync")?)?));
         }
         let (id, end) = rest.split_at_checked(8)?;
         let id = number(id)?;
-        if end == ".sync" && cloud.is_none() {
-            return Some(Self::Known(id));
+        if end == ".sync" {
+            return Some(cloud.map_or(Self::Known(id), |_| Self::Away(id)));
         }
         is_other(end).then_some(Self::Other(id))
     }
+}
+
+/// macOS and Windows take two names for one when only the case is not the same, and our file gets the name that somebody
+/// put there first. The way over the capital letters also finds the signs that macOS takes for one of ours, such as `ſ`.
+fn in_one_case(name: &str) -> String {
+    name.to_uppercase().to_lowercase()
+}
+
+/// The name of the file of a computer, without its end.
+fn name_of(computer: u32) -> String {
+    format!("Qaraoke {computer:08x}")
 }
 
 /// Whether this is behind the number of a computer in such a file, as in `Qaraoke 7f3a91c2 (conflicted copy).sync` and
@@ -110,7 +128,8 @@ fn ours(folder: &Path) -> io::Result<Ours> {
 /// What a look at the folder found.
 #[derive(Debug, Default)]
 pub struct SyncFound {
-    /// What each computer knows, by its number.
+    /// What each computer knows, by its number. The ones that were good before come first, and have the first claim to the
+    /// room.
     pub(super) computers: Vec<(u32, Shared)>,
     pub(super) notices: BTreeSet<u32>,
     /// Why some files were left alone.
@@ -119,12 +138,16 @@ pub struct SyncFound {
 
 /// Reads the files of all computers. It can take half a minute, so call it on a thread that nobody waits for.
 /// A folder that does not answer by then is an error.
-pub fn look(folder: &Path) -> io::Result<SyncFound> {
-    look_for(folder, PATIENCE, ours, read)
+///
+/// The files that were [good before](crate::Library::good_files) are read first, so that whoever can write in the folder
+/// cannot crowd them out.
+pub fn look(folder: &Path, good: &[u32]) -> io::Result<SyncFound> {
+    look_for(folder, good, PATIENCE, ours, read)
 }
 
 fn look_for(
     folder: &Path,
+    good: &[u32],
     patience: Duration,
     list: fn(&Path) -> io::Result<Ours>,
     read: fn(&Path, &AtomicU64) -> Result<Vec<u8>, SyncTrouble>,
@@ -133,38 +156,44 @@ fn look_for(
     let end = Instant::now() + patience;
     let folder = folder.to_owned();
     let ours = in_time(patience, move || list(&folder))?;
-    let known = sort_out(ours, &mut found);
-    let waits_for = known.len();
+    let known = sort_out(ours, good, &mut found);
+    let ids: Vec<_> = known.iter().map(|(id, _)| *id).collect();
     let answers = read_all(known, read);
+    let mut files = BTreeMap::new();
+    for _ in &ids {
+        let left = end.saturating_duration_since(Instant::now());
+        files.extend(answers.recv_timeout(left));
+    }
     // One after the other, because a file takes much more memory while it is read than it has bytes.
     let mut room = LONGEST_TOGETHER;
-    for _ in 0..waits_for {
-        let left = end.saturating_duration_since(Instant::now());
-        let answer = answers.recv_timeout(left);
-        let (id, bytes) = answer.unwrap_or((0, Err(SyncTrouble::Away)));
+    for id in ids {
+        let bytes = files.remove(&id).unwrap_or(Err(SyncTrouble::Away));
         match bytes.and_then(|bytes| open(&bytes, &mut room)) {
             Ok(shared) => found.computers.push((id, shared)),
             Err(trouble) => found.troubles.push(trouble),
         }
     }
-    // Whichever came first.
-    found.computers.sort_by_key(|(id, _)| *id);
     Ok(found)
 }
 
-/// Gives the files to read, and notes what the names of the others say.
-fn sort_out(ours: Ours, found: &mut SyncFound) -> Vec<(u32, PathBuf)> {
-    let mut known = Vec::new();
+/// Gives the files to read, the ones that were good before in front, and notes what the names of the others say.
+fn sort_out(ours: Ours, good: &[u32], found: &mut SyncFound) -> Vec<(u32, PathBuf)> {
+    let mut known = BTreeMap::new();
     for (kind, path) in ours {
         match kind {
             Kind::Notice(id) => _ = found.notices.insert(id),
-            Kind::Known(id) => known.push((id, path)),
-            Kind::Other(_) if path.extension().is_some_and(|end| end == "icloud") => {
-                found.troubles.push(SyncTrouble::Away);
+            // Where capital letters make two files, somebody could take all places with the ways to write one number.
+            Kind::Known(id) if path.ends_with(format!("{}.sync", name_of(id))) => {
+                known.insert(id, path);
             }
+            Kind::Known(id) => _ = known.entry(id).or_insert(path),
+            Kind::Away(_) => found.troubles.push(SyncTrouble::Away),
             Kind::Other(_) => {}
         }
     }
+    let mut known: Vec<_> = known.into_iter().collect();
+    let place = |id| good.iter().position(|one| *one == id);
+    known.sort_by_key(|(id, _)| place(*id).unwrap_or(usize::MAX));
     let too_many = known.len().saturating_sub(MOST_FILES);
     known.truncate(MOST_FILES);
     found.troubles.extend(vec![SyncTrouble::TooLarge; too_many]);
@@ -196,7 +225,7 @@ fn open(bytes: &[u8], room: &mut u64) -> Result<Shared, SyncTrouble> {
     Shared::from_text(&text)
 }
 
-/// Takes the room for the file before it reads it, because all files are read at once.
+/// Takes the room for a file that is not small before it reads it, because all files are read at once.
 fn read(path: &Path, room: &AtomicU64) -> Result<Vec<u8>, SyncTrouble> {
     let away = |_| SyncTrouble::Away;
     let about = fs::metadata(path).map_err(away)?;
@@ -206,7 +235,8 @@ fn read(path: &Path, room: &AtomicU64) -> Result<Vec<u8>, SyncTrouble> {
     }
     let length = about.len();
     let left = |room: u64| room.checked_sub(length);
-    if length > LONGEST || room.try_update(Relaxed, Relaxed, left).is_err() {
+    let has_room = || length <= SMALL || room.try_update(Relaxed, Relaxed, left).is_ok();
+    if length > LONGEST || !has_room() {
         return Err(SyncTrouble::TooLarge);
     }
     let mut bytes = Vec::new();
@@ -254,7 +284,7 @@ pub(super) fn write(
         if left.contains(&computer) || !notices(folder)?.is_subset(known) {
             return Ok(());
         }
-        put(folder, &format!("Qaraoke {computer:08x}"), bytes)
+        put(folder, &name_of(computer), bytes)
     })
 }
 
@@ -295,7 +325,7 @@ pub(super) fn leave(folder: &Path, computer: u32) -> io::Result<()> {
 fn remove_files(folder: &Path, computer: u32) -> io::Result<()> {
     remove_all(
         folder,
-        |kind| matches!(kind, Kind::Known(id) | Kind::Other(id) if id == computer),
+        |kind| matches!(kind, Kind::Known(id) | Kind::Away(id) | Kind::Other(id) if id == computer),
     )
 }
 

@@ -20,6 +20,22 @@ pub enum DrawsOn {
     Top,
 }
 
+impl DrawsOn {
+    /// As `plugin.json` has it.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Stage => "stage",
+            Self::Background => "background",
+            Self::Top => "top",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        let all = [Self::Stage, Self::Background, Self::Top];
+        all.into_iter().find(|place| place.code() == code)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Drawing {
     pub script: String,
@@ -36,13 +52,11 @@ impl Drawing {
         files: &Files,
         background: Option<&Arc<[u8]>>,
     ) -> Result<Self, Unfit> {
-        let on = match place.as_str() {
-            None if place.is_null() => DrawsOn::default(),
-            Some("stage") => DrawsOn::Stage,
-            Some("background") => DrawsOn::Background,
-            Some("top") => DrawsOn::Top,
-            _ => return Err(Unfit::BadManifest("place")),
+        let on = match place {
+            Value::Null => Some(DrawsOn::default()),
+            place => place.as_str().and_then(DrawsOn::from_code),
         };
+        let on = on.ok_or(Unfit::BadManifest("place"))?;
         let script = str::from_utf8(script).ok();
         let script = script.filter(|script| script.len() <= MAX_SCRIPT && !script.contains('\0'));
         let is_image = |name: &str| {

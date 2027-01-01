@@ -6,8 +6,8 @@ use std::{
 };
 
 use qaraoke_library::{
-    Backup, Library, SongList, SongSettings, SyncContents, SyncFailure, SyncLeft, SyncTrouble,
-    Synced, delete_everything, look,
+    Backup, Library, SongList, SongSettings, SyncContents, SyncFailure, SyncFound, SyncLeft,
+    SyncTrouble, Synced, delete_everything, look,
 };
 use rusqlite::Connection;
 
@@ -71,14 +71,15 @@ impl Computer {
     }
 
     fn begin(&mut self, shared: &Path) {
-        let found = look(shared).unwrap();
+        let found = look(shared, &[]).unwrap();
         let together = self.library.library.begin_to_share(shared, found).wait();
         self.write(together);
     }
 
     /// Everything as the app does it. Gives why some files were left alone.
     fn look(&mut self, shared: &Path) -> Vec<SyncTrouble> {
-        let together = self.library.library.share(look(shared).unwrap()).wait();
+        let found = look(shared, self.library.library.good_files()).unwrap();
+        let together = self.library.library.share(found).wait();
         self.write(together)
     }
 
@@ -411,7 +412,7 @@ fn the_question_says_how_much_comes_in_and_changes_nothing() {
     let mut two = Computer::new();
     two.like("Sun");
     two.sing("Moon", "ann", 100);
-    let found = look(&shared.path()).unwrap();
+    let found = look(&shared.path(), &[]).unwrap();
     let brings = found.brings(two.library.library.back_up()).unwrap();
     let expected = SyncContents {
         favourites: 1,
@@ -529,7 +530,7 @@ fn what_the_user_does_while_something_comes_in_stays() {
     one.begin(&shared.path());
     let mut two = Computer::new();
     two.sing("Sun", "Bo", 500);
-    let found = look(&shared.path()).unwrap();
+    let found = look(&shared.path(), &[]).unwrap();
     let together = two
         .library
         .library
@@ -563,7 +564,7 @@ fn a_history_that_is_cleared_while_something_comes_in_keeps_that() {
     let together = two
         .library
         .library
-        .share(look(&shared.path()).unwrap())
+        .share(look(&shared.path(), &[]).unwrap())
         .wait();
     two.library.library.clear_history();
     two.write(together);
@@ -639,7 +640,7 @@ fn deleting_everything_ends_it_on_every_computer() {
     fs::write(file, "late").unwrap();
 
     for computer in [&mut two, &mut three] {
-        let found = look(&shared.path()).unwrap();
+        let found = look(&shared.path(), &[]).unwrap();
         assert_eq!(found.troubles, [SyncTrouble::Broken]);
         match computer.library.library.share(found).wait() {
             Ok(Synced::Ended(left)) => left.remove().unwrap(),
@@ -703,7 +704,7 @@ fn a_file_that_is_no_good_takes_nothing_away() {
         let bytes = fs::read(&path).unwrap();
         fs::write(path, &bytes[..bytes.len() / 2]).unwrap();
     }
-    let found = look(&shared.path()).unwrap();
+    let found = look(&shared.path(), &[]).unwrap();
     assert_eq!(found.troubles, [SyncTrouble::Broken; 2]);
     let together = two.library.library.share(found).wait();
     two.write(together);
@@ -711,7 +712,7 @@ fn a_file_that_is_no_good_takes_nothing_away() {
     assert_eq!(two.times(), [100]);
     // Its own one is whole again.
     assert_eq!(
-        look(&shared.path()).unwrap().troubles,
+        look(&shared.path(), &[]).unwrap().troubles,
         [SyncTrouble::Broken]
     );
 }
@@ -721,7 +722,10 @@ fn a_folder_that_went_away_is_the_reason() {
     let shared = Shared::new();
     let mut one = Computer::sharing(&shared.path());
     one.like("Moon");
-    let together = one.library.library.share(look(&shared.path()).unwrap());
+    let together = one
+        .library
+        .library
+        .share(look(&shared.path(), &[]).unwrap());
     let Ok(Synced::Together(file)) = together.wait() else {
         panic!("nothing to write");
     };
@@ -994,7 +998,7 @@ fn one_file_that_is_too_much_stops_neither_this_computer_nor_the_others() {
         assert_eq!(computer.list(SongList::Favourites), ["Moon", "Rain", "Sun"]);
     }
     // The question counts only what would come in.
-    let found = look(&shared.path()).unwrap();
+    let found = look(&shared.path(), &[]).unwrap();
     let brings = found.brings(Computer::new().library.library.back_up());
     assert_eq!(brings.unwrap().favourites, 3);
 }
@@ -1134,7 +1138,7 @@ fn of_two_settings_that_moved_along_the_later_choice_wins() {
             let [mut one, mut two] = with_the_same_key(&shared.path());
             // The first one did not see this when it edits the song.
             two.set_key("Moon", 7);
-            let late = look(&shared.path()).unwrap();
+            let late = look(&shared.path(), &[]).unwrap();
             two.look(&shared.path());
             one.edit("Moon", "better");
             let together = one.library.library.share(late).wait();
@@ -1522,4 +1526,76 @@ fn an_edit_that_waits_for_the_scan_does_not_get_lost() {
     late.get_moon("better");
     late.begin(&shared.path());
     assert_eq!((one.key("Moon"), late.key("Moon")), (4, 4));
+}
+
+/// Somebody who can write in the folder puts more files there than are read.
+#[test]
+fn made_up_files_never_crowd_out_one_that_was_good() {
+    let shared = Shared::new();
+    let mut one = Computer::sharing(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    one.look(&shared.path());
+    for id in 0xa00..0xb00 {
+        let name = format!("Qaraoke {id:08x}.sync");
+        fs::write(shared.path().join(name), "made-up").unwrap();
+    }
+    two.like("Sun");
+    two.look(&shared.path());
+    // What is taken away here, and a look at nothing at the end of the app, forget none of them.
+    one.like("Moon");
+    one.like("Moon");
+    let together = one.library.library.share(SyncFound::default()).wait();
+    one.write(together);
+    let mut one = one.reopen();
+    one.look(&shared.path());
+    assert_eq!(one.list(SongList::Favourites), ["Sun"]);
+}
+
+/// Made-up files can be good too. Then they wait for a look at which one of ours is not there.
+#[test]
+fn a_file_that_is_away_for_one_look_keeps_its_place_in_front_of_newer_ones() {
+    let elsewhere = Shared::new();
+    let _ = Computer::sharing(&elsewhere.path());
+    let good = fs::read(elsewhere.path().join(&elsewhere.files()[0])).unwrap();
+    // One that the service has only in the cloud, and one that is not there at all.
+    for away in [".{}.icloud", "{} is somewhere else"] {
+        let shared = Shared::new();
+        let mut one = Computer::sharing(&shared.path());
+        let own = shared.files();
+        let mut two = Computer::sharing(&shared.path());
+        one.look(&shared.path());
+        let name = shared.files().into_iter().find(|name| !own.contains(name));
+        let name = name.unwrap();
+        for id in 0xa00..0xa31 {
+            let name = format!("Qaraoke {id:08x}.sync");
+            fs::write(shared.path().join(name), &good).unwrap();
+        }
+        let file = shared.path().join(&name);
+        let hidden = shared.path().join(away.replace("{}", &name));
+        fs::rename(&file, &hidden).unwrap();
+        let mut one = one.reopen();
+        one.look(&shared.path());
+        fs::rename(&hidden, &file).unwrap();
+
+        two.like("Sun");
+        two.look(&shared.path());
+        let mut one = one.reopen();
+        one.look(&shared.path());
+        assert_eq!(one.list(SongList::Favourites), ["Sun"], "{away}");
+    }
+}
+
+#[test]
+fn a_library_from_before_the_good_files_were_remembered_still_shares() {
+    let shared = Shared::new();
+    let one = Computer::sharing(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    two.like("Sun");
+    two.look(&shared.path());
+    let sql = "ALTER TABLE sharing DROP COLUMN good; PRAGMA user_version = 13;";
+    let mut one = one.reopen_with(sql);
+    assert!(one.library.library.good_files().is_empty());
+    one.look(&shared.path());
+    assert_eq!(one.list(SongList::Favourites), ["Sun"]);
+    assert_eq!(one.reopen().library.library.good_files().len(), 2);
 }

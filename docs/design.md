@@ -160,6 +160,7 @@ top, in the place of the title, and so does a song that becomes a favourite: `�
 From 0.5 on, [scripts](plugins.md#a-script) of plugins can draw around the lyrics. The lyrics stay above all of it. Where that is too bright
 behind them or behind the texts at the top, something dark is put there. When a script is stopped, one sentence says so for 6 seconds
 in the place of the title: `ปิด รถแห่ ไว้จนกว่าจะถึงเพลงหน้า เพราะวาดช้าเกินไป` or `Parade truck is off until the next song: it draws too slowly`.
+The text of an error says nothing to people who sing, so it is only in the settings.
 
 ![Two scripts around the lyrics](images/scripts.png)
 
@@ -526,14 +527,17 @@ the top goes on with the lyrics. It never flashes more than twice in a second.
 
 `ปลั๊กอิน` or `Plugins` says how many are on, and Enter opens their page in the place of the settings. Esc goes back by one step.
 
-- **The list** has two lines for each: its name and whether it is on, and below that its version, who made it, and what it is: a look,
-  a look and a script, or the endings that it reads with the number of its songs. Many endings are cut
+- **The list** has two lines for each: its name and whether it is on, and below that what it is, its version, and who made it. What it is can be a look,
+  where it draws, both, or the endings that it reads with the number of its songs. Many endings are cut
   short, as in `.lrc .txt +3`. Left and right turn it on and off, and Enter
   opens it. A long name gets smaller until all of it is there. Without any plugin, one line says what they are for.
+- **When something of one does not show,** its second line says that instead: `Its stage is off. Boat has that now`, or that only its look
+  or only what it draws is on. It names the one that has the stage now, and nobody once that one is off. One that was stopped has `หยุดไว้` or `Stopped` at its end, and below that the reason with the text of the error, until the next song.
 - **The last row adds one** from a file. A file can be dropped on the window too, on every screen.
 - **Before anything is added,** a page asks. That Qaraoke neither made nor checked the plugin stands at the top, where nothing moves it.
-  Below that is what the plugin is, what it takes the place of, whether that was from another maker, and what it may use, each in a
-  sentence. For a reader, that includes the files next to a song that it gets, and the endings that it takes from another reader. What
+  Below that is what the plugin is, on a line without any word of its own, then its version and maker, what it takes the place of, whether that was from another maker, and what it may use, each in a
+  sentence. For a script, it says that it hears the title, the words, who sings and the score, and who loses the stage or the background, or that it stays off as a fifth on top. What no
+  version can give yet is marked `ยังไม่มีในรุ่นนี้` or `Not in this version yet`. For a reader, that includes the files next to a song that it gets, and the endings that it takes from another reader. What
   the version before did not want is marked as new. Its own words come last, smaller and in a quiet colour, under
   `ปลั๊กอินบอกเกี่ยวกับตัวเองว่า` or `It says about itself:`. Up and down read on when it is longer than the window. Every question
   starts at its top.
@@ -541,7 +545,8 @@ the top goes on with the lyrics. It never flashes more than twice in a second.
   of the file dialog says yes. Its hint at the bottom is all in `muted` until it counts. Esc, another page or a letter means no.
 - **The page of one** has a row for on and off, each of its questions, each thing that it may use, and the last one takes it away.
   A question looks like a row of ours: left and right change a number, a choice or a switch, and Enter writes a text. A yes to
-  something it may use can be taken back there, and given again.
+  something it may use can be taken back there, and given again. What no version can give yet says so, and cannot be switched. One with a
+  damaged file has only a row to turn it off, while it is on, and the last one.
 - **Taking it away** asks once. What was set for it goes, and the songs of a reader stay as files.
 - **The bottom** says what is wrong with the selected one: it stopped at too many files, its file is lost, or another one reads the same
   files.
@@ -553,6 +558,8 @@ seconds. After a run that did not end normally, the app starts like this once, a
 ![The list, the question before one is added, the page of one, and a file that does not fit, in English and in Thai](images/settings-plugins.png)
 
 ![More of it: no plugin yet, a question that just came, an answer, taking one away, another version, all off, the longest texts, the summary, the stage, and the start after a crash](images/settings-plugins-more.png)
+
+![The question before a script is added, the list with one that was stopped and one whose stage is off, the question for a fifth on top, and that one in the list, in English and in Thai](images/settings-scripts.png)
 
 ### Report a problem
 
@@ -792,8 +799,12 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Before a name is deleted | `ลบชื่อ พี่เอ ทุกที่ไหม` | `Delete พี่เอ everywhere?` |
 | After a run that did not end normally | `ครั้งก่อน Qaraoke ไม่ได้ปิดตามปกติ กด Cmd+R เพื่อแจ้งปัญหา` | `Last time, Qaraoke did not close as usual. Cmd+R to report it` |
 | The same with plugins, each time | `ครั้งก่อน Qaraoke ไม่ได้ปิดตามปกติ รอบนี้เลยปิดปลั๊กอินไว้ กด Cmd+Shift+X เพื่อเปิดกลับ` | `Last time, Qaraoke did not close as usual, so plugins are off. Cmd+Shift+X turns them on` |
-| No plugin yet | `ปลั๊กอินเพิ่มหน้าตาใหม่ หรือเปิดเพลงจากไฟล์แบบอื่น` | `A plugin adds a new look, or opens songs in other kinds of files` |
+| No plugin yet | `ปลั๊กอินเพิ่มหน้าตาหรือเวทีใหม่ หรือเปิดเพลงจากไฟล์แบบอื่น` | `A plugin adds a new look or a stage, or opens songs in other kinds of files` |
 | Before one is added | `Qaraoke ไม่ได้ทำและไม่ได้ตรวจปลั๊กอินนี้ เพิ่มเฉพาะเมื่อเชื่อใจคนที่ให้มา` | `Qaraoke neither made nor checked this plugin. Add it only when you trust where it is from` |
+| Before a script is added | `จะรู้ชื่อเพลง เนื้อเพลง ชื่อคนร้อง และคะแนนที่ได้` | `It hears the title, the words, who sings and the score` |
+| The same for a fifth on top | `มีปลั๊กอินวาดทับด้านบนครบ 4 ตัวแล้ว เพิ่มได้ แต่ตัวนี้จะปิดอยู่จนกว่าจะปิดตัวอื่น` | `Four plugins draw on top already, so this one stays off until you turn one of them off` |
+| A fifth script on top | `มีปลั๊กอินวาดทับด้านบนครบ 4 ตัวแล้ว ตัวนี้เลยปิดอยู่ ปิดตัวอื่นก่อน แล้วค่อยเปิดตัวนี้` | `Four plugins draw on top already, so this one is off. Turn one of them off first` |
+| A script that was stopped, in its row | `หยุดไว้จนกว่าจะถึงเพลงหน้า เพราะวาดช้าเกินไป` | `Stopped until the next song: it draws too slowly` |
 | All plugins off | `ปิดปลั๊กอินทั้งหมดแล้ว กด Cmd+Shift+X เพื่อเปิดกลับ` | `All plugins are off. Cmd+Shift+X turns them on again` |
 | All plugins on again | `เปิดปลั๊กอินกลับแล้ว` | `The plugins are on again` |
 | Another version of a plugin | `รุ่น 2 มาแทนรุ่น 1 แล้ว` | `Version 2 took the place of 1` |

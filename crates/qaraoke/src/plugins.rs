@@ -1,28 +1,34 @@
-//! What other people made and somebody added: one look at a time, and what reads other kinds of songs, which `Host` runs.
+//! What other people made and somebody added: one look at a time, scripts, which [`Scripts`] runs, and what reads other kinds of
+//! songs, which `Host` runs.
 //!
 //! A look lies on top of what somebody chose in the settings and never writes into it, so without it everything is as
 //! before. The app keeps the file under its SHA-256, and only that is kept about what is on.
 
 mod added;
+mod chosen;
 mod consent;
+mod orders;
 mod script;
 #[cfg(test)]
 pub(crate) mod tests;
 
 use std::{
     borrow::Cow,
-    collections::HashSet,
+    collections::{HashSet, VecDeque},
     fs, io,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
 use gpui::{App, Context, Entity, RenderImage, Subscription, Task, prelude::*, px};
 use qaraoke_engine::Clip;
 use qaraoke_plugins::{
-    LookColors, Package, Plugin, Question, Sounds, Token, Typeface, Unfit, Use, hash_of, is_hash,
+    DrawsOn, LookColors, Package, Plugin, Question, Sounds, Token, Typeface, Unfit, Use, hash_of,
+    is_hash, script::Miss,
 };
 use qaraoke_song::{Catcher, catch};
+use serde_json::{Map, Value};
 
 use crate::{
     background,
@@ -33,13 +39,16 @@ use crate::{
     },
     player::{Player, PlayerEvent},
     saving,
+    scripts::{self, Scripts},
     theme::{self, OnTop},
     words::{self, Changed, Text},
 };
 
 use added::copy_of_package;
 pub use added::{Added, What};
+use chosen::{ChosenScripts, NoRoom};
 use consent::{Consent, setting_of};
+use orders::{Order, Work};
 use script::read_script;
 pub use script::script_in;
 #[cfg(test)]
@@ -48,14 +57,21 @@ pub(crate) use script::with_copies;
 /// The setting with the SHA-256 of the package whose look is on, or nothing.
 const LOOK: &str = "look";
 
+/// The setting with the scripts that are on. See [`ChosenScripts`].
+const SCRIPTS: &str = "scripts";
+
+/// How long a key has to rest before it counts as let go. One that is held down repeats sooner, and on X11 nothing else tells
+/// a repeat from another press.
+pub const REST: Duration = Duration::from_millis(700);
+
 /// Why a package is not on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
     Package(Unfit),
     /// It reads songs, and does not fit.
     Reader(qaraoke_plugins::Refusal),
-    /// It has a script only, which nobody can turn on yet.
-    NoLook,
+    /// Four lie on top already. It is kept, and off.
+    NoRoom,
     /// The picture with this name, for the script.
     Picture(String, background::Refusal),
     /// These two of its colours are too close to each other, or the text is the darker one.
@@ -107,9 +123,14 @@ struct Clips {
     countdown: Option<Arc<Clip>>,
 }
 
-/// A look of which every part was read and fits.
+/// A package of which every part was read and fits.
 struct Ready {
-    hash: String,
+    added: Added,
+    look: Option<ReadyLook>,
+    script: Option<scripts::Ready>,
+}
+
+struct ReadyLook {
     colors: Option<LookColors>,
     typeface: Option<Arc<Typeface>>,
     background: Option<Arc<RenderImage>>,
@@ -117,30 +138,64 @@ struct Ready {
     words: Changed,
 }
 
+/// The look that shows.
+struct OnNow {
+    /// The SHA-256 of its package.
+    hash: String,
+    clips: Clips,
+}
+
+/// What a row says about one, besides on and off.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Its script is off until the next song.
+    Stopped(Miss),
+    /// Its script is off, and the one with this name has the place now.
+    GaveWay(DrawsOn, Text<String>),
+    /// Its look is on, and its script is not.
+    OnlyLook,
+    /// Its script is on, and its look is not.
+    OnlyScript,
+}
+
+/// What is known of the folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum List {
+    /// Nobody has looked yet.
+    Unknown,
+    /// It could not be read, so what is missing in `added` can be there.
+    Unreadable,
+    /// `added` says what is in it.
+    Known,
+}
+
 pub struct Plugins {
     /// Has our copies.
     folder: PathBuf,
     host: Entity<Host>,
     player: Entity<Player>,
+    scripts: Entity<Scripts>,
     added: Vec<Added>,
-    /// `added` says what is in the folder.
-    has_looked: bool,
+    list: List,
     offer: Option<Offer>,
     /// The versions of the plugin that came last: the one before, and its own.
     replaced: Option<[String; 2]>,
-    /// The sounds of the look that shows.
-    on: Option<Clips>,
+    on: Option<OnNow>,
     refusal: Option<Refusal>,
-    /// Turns something on. Only the last one that somebody asked for counts.
-    work: Option<Task<()>>,
-    /// The SHA-256 of the look that `work` opens, when it is one that was added before.
-    opening: Option<String>,
+    /// What waits for `work`.
+    orders: VecDeque<Order>,
+    work: Option<Work>,
+    /// The scripts that went for another one in this run, and were not touched since then. Who has their place now is in the
+    /// settings.
+    gave_way: HashSet<String>,
+    /// Until the answers of somebody reach the scripts.
+    resting: Option<Task<()>>,
+    /// Whether this version can give something that a package wants to use. None can give anything yet.
+    gives: fn(&Use) -> bool,
     /// Reads a file for an offer, also while another plugin is on its way.
     reading: Option<Task<()>>,
     /// Copies that have to go. One that is on a slow disk may still be there when somebody does something else.
     leaving: Vec<PathBuf>,
-    /// Somebody said yes to the offer while copies were going. One of them may be the same file.
-    accepts_later: bool,
     tidying: Option<Task<()>>,
     /// GPUI cannot forget a font, so each is added once.
     fonts: HashSet<String>,
@@ -153,6 +208,7 @@ impl Plugins {
         data_folder: &Path,
         host: Entity<Host>,
         player: Entity<Player>,
+        scripts: Entity<Scripts>,
         countdown: &Entity<Countdown>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -171,17 +227,20 @@ impl Plugins {
             folder: folder(data_folder),
             host,
             player,
+            scripts,
             added: Vec::new(),
-            has_looked: false,
+            list: List::Unknown,
             offer: None,
             replaced: None,
             on: None,
             refusal: None,
+            orders: VecDeque::new(),
             work: None,
-            opening: None,
+            gave_way: HashSet::new(),
+            resting: None,
+            gives: |_| false,
             reading: None,
             leaving: Vec::new(),
-            accepts_later: false,
             tidying: None,
             fonts: HashSet::new(),
             was_counting: false,
@@ -227,58 +286,40 @@ impl Plugins {
 
     /// Takes what was offered, after a yes to all of it, and turns it on.
     pub fn accept(&mut self, cx: &mut Context<Self>) {
-        self.accepts_later = !self.leaving.is_empty();
-        if self.accepts_later {
-            return;
+        if let Some(offer) = self.offer.take() {
+            self.refusal = None;
+            self.order(Order::Add(Box::new(offer)), cx);
         }
-        let Some(Offer { file, added }) = self.offer.take() else {
-            return;
-        };
-        if added.reader().is_some() {
-            return self.accept_reader(&file, added, cx);
-        }
-        let folder = self.folder.clone();
-        let keep = move || {
-            let ready = Ready::new(&file)?;
-            keep(&file, &copy_of_package(&folder, &ready.hash)).map_err(|_| Refusal::NotSaved)?;
-            Ok(ready)
-        };
-        self.begin(
-            keep,
-            move |this, ready, cx| {
-                this.add_font_of(&ready, cx)?;
-                // First, so that no look is ever on that nobody said yes to, also when the app is ended in between.
-                this.change_consent(&added, cx, |consent, about| {
-                    *consent = consent.for_file(&added.hash, about)
-                });
-                this.put_on(ready, cx);
-                this.take_in(added.clone(), cx);
-                Ok(())
-            },
-            cx,
-        );
     }
 
-    fn accept_reader(&mut self, file: &[u8], added: Added, cx: &mut Context<Self>) {
-        let old = self
-            .replaced_by(&added)
-            .map(|one| one.hash.clone())
-            .collect();
-        let file = file.to_vec();
-        let on = self
-            .host
-            .update(cx, |host, cx| host.turn_on_plugin(file, old, cx));
-        self.wait_for(
-            async move { on.await.map_err(Refusal::from) },
-            |this, _, cx| {
-                this.take_in(added, cx);
-                Ok(())
-            },
-            cx,
-        );
+    /// After a yes, when it was read once more and there is a copy of it.
+    fn add(&mut self, ready: Ready, cx: &mut Context<Self>) -> Result<(), Refusal> {
+        self.add_font_of(&ready, cx)?;
+        let added = ready.added.clone();
+        let old = self.hashes_before(&added, cx);
+        // First, so that nothing is ever on that nobody said yes to, also when the app is ended in between.
+        let gives = self.gives;
+        self.change_consent(&added, cx, |consent, about| {
+            *consent = consent.for_file(&added.hash, about, gives)
+        });
+        for old in old {
+            self.put_away(&old, cx);
+        }
+        let is_on = self.put_on(ready, cx);
+        self.take_in(added, cx);
+        is_on
     }
 
-    /// It is on now, so the versions before it can go.
+    /// All that goes when this one comes, also a version that is damaged.
+    fn hashes_before(&self, added: &Added, cx: &App) -> Vec<String> {
+        // Nobody knows any more which package a damaged copy was, but what was said to it does.
+        let last = self.kept_consent(added, cx).hash;
+        let old = self.replaced_by(added).map(|one| one.hash.clone());
+        let old = old.chain([last].into_iter().filter(|last| is_hash(last)));
+        old.filter(|old| *old != added.hash).collect()
+    }
+
+    /// It is there now, so the versions before it can go.
     fn take_in(&mut self, added: Added, cx: &mut Context<Self>) {
         let before = self.replaced_by(&added).next();
         self.replaced = before.map(|one| [one, &added].map(|it| it.version().to_owned()));
@@ -318,63 +359,92 @@ impl Plugins {
             let (added, gone, has_failed) = work.await;
             let _ = this.update(cx, |this, cx| {
                 this.tidying = None;
-                this.added = added;
-                this.has_looked = true;
                 this.leaving.retain(|copy| !gone.contains(copy));
                 if has_failed {
                     this.refusal = Some(Refusal::NotRemoved);
                 }
-                if this.accepts_later {
-                    this.accept(cx);
+                match added {
+                    Ok(added) => {
+                        (this.added, this.list) = (added, List::Known);
+                        this.put_lost_away(cx);
+                    }
+                    // What was there before is still the best that is known.
+                    Err(_) => this.list = List::Unreadable,
                 }
+                this.next_order(cx);
                 cx.notify();
             });
         }));
         cx.notify();
     }
 
-    /// Looks what was added, and turns the look on that was on last time, also when the app was ended by force since then.
-    pub fn restore(&mut self, cx: &mut Context<Self>) {
-        self.tidy(cx);
-        self.show_look(cx);
-    }
-
-    fn show_look(&mut self, cx: &mut Context<Self>) {
-        let host = self.host.read(cx);
-        let last = host.setting(LOOK).filter(|hash| is_hash(hash));
-        if let Some(hash) = last.filter(|_| !host.are_plugins_off()).map(str::to_owned) {
-            self.open_look(hash, cx);
+    /// What is on by the settings and has no copy any more would keep its place from others, and has no row to turn it off.
+    /// Only after the folder was read.
+    fn put_lost_away(&mut self, cx: &mut Context<Self>) {
+        let mut lost = self.chosen(cx);
+        lost.retain(|hash| !self.added.iter().any(|one| one.hash == *hash));
+        for hash in lost {
+            self.put_away(&hash, cx);
         }
     }
 
-    fn open_look(&mut self, hash: String, cx: &mut Context<Self>) {
-        let copy = copy_of_package(&self.folder, &hash);
-        let opening = Some(hash.clone());
-        let open = move || {
-            let file = Package::read_file(&copy)?;
-            // Somebody may have changed it, or the disk did.
-            if hash_of(&file) == hash {
-                Ready::new(&file)
-            } else {
-                Err(Refusal::Damaged)
+    /// Looks what was added, and turns on what was on last time, also when the app was ended by force since then.
+    pub fn restore(&mut self, cx: &mut Context<Self>) {
+        self.tidy(cx);
+        self.show_chosen(cx);
+    }
+
+    /// Shows what is on by the settings and does not show yet.
+    fn show_chosen(&mut self, cx: &mut Context<Self>) {
+        if self.host.read(cx).are_plugins_off() {
+            return;
+        }
+        for hash in self.chosen(cx) {
+            if !self.is_shown(&hash, cx) && !self.is_ordered(&hash) {
+                self.order(Order::Show(hash), cx);
             }
-        };
-        let then = |this: &mut Self, ready, cx: &mut Context<Self>| {
-            this.add_font_of(&ready, cx)?;
-            this.put_on(ready, cx);
-            Ok(())
-        };
-        self.begin(open, then, cx);
-        self.opening = opening;
+        }
+    }
+
+    /// The packages that are on by the settings, each once. Those with a script are in the order in which they were turned on.
+    fn chosen(&self, cx: &App) -> Vec<String> {
+        let scripts = self.chosen_scripts(cx);
+        let mut all: Vec<_> = scripts.hashes().map(str::to_owned).collect();
+        let look = self.host.read(cx).setting(LOOK);
+        let look = look.filter(|hash| is_hash(hash) && !scripts.has(hash));
+        all.extend(look.map(str::to_owned));
+        all
+    }
+
+    fn chosen_scripts(&self, cx: &App) -> ChosenScripts {
+        ChosenScripts::read(self.host.read(cx).setting(SCRIPTS))
+    }
+
+    fn keep_scripts(&self, scripts: &ChosenScripts, cx: &mut Context<Self>) {
+        self.host
+            .update(cx, |host, _| host.set_setting(SCRIPTS, &scripts.write()));
+    }
+
+    fn has_chosen_look(&self, hash: &str, cx: &App) -> bool {
+        self.host.read(cx).setting(LOOK) == Some(hash)
+    }
+
+    /// Whether all that the settings have as on of this package is there.
+    fn is_shown(&self, hash: &str, cx: &App) -> bool {
+        let has_look = self.on.as_ref().is_some_and(|on| on.hash == hash);
+        let has_script = self.scripts.read(cx).has(hash);
+        has_look == self.has_chosen_look(hash, cx)
+            && has_script == self.chosen_scripts(cx).has(hash)
     }
 
     /// Turns one on that was added before, or off. A package that nobody said yes to is offered again.
     pub fn set_on(&mut self, hash: &str, is_on: bool, cx: &mut Context<Self>) {
-        let Some(added) = self.added.iter().find(|one| one.hash == hash).cloned() else {
+        let Some(added) = self.find(hash).cloned() else {
             return;
         };
-        self.work
-            .take_if(|_| !is_on && self.opening.as_deref() == Some(hash));
+        if !is_on {
+            self.cancel(hash, cx);
+        }
         if is_on == self.is_on(hash, cx) || (is_on && added.is_damaged()) {
             return;
         }
@@ -390,18 +460,23 @@ impl Plugins {
             self.host
                 .update(cx, |host, cx| host.set_reader(hash, is_on, cx));
         } else if !is_on {
-            self.turn_off(cx);
+            self.put_away(hash, cx);
         } else if !self.is_accepted(added, cx) {
             self.look_at(added.copy(&self.folder), cx);
-        } else {
-            self.open_look(hash.clone(), cx);
+        } else if !self.is_ordered(hash) {
+            self.order(Order::TurnOn(hash.clone()), cx);
         }
     }
 
     /// Whether it is on, or would be if not all were off.
     pub fn is_on(&self, hash: &str, cx: &App) -> bool {
-        let host = self.host.read(cx);
-        host.setting(LOOK) == Some(hash) || host.has_reader(hash)
+        let is_package_on = self.has_chosen_look(hash, cx) || self.chosen_scripts(cx).has(hash);
+        is_package_on || self.host.read(cx).has_reader(hash)
+    }
+
+    /// The same, and also while it is still read after somebody turned it on.
+    pub fn will_be_on(&self, hash: &str, cx: &App) -> bool {
+        self.is_on(hash, cx) || self.is_ordered(hash)
     }
 
     /// How many of those that were added are on, also while all are off.
@@ -412,8 +487,7 @@ impl Plugins {
 
     /// How many the settings have as on. They know it at the start, before anybody looked into the folder.
     fn count_chosen(&self, cx: &App) -> usize {
-        let host = self.host.read(cx);
-        usize::from(host.setting(LOOK).is_some_and(is_hash)) + host.readers().len()
+        self.chosen(cx).len() + self.host.read(cx).readers().len()
     }
 
     pub fn has_chosen(&self, cx: &App) -> bool {
@@ -425,7 +499,7 @@ impl Plugins {
         let host = self.host.read(cx);
         if host.are_plugins_off() && !host.is_careful() {
             0
-        } else if self.has_looked {
+        } else if self.list == List::Known {
             self.count(cx)
         } else {
             self.count_chosen(cx)
@@ -446,18 +520,34 @@ impl Plugins {
             .update(cx, |host, cx| host.set_plugins_off(are_off, cx));
         self.refusal = None;
         if are_off {
+            self.cancel_shows(cx);
             self.hide_look(cx);
+            self.scripts.update(cx, Scripts::turn_all_off);
         } else {
-            self.show_look(cx);
+            self.show_chosen(cx);
         }
         cx.notify();
         Ok(are_off)
     }
 
-    /// Shows everything again as somebody chose it.
-    fn turn_off(&mut self, cx: &mut Context<Self>) {
-        self.host.update(cx, |host, _| host.set_setting(LOOK, ""));
-        self.hide_look(cx);
+    /// Takes away all that this package brought, and nothing of another one.
+    fn put_away(&mut self, hash: &str, cx: &mut Context<Self>) {
+        self.orders.retain(|order| order.hash() != hash);
+        self.gave_way.remove(hash);
+        if self.has_chosen_look(hash, cx) {
+            self.host.update(cx, |host, _| host.set_setting(LOOK, ""));
+        }
+        if self.on.as_ref().is_some_and(|on| on.hash == hash) {
+            self.hide_look(cx);
+        }
+        let mut scripts = self.chosen_scripts(cx);
+        if scripts.has(hash) {
+            scripts.turn_off(hash);
+            self.keep_scripts(&scripts, cx);
+        }
+        self.scripts
+            .update(cx, |scripts, cx| scripts.turn_off(hash, cx));
+        cx.notify();
     }
 
     fn hide_look(&mut self, cx: &mut Context<Self>) {
@@ -467,10 +557,15 @@ impl Plugins {
         cx.notify();
     }
 
-    fn consent(&self, added: &Added, cx: &App) -> Consent {
+    /// What was said to any package with this name.
+    fn kept_consent(&self, added: &Added, cx: &App) -> Consent {
         let setting = added.package().map(setting_of);
         let kept = setting.and_then(|setting| self.host.read(cx).setting(&setting));
-        let consent = Consent::read(kept);
+        Consent::read(kept)
+    }
+
+    fn consent(&self, added: &Added, cx: &App) -> Consent {
+        let consent = self.kept_consent(added, cx);
         // Anybody can use the name of a package, so what was said to one maker says nothing to another.
         if consent.by == added.maker() {
             consent
@@ -497,7 +592,14 @@ impl Plugins {
 
     /// Whether somebody said yes to this very file. A reader may use nothing, so there is nothing to say.
     fn is_accepted(&self, added: &Added, cx: &App) -> bool {
-        added.package().is_none() || self.consent(added, cx).hash == added.hash
+        let consent = self.consent(added, cx);
+        let knows_script = added.place().is_none() || consent.is_about_scripts();
+        added.package().is_none() || (consent.hash == added.hash && knows_script)
+    }
+
+    /// Whether this version can give it at all.
+    pub fn gives(&self, wanted: &Use) -> bool {
+        (self.gives)(wanted)
     }
 
     /// Whether it may use this, now that it is there.
@@ -508,7 +610,9 @@ impl Plugins {
     /// Whether the version before did not want this, and whether somebody took it back from that one.
     pub fn compare(&self, added: &Added, wanted: &Use, cx: &App) -> Compared {
         let consent = self.consent(added, cx);
-        if consent.is_taken_back(wanted) {
+        if !self.gives(wanted) {
+            Compared::NotYet
+        } else if consent.is_taken_back(wanted) {
             Compared::TakenBack
         } else if !consent.hash.is_empty() && consent.is_new(wanted) {
             Compared::New
@@ -518,7 +622,7 @@ impl Plugins {
     }
 
     pub fn allow(&self, added: &Added, wanted: &Use, is_allowed: bool, cx: &mut Context<Self>) {
-        if self.is_accepted(added, cx) {
+        if self.gives(wanted) && self.is_accepted(added, cx) {
             self.change_consent(added, cx, |consent, _| consent.allow(wanted, is_allowed));
         }
     }
@@ -527,8 +631,16 @@ impl Plugins {
         self.consent(added, cx).answer(question).to_owned()
     }
 
+    /// The answers as its script gets them.
+    fn settings_of(&self, added: &Added, cx: &App) -> Map<String, Value> {
+        let consent = self.consent(added, cx);
+        let value = |question: &Question| question.value(consent.answer(question));
+        let questions = added.questions().iter();
+        questions.map(|one| (one.id.clone(), value(one))).collect()
+    }
+
     pub fn set_answer(
-        &self,
+        &mut self,
         added: &Added,
         question: &Question,
         answer: String,
@@ -536,59 +648,95 @@ impl Plugins {
     ) {
         if self.is_accepted(added, cx) {
             self.change_consent(added, cx, |consent, _| consent.set_answer(question, answer));
+            self.tell_answers_later(REST, cx);
         }
     }
 
-    fn begin<T: Send + 'static>(
-        &mut self,
-        work: impl FnOnce() -> Result<T, Refusal> + Send + 'static,
-        then: impl FnOnce(&mut Self, T, &mut Context<Self>) -> Result<(), Refusal> + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        let work = read_in_background(work, cx);
-        self.wait_for(work, then, cx);
+    /// What was turned on a moment ago, after a yes to it that is still so.
+    fn turn_on(&mut self, ready: Ready, cx: &mut Context<Self>) -> Result<(), Refusal> {
+        if !self.is_accepted(&ready.added, cx) {
+            // untested: only another yes in this moment, to a file with the same name for computers
+            return Ok(());
+        }
+        self.add_font_of(&ready, cx)?;
+        self.put_on(ready, cx)
     }
 
-    fn wait_for<T: 'static>(
-        &mut self,
-        work: impl Future<Output = Result<T, Refusal>> + 'static,
-        then: impl FnOnce(&mut Self, T, &mut Context<Self>) -> Result<(), Refusal> + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        (self.refusal, self.opening) = (None, None);
-        self.work = Some(cx.spawn(async move |this, cx| {
-            let done = work.await;
-            let _ = this.update(cx, |this, cx| {
-                this.work = None;
-                this.refusal = done.and_then(|done| then(this, done, cx)).err();
-                cx.notify();
-            });
-        }));
-        cx.notify();
-    }
-
-    fn put_on(&mut self, ready: Ready, cx: &mut Context<Self>) {
-        if self.host.read(cx).are_plugins_off() {
+    /// Writes down that it is on, and shows it unless all are off. Without room for its script, nothing of it is on.
+    fn put_on(&mut self, ready: Ready, cx: &mut Context<Self>) -> Result<(), Refusal> {
+        let added = &ready.added;
+        if let Some(place) = added.place() {
+            let mut scripts = self.chosen_scripts(cx);
+            let gone = scripts.turn_on(&added.hash, place);
+            let gone = gone.map_err(|_| Refusal::NoRoom)?;
+            self.keep_scripts(&scripts, cx);
+            if let Some(gone) = gone {
+                self.gave_way.insert(gone.hash.clone());
+                self.scripts
+                    .update(cx, |scripts, cx| scripts.turn_off(&gone.hash, cx));
+            }
+        }
+        self.gave_way.remove(&added.hash);
+        if added.has_look() {
             self.host
-                .update(cx, |host, _| host.set_setting(LOOK, &ready.hash));
+                .update(cx, |host, _| host.set_setting(LOOK, &added.hash));
+        }
+        self.show(ready, cx);
+        Ok(())
+    }
+
+    /// At the start, and when all are on again. What nobody said yes to goes off.
+    fn show_again(&mut self, ready: Ready, cx: &mut Context<Self>) -> Result<(), Refusal> {
+        if !self.is_accepted(&ready.added, cx) {
+            self.put_away(&ready.added.hash, cx);
+            return Ok(());
+        }
+        self.add_font_of(&ready, cx)?;
+        self.show(ready, cx);
+        Ok(())
+    }
+
+    /// Shows what the settings have as on, which can be only its look or only its script.
+    fn show(&mut self, ready: Ready, cx: &mut Context<Self>) {
+        if self.host.read(cx).are_plugins_off() {
             return;
         }
+        let Ready {
+            added,
+            look,
+            script,
+        } = ready;
+        if let Some(look) = look.filter(|_| self.has_chosen_look(&added.hash, cx)) {
+            self.show_look(added.hash.clone(), look, cx);
+        }
+        let chosen = self.chosen_scripts(cx);
+        if let Some(mut script) = script.filter(|_| chosen.has(&added.hash)) {
+            script.settings = self.settings_of(&added, cx);
+            let order: Vec<_> = chosen.hashes().collect();
+            self.scripts.update(cx, |scripts, cx| {
+                scripts.turn_on(script, cx);
+                scripts.arrange(&order, cx);
+            });
+        }
+    }
+
+    fn show_look(&mut self, hash: String, look: ReadyLook, cx: &mut Context<Self>) {
         let on_top = OnTop {
-            colors: ready.colors,
-            typeface: ready.typeface,
+            colors: look.colors,
+            typeface: look.typeface,
         };
-        show(on_top, ready.background, ready.words, cx);
-        self.host
-            .update(cx, |host, _| host.set_setting(LOOK, &ready.hash));
+        show(on_top, look.background, look.words, cx);
         // A sound of the look before would go on.
         self.player.update(cx, |player, _| player.play_sound(None));
-        self.on = Some(ready.clips);
+        let clips = look.clips;
+        self.on = Some(OnNow { hash, clips });
     }
 
     /// The only part of a look that can still fail. While all are off, nothing of it is needed.
     fn add_font_of(&mut self, ready: &Ready, cx: &App) -> Result<(), Refusal> {
         let is_off = self.host.read(cx).are_plugins_off();
-        let typeface = ready.typeface.as_ref().filter(|_| !is_off);
+        let look = ready.look.as_ref().filter(|_| !is_off);
+        let typeface = look.and_then(|look| look.typeface.as_ref());
         typeface.map_or(Ok(()), |typeface| self.add_font(typeface, cx))
     }
 
@@ -613,7 +761,7 @@ impl Plugins {
     }
 
     fn play(&self, clip: fn(&Clips) -> &Option<Arc<Clip>>, cx: &mut Context<Self>) {
-        let clip = self.on.as_ref().and_then(|clips| clip(clips).clone());
+        let clip = self.on.as_ref().and_then(|on| clip(&on.clips).clone());
         if clip.is_some() {
             self.player.update(cx, |player, _| player.play_sound(clip));
         }
@@ -643,6 +791,43 @@ impl Plugins {
         self.on.is_some()
     }
 
+    pub fn state(&self, added: &Added, cx: &App) -> Option<State> {
+        let hash = &added.hash;
+        if let Some(why) = self.scripts.read(cx).why_stopped(hash) {
+            return Some(State::Stopped(why));
+        }
+        let scripts = self.chosen_scripts(cx);
+        let has_look = self.has_chosen_look(hash, cx);
+        if scripts.has(hash) {
+            return (added.has_look() && !has_look).then_some(State::OnlyScript);
+        }
+        // One that somebody turned off is only off.
+        let place = added.place();
+        let place = place.filter(|_| has_look || self.gave_way.contains(hash))?;
+        let other = scripts.on(place).and_then(|other| self.find(&other.hash));
+        let gave_way = other.map(|other| State::GaveWay(place, other.name()));
+        gave_way.or(has_look.then_some(State::OnlyLook))
+    }
+
+    fn find(&self, hash: &str) -> Option<&Added> {
+        self.added.iter().find(|one| one.hash == hash)
+    }
+
+    /// The one whose script goes when this one comes to its place. Those of the same package go anyway.
+    pub fn goes_for(
+        &self,
+        added: &Added,
+        place: DrawsOn,
+        cx: &App,
+    ) -> Result<Option<&Added>, NoRoom> {
+        let mut scripts = self.chosen_scripts(cx);
+        for old in self.hashes_before(added, cx) {
+            scripts.turn_off(&old);
+        }
+        let gone = scripts.turn_on(&added.hash, place)?;
+        Ok(gone.and_then(|gone| self.find(&gone.hash)))
+    }
+
     /// The page with the question closes, so a file that is still read has nobody to ask.
     pub fn close(&mut self) {
         self.reading = None;
@@ -652,11 +837,15 @@ impl Plugins {
     /// Nobody waits for an answer any more, and what was said has been read. Whoever calls this draws again.
     pub fn go_on(&mut self) {
         (self.offer, self.refusal, self.replaced) = (None, None, None);
-        self.accepts_later = false;
     }
 
     pub fn is_busy(&self) -> bool {
-        self.work.is_some() || self.reading.is_some()
+        self.work.is_some() || !self.orders.is_empty() || self.reading.is_some()
+    }
+
+    #[cfg(test)]
+    pub fn give_all(&mut self) {
+        self.gives = |_| true;
     }
 
     #[cfg(test)]
@@ -702,10 +891,7 @@ impl Offer {
             Added { hash, what }
         } else {
             let package = Package::from_zip(&file)?;
-            Ready::of(&package, hash.clone())?;
-            // It does not run yet, but nothing that is broken is taken.
-            read_script(&package, &hash)?;
-            Added::of_package(&package, hash)
+            Ready::of(&package, hash)?.added
         };
         let file = file.into();
         Ok(Self { file, added })
@@ -718,6 +904,8 @@ pub enum Compared {
     Same,
     New,
     TakenBack,
+    /// No version can give it so far.
+    NotYet,
 }
 
 /// Whether the copy is not there any more.
@@ -734,7 +922,17 @@ impl Ready {
     }
 
     fn of(package: &Package, hash: String) -> Result<Self, Refusal> {
-        let look = package.look().ok_or(Refusal::NoLook)?;
+        let look = package.look().map(|look| ReadyLook::read(look, &hash));
+        Ok(Self {
+            look: look.transpose()?,
+            script: read_script(package, &hash)?,
+            added: Added::of_package(package, hash),
+        })
+    }
+}
+
+impl ReadyLook {
+    fn read(look: &qaraoke_plugins::Look, hash: &str) -> Result<Self, Refusal> {
         if let Some(colors) = &look.colors {
             colors.check().map_err(Refusal::TooClose)?;
         }
@@ -750,7 +948,6 @@ impl Ready {
             background: background.map_err(Refusal::Background)?,
             clips: Clips::read(&look.sounds)?,
             words: Changed::new(&look.words).map_err(Refusal::Words)?,
-            hash,
         })
     }
 }

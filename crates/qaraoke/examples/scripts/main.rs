@@ -80,7 +80,7 @@ impl Show {
         for (number, name) in names.iter().enumerate() {
             let mut ready = plugins::script_in(&folder.join(name)).expect("it is ours");
             // The same one several times.
-            ready.id = format!("{name}-{number}");
+            ready.hash = format!("{name}-{number}");
             if *name == "greedy" {
                 use qaraoke_plugins::DrawsOn::{Background, Stage, Top};
                 ready.on = [Background, Stage, Top, Top, Top, Top][number];

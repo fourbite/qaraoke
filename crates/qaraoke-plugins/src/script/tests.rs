@@ -67,6 +67,7 @@ pub fn begin(is_new_song: bool) -> Event {
         title: "เพลง".to_owned(),
         number: 2,
         singer: "แนน".to_owned(),
+        settings: Default::default(),
         is_new_song,
     };
     Event {
@@ -310,6 +311,23 @@ fn a_script_hears_each_thing_with_its_words() {
         }
         let count = |value: &Value| value.as_object().unwrap().len();
         assert_eq!(count(&heard), count(&expected), "{heard}");
+    }
+}
+
+#[test]
+fn a_script_hears_the_answers_with_each_start() {
+    let text = "function hear(event) {
+        return {parts: [{name: 'a', shapes: [{text: JSON.stringify(event.settings), at: [0, 0]}]}]};
+    }";
+    let script = start(text, patient());
+    for is_new_song in [true, false] {
+        let mut answered = begin(is_new_song);
+        if let What::Start { settings, .. } = &mut answered.what {
+            settings.extend([("side".into(), json!("left")), ("lamps".into(), json!(3))]);
+        }
+        tell(&script, [answered]);
+        let heard: Value = serde_json::from_str(&texts(&script)[0]).unwrap();
+        assert_eq!(heard, json!({"side": "left", "lamps": 3}));
     }
 }
 
