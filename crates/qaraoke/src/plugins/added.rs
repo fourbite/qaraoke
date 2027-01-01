@@ -3,11 +3,13 @@
 
 use std::{
     cmp::Reverse,
-    fs,
+    fs, io,
     path::{Path, PathBuf},
 };
 
-use qaraoke_plugins::{About, Package, PackageAbout, Plugin, Question, Use, hash_of, is_hash};
+use qaraoke_plugins::{
+    About, DrawsOn, Package, PackageAbout, Plugin, Question, Use, hash_of, is_hash,
+};
 
 use crate::{
     host::plugins::copy as copy_of_reader,
@@ -28,7 +30,9 @@ pub struct Added {
 pub enum What {
     Package {
         about: PackageAbout,
-        has_script: bool,
+        has_look: bool,
+        /// Where its script draws, when it has one.
+        place: Option<DrawsOn>,
     },
     /// Reads another kind of song files.
     Reader(About),
@@ -40,20 +44,26 @@ impl Added {
     pub fn of_package(package: &Package, hash: String) -> Self {
         let what = What::Package {
             about: package.about().clone(),
-            has_script: package.has_script(),
+            has_look: package.look().is_some(),
+            place: package.drawing().map(|drawing| drawing.on),
         };
         Self { hash, what }
     }
 
-    /// What there is in the folder, by name, with the latest file of the same name first.
-    pub fn all(folder: &Path) -> Vec<Self> {
-        let files = fs::read_dir(folder).into_iter().flatten().flatten();
-        let mut all: Vec<_> = files.filter_map(|file| Self::read(&file.path())).collect();
+    /// What there is in the folder, by name, with the latest file of the same name first. An error says nothing about that. Before
+    /// the first plugin there is no folder.
+    pub fn all(folder: &Path) -> io::Result<Vec<Self>> {
+        let files = match fs::read_dir(folder) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            files => files?.collect::<io::Result<Vec<_>>>()?,
+        };
+        let all = files.iter().filter_map(|file| Self::read(&file.path()));
+        let mut all: Vec<_> = all.collect();
         all.sort_by_cached_key(|one| {
             let name = one.name().english.to_lowercase();
             (name, Reverse(one.version().to_owned()), one.hash.clone())
         });
-        all
+        Ok(all)
     }
 
     /// Gives `None` for a file that is none of our copies, such as one that was not written to its end.
@@ -84,6 +94,18 @@ impl Added {
             What::Package { about, .. } => Some(about),
             _ => None,
         }
+    }
+
+    /// Where its script draws.
+    pub fn place(&self) -> Option<DrawsOn> {
+        match self.what {
+            What::Package { place, .. } => place,
+            _ => None,
+        }
+    }
+
+    pub fn has_look(&self) -> bool {
+        matches!(self.what, What::Package { has_look: true, .. })
     }
 
     pub fn reader(&self) -> Option<&About> {

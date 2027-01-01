@@ -493,8 +493,8 @@ impl MainWindow {
         let countdown = cx.new(|cx| Countdown::new(move || clock(), cx));
         let scripts = cx.new(|cx| Scripts::new(Clock::default(), scripts::seed(), cx));
         let plugins = {
-            let (host, player) = (host.clone(), player.clone());
-            cx.new(|cx| Plugins::new(&data_folder, host, player, &countdown, cx))
+            let (host, player, scripts) = (host.clone(), player.clone(), scripts.clone());
+            cx.new(|cx| Plugins::new(&data_folder, host, player, scripts, &countdown, cx))
         };
         let updater = cx.new(|cx| Updater::new(start.updates, system.log.clone(), cx));
 

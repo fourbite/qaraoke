@@ -82,12 +82,15 @@ the other computer. The files need a little more than a backup for that:
 - **A favourite** goes with its song when files only get other names, and an edited song stays one, by the same rules as a setting. But
   the edited one gets a new write: a computer that knew the old write, and not the edited song, would count as having taken it
   away. A mark is written down for the others at the moment when somebody makes it, and the library remembers for which song it
-  was. So a name that changes before the next look does no harm, also for songs that came since the last one. Three things between
+  was. So a name that changes before the next look does no harm, also for songs that came since the last one. Five things between
   two looks still end in another way:
   - A marked song is deleted, and one that came since the last look gets its name. That looks like an edit, so it becomes a favourite.
   - Files get other names, a favourite is taken away, and its file gets the old name back. Then it is a favourite again.
   - An edited song that has a copy of the old file beside it, which was not there at the last look, is no favourite any more. The
     copy is.
+  - A favourite gets another name, a scan sees that, and then the song is edited. The edited song is no favourite any more.
+  - A backup is brought back while a folder is shared, and then files get other names. The favourites that came from the backup
+    can get lost.
 
   Without a shared folder there is no last look to compare with, and a favourite stays at the name of the file.
 - **An entry of the history** is known by its song and second, as in a backup, and also has its write. Entries from before have
@@ -140,6 +143,16 @@ In the settings, under the backup, a person chooses a folder. On the other compu
   everything was deleted, such as `Qaraoke deleted 0b52e6aa.sync`. The app goes by these names and never opens, changes or
   deletes another file there. The number always has a letter in it, so that a date in the name of somebody's own file is not
   taken for one.
+- **The case of a name does not matter.** macOS and Windows take `QARAOKE 7F3A91C2.SYNC` for the same file, and macOS also takes
+  a few other signs for a letter, such as `ſ`. When somebody put such a name there first, our file gets it. So it is read and
+  deleted under every one of them. Where the two are two files, ours is the one that is read.
+- **The files that were good before are read first,** in the order in which they became good. Only 50 are read, and all have to
+  share the room, so made-up files could crowd out the others. The library remembers up to 50
+  numbers, and none goes for a newer one, also when its file is broken, only in the cloud or not there at all. So 50 numbers of
+  files that are gone leave no place for a new one, until somebody stops and chooses the folder again.
+- **Not everybody is safe from being crowded out.** A computer that is new in the folder is not until the others have read its file
+  once. A file that became good earlier can still grow and take the room of a later one. And packed files of more than 1.2 MB, which
+  take many years of singing, get their room in any order while they are read.
 - **It is written under another name first,** with `.part` at its end, and then gets its own, so a service does not send half
   of it.
 - **A service may keep a file only in the cloud** until somebody opens it. Opening it can take long, or never end without a

@@ -1191,18 +1191,20 @@ pub fn next_singer(name: &str) -> Text<String> {
     }
 }
 
-/// On the stage, when a script of a plugin was stopped until the next song.
+/// Why a script was stopped, for the people who sing.
+fn why_stopped(why: &Miss) -> Text {
+    match why {
+        Miss::Late => text("วาดช้าเกินไป", "it draws too slowly"),
+        Miss::Stuck => text("ทำงานไม่จบ", "it never finishes"),
+        Miss::TooMuchMemory => text("ใช้หน่วยความจำมากเกินไป", "it uses too much memory"),
+        Miss::Broken => text("ทำงานต่อไม่ได้", "it cannot go on"),
+        Miss::Threw(_) | Miss::Wrong(_) => text("มีข้อผิดพลาด", "it has a mistake"),
+    }
+}
+
+/// On the stage, when a script of a plugin was stopped until the next song. The text of an error is only in the settings.
 pub fn script_stopped(name: &Line, why: &Miss) -> Text<String> {
-    let why: Text<String> = match why {
-        Miss::Late => text("วาดช้าเกินไป", "it draws too slowly").into(),
-        Miss::Stuck => text("ทำงานไม่จบ", "it never finishes").into(),
-        Miss::TooMuchMemory => text("ใช้หน่วยความจำมากเกินไป", "it uses too much memory").into(),
-        Miss::Broken => text("ทำงานต่อไม่ได้", "it cannot go on").into(),
-        Miss::Threw(error) | Miss::Wrong(error) => Text {
-            thai: format!("มีข้อผิดพลาด {error}"),
-            english: format!("it has a mistake: {error}"),
-        },
-    };
+    let why = why_stopped(why);
     Text {
         thai: format!("ปิด {} ไว้จนกว่าจะถึงเพลงหน้า เพราะ{}", name.thai, why.thai),
         english: format!(
@@ -1608,6 +1610,10 @@ mod tests {
             without_plugins(false),
             WHAT_FOR.into(),
             NOT_CHECKED.into(),
+            SCRIPT_HEARS.into(),
+            STAYS_OFF.into(),
+            refused_plugin(&crate::plugins::Refusal::NoRoom),
+            state_of_plugin(&crate::plugins::State::Stopped(Miss::Late)),
             all_plugins(true),
             all_plugins(false),
             took_place_of(&["1", "2"].map(str::to_owned)),
@@ -1765,11 +1771,8 @@ mod tests {
             (Miss::Stuck, "it never finishes"),
             (Miss::TooMuchMemory, "it uses too much memory"),
             (Miss::Broken, "it cannot go on"),
-            (
-                Miss::Wrong("no name".to_owned()),
-                "it has a mistake: no name",
-            ),
-            (Miss::Threw("a".to_owned()), "it has a mistake: a"),
+            (Miss::Wrong("no name".to_owned()), "it has a mistake"),
+            (Miss::Threw("a".to_owned()), "it has a mistake"),
         ] {
             assert_eq!(said(why), format!("{start}{reason}"));
         }

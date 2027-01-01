@@ -219,6 +219,25 @@ Press Cmd + , and go down to these two rows:
 The picture can be a JPEG, PNG or WebP file with up to 25 megapixels. Photos from an iPhone are often HEIC: export them as
 JPEG first.
 
+### Plugins that other people made
+
+From 0.5 on, a plugin can bring a new look, draw a stage around the lyrics, or open songs in another kind of file. It is one
+file that ends in `.qaraoke` or `.wasm`.
+
+- **Add one:** drop the file on the window. Or press Cmd + , go down to `Plugins`, press Enter, and choose the file with `Add a plugin`.
+  Read the page that comes. It says who made it, where it draws and what it may use. Enter adds it, and Esc does not.
+  Qaraoke does not check plugins, so add one only when you trust where it is from.
+- **What it may do:** one that draws hears the title, the words, who sings and the score. It cannot cover the lyrics, make them late, hear the
+  microphone, or get your files. What is marked `Not in this version yet` it does not get, and it runs without that.
+- **Turn it off or on:** press Left or Right on its row. Enter opens its page, with its own settings and a row that removes it.
+  After a change there, the plugin begins anew when nothing was changed for 0.7 seconds.
+- **One has the stage, and one the background.** The last one that you turn on gets it, and the row of the other one says so. Up to four
+  draw on top. A fifth stays off until you turn one of them off.
+- **All off at once:** press Cmd + Shift + X on any screen, and again to bring them back. When Qaraoke closed by itself, the next
+  start is without plugins, and the same keys bring them back.
+- **It says `Stopped`?** The plugin was too slow or has a mistake. Qaraoke stopped it so that the song goes on, and tries again with the next song.
+  The row says why. When it happens often, turn it off and tell the person who made it.
+
 ### Lyrics on the television, songs on the laptop
 
 The lyrics can fill the television while you look for songs on the laptop. Let the television be a
