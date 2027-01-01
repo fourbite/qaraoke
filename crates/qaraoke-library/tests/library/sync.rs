@@ -159,6 +159,15 @@ impl Computer {
         Self::open(TestFolder::new())
     }
 
+    /// Somebody copies Moon, Sun and Rain here.
+    fn get_songs(&mut self) {
+        for title in ["Moon", "Sun", "Rain"] {
+            self.folder.write_song(title, title);
+        }
+        self.library.library.add_folder(&self.folder.songs());
+        self.library.wait_for_scan();
+    }
+
     /// Somebody copies Moon here as it is after it was edited.
     fn get_moon(&mut self, words: &str) {
         self.folder.write_song("Moon", "Moon");
@@ -1576,16 +1585,83 @@ fn a_new_mark_goes_with_its_song_too() {
     assert_eq!(two.list(SongList::Favourites), ["Moon"]);
 }
 
-/// The database has nothing of what was shared that can be read, so the next look is like the first one.
+/// The app looks only at its start and at its end, so the last look knows nothing of these.
+#[test]
+fn songs_that_came_since_the_last_look_stay_the_same_favourites() {
+    let shared = Shared::new();
+    let mut one = Computer::without_songs();
+    one.begin(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    one.get_songs();
+    one.like("Moon");
+    one.rename(&CIRCLE);
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+    assert_eq!(two.list(SongList::Favourites), ["Moon"]);
+}
+
+#[test]
+fn a_new_song_in_front_of_another_new_one_is_no_favourite() {
+    let shared = Shared::new();
+    let [mut one, mut two] = with_favourites(&shared.path(), &[]);
+    one.folder.write_song("Tree", "Tree");
+    one.library.scan();
+    one.like("Tree");
+    one.folder.write_song("New", "New");
+    one.rename(&[("New", "Tree"), ("Tree", "Wood")]);
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.list(SongList::Favourites), ["Tree"]);
+    let mut late = Computer::without_songs();
+    late.folder.write_song("New", "New");
+    late.get_songs();
+    late.begin(&shared.path());
+    assert_eq!(late.list(SongList::Favourites), [""; 0]);
+}
+
+/// The favourite was there before its song.
+#[test]
+fn a_favourite_that_waited_for_its_song_goes_with_it() {
+    let shared = Shared::new();
+    let [mut one, _] = with_favourites(&shared.path(), &["Moon"]);
+    let mut late = Computer::without_songs();
+    late.begin(&shared.path());
+    late.get_songs();
+    late.rename(&CIRCLE);
+    look_at_each_other(&shared.path(), [&mut late, &mut one]);
+    assert_eq!(late.list(SongList::Favourites), ["Moon"]);
+    assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+}
+
+/// The mark from before is still at the old name, where no file is any more.
+#[test]
+fn a_favourite_with_a_new_name_can_be_taken_away_before_the_next_look() {
+    let shared = Shared::new();
+    let [mut one, mut two] = with_favourites(&shared.path(), &["Moon"]);
+    one.rename(&[("Moon", "Tree")]);
+    one.like("Tree");
+    one.like("Tree");
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.list(SongList::Favourites), [""; 0]);
+    assert_eq!(two.list(SongList::Favourites), [""; 0]);
+}
+
+/// The database has nothing of what was shared that can be read, so the next look is like the first one. Nobody knows then
+/// that the song at the name of a favourite is another one, and it stays one rather than being lost.
 #[test]
 fn favourites_stay_when_what_was_shared_cannot_be_read() {
-    let shared = Shared::new();
-    let [one, _] = with_favourites(&shared.path(), &["Moon"]);
-    let mut one = one.reopen_with("UPDATE sharing SET shared = x'00'");
-    one.edit("Moon", "better");
-    one.look(&shared.path());
-    let moon = one.song("Moon");
-    assert!(one.library.library.is_favourite(&moon));
+    for is_swapped in [false, true] {
+        let shared = Shared::new();
+        let [one, _] = with_favourites(&shared.path(), &["Moon"]);
+        let mut one = one.reopen_with("UPDATE sharing SET shared = x'00'");
+        if is_swapped {
+            one.rename(&CIRCLE);
+        } else {
+            one.edit("Moon", "better");
+        }
+        one.look(&shared.path());
+        let moon = one.song("Moon");
+        assert!(one.library.library.is_favourite(&moon));
+    }
 }
 
 #[test]
