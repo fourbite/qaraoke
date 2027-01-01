@@ -750,3 +750,19 @@ fn no_name_on_a_computer_stops_it_from_sharing() {
     assert!(kept.history.iter().all(|sung| sung.score == Some(80)));
     assert_eq!(kept.singers.len(), 3);
 }
+
+#[test]
+fn an_entry_with_a_hidden_name_still_learns_how_long_it_was() {
+    let mut computer = Computer::new(1);
+    computer.sing(1, 100, "\u{2800}");
+    let files = Files::default();
+    let mut shared = Shared::default();
+    let mut random = Random::new([1; 32]);
+    shared.note(&computer.kept, &files, 1, true, &mut random);
+    let mut entries = shared.history.values_mut();
+    entries.next().unwrap().seconds = 200;
+    let kept = shared.put_into(computer.kept, &files);
+    let sung = &kept.history[0];
+    let singer = sung.singer.as_deref();
+    assert_eq!((singer, sung.seconds), (Some("\u{2800}"), 200));
+}
