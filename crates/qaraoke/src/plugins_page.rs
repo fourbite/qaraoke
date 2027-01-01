@@ -512,13 +512,12 @@ impl PluginsPage {
         let Some(place) = added.place() else {
             return Vec::new();
         };
-        let plugins = self.plugins.read(cx);
-        let gone = plugins.goes_for(added, cx);
-        let gone = gone.map(|other| words::goes_for(place, &other.name()).get(cx));
-        let stays_off = plugins.has_no_room(added, cx).then_some(words::STAYS_OFF);
-        let ours = [Some(words::SCRIPT_HEARS), stays_off].into_iter().flatten();
-        let ours = ours.map(|text| text.get(cx).to_owned());
-        ours.chain(gone).collect()
+        let others = match self.plugins.read(cx).goes_for(added, place, cx) {
+            Ok(gone) => gone.map(|other| words::goes_for(place, &other.name())),
+            Err(_) => Some(words::STAYS_OFF.into()),
+        };
+        let lines = [words::SCRIPT_HEARS.into()].into_iter().chain(others);
+        lines.map(|line: Text<String>| line.get(cx)).collect()
     }
 
     /// Each thing that it may use after a yes, or that it uses nothing.

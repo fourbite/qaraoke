@@ -46,7 +46,7 @@ use crate::{
 
 use added::copy_of_package;
 pub use added::{Added, What};
-use chosen::{Chosen, ChosenScripts, NoRoom};
+use chosen::{ChosenScripts, NoRoom};
 use consent::{Consent, setting_of};
 use orders::{Order, Work};
 use script::read_script;
@@ -814,27 +814,19 @@ impl Plugins {
         self.added.iter().find(|one| one.hash == hash)
     }
 
-    /// What its script does to the others when it comes. Those of the same package go anyway.
-    fn try_script(&self, added: &Added, cx: &App) -> Result<Option<Chosen>, NoRoom> {
-        let Some(place) = added.place() else {
-            return Ok(None);
-        };
+    /// The one whose script goes when this one comes to its place. Those of the same package go anyway.
+    pub fn goes_for(
+        &self,
+        added: &Added,
+        place: DrawsOn,
+        cx: &App,
+    ) -> Result<Option<&Added>, NoRoom> {
         let mut scripts = self.chosen_scripts(cx);
         for old in self.hashes_before(added, cx) {
             scripts.turn_off(&old);
         }
-        scripts.turn_on(&added.hash, place)
-    }
-
-    /// The one whose script goes when this one comes.
-    pub fn goes_for(&self, added: &Added, cx: &App) -> Option<&Added> {
-        let gone = self.try_script(added, cx).ok()??;
-        self.find(&gone.hash)
-    }
-
-    /// Whether it stays off when it comes, because four lie on top already.
-    pub fn has_no_room(&self, added: &Added, cx: &App) -> bool {
-        self.try_script(added, cx).is_err()
+        let gone = scripts.turn_on(&added.hash, place)?;
+        Ok(gone.and_then(|gone| self.find(&gone.hash)))
     }
 
     /// The page with the question closes, so a file that is still read has nobody to ask.
