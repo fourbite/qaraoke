@@ -271,7 +271,8 @@ A speaker counts as gone when the audio system says so, and when it has not aske
 seconds. It also counts as gone when the system moves the sound to another device. On macOS the stream
 would play on there by itself, but nobody would know that the delay is another one. Windows ends the
 stream at that moment. The sound server of Linux says nothing, so there the engine looks every half second whether the
-speaker is still in its list, over the connection that the whole app shares. It also has a speaker that is none, for when the last one goes, and that does not count.
+speaker is still in its list, over the connection that the whole app shares, and with the same number. One that went and came
+back between two looks has another number, and counts as gone too. The server also has a speaker that is none, for when the last one goes, and that does not count.
 
 Windows can refuse its default speaker from the moment one was away, although it is back. Then the app opens the
 device that the default one stands for. Windows does not tell that stream when the sound moves to another device, so
@@ -1016,7 +1017,7 @@ The font is inside the program, and on Windows the icon and the C runtime are to
   ![On Windows 11: the first start, a lost speaker, a search in Thai and the settings](images/windows.png)
 - **Tried on Ubuntu and Fedora:** `packaging/linux/try.sh` runs in clean containers of both in CI. It first gives them only
   what every desktop has and looks for missing libraries. Then it opens the AppImage on X11 and on Wayland, presses keys
-  with a Thai layout, measures the window before and after full screen, and takes the speaker of a real PipeWire away three times, and once the chosen microphone while another one is there. On X11 it also plays through ALSA with no
+  with a Thai layout, measures the window before and after full screen, and takes the speaker of a real PipeWire away three times, and once the chosen microphone while another one is there. It also brings each of them back at once. On X11 it also plays through ALSA with no
   sound server in sight. The display is a virtual one, there is no sound card, and Weston stands in for GNOME, so a person
   tries a real desktop.
   ![On Fedora: the first start, the stage, a search in Thai and the settings](images/linux.png)
