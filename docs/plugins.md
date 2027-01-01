@@ -7,9 +7,9 @@ A plugin adds something to Qaraoke: a stage, a game, a look, or another kind of 
 app can do, a plugin can do too, as long as singing goes on, and only after a yes for the network, the phones of guests and
 the microphone.
 
-**This is the plan for 0.5.** The app can read songs through [a reader](#a-reader) and show [a look](#a-look) already, and
-[the settings](#in-the-app) add them. [The kit for readers](#make-a-reader) works too, and tries a reader without the app.
-[A script](#a-script) draws in the tests, but the settings cannot turn one on yet.
+**This is the plan for 0.5.** The app can read songs through [a reader](#a-reader), show [a look](#a-look) and
+run [a script](#a-script), and [the settings](#in-the-app) add them. [The kit for readers](#make-a-reader) works too, and tries a
+reader without the app.
 Where the app turns out different, the same pull request changes this page.
 
 ## What it can be
@@ -60,6 +60,8 @@ for each language), a `kind`, and `start`, the answer until somebody gives anoth
   {"id": "lamps", "name": "Lamps", "kind": "number", "from": 0, "to": 10, "start": 5}
 ]
 ```
+
+A script gets the answers as [`settings`](#what-it-hears), by their `id` and with the type that `start` has: `{"left": "Red", "lamps": 5}`.
 
 **The zip** has its files stored or deflated, without a password and without ZIP64. Links are refused, and so are the same name
 twice, a name with `..`, `\`, `:` or a `/` at its start, files that share their bytes, and sizes that are not so. A zip that was
@@ -131,8 +133,7 @@ drawn or sound is made. It goes on from one song to the next with all that it re
 no modules, no timers, no promises that come true, no `console`, no `Date`, no `performance` and no `Atomics`. `Math.random` gives the same
 numbers on every computer.
 
-More comes with [#186](https://github.com/fourbite/qaraoke/issues/186): the queue, answers to its `settings`, and doing what a
-person can do with the keys.
+More comes with [#186](https://github.com/fourbite/qaraoke/issues/186): the queue, and doing what a person can do with the keys.
 
 #### Where it draws
 
@@ -143,7 +144,7 @@ person can do with the keys.
 | `top` | Over both |
 
 The one that was turned on last has the stage, and so for the background. Up to four lie on top, in the order in which they were
-turned on. A fifth is refused.
+turned on. A fifth is kept and stays off.
 
 **The words of the song are always the highest,** also over a script on top, so that nothing can hide them. So is the sign
 that the app listens. The app draws them,
@@ -159,7 +160,7 @@ from the sound that was played. No script can make them late.
 | `points` | `points`, `number` | The song with this `number` has ended with this [score](design.md#score), from 0 to 100. It may be one whose `start` the script never heard. This is for remembering it: what is drawn now is not seen in the next song, which begins with an empty picture |
 
 Each also has `at`, its place in the song. That of a line is when its first word is sung, which can be later: up to three seconds, and
-for the first line a whole intro. That of `points` is where the stage last showed the song. `settings` is empty until #186. When a script is behind, it hears only the last of several beats or lines.
+for the first line a whole intro. That of `points` is where the stage last showed the song. `settings` has the answers to its [questions](#a-package). After another answer, the script begins anew once nobody has changed one for 0.7 seconds: it forgets everything, and hears `start` and the `line` that is on. Its last picture stays until it gives a new one. When a script is behind, it hears only the last of several beats or lines.
 `hear` can be a `function`, a `const` or a `let`. It answers at once, so not with `async`, and `null` or nothing changes nothing.
 While the stage is on no screen, it hears nothing but `points`, and one that was turned on in that time not even those.
 
@@ -321,8 +322,8 @@ the app.
 #### When something goes wrong
 
 An answer that is late, that throws, or that is not a picture is not taken. The last picture stays, and the script hears `start` and the
-`line` that is on, so that it can draw everything again. After three of those in a row, or 10 times in a minute, it is stopped until the next song, and one line on
-the stage says which one it was and why.
+`line` that is on, so that it can draw everything again. After three of those in a row, or 10 times in a minute, it is stopped until the next song. One line on
+the stage says which one it was, and that it was too slow or has a mistake. Its row in the settings has the text of the error too.
 
 A script that does not end 2 seconds after it was asked begins anew, once in a song. The second time it is stopped too.
 One that begins anew, for this reason or with the next song after it was stopped, has forgotten everything, also the points of the evening.
@@ -338,6 +339,9 @@ before the first use, for this plugin alone:
 | `home` | It can talk to devices on the home network, such as lamps |
 | `phones` | Guests get up to 6 buttons and a line to write in on their [phones](remote.md) |
 | `microphone` | It hears how loud and how high somebody sings, and never the sound |
+
+**No version gives any of these yet.** The question and the page of the plugin mark each as not in this version yet, and the plugin runs
+without them. A yes of today does not count for them: the version that has one asks.
 
 ```json
 "uses": {"network": ["api.example.com"], "home": true, "phones": true, "microphone": true}
@@ -621,6 +625,9 @@ Qaraoke reads in one.
 
 - **Settings, Plugins** adds one from a file, turns it on and off, and removes it. Before that it shows the name, the version,
   who makes it, what it does and may use, and that Qaraoke neither made nor checked it.
+- **A script says where it draws:** the stage, the background, or on top. The question also says that it hears the title, the words and who
+  sings, and which plugin loses the stage or the background to it. The row of that one says so later.
+- **One that was stopped** says so in its row, with the reason, until the next song.
 - **Cmd + Shift + X** turns all of them off at once, on every screen, and on again.
 - **A reader that reaches a limit on 5 files in a row** is not asked by the scan any more, until somebody turns it off and on. So it
   does not hold up the library. A song that somebody sings is still tried.
