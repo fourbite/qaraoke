@@ -345,11 +345,7 @@ impl Player {
             async {}
         })
         .detach();
-        let all_gone = self.all_gone.clone();
-        let wait = async move {
-            let _ = all_gone.recv().await;
-        };
-        ending::wait_for(wait, cx).detach();
+        ending::wait_until_closed(self.all_gone.clone(), cx).detach();
     }
 
     fn let_go(&mut self) {

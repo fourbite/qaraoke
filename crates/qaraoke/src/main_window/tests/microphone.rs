@@ -28,6 +28,9 @@ pub(super) struct Desk {
     started: usize,
     /// How many are open now.
     open: usize,
+    /// How many were still open when the app had ended. After that a test closes all that is left, and a real app
+    /// does not.
+    left_open: Option<usize>,
     /// The one that listens.
     ear: Option<Ear>,
     /// What somebody sings: the size of each sample.
@@ -49,6 +52,7 @@ impl Default for Desk {
             tries: 0,
             started: 0,
             open: 0,
+            left_open: None,
             ear: None,
             voice: 0.,
             tone: None,
@@ -59,6 +63,11 @@ impl Default for Desk {
 }
 
 impl Desk {
+    /// The app has ended just now.
+    pub(super) fn note_the_end(&mut self) {
+        self.left_open = Some(self.open);
+    }
+
     /// Sings for 10 ms.
     pub(super) fn speak(&mut self, now: Duration) {
         if let Some(ear) = self.ear.as_mut().filter(|_| self.started > 0) {
@@ -455,6 +464,80 @@ fn it_never_starts_when_it_has_to_stop_just_before() {
         stop(&mut party);
         party.play(ms(500));
         assert_eq!(party.desk(|desk| (desk.open, desk.started)), (0, started));
+    }
+}
+
+#[test]
+fn no_microphone_is_left_open_when_the_app_ends() {
+    fn is_about_to_open(party: &mut Party) {
+        party.play_at_once();
+    }
+    fn is_open_and_nobody_knows_it_yet(party: &mut Party) {
+        party.play_at_once();
+        while party.desk(|desk| desk.open) == 0 {
+            assert!(party.cx.tick(), "it never opens");
+        }
+        assert!(!party.microphone(Microphone::is_listening));
+    }
+    fn is_not_wanted_any_more(party: &mut Party) {
+        is_open_and_nobody_knows_it_yet(party);
+        party.choose_at_once(None);
+    }
+    fn is_about_to_listen(party: &mut Party) {
+        let started = party.desk(|desk| desk.started);
+        party.play_at_once();
+        while !party.microphone(Microphone::is_listening) {
+            assert!(party.cx.tick(), "it never opens");
+        }
+        assert_eq!(party.desk(|desk| (desk.open, desk.started)), (1, started));
+    }
+    fn listens(party: &mut Party) {
+        party.play_at_once();
+        party.play(ms(200));
+        assert!(party.listens());
+    }
+    let moments = [
+        is_about_to_open,
+        is_open_and_nobody_knows_it_yet,
+        is_not_wanted_any_more,
+        is_about_to_listen,
+        listens,
+    ];
+    for (number, moment) in moments.into_iter().enumerate() {
+        for closes_window in [false, true] {
+            let mut party = party_with_microphone(two_songs());
+            party.sing("Moon");
+            party.press("space");
+            party.play(ms(200));
+            moment(&mut party);
+            let room = party.room.clone();
+            end_app(party, closes_window);
+            let left_open = room.lock().unwrap().microphones.left_open;
+            assert_eq!(left_open, Some(0), "{number}, {closes_window}");
+        }
+    }
+}
+
+/// The tests have one thread for all that runs in the background, so a microphone that hangs would stop them. This
+/// is what the app knows of one.
+#[test]
+fn a_microphone_that_never_closes_does_not_keep_the_app_open() {
+    for closes_window in [false, true] {
+        let mut party = party_with_microphone(two_songs());
+        party.sing("Moon");
+        party.play(ms(200));
+        assert!(party.listens());
+        party.press("escape");
+        party.add_to_queue(&["Sun"]);
+        let hold = party.microphone(Microphone::hold_open);
+        assert!(hold.is_some());
+        let (folder, waited) = time_the_end(party, closes_window);
+        drop(hold);
+        assert!(waited >= ms(9000), "nobody waited for it: {waited:?}");
+        assert!(waited < ms(15_000), "it waited for too long: {waited:?}");
+        // The library was saved before that.
+        let queue = Party::new(folder).queue();
+        assert_eq!(queue.last().map(String::as_str), Some("Sun"));
     }
 }
 

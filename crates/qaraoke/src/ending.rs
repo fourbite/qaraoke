@@ -2,6 +2,7 @@
 
 use std::{future::Future, time::Duration};
 
+use async_channel::Receiver;
 use gpui::{App, Subscription};
 
 /// How long the app waits for one thing when it ends. The updater waits up to a minute for the app, so this has
@@ -19,4 +20,12 @@ pub fn wait_for(work: impl Future<Output = ()> + 'static, cx: &App) -> Subscript
             .block_with_timeout(PATIENCE, work.as_mut());
         async {}
     })
+}
+
+/// Holds up the end of the app until nobody has a sender of this channel any more.
+pub fn wait_until_closed(channel: Receiver<()>, cx: &App) -> Subscription {
+    let wait = async move {
+        let _ = channel.recv().await;
+    };
+    wait_for(wait, cx)
 }
