@@ -53,7 +53,8 @@ class Pace(NamedTuple):
 PACES = {
     "qaraoke-song": Pace(60, 15),
     "qaraoke-engine": Pace(90, 110),
-    "qaraoke-library": Pace(150, 110),
+    # Its tests alone take up to 104 seconds, so two mutants at a time had a result about every 100 seconds (#301).
+    "qaraoke-library": Pace(200, 330),
     "qaraoke-plugins": Pace(150, 110),
     "qaraoke-plugin": Pace(60, 15),
     "qaraoke-remote": Pace(60, 15),

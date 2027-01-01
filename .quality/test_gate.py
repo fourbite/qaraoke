@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import math
 import os
 import re
 import subprocess
@@ -387,6 +388,13 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
         # #278 on a slow machine: 70 s for the unchanged code, then two at a time. Each one that survives runs all tests
         # of the engine, which took up to 106 s with its build.
         self.assertGreater(gate.budget(["qaraoke-engine"] * 19), 70 + 19 * 106 / 2)
+
+    def test_a_small_change_of_the_library_comes_to_the_end(self):
+        # Part 0 of 5 of #297 on a slow machine: 120 s for the unchanged code, then a result about every 100 s, with two
+        # mutants at a time. 14 on one runner ran out of time (#301).
+        mutants = ["qaraoke-library"] * 14
+        on_one_runner = math.ceil(len(mutants) / len(gate.shards(mutants)))
+        self.assertGreater(gate.budget(mutants[:on_one_runner]), (120 + on_one_runner * 100) * 1.25)
 
     def test_one_mutant_that_hangs_comes_to_the_end(self):
         # In the library: 120 s for the unchanged code, then 32 s to build and 451 s until the tests count as hung.
