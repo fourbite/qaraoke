@@ -129,6 +129,12 @@ In the settings, under the backup, a person chooses a folder. On the other compu
   everything was deleted, such as `Qaraoke deleted 0b52e6aa.sync`. The app goes by these names and never opens, changes or
   deletes another file there. The number always has a letter in it, so that a date in the name of somebody's own file is not
   taken for one.
+- **The case of a name does not matter.** macOS and Windows take `QARAOKE 7F3A91C2.SYNC` for the same file, and macOS also takes
+  a few other signs for a letter, such as `ſ`. When somebody put such a name there first, our file gets it. So it is read and
+  deleted under every one of them. Where the two are two files, ours is the one that is read.
+- **The files that were good before are read first,** in the order in which they became good. Only 50 are read, and all have to
+  share the room, so made-up files could crowd out the others. The library remembers the numbers, also of a file that is broken
+  or away for once. A computer that is new in the folder can still be crowded out until the others have read its file once.
 - **It is written under another name first,** with `.part` at its end, and then gets its own, so a service does not send half
   of it.
 - **A service may keep a file only in the cloud** until somebody opens it. Opening it can take long, or never end without a
