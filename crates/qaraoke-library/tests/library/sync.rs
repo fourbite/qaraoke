@@ -172,6 +172,12 @@ impl Computer {
         songs.iter().map(|song| song.title.clone()).collect()
     }
 
+    /// The files at which the history is shown.
+    fn sung_at(&self) -> Vec<PathBuf> {
+        let songs = self.library.library.search_in(SongList::Lately, "", NOW);
+        songs.iter().map(|song| song.path.clone()).collect()
+    }
+
     fn names(&self) -> Vec<&str> {
         self.library.library.singers("", NOW.seconds)
     }
@@ -1316,6 +1322,46 @@ fn an_entry_of_an_edited_song_stays_with_it_when_files_swap_their_names() {
             assert_eq!(computer.times(), [100]);
         }
     }
+}
+
+/// Nobody knew the song that gets the name of the edited one.
+#[test]
+fn an_entry_of_an_edited_song_stays_with_it_when_a_new_song_goes_in_front() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.sing("Moon", "Ann", 100);
+    one.begin(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    one.edit("Moon", "better");
+    two.edit("Moon", "better");
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    one.folder.write_song("New", "New");
+    one.rename(&[("New", "Moon"), ("Moon", "Tree")]);
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.sung_at(), [one.song("Tree")]);
+    assert_eq!(two.sung_at(), [two.song("Moon")]);
+}
+
+/// A new song was saved over the file by mistake. Then both have a file of their own.
+#[test]
+fn an_entry_stays_with_its_song_when_that_comes_back_and_is_edited() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.sing("Moon", "Ann", 100);
+    one.begin(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    one.folder.write_song("Moon", "Star");
+    one.library.scan();
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    one.folder.write_song("Star", "Star");
+    one.folder.write_song("Moon", "Moon");
+    one.library.scan();
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.sung_at(), [one.song("Moon")]);
+    one.edit("Moon", "better");
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.sung_at(), [one.song("Moon")]);
+    assert_eq!(two.sung_at(), [two.song("Moon")]);
 }
 
 /// The song that gets the name of the one that is gone was here before, and nobody chose anything for it.

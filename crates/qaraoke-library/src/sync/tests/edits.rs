@@ -9,9 +9,11 @@ const SONGS: u8 = 3;
 
 /// The file of a song after so many edits.
 fn version(song: u8, version: u8) -> Digest {
-    static DIGESTS: LazyLock<Vec<Digest>> =
-        LazyLock::new(|| (0..40).map(|one| Digest::of_bytes(&[7, one])).collect());
-    DIGESTS[usize::from(song * 10 + version)].clone()
+    static DIGESTS: LazyLock<Vec<Digest>> = LazyLock::new(|| {
+        let all = (0..=u8::MAX).flat_map(|song| (0..10).map(move |one| [7, song, one]));
+        all.map(|one| Digest::of_bytes(&one)).collect()
+    });
+    DIGESTS[usize::from(song) * 10 + usize::from(version)].clone()
 }
 
 fn place(song: u8) -> PathBuf {
@@ -416,7 +418,7 @@ fn nothing_goes_to_another_song_when_files_are_edited_and_then_swapped() {
             let (at, song) = (random.usize(0..3), random.u8(0..SONGS));
             let (own, _) = world.computers[at].files[usize::from(song)];
             let other = (song + random.u8(1..SONGS)) % SONGS;
-            let step = match random.u8(0..8) {
+            let step = match random.u8(0..9) {
                 0 => {
                     keys.insert(now as i8, own);
                     Tune(at, song)
@@ -432,6 +434,13 @@ fn nothing_goes_to_another_song_when_files_are_edited_and_then_swapped() {
                 }
                 5 => Swap(at, song, other),
                 6 => Half(at, song, other),
+                // A song that nobody knew goes in front, and the one that was there gets the name of the next.
+                7 => {
+                    let computer = &mut world.computers[at];
+                    computer.put_file(other, computer.files[usize::from(song)]);
+                    computer.put_file(song, (SONGS + now as u8, 0));
+                    Rest(at)
+                }
                 _ => Look(at),
             };
             steps.push(step);
