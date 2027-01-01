@@ -24,12 +24,18 @@ pub enum DrawsOn {
 pub struct Drawing {
     pub script: String,
     pub on: DrawsOn,
-    /// Every picture in the package, with its name. Nobody has looked into them yet.
+    /// The pictures in the package, with their names. Nobody has looked into them yet. The background of its look is none of them:
+    /// that one may be far larger than what a script can draw.
     pub images: Vec<(String, Arc<[u8]>)>,
 }
 
 impl Drawing {
-    pub(super) fn read(script: &[u8], place: &Value, files: &Files) -> Result<Self, Unfit> {
+    pub(super) fn read(
+        script: &[u8],
+        place: &Value,
+        files: &Files,
+        background: Option<&Arc<[u8]>>,
+    ) -> Result<Self, Unfit> {
         let on = match place.as_str() {
             None if place.is_null() => DrawsOn::default(),
             Some("stage") => DrawsOn::Stage,
@@ -44,7 +50,10 @@ impl Drawing {
             let ending = ending.unwrap_or_default().to_ascii_lowercase();
             matches!(ending.as_str(), "png" | "jpg" | "jpeg" | "webp")
         };
-        let images = files.iter().filter(|(name, _)| is_image(name));
+        let is_background =
+            |content: &Arc<[u8]>| background.is_some_and(|it| Arc::ptr_eq(it, content));
+        let images = files.iter();
+        let images = images.filter(|(name, content)| is_image(name) && !is_background(content));
         Ok(Self {
             script: script.ok_or(Unfit::BadScript)?.to_owned(),
             on,

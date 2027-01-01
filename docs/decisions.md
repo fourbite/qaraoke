@@ -339,6 +339,15 @@ all new with every beat, on GitHub's Mac with Intel, a slow one:
   could go round that at full contrast, for example with stripes that lie side by side and then on each other.
 - **The points of that picture are other ones at each start,** because a script that knew them drew around them. And next to the points, the light of
   many of them together is followed: a floor of lamps that take turns flashes eight times in a second, and no lamp more than twice.
+- **And the points that get brighter together are counted.** The mean of a block hardly changes when a third of its lamps fade in purple, so such a
+  floor went by. A smaller number for the mean did not help either: with 0.025 in the place of 0.1, purple lamps to eighths were never held. So when more than a quarter of a block gets
+  brighter within a tenth of a second, that is one flash, whichever points it is, and the next one has to wait for half a second. It is only another one when as many
+  got darker in between. Otherwise a colour that wipes over the stage in 0.2 seconds, or one that fades into another, would be held.
+  [The numbers](https://github.com/fourbite/qaraoke/issues/262) are with the issue.
+- **A text that goes on counts for each point by itself,** from the moment at which it came there. When it counted for all of its place at once,
+  a point that a line had just reached counted twice, and slow credits stood still.
+- **A flash that is late stays late.** At exactly 120 beats in a minute there is no time to catch up, so each frame that comes late costs something for the rest
+  of the song. The page says 110 for that reason.
 - **Not more than a quarter of a third by a half may flash.** WCAG 2.3.1 means a quarter of any 10 degrees of what one sees, and that is about a
   twentieth of a television seen from the sofa. The block of a third of the width and half of the height is our own number, wherever on the screen it
   is. Twice in a second is allowed, where WCAG allows three times.

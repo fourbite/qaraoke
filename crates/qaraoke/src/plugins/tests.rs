@@ -224,16 +224,52 @@ pub fn our_own() -> Vec<u8> {
     zip(&files)
 }
 
+fn black(width: u32, height: u32) -> Vec<u8> {
+    let picture = image::GrayImage::new(width, height);
+    let mut file = std::io::Cursor::new(Vec::new());
+    picture
+        .write_to(&mut file, image::ImageFormat::Png)
+        .unwrap();
+    file.into_inner()
+}
+
+#[test]
+fn a_look_with_a_large_background_can_have_a_script() {
+    let manifest = json!({
+        "api": 1, "id": "abc", "name": "a", "about": "a", "version": "1", "by": "a", "license": "a",
+        "look": "look.json", "script": "script.js",
+    });
+    let (large, small) = (black(4000, 2001), black(9, 9));
+    let package = zip(&[
+        ("plugin.json", manifest.to_string().as_bytes()),
+        ("look.json", br#"{"background": "a.png"}"#),
+        ("script.js", b""),
+        ("a.png", &large),
+        ("b.png", &small),
+    ]);
+    let script = script_of(&package).unwrap_or_else(|refusal| panic!("{refusal:?}"));
+    assert_eq!(script.source.images, ["b.png"]);
+    assert!(Ready::new(&package).unwrap().background.is_some());
+}
+
+/// Each counts as large as it is kept, whichever comes first.
+#[test]
+fn two_pictures_fit_in_both_orders() {
+    // The first one is made smaller, to 2560 x 500.
+    let (wide, high) = (black(5120, 1000), black(2560, 2500));
+    for (a, b) in [(&wide, &high), (&high, &wide)] {
+        let files = [("a.png", &a[..]), ("b.png", &b[..])];
+        assert!(script_of(&scripted("a", "top", "", &files)).is_ok());
+    }
+    let files = [("a.png", &black(8001, 1000)[..])];
+    let refused = script_of(&scripted("a", "top", "", &files)).err();
+    let too_large = Refusal::Picture("a.png".into(), background::Refusal::TooLarge);
+    assert_eq!(refused, Some(too_large));
+}
+
 #[test]
 fn the_pictures_of_a_script_have_room_for_eight_million_pixels_together() {
-    let picture = |width, height| {
-        let picture = image::GrayImage::new(width, height);
-        let mut file = std::io::Cursor::new(Vec::new());
-        picture
-            .write_to(&mut file, image::ImageFormat::Png)
-            .unwrap();
-        file.into_inner()
-    };
+    let picture = black;
     let (half, more) = (picture(2000, 2000), picture(2000, 2001));
     let read = |files: &[(&str, &[u8])]| script_of(&scripted("a", "top", "", files));
     let fits = read(&[("a.png", &half), ("b.png", &half)]).unwrap_or_else(|it| panic!("{it:?}"));

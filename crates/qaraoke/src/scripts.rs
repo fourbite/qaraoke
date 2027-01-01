@@ -261,6 +261,8 @@ impl Scripts {
             number: self.songs,
         });
         self.songs += 1;
+        // Until the stage shows it, nobody has seen another place in it.
+        self.position = Duration::ZERO;
         self.look.begin_song();
         cx.notify();
     }
@@ -275,7 +277,12 @@ impl Scripts {
 
     /// The song has ended with this score.
     pub fn tell_points(&self, points: u8) {
-        let what = What::Points { points };
+        let Some(song) = &self.song else {
+            // untested: a song that has ended has begun
+            return;
+        };
+        let number = song.number;
+        let what = What::Points { points, number };
         for script in self.on.iter().filter_map(|on| on.script.as_ref()) {
             script.tell(Event {
                 at: self.position,

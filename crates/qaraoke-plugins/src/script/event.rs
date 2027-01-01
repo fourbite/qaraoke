@@ -38,6 +38,8 @@ pub enum What {
     /// The score of the song that has just ended.
     Points {
         points: u8,
+        /// The one of that song. A script may never have heard its start.
+        number: u32,
     },
     Key {
         key: String,
@@ -62,7 +64,9 @@ impl Event {
                 "beat",
                 json!({"beat": beat, "bar": bar, "every": milliseconds(*every)}),
             ),
-            What::Points { points } => ("points", json!({"points": points})),
+            What::Points { points, number } => {
+                ("points", json!({"points": points, "number": number}))
+            }
             What::Key { key } => ("key", json!({"key": key})),
         };
         event["what"] = name.into();

@@ -896,6 +896,79 @@ fn a_text_that_changes_can_flash_and_one_that_moves_slowly_cannot() {
     assert!(goes(3, 200.) > 10);
 }
 
+/// The page says how fast a text may go, whatever its size.
+#[test]
+fn credits_that_go_half_their_size_in_a_second_are_never_held() {
+    let credits = |size: f32, speed: f32| {
+        let line = |row: i32| json!({"text": "ก".repeat(30), "at": [80, 40. + row as f32 * size * 1.5], "size": size});
+        let lines: Vec<_> = (0..12).map(line).collect();
+        json!([{"group": lines, "move": {"by": [0, -speed * 2.], "over": 2000}}])
+    };
+    // These are sizes that a text is drawn in.
+    for (seed, size) in [(0, 2.), (1, 4.), (2, 8.)] {
+        assert_eq!(held(&credits(size, size * 0.5), seed), 0, "{size}");
+        assert!(held(&credits(size, size * 1.75), seed) > 10, "{size}");
+    }
+    // One line takes less than a quarter of the height of a block.
+    let line = json!({
+        "text": "a".repeat(40), "at": [80, 40], "size": 6.8, "move": {"by": [90, 0], "over": 2000},
+    });
+    assert_eq!(held(&json!([line]), 0), 0);
+}
+
+/// Each row goes half a letter farther twice in a second, and a quarter of a second after the other one.
+#[test]
+fn texts_that_move_in_turn_do_not_flash_together() {
+    let row = |row: i32| {
+        json!({
+            "text": "a".repeat(20), "at": [80, 35 + row * 20], "size": 8,
+            "move": {"by": [16, 0], "from": row * 250, "over": 2000},
+        })
+    };
+    assert_eq!(held(&json!([row(0), row(1)]), 0), 0);
+}
+
+/// Each of them changes only once, and nobody knows how much of its place gets bright with that.
+#[test]
+fn texts_that_change_in_turn_flash_together() {
+    let is_held = |first: &str, second: &str| {
+        let mut look = Look::new(0);
+        let frames = [(0, "a", "a"), (1000, first, "a"), (1200, first, second)];
+        let held = frames.map(|(at, one, other)| {
+            let row =
+                |text: &str, y: f32| json!({"text": text.repeat(16), "at": [80, y], "size": 10});
+            let both = layer(
+                shapes(json!([row(one, 30.), row(other, 50.)])),
+                Vec::new(),
+                true,
+            );
+            let words = |_: &Lyrics| Words::default();
+            look.follow(wanted(vec![both]), words, BEARABLE, ms(at))
+                .is_held
+        });
+        held[2]
+    };
+    assert!(is_held("b", "b"));
+    assert!(!is_held("b", "a"));
+}
+
+/// What the page says about scripts that go with the beat.
+#[test]
+fn a_pulse_of_the_whole_stage_is_held_above_120_beats() {
+    let pulse = |shape: Value, every: f32| {
+        let mut shape = shape;
+        shape["color"] = json!("#a030ff");
+        shape["move"] = json!({"alpha": 0.3, "over": every, "again": true});
+        held(&json!([shape]), 0)
+    };
+    let whole = || json!({"rect": [0, 0, 160, 100]});
+    let beat = 60_000. / 128.;
+    assert_eq!(pulse(whole(), 500.), 0);
+    assert!(pulse(whole(), beat) > 5);
+    assert_eq!(pulse(whole(), beat * 2.), 0);
+    assert_eq!(pulse(json!({"circle": [30, 30, 12]}), beat), 0);
+}
+
 /// Its letters jump when it is drawn in the next size, however little the text itself grows.
 #[test]
 fn a_long_text_between_two_sizes_cannot_flash() {

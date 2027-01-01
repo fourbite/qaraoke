@@ -128,7 +128,7 @@ in milliseconds of the song, at its own speed. So a song that is sung slower als
 
 It runs [in a closed box](decisions.md#23-scripts-run-in-the-closed-box-too), with a thread of its own, and never where frames are
 drawn or sound is made. It goes on from one song to the next with all that it remembers, but each song begins with an empty picture. There are no files, no network,
-no modules, no timers, no promises that come true, no `Date`, no `performance` and no `Atomics`. `Math.random` gives the same
+no modules, no timers, no promises that come true, no `console`, no `Date`, no `performance` and no `Atomics`. `Math.random` gives the same
 numbers on every computer.
 
 More comes with [#186](https://github.com/fourbite/qaraoke/issues/186): the queue, answers to its `settings`, and doing what a
@@ -153,16 +153,18 @@ from the sound that was played. No script can make them late.
 
 | `event.what` | With | When |
 |---|---|---|
-| `start` | `width`, `title`, `number`, `singer`, `settings` | A song begins. `number` is how many there were before it, and `singer` who sings, or `""`. It comes with the same `number` again when the window gets another shape, and after an answer that [was not taken](#when-something-goes-wrong). Draw everything each time |
+| `start` | `width`, `title`, `number`, `singer`, `settings` | A song begins. `number` is how many there were before it since the app was started, and `singer` who sings, or `""`. It comes with the same `number` again when the window gets another shape, when somebody deletes the name of the singer, and after an answer that [was not taken](#when-something-goes-wrong). Draw everything each time |
 | `line` | `line`, `text` | Another line is on. The first is 0 |
-| `beat` | `beat`, `bar`, `every` | With each beat, as the time signature of the song counts them. The first beat of a bar is 0, and `every` is the time until the next one |
-| `points` | `points` | A song has ended with this [score](design.md#score), from 0 to 100. This is for remembering it: what is drawn now is not seen in the next song, which begins with an empty picture |
-| `key` | `key` | Somebody pressed a key that belongs to the script. No key does yet |
+| `beat` | `beat`, `bar`, `every` | With each beat, as the time signature of the song counts them. The first beat of a bar is 0, and `every` is the time until the next one. `bar` counts from 0 too, and a bar that is cut off by another time signature counts as one |
+| `points` | `points`, `number` | The song with this `number` has ended with this [score](design.md#score), from 0 to 100. It may be one whose `start` the script never heard. This is for remembering it: what is drawn now is not seen in the next song, which begins with an empty picture |
 
-Each also has `at`, its place in the song. That of a line is when its first word is sung, which can be up to three seconds later. `settings`
-is empty until #186. When a script is behind, it hears only the last of several beats or lines.
+Each also has `at`, its place in the song. That of a line is when its first word is sung, which can be later: up to three seconds, and
+for the first line a whole intro. That of `points` is where the stage last showed the song. `settings` is empty until #186. When a script is behind, it hears only the last of several beats or lines.
 `hear` can be a `function`, a `const` or a `let`. It answers at once, so not with `async`, and `null` or nothing changes nothing.
-While the stage is on no screen, it hears nothing.
+While the stage is on no screen, it hears nothing but `points`, and one that was turned on in that time not even those.
+
+More can come in API 1. So a script leaves out an `event.what` that it does not know, and the app leaves out a field of an answer that
+it does not know.
 
 ```js
 let lamp = 0;
@@ -202,7 +204,7 @@ function hear(event) {
 | `rect: [x, y, width, height]` | `round` is the radius of its corners, up to half of the shorter side. With `round: 100` it is a pill |
 | `circle: [x, y, radius]` | |
 | `path: [[x, y], [x, y], [x, y]]` | 3 to 100 points, filled. Two of its sides may touch, but not cross |
-| `text: "…"` | One line of up to 100 letters. `at: [x, y]` is its middle and `size` its height, from 1 to 20. It comes in the next smaller of a few sizes. One with picture letters, such as a cat's face, is not drawn, and neither is a third one on the same place. The place of a text is as wide as its `size` for each letter, and one and a half times as high |
+| `text: "…"` | One line of up to 100 letters. `at: [x, y]` is its middle and `size` its height, from 1 to 20, and 6 without it. It comes in the next smaller of a few sizes. One with picture letters, such as a cat's face, is not drawn, and neither is a third one on the same place. The place of a text is as wide as its `size` for each letter, and one and a half times as high |
 | `image: "wheel.png"` | A JPEG, PNG or WebP of the package. `at: [x, y, width, height]` |
 | `group: [ … ]` | Shapes that move together, up to four groups deep |
 
@@ -257,7 +259,8 @@ When the system asks for less motion, a shape is where it goes, without the way 
 | `size` | From 0.5 to 1 of the usual size. Never too small to read from the sofa |
 | `sung`, `rest` | The colours of the part that is sung, and of the other one |
 
-They count in the answer to `start` and to `line`, so that the words never jump with the beat.
+They count in the answer to `start` and to `line`, so that the words never jump with the beat. What is left out inside of `lyrics` goes
+back to its usual value. Without `lyrics`, all of it stays as it was.
 
 A colour that cannot be read on a dark place is not taken, and neither are two that look alike. Where a script is too bright behind the
 lyrics, the app puts something dark there, and also behind the title and what else it says at the top. Behind the
@@ -280,11 +283,11 @@ function hear(event) {
 | One answer | 50 ms, in which its own thread has worked. A computer that is busy with other things takes nothing away from that |
 | The answer to `start` | 500 ms, because it draws everything. The first one has loading the script in it |
 | The smallest shape | One pixel of the screen, in both directions. What is thinner is not drawn. On a television with 1080 lines a pixel is a little less than 0.1 |
-| Shapes | 500 in a picture, in up to 16 parts. On a slow computer about 200 of them can be new with every beat |
-| Paths and texts | 5,000 points and 2,000 letters in a picture |
+| Shapes | 500 in a picture, in up to 16 parts. A `group` counts as one too, next to what is in it. On a slow computer about 200 of them can be new with every beat |
+| Paths and texts | 5,000 points and 2,000 letters in a picture. Each mark above or below a Thai letter counts as a letter |
 | What all scripts cover | The screen 10 times over, each shape with the box around it, and the smallest as three thousandths of the screen. What is outside of the screen costs nothing. They share that evenly, and what one leaves is for the others. A path counts once more for every 8 corners. What comes after that is not drawn. On a computer that cannot keep up it is less |
-| Pictures | 32 in the package, with 8 million pixels together. A longer side than 2560 is made smaller, and none is drawn larger than 800 |
-| An answer | 256 KB, and 32 lists or objects in each other |
+| Pictures | 32 in the package, each with up to 8 million pixels. A longer side than 2560 is made smaller, and after that all of them have 8 million together. None is drawn larger than 800. The `background` of a look in the same package is none of them: a script that draws it too needs a copy under another name |
+| An answer | 32 lists or objects in each other, and 256 KB in the form in which the app takes it. That is not JSON: a number has 9 bytes there |
 | Memory | 32 MB for what the script keeps. With the engine itself, its box can take up to 48 MB |
 
 **A number that goes too far is cut to the limit:** `y` and `size`, `alpha`, `round`, `grow`, `over` up to 10,000,000, `turn` up to
@@ -292,7 +295,7 @@ function hear(event) {
 
 **The whole answer is not taken** when it has more shapes, parts, points, letters or bytes than above, or
 
-- a number that is none, such as `NaN`, or a place without all of its numbers
+- a number that is none, such as `NaN`, `Infinity` or `null`, or a place without all of its numbers
 - a colour that is not like `#1a2b3c`, or `again` that is not `true`, `false` or `"back"`
 - a shape that is none of the six or two of them at once, or a text or an image without `at`
 - a path with fewer than 3 or more than 100 points, or whose sides cross
@@ -302,10 +305,18 @@ function hear(event) {
 
 **Never a flash.** The app draws a very small picture of the whole screen for itself, 128 x 72 points, after everything lies on top of each
 other. In no part of a third of the width and half of the height may more than a quarter get brighter a third time in a second, or
-turn to a strong red. When it would, the last picture stays for a moment. For a text, the app takes that it can be everywhere in its place, or
-nowhere. The same goes for the light of many points together, so lamps that take turns count as one that flashes. A text that
-changes into another one in its place, or goes more than half a letter farther, counts as one that comes and goes. The points are other ones at each start of
-the app. A text of more than 8 that hurries over the screen can wait for that reason, and a smaller one does not.
+turn to a strong red. When it would, the last picture stays for a moment, with everything on it. The points are other ones at each start of
+the app.
+
+- **Lamps that take turns count as one that flashes,** whatever their colour. When many of them get brighter within a tenth of a second,
+  that is one flash, and the next one is half a second later at the earliest, also when it is other lamps.
+- **A pulse of the whole stage on each beat** stutters from about 110 beats in a minute on. So do large bars that jump with the beat, and lamps of which
+  another third is bright with each beat. Let them go with every second beat, or let something small pulse: less than a
+  quarter of such a part.
+- **A text** can be everywhere in its place or nowhere, as far as the app knows. One that changes into another one there, or goes more than half
+  a letter farther, counts as one that comes and goes.
+  So a line of up to 6 can go sideways as fast as it likes. Many lines that rise, as at the end of a film, are never held when they go no farther than half
+  their `size` in a second, and stand one and a half sizes apart or more. Two for a text of 4 is slow, but larger letters may go faster.
 
 #### When something goes wrong
 
@@ -314,6 +325,7 @@ An answer that is late, that throws, or that is not a picture is not taken. The 
 the stage says which one it was and why.
 
 A script that does not end 2 seconds after it was asked begins anew, once in a song. The second time it is stopped too.
+One that begins anew, for this reason or with the next song after it was stopped, has forgotten everything, also the points of the evening.
 
 ### What it may use
 

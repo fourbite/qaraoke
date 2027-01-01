@@ -24,6 +24,20 @@ const TILES: [usize; 2] = [5, 4];
 /// The same as `NOTICED` for the light of many points together. That is a little rough, because the points lie anywhere.
 const NOTICED_TOGETHER: f32 = 0.1;
 
+/// What gets brighter within this time does so at the same moment for the eye, in milliseconds.
+const MOMENT: u32 = 100;
+/// The points of a piece, in both directions. Points that get brighter together are counted in pieces, because a block of them is
+/// as large as [`BLOCK`], and one of tiles is not.
+const PIECE: usize = 4;
+const PIECE_COLUMNS: usize = COLUMNS / PIECE;
+/// A block, in pieces.
+const PIECES: [usize; 2] = [BLOCK[0].div_ceil(PIECE), BLOCK[1] / PIECE];
+/// The places that a block of pieces can have.
+const PLACES: [usize; 2] = [PIECE_COLUMNS - PIECES[0] + 1, ROWS / PIECE - PIECES[1] + 1];
+/// When more points of a block than this quarter get brighter at the same moment, the block flashes, also when each time it is
+/// other points. The mean of a block hardly tells that for lamps in dark colours.
+const MOST_TOGETHER: usize = PIECES[0] * PIECES[1] * PIECE * PIECE / 4;
+
 /// Times are in milliseconds, and the first moment is [`PAUSE`]. So a 0 is long ago.
 #[derive(Clone, Copy)]
 struct Cell {
@@ -31,6 +45,8 @@ struct Cell {
     turn: f32,
     rises: bool,
     rose: u32,
+    /// When it last got darker.
+    fell: u32,
     /// When it last got brighter too soon after the time before.
     too_soon: u32,
     /// By how much it got brighter the last time.
@@ -40,28 +56,21 @@ struct Cell {
 /// What is followed at one place: the light and the red, for each choice of the texts.
 type Cells = [[Cell; 2]; WAYS];
 type Ways = [Signals; WAYS];
+/// How many there are of them for a point.
+const SIGNALS: usize = WAYS * 2;
+type Counts = [usize; SIGNALS];
 
 #[derive(Clone)]
 struct Point {
     cells: Cells,
+    /// The same for what it does together with others. A text that only moves takes its light along, so that is left out here.
+    together: Cells,
     texts: Texts,
 }
 
-/// The texts on a point. One that has changed has another number, and the same letters when it has only moved.
-type Texts = [Option<Text>; MOST_TEXTS];
-
-#[derive(Clone, Copy, PartialEq)]
-struct Text {
-    number: u32,
-    letters: u64,
-}
-
-/// A text as it was when it last changed. After that it has another number, for all of its points at once.
-#[derive(Clone, Copy)]
-struct Written {
-    ink: Ink,
-    number: u32,
-}
+/// The texts on a point, each as it was when it last counted as another one there. A point that a text has only just come to does
+/// not count it again before it has gone on from there.
+type Texts = [Option<Ink>; MOST_TEXTS];
 
 /// What a place went through since the frame before: its darkest, its brightest and what is there now. It is all the same where no
 /// text changed. Where one did, there can have been ink and none.
@@ -69,12 +78,11 @@ type Way = [Ways; 3];
 
 #[derive(Clone, Default)]
 struct Followed {
-    texts: Vec<Written>,
-    /// The number of the next text.
-    next: u32,
     points: Vec<Point>,
     tiles: Vec<Cells>,
     blocks: Vec<Cells>,
+    /// When the last flash of each block began that many of its points made together.
+    lit: Vec<[u32; SIGNALS]>,
 }
 
 /// Follows what was shown. Time is real time and not a place in the song, because a flash is as quick as people see it.
@@ -95,17 +103,15 @@ impl Guard {
             return true;
         }
         let Followed {
-            texts,
-            next,
             points,
             tiles,
             blocks,
+            lit,
         } = &self.followed;
-        self.next.texts.clone_from(texts);
-        self.next.next = *next;
         self.next.points.clone_from(points);
         self.next.tiles.clone_from(tiles);
         self.next.blocks.clone_from(blocks);
+        self.next.lit.clone_from(lit);
         let is_allowed = self.next.follow(seen, inks, now);
         if is_allowed {
             std::mem::swap(&mut self.followed, &mut self.next);
@@ -116,12 +122,11 @@ impl Guard {
 
 impl Followed {
     fn new(seen: &[Seen], inks: &[Ink]) -> Self {
-        let mut this = Self::default();
-        this.write(inks);
         let begin = |ways: Ways| ways.map(|way| way.map(Cell::new));
         let points = seen.iter().map(|seen| Point {
             cells: begin(seen.ways),
-            texts: this.texts_of(seen),
+            together: begin(seen.ways),
+            texts: texts_of(seen, inks),
         });
         let mut means = Means::default();
         for (spot, seen) in seen.iter().enumerate() {
@@ -132,51 +137,24 @@ impl Followed {
             points: points.collect(),
             tiles: means.tiles().iter().map(begin).collect(),
             blocks: means.blocks().iter().map(begin).collect(),
-            ..this
+            lit: vec![[0; SIGNALS]; PLACES[0] * PLACES[1]],
         }
-    }
-
-    /// Takes over the numbers of the texts that are still the same.
-    fn write(&mut self, inks: &[Ink]) {
-        let before = std::mem::take(&mut self.texts);
-        for ink in inks {
-            let same = before.iter().find(|text| !ink.is_other(&text.ink));
-            let new = Written {
-                ink: *ink,
-                number: self.next,
-            };
-            self.next = self.next.wrapping_add(u32::from(same.is_none()));
-            self.texts.push(*same.unwrap_or(&new));
-        }
-    }
-
-    fn texts_of(&self, seen: &Seen) -> Texts {
-        seen.inks.map(|ink| {
-            let Written { ink, number } = self.texts[ink?];
-            Some(Text {
-                number,
-                letters: ink.text,
-            })
-        })
     }
 
     /// Whether nothing large flashes with this.
     fn follow(&mut self, seen: &[Seen], inks: &[Ink], now: u32) -> bool {
-        self.write(inks);
         let mut means = Means::default();
         let mut flashes = Vec::with_capacity(POINTS);
         // The light of what flashes by itself, in each tile.
         let mut known = vec![Ways::default(); self.tiles.len()];
-        let mut points = std::mem::take(&mut self.points);
-        for (spot, (point, seen)) in points.iter_mut().zip(seen).enumerate() {
-            let (is_flash, way) = point.follow(seen, self.texts_of(seen), now);
+        for (spot, (point, seen)) in self.points.iter_mut().zip(seen).enumerate() {
+            let (is_flash, way) = point.follow(seen, texts_of(seen, inks), now);
             means.add(spot, &way);
             flashes.push(is_flash);
             if is_flash {
                 add(&mut known[tile_of(spot)], &swings(&point.cells), 1.);
             }
         }
-        self.points = points;
         let together = [NOTICED_TOGETHER; 2];
         let all = (TILE * TILE) as f32;
         for (tile, (cells, way)) in self.tiles.iter_mut().zip(means.tiles()).enumerate() {
@@ -197,8 +175,57 @@ impl Followed {
             let known = in_block(block, &known);
             is_quiet &= !follow(cells, &way, together, &known, now);
         }
-        is_quiet
+        is_quiet && !self.lights_up_again(now)
     }
+
+    /// Whether many points of a block get brighter together too soon after the time before, also when they are other ones.
+    fn lights_up_again(&mut self, now: u32) -> bool {
+        let mut pieces = vec![[0; SIGNALS]; PIECE_COLUMNS * ROWS / PIECE];
+        for (spot, point) in self.points.iter().enumerate() {
+            add_counts(&mut pieces[square_of(spot, PIECE)], &point.brighter(now));
+        }
+        let mut is_flash = false;
+        for block in 0..self.lit.len() {
+            let counts = count_in(block, &pieces).into_iter().enumerate();
+            for (signal, _) in counts.filter(|(_, count)| *count > MOST_TOGETHER) {
+                let lit = self.lit[block][signal];
+                if recently(lit, now) {
+                    is_flash |= self.was_dark(block, signal, now.wrapping_sub(lit), now);
+                } else {
+                    self.lit[block][signal] = now;
+                }
+            }
+        }
+        is_flash
+    }
+
+    /// Whether many points of a block got darker since its last flash, and many brighter only after that. Without it, this is still
+    /// the same flash: a colour that wipes over the stage, or one that fades into another. `lit` is how long ago that began.
+    fn was_dark(&self, block: usize, signal: usize, lit: u32, now: u32) -> bool {
+        let [wide, high] = PIECES.map(|pieces| pieces * PIECE);
+        let [left, top] = [block % PLACES[0], block / PLACES[0]].map(|pieces| pieces * PIECE);
+        let rows = (top..top + high).map(|row| &self.points[row * COLUMNS + left..][..wide]);
+        let cells = rows
+            .flatten()
+            .map(|point| point.together.as_flattened()[signal]);
+        let mut fell: Vec<_> = cells
+            .clone()
+            .map(|cell| now.wrapping_sub(cell.fell))
+            .filter(|fell| *fell <= lit)
+            .collect();
+        if fell.len() <= MOST_TOGETHER {
+            return false;
+        }
+        // The moment at which it was enough of them.
+        let (_, dark, _) = fell.select_nth_unstable_by(MOST_TOGETHER, |one, other| other.cmp(one));
+        let since = MOMENT.min(*dark);
+        let rose = cells.filter(|cell| now.wrapping_sub(cell.rose) < since);
+        rose.count() > MOST_TOGETHER
+    }
+}
+
+fn texts_of(seen: &Seen, inks: &[Ink]) -> Texts {
+    seen.inks.map(|ink| ink.map(|ink| inks[ink]))
 }
 
 /// Whether one of them flashes. What gets brighter by no more than what is `known` to flash in it is counted already.
@@ -216,19 +243,33 @@ fn follow(cells: &mut Cells, steps: &[Ways], noticed: Signals, known: &Ways, now
 }
 
 impl Point {
+    /// A 1 for each choice of the texts and each signal that has just got brighter.
+    fn brighter(&self, now: u32) -> Counts {
+        let cells = self.together.as_flattened();
+        std::array::from_fn(|signal| usize::from(now.wrapping_sub(cells[signal].rose) < MOMENT))
+    }
+
     /// Whether the point flashes, and what it adds to the light of many.
     fn follow(&mut self, seen: &Seen, texts: Texts, now: u32) -> (bool, Way) {
         let still = [seen.ways; 3];
-        let before = std::mem::replace(&mut self.texts, texts);
-        // Where one comes or goes, the choices of the texts know it.
-        let both = before.into_iter().zip(texts);
-        let both = both.filter_map(|(before, text)| Some((before?, text?)));
-        let changed: Vec<_> = both.filter(|(before, text)| before != text).collect();
-        if changed.is_empty() {
-            return (
-                follow(&mut self.cells, &still[..1], NOTICED, &Ways::default(), now),
-                still,
-            );
+        let mut has_changed = false;
+        let mut has_only_moved = true;
+        for (before, text) in self.texts.iter_mut().zip(texts) {
+            // Where one comes or goes, the choices of the texts know it.
+            if let (Some(before), Some(text)) = (*before, text) {
+                if !text.is_other(&before) {
+                    continue;
+                }
+                has_changed = true;
+                has_only_moved &= before.text == text.text;
+            }
+            *before = text;
+        }
+        if !has_changed {
+            let [cells, together] = [&mut self.cells, &mut self.together];
+            follow(together, &still[..1], NOTICED, &Ways::default(), now);
+            let is_flash = follow(cells, &still[..1], NOTICED, &Ways::default(), now);
+            return (is_flash, still);
         }
         let of_all = |most: fn(f32, f32) -> f32| {
             let both =
@@ -238,10 +279,9 @@ impl Point {
         let way = [of_all(f32::min), of_all(f32::max), seen.ways];
         let is_flash = follow(&mut self.cells, &way, NOTICED, &Ways::default(), now);
         // A text that only moves takes its light along, so the one of many points stays about the same.
-        let has_only_moved = changed
-            .iter()
-            .all(|(before, text)| before.letters == text.letters);
-        (is_flash, if has_only_moved { still } else { way })
+        let way = if has_only_moved { still } else { way };
+        follow(&mut self.together, &way, NOTICED, &Ways::default(), now);
+        (is_flash, way)
     }
 }
 
@@ -282,7 +322,28 @@ impl Means {
 }
 
 fn tile_of(spot: usize) -> usize {
-    spot / COLUMNS / TILE * TILE_COLUMNS + spot % COLUMNS / TILE
+    square_of(spot, TILE)
+}
+
+/// The number of the square that a point is in, when each is so wide and high.
+fn square_of(spot: usize, size: usize) -> usize {
+    spot / COLUMNS / size * (COLUMNS / size) + spot % COLUMNS / size
+}
+
+fn add_counts(sum: &mut Counts, counts: &Counts) {
+    let both = sum.iter_mut().zip(counts);
+    both.for_each(|(sum, count)| *sum += count);
+}
+
+/// The sum of the pieces of a block.
+fn count_in(block: usize, pieces: &[Counts]) -> Counts {
+    let [left, top] = [block % PLACES[0], block / PLACES[0]];
+    let mut sum = [0; SIGNALS];
+    for row in top..top + PIECES[1] {
+        let pieces = &pieces[row * PIECE_COLUMNS + left..][..PIECES[0]];
+        pieces.iter().for_each(|piece| add_counts(&mut sum, piece));
+    }
+    sum
 }
 
 /// The mean of a point in a block, from the sums of all tiles.
@@ -347,6 +408,7 @@ impl Cell {
             turn: light,
             rises: false,
             rose: 0,
+            fell: 0,
             too_soon: 0,
             swing: 0.,
         }
@@ -373,6 +435,8 @@ impl Cell {
                 self.too_soon = now;
             }
             self.rose = now;
+        } else {
+            self.fell = now;
         }
         self.turn = value;
     }

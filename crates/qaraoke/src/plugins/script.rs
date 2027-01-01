@@ -13,7 +13,8 @@ use qaraoke_plugins::{
 use super::Refusal;
 use crate::{background, scripts, shapes::Images};
 
-/// All pictures of a script together. They take four bytes for each.
+/// All pictures of a script together, as large as they are kept, and also one of them as it is in the file. They take four bytes for
+/// each.
 const MOST_PIXELS: u64 = 8_000_000;
 const MOST_PICTURES: usize = 32;
 
@@ -31,9 +32,12 @@ pub(super) fn read_script(
         if images.len() == MOST_PICTURES {
             return Err(Refusal::Picture(shown(name), background::Refusal::TooLarge));
         }
-        let image = background::read_plain(file, left)
-            .map_err(|refusal| Refusal::Picture(shown(name), refusal))?;
-        left -= u64::from(image.width()) * u64::from(image.height());
+        let refused = |refusal| Refusal::Picture(shown(name), refusal);
+        let image = background::read_plain(file, MOST_PIXELS).map_err(refused)?;
+        let size = u64::from(image.width()) * u64::from(image.height());
+        left = left
+            .checked_sub(size)
+            .ok_or_else(|| refused(background::Refusal::TooLarge))?;
         // untested: a picture that was read is whole
         let broken = || Refusal::Picture(shown(name), background::Refusal::Broken);
         images.push(with_copies(image).ok_or_else(broken)?);
