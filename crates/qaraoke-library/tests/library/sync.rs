@@ -1489,6 +1489,40 @@ fn made_up_files_never_crowd_out_one_that_was_good() {
     assert_eq!(one.list(SongList::Favourites), ["Sun"]);
 }
 
+/// Made-up files can be good too. Then they wait for a look at which one of ours is not there.
+#[test]
+fn a_file_that_is_away_for_one_look_keeps_its_place_in_front_of_newer_ones() {
+    let elsewhere = Shared::new();
+    let _ = Computer::sharing(&elsewhere.path());
+    let good = fs::read(elsewhere.path().join(&elsewhere.files()[0])).unwrap();
+    // One that the service has only in the cloud, and one that is not there at all.
+    for away in [".{}.icloud", "{} is somewhere else"] {
+        let shared = Shared::new();
+        let mut one = Computer::sharing(&shared.path());
+        let own = shared.files();
+        let mut two = Computer::sharing(&shared.path());
+        one.look(&shared.path());
+        let name = shared.files().into_iter().find(|name| !own.contains(name));
+        let name = name.unwrap();
+        for id in 0xa00..0xa31 {
+            let name = format!("Qaraoke {id:08x}.sync");
+            fs::write(shared.path().join(name), &good).unwrap();
+        }
+        let file = shared.path().join(&name);
+        let hidden = shared.path().join(away.replace("{}", &name));
+        fs::rename(&file, &hidden).unwrap();
+        let mut one = one.reopen();
+        one.look(&shared.path());
+        fs::rename(&hidden, &file).unwrap();
+
+        two.like("Sun");
+        two.look(&shared.path());
+        let mut one = one.reopen();
+        one.look(&shared.path());
+        assert_eq!(one.list(SongList::Favourites), ["Sun"], "{away}");
+    }
+}
+
 #[test]
 fn a_library_from_before_the_good_files_were_remembered_still_shares() {
     let shared = Shared::new();

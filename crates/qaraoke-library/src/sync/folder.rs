@@ -131,8 +131,6 @@ pub struct SyncFound {
     /// What each computer knows, by its number. The ones that were good before come first, and have the first claim to the
     /// room.
     pub(super) computers: Vec<(u32, Shared)>,
-    /// The numbers of all files that it tried to read.
-    pub(super) tried: BTreeSet<u32>,
     pub(super) notices: BTreeSet<u32>,
     /// Why some files were left alone.
     pub troubles: Vec<SyncTrouble>,
@@ -160,7 +158,6 @@ fn look_for(
     let ours = in_time(patience, move || list(&folder))?;
     let known = sort_out(ours, good, &mut found);
     let ids: Vec<_> = known.iter().map(|(id, _)| *id).collect();
-    found.tried.extend(&ids);
     let answers = read_all(known, read);
     let mut files = BTreeMap::new();
     for _ in &ids {

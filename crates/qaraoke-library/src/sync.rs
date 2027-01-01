@@ -119,7 +119,6 @@ impl Member {
         }
         let SyncFound {
             computers: others,
-            tried,
             mut troubles,
             ..
         } = found;
@@ -143,7 +142,6 @@ impl Member {
         }
         shared.take_edits(&kept, files);
         self.remember(self.id);
-        self.forget_some(&tried);
         let file = SyncFile {
             left: (before != self.id && had).then_some(before),
             is_there: is_there(self.id, &shared),
@@ -158,20 +156,11 @@ impl Member {
         Together { kept, file }
     }
 
+    /// Keeps as many numbers as files are read. No number goes for a newer one, also when its file is not there: it can be
+    /// away for one look only, and whoever can write in the folder could take its place for good by then.
     fn remember(&mut self, id: u32) {
-        if !self.good.contains(&id) {
+        if self.good.len() < MOST_FILES && !self.good.contains(&id) {
             self.good.push(id);
-        }
-    }
-
-    /// Keeps as many numbers as files are read. A file can be away for once, so its number goes only when there is no room
-    /// for it, and the newest one first.
-    fn forget_some(&mut self, tried: &BTreeSet<u32>) {
-        let newest_away = |good: &[u32]| good.iter().rposition(|id| !tried.contains(id));
-        while self.good.len() > MOST_FILES
-            && let Some(place) = newest_away(&self.good)
-        {
-            self.good.remove(place);
         }
     }
 }

@@ -190,7 +190,7 @@ so half of one would do harm.
 | `.cur` | 512 KB |
 | The files that a [plugin](plugins.md#a-reader) gets for one song | 4 MB each, 5 MB together |
 | The file for other computers, unpacked | 20 MB, 300,000 entries in the history with the cleared ones, and as many in each other list and in all `edits` together |
-| All such files in a folder | 50 files and 60 MB together, unpacked. More are left alone, and the ones that were good before are read first |
+| All such files in a folder | 50 files and 60 MB together, unpacked. More are left alone, and the ones that were good before are read first. Packed files of more than 1.2 MB get their room in any order |
 | What comes in from other computers | Five sixths of the limits for one file, so that there is room for what happens here. One file may take three quarters of what is left of that. One that is more is left alone, and the others come in. New `edits` come in only while the file is at most half full with them, and the rest of a file comes in without them |
 | One line | 120 characters. A longer one is split at a space, or between two characters without one |
 

@@ -133,8 +133,12 @@ In the settings, under the backup, a person chooses a folder. On the other compu
   a few other signs for a letter, such as `ſ`. When somebody put such a name there first, our file gets it. So it is read and
   deleted under every one of them. Where the two are two files, ours is the one that is read.
 - **The files that were good before are read first,** in the order in which they became good. Only 50 are read, and all have to
-  share the room, so made-up files could crowd out the others. The library remembers the numbers, also of a file that is broken
-  or away for once. A computer that is new in the folder can still be crowded out until the others have read its file once.
+  share the room, so made-up files could crowd out the others. The library remembers up to 50
+  numbers, and none goes for a newer one, also when its file is broken, only in the cloud or not there at all. So 50 numbers of
+  files that are gone leave no place for a new one, until somebody stops and chooses the folder again.
+- **Not everybody is safe from being crowded out.** A computer that is new in the folder is not until the others have read its file
+  once. A file that became good earlier can still grow and take the room of a later one. And packed files of more than 1.2 MB, which
+  take many years of singing, get their room in any order while they are read.
 - **It is written under another name first,** with `.part` at its end, and then gets its own, so a service does not send half
   of it.
 - **A service may keep a file only in the cloud** until somebody opens it. Opening it can take long, or never end without a

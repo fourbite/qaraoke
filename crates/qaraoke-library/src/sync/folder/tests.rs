@@ -261,8 +261,6 @@ fn the_files_that_were_good_before_are_read_and_opened_first() {
     };
     let found = look_for(&folder.0, &[0xb02, 0xc00, 0xb01], PATIENCE, ours, read).unwrap();
     assert_eq!(found.computers[..2], [(0xb02, some(1)), (0xb01, some(1))]);
-    let rest = 0xa00..0xa00 + MOST_FILES as u32 - 2;
-    assert_eq!(found.tried, rest.chain([0xb01, 0xb02]).collect());
 }
 
 /// Somebody can make many files of one number where capital letters make another name.
