@@ -523,8 +523,10 @@ flowchart LR
   Otherwise it goes back to the last step that helped. After a while it tries more again. In 4K without a graphics card, the darkness behind the lyrics alone takes
   about 45 ms, so it is only drawn where something is dark.
 - **`Scripts`** in the app knows which ones are on and what each has heard, and tells it what is new when the stage asks for a frame. Without a
-  stage nothing is told. Only tests and measurements turn one on. In the app that comes with the question for it, and until then `Plugins` takes the look of a package with both
-  and refuses one that has only a script.
+  stage nothing is told. `Plugins` says which ones are on and in which order, see [Adding plugins](#adding-plugins).
+- **Another answer to its questions** begins a script anew in the same place, with the same owner. Its last picture stays as a layer until the new one has
+  answered, so neither the guard nor anybody else sees an empty stage in between. One that was turned off while the guard holds a picture of it is drawn until
+  the guard lets go, because the next picture is compared with that one.
 - **`Shapes`** draws, and knows nothing of plugins. GPUI keeps a picture of every letter in every size and never lets go of it, so texts come
   in four sizes between one and twice as large, and no new letter is drawn once they take 64 MB. A path is cut at the edge of the screen,
   because GPUI divides all of it into tiles.
@@ -627,17 +629,25 @@ our own files, so there is one set of checks.
 
 ### Adding plugins
 
-`Plugins` in `plugins.rs` also adds and removes both kinds, and `plugins_page.rs` shows them. `Host` runs the readers, because the
-library needs them before its first scan.
+`Plugins` in `plugins.rs` adds and removes all kinds, and `plugins_page.rs` shows them. `Scripts` runs the scripts, and `Host` the readers,
+because the library needs them before its first scan.
 
 - **The folder with the copies is the list** of what was added (`plugins/added.rs`). No other list could say something else after the
-  app was ended by force. A copy with other content is listed as damaged, and can only be removed.
+  app was ended by force. A copy with other content is listed as damaged, and can only be turned off and removed.
 - **An `Offer`** holds the bytes that were read and checked. A yes takes these, whatever is in the file by then, and nothing is written
   before it. The new version is kept and on before the old copy goes.
+- **What is on** is in two settings: `look` has the SHA-256 of one package, and `scripts` a list of `<SHA-256>:<place>` in the order in which they were
+  turned on. A package with both can have only one of them on, when the other went for another package. `ChosenScripts` (`plugins/chosen.rs`) is the only
+  place that says who goes: one has the stage, one the background, and four lie on top. It needs no files, so it is the same while all are off.
+  Neither setting is in a backup. What has no copy any more is taken out of them once the folder was read. When it cannot be read, nothing is.
+- **One after the other** (`plugins/orders.rs`): what is turned on waits in a row, is read in the background, and is written into the settings only when all
+  of it fits. Showing what the settings have already changes nothing in them. A yes waits there too until the folder was read, because only that says which
+  versions have to go.
 - **What somebody allowed** is in the setting `plugin:<id>`, with the answers and the SHA-256 of the file that they said yes to
   and its maker (`plugins/consent.rs`). What was taken back stays there, also when a version does not ask for it. A package with the
   same `id` from another maker gets nothing of it. It is written before the look is on. Another file with the same `id` may use nothing and is offered again before it can be turned on. The setting
-  is not in a backup.
+  is not in a backup. It has the number of the question too: a yes from before the question said what a script hears lets none run. What this
+  version cannot give (`Plugins::gives`) is not written down as a yes.
 - **All off** is the setting `plugins`. After an end that was not normal, `Host` starts as if it were set, for this run only. What is on is
   not touched by either.
 - **`Host::follow_readers`** is the one place that says which readers run: none while all are off, or those in the setting. What has to

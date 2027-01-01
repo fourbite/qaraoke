@@ -16,11 +16,12 @@ use gpui::{
 use qaraoke_plugins::{
     DrawsOn, Line, gray_of,
     script::{
-        self, Area, Clock, Copies, Event, Layer, Look, Lyrics, Moment, Rgb, Script, Source, Wanted,
-        What, Words,
+        self, Area, Clock, Copies, Event, Layer, Look, Lyrics, Miss, Moment, Picture, Rgb, Script,
+        Source, Wanted, What, Words,
     },
 };
 use qaraoke_song::Beat;
+use serde_json::{Map, Value};
 
 use crate::{
     background,
@@ -29,20 +30,17 @@ use crate::{
     words::{self, Text},
 };
 
-/// How many can lie on top.
-const MOST_ON_TOP: usize = 4;
-
 /// A script of a package, with all that it needs.
 #[derive(Clone)]
 pub struct Ready {
     /// The SHA-256 of its package.
     pub hash: String,
-    /// The same for every version of it.
-    pub id: String,
     pub name: Line,
     pub on: DrawsOn,
     pub source: Source,
     pub images: Vec<Images>,
+    /// What somebody answered to the questions of its package.
+    pub settings: Map<String, Value>,
 }
 
 pub enum ScriptsEvent {
@@ -93,6 +91,9 @@ struct On {
     looked_at: Arc<[Copies]>,
     /// None before its first song.
     script: Option<Script>,
+    /// The last picture of the one before, when it began anew in the middle of a song. It stays until there is another one, or
+    /// the stage would be empty for a moment.
+    before: Option<Arc<Picture>>,
     /// The number of the song that it knows, with what it knows of that.
     song: Option<u32>,
     width: f32,
@@ -108,6 +109,8 @@ pub struct Scripts {
     clock: Clock,
     /// In the order in which they were turned on.
     on: Vec<On>,
+    /// Those that were turned off while the guard against flashes still holds a picture of them. They hear nothing any more.
+    leaving: Vec<On>,
     last_owner: usize,
     song: Option<Song>,
     /// How many songs there were.
@@ -136,6 +139,7 @@ impl Scripts {
         Self {
             clock,
             on: Vec::new(),
+            leaving: Vec::new(),
             last_owner: 0,
             song: None,
             songs: 0,
@@ -163,18 +167,9 @@ impl Scripts {
         cx.notify();
     }
 
-    /// Whether there is room for this one, with what it takes the place of.
-    pub fn has_room(&self, ready: &Ready) -> bool {
-        let others = self
-            .on
-            .iter()
-            .filter(|on| on.ready.on == DrawsOn::Top && !ready.takes_the_place_of(&on.ready));
-        ready.on != DrawsOn::Top || others.count() < MOST_ON_TOP
-    }
-
-    /// The one before on the same place goes, and so does another version of the same package. Ask [`Scripts::has_room`] first.
+    /// Who has to go for another one is not decided here.
     pub fn turn_on(&mut self, ready: Ready, cx: &mut Context<Self>) {
-        self.on.retain(|on| !ready.takes_the_place_of(&on.ready));
+        self.let_go(|on| on.ready.hash == ready.hash);
         self.last_owner += 1;
         let looked_at = ready.images.iter().map(|image| image.looked_at.clone());
         self.on.push(On {
@@ -182,6 +177,7 @@ impl Scripts {
             looked_at: looked_at.collect(),
             ready,
             script: None,
+            before: None,
             song: None,
             width: 0.,
             singer: String::new(),
@@ -194,8 +190,63 @@ impl Scripts {
     }
 
     pub fn turn_off(&mut self, hash: &str, cx: &mut Context<Self>) {
-        self.on.retain(|on| on.ready.hash != hash);
+        self.let_go(|on| on.ready.hash == hash);
         cx.notify();
+    }
+
+    pub fn turn_all_off(&mut self, cx: &mut Context<Self>) {
+        self.let_go(|_| true);
+        cx.notify();
+    }
+
+    /// Stops these at once. Only one that the guard shows is kept, because its pictures take memory, and without a stage nothing
+    /// else would let go of it.
+    fn let_go(&mut self, is_one: impl Fn(&On) -> bool) {
+        for mut on in self.on.extract_if(.., |on| is_one(on)) {
+            on.script = None;
+            if on.is_in(&self.look.shown().layers) {
+                self.leaving.push(on);
+            }
+        }
+        // Without any, the stage draws nothing of them.
+        if self.on.is_empty() {
+            self.leaving.clear();
+        }
+    }
+
+    pub fn has(&self, hash: &str) -> bool {
+        self.on.iter().any(|on| on.ready.hash == hash)
+    }
+
+    /// Puts them in the order of these hashes, whichever was read first.
+    pub fn arrange(&mut self, hashes: &[&str], cx: &mut Context<Self>) {
+        let place = |on: &On| hashes.iter().position(|hash| *hash == on.ready.hash);
+        self.on.sort_by_key(place);
+        cx.notify();
+    }
+
+    /// One with other answers than before begins anew, also in the middle of a song.
+    pub fn set_settings(
+        &mut self,
+        hash: &str,
+        settings: Map<String, Value>,
+        cx: &mut Context<Self>,
+    ) {
+        let song = self.song.as_ref().map(|song| song.number);
+        let mut all = self.on.iter_mut();
+        let on = all.find(|on| on.ready.hash == hash && on.ready.settings != settings);
+        if let Some(on) = on {
+            on.ready.settings = settings;
+            on.begin_anew(song);
+            cx.notify();
+        }
+    }
+
+    /// Why this one is stopped. With the next song it is well again, also before the stage has shown that.
+    pub fn why_stopped(&self, hash: &str) -> Option<Miss> {
+        let on = self.on.iter().find(|on| on.ready.hash == hash)?;
+        let is_song_on = on.song == self.song.as_ref().map(|song| song.number);
+        on.script.as_ref().filter(|_| is_song_on)?.end()
     }
 
     /// From the lowest to the highest. The ones on top keep the order in which they were turned on.
@@ -247,6 +298,11 @@ impl Scripts {
         self.look.shown().drawn.iter().map(Vec::len).sum()
     }
 
+    #[cfg(test)]
+    pub fn leaving(&self) -> usize {
+        self.leaving.len()
+    }
+
     /// How many are stopped until the next song.
     pub fn stopped(&self) -> usize {
         let scripts = self.on.iter().filter_map(|on| on.script.as_ref());
@@ -263,14 +319,23 @@ impl Scripts {
         self.songs += 1;
         // Until the stage shows it, nobody has seen another place in it.
         self.position = Duration::ZERO;
+        self.forget_pictures_before();
         self.look.begin_song();
         cx.notify();
+    }
+
+    /// They are about something that is not so any more.
+    fn forget_pictures_before(&mut self) {
+        for on in &mut self.on {
+            on.before = None;
+        }
     }
 
     /// Somebody deleted the name of who sings.
     pub fn forget_singer(&mut self, cx: &mut Context<Self>) {
         if let Some(song) = self.song.as_mut().filter(|song| !song.singer.is_empty()) {
             song.singer.clear();
+            self.forget_pictures_before();
             cx.notify();
         }
     }
@@ -308,8 +373,8 @@ impl Scripts {
         }
         let layers: Vec<_> = self.in_order().filter_map(On::layer).collect();
         let has_background = |layers: &[Layer]| {
-            let background = self.on.iter().find(|on| on.ready.on == DrawsOn::Background);
-            background.is_some_and(|on| layers.iter().any(|layer| layer.owner == on.owner))
+            let mut all = self.on.iter().chain(&self.leaving);
+            all.any(|on| on.ready.on == DrawsOn::Background && on.is_in(layers))
         };
         let bearable = theme::brightest_behind(cx);
         let below = color_below(has_background(&layers), cx);
@@ -332,13 +397,15 @@ impl Scripts {
         let usual = [theme::accent(cx), theme::text(cx)].map(|it| [it.r, it.g, it.b]);
         let [sung, rest] =
             script::colors(&shown.lyrics, usual, bearable).map(|[r, g, b]| Rgba { r, g, b, a: 1. });
-        Some(Frame {
+        let frame = Frame {
             lyrics: shown.lyrics,
             sung,
             rest,
             has_background: has_background(&shown.layers),
             is_held: shown.is_held,
-        })
+        };
+        self.leaving.retain(|on| on.is_in(&shown.layers));
+        Some(frame)
     }
 
     fn prepare(
@@ -350,9 +417,9 @@ impl Scripts {
         let shown = self.look.shown();
         let mut steps = Vec::new();
         for (layer, drawn) in shown.layers.iter().zip(&shown.drawn) {
-            // Somebody may have turned it off since.
-            let Some(on) = self.on.iter_mut().find(|on| on.owner == layer.owner) else {
-                // untested: another frame comes before anybody sees that
+            let mut all = self.on.iter_mut().chain(&mut self.leaving);
+            let Some(on) = all.find(|on| on.owner == layer.owner) else {
+                // untested: only when all were off and are on again, before the guard lets the last picture go
                 continue;
             };
             let all = layer.picture.at(shown.moment);
@@ -437,17 +504,25 @@ fn area(bounds: Bounds<Pixels>, unit: Pixels) -> Area {
     ]
 }
 
-impl Ready {
-    fn takes_the_place_of(&self, other: &Self) -> bool {
-        let is_alone = self.on != DrawsOn::Top && self.on == other.on;
-        is_alone || self.id == other.id
-    }
-}
-
 impl On {
-    fn tell(&mut self, seen: &Seen, song: &Song, width: f32, clock: &Clock, news: &Sender<()>) {
-        let at = seen.position;
-        let is_new_song = self.song != Some(song.number);
+    fn is_in(&self, layers: &[Layer]) -> bool {
+        layers.iter().any(|layer| layer.owner == self.owner)
+    }
+
+    /// It hears this song from its start when the stage shows it next. A picture of the song before is no use then.
+    fn begin_anew(&mut self, song: Option<u32>) {
+        let script = self.script.take().filter(|_| self.song == song);
+        let last = script.and_then(|script| script.picture());
+        self.before = last.or(self.before.take());
+        self.song = None;
+    }
+
+    /// Starts its script for a new song, when there is none that goes on.
+    fn make_ready(&mut self, is_new_song: bool, clock: &Clock, news: &Sender<()>) {
+        // Also when it has answered without a picture, or was stopped.
+        if self.script.as_ref().is_some_and(Script::is_idle) {
+            self.before = None;
+        }
         let has_ended = |script: &Script| script.end().is_some();
         if is_new_song && self.script.as_ref().is_none_or(has_ended) {
             let news = news.clone();
@@ -457,6 +532,12 @@ impl On {
             self.script = Some(Script::start(source, clock.clone(), tell));
             self.is_end_told = false;
         }
+    }
+
+    fn tell(&mut self, seen: &Seen, song: &Song, width: f32, clock: &Clock, news: &Sender<()>) {
+        let at = seen.position;
+        let is_new_song = self.song != Some(song.number);
+        self.make_ready(is_new_song, clock, news);
         let Some(script) = &self.script else {
             // untested: there is one since its first song
             return;
@@ -468,6 +549,7 @@ impl On {
                 title: song.title.clone(),
                 number: song.number,
                 singer: song.singer.clone(),
+                settings: self.ready.settings.clone(),
                 is_new_song,
             };
             tell(at, what);
@@ -501,9 +583,10 @@ impl On {
     }
 
     fn layer(&self) -> Option<Layer> {
+        let picture = self.script.as_ref().and_then(Script::picture);
         Some(Layer {
             owner: self.owner,
-            picture: self.script.as_ref()?.picture()?,
+            picture: picture.or_else(|| self.before.clone())?,
             images: self.looked_at.clone(),
             has_lyrics: self.ready.on == DrawsOn::Stage,
         })

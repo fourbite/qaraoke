@@ -1,9 +1,6 @@
 //! The plugins in the settings: the list of them, the question before one is added, and the page of one.
 
-use std::{
-    collections::HashMap,
-    time::{Duration, Instant},
-};
+use std::{collections::HashMap, time::Instant};
 
 use gpui::{
     App, Context, Entity, Pixels, Point, Render, ScrollHandle, Stateful, Subscription, Task,
@@ -15,7 +12,7 @@ use crate::{
     countdown,
     host::{Host, HostEvent},
     picker::rows::{Look, Part, Selection, hint, hints, line_row, narrow, row, wide},
-    plugins::{Added, Compared, Offer, Plugins},
+    plugins::{Added, Compared, Offer, Plugins, REST, State},
     search_box::SearchBox,
     settings_page::ask_for_file,
     theme, title_bar,
@@ -29,9 +26,6 @@ const BELOW: f32 = 0.75;
 const OWN: f32 = 0.85;
 /// The part of a row for what stands at its end.
 const END: f32 = 0.2;
-/// How long Enter has to rest before it says yes. A key that is held down repeats sooner, and on X11 nothing else tells it
-/// from another press. So the Enter of the file dialog is no answer.
-const REST: Duration = Duration::from_millis(700);
 
 pub struct PluginsPage {
     plugins: Entity<Plugins>,
@@ -47,7 +41,8 @@ pub struct PluginsPage {
     field: Option<(Added, Question, Entity<SearchBox>)>,
     /// How far the question is read.
     scroll: ScrollHandle,
-    /// Since when Enter rests, while there is a question.
+    /// Since when Enter rests, while there is a question. It says yes only after [`REST`], so the Enter of the file dialog is no
+    /// answer.
     rests_since: Option<Instant>,
     /// Draws the page again when Enter counts.
     rest: Option<Task<()>>,
@@ -189,14 +184,15 @@ impl PluginsPage {
         self.opened(cx).or_else(|| self.selected(cx))
     }
 
-    fn items(added: &Added) -> Vec<Item> {
-        if added.is_damaged() {
-            return vec![Item::Remove];
-        }
+    /// One with a damaged file can only go, and be turned off before that.
+    fn items(&self, added: &Added, cx: &App) -> Vec<Item> {
+        let is_on = self.plugins.read(cx).is_on(&added.hash, cx);
         let questions = added.questions().iter().cloned().map(Item::Question);
         let uses = added.uses().iter().cloned().map(Item::Use);
-        let first = std::iter::once(Item::Switch);
+        let can_switch = is_on || !added.is_damaged();
+        let first = can_switch.then_some(Item::Switch);
         first
+            .into_iter()
             .chain(questions)
             .chain(uses)
             .chain([Item::Remove])
@@ -205,9 +201,8 @@ impl PluginsPage {
 
     fn selected_item(&self, cx: &App) -> Option<Item> {
         let (_, selected) = self.open.as_ref()?;
-        Self::items(&self.opened(cx)?)
-            .into_iter()
-            .nth(selected.place())
+        let items = self.items(&self.opened(cx)?, cx);
+        items.into_iter().nth(selected.place())
     }
 
     /// Moves the selection, or reads on in the question.
@@ -224,7 +219,7 @@ impl PluginsPage {
         self.field = None;
         self.asks = false;
         self.plugins.update(cx, |plugins, _| plugins.go_on());
-        let length = self.opened(cx).map(|added| Self::items(&added).len());
+        let length = self.opened(cx).map(|added| self.items(&added, cx).len());
         match (&mut self.open, length) {
             (Some((_, selected)), Some(length)) => selected.move_by(by, length),
             _ => {
@@ -320,7 +315,7 @@ impl PluginsPage {
             }
             Some(Item::Remove) => {}
             Some(Item::Switch) | None => {
-                let is_on = plugins.is_on(&added.hash, cx);
+                let is_on = plugins.will_be_on(&added.hash, cx);
                 plugins.set_on(&added.hash, !is_on, cx);
             }
         });
@@ -380,11 +375,21 @@ impl PluginsPage {
         let is_on = self.plugins.read(cx).is_on(&added.hash, cx);
         if is_on && self.host.read(cx).are_plugins_off() {
             words::PAUSED
-        } else if added.is_damaged() {
+        } else if added.is_damaged() && !is_on {
             words::NO_STATUS
+        } else if let Some(State::Stopped(_)) = self.plugins.read(cx).state(added, cx) {
+            words::STOPPED
         } else {
             words::on_or_off(is_on)
         }
+    }
+
+    /// What does not show of it and why, or else this.
+    fn state_or(&self, added: &Added, usual: Text<String>, cx: &App) -> String {
+        let state = self.plugins.read(cx).state(added, cx);
+        state
+            .map_or(usual, |state| words::state_of_plugin(&state))
+            .get(cx)
     }
 
     fn list_lines(&self, cx: &App) -> Vec<Line> {
@@ -392,7 +397,11 @@ impl PluginsPage {
         let line = |added: &Added| Line {
             text: added.name().get(cx),
             end: self.switch_text(added, cx).get(cx).to_owned(),
-            below: words::about_plugin(added, self.songs_of(added, cx)).get(cx),
+            below: self.state_or(
+                added,
+                words::about_plugin(added, self.songs_of(added, cx)),
+                cx,
+            ),
         };
         let below = if plugins.added().is_empty() {
             words::WHAT_FOR
@@ -424,7 +433,8 @@ impl PluginsPage {
             Item::Switch => {
                 let kind = words::kind_of_plugin(added, self.songs_of(added, cx));
                 let end = self.switch_text(added, cx).get(cx);
-                line(words::USE_PLUGIN.get(cx).to_owned(), end, kind.get(cx))
+                let below = self.state_or(added, kind, cx);
+                line(words::USE_PLUGIN.get(cx).to_owned(), end, below)
             }
             Item::Question(question) => {
                 let answer = plugins.answer(added, question, cx);
@@ -434,6 +444,11 @@ impl PluginsPage {
                     _ => words::ARROW_KEYS,
                 };
                 line(words::line(&question.name).get(cx), end, answer)
+            }
+            Item::Use(wanted) if !plugins.gives(wanted) => {
+                let [end, below] = [words::NOT_YET_HERE, words::RUNS_WITHOUT];
+                let name = words::use_name(wanted).get(cx);
+                line(name, end.get(cx), below.get(cx).to_owned())
             }
             Item::Use(wanted) => {
                 let is_allowed = plugins.allows(added, wanted, cx);
@@ -465,7 +480,7 @@ impl PluginsPage {
         let Some(added) = self.opened(cx) else {
             return self.list_lines(cx);
         };
-        let items = Self::items(&added).into_iter();
+        let items = self.items(&added, cx).into_iter();
         items
             .map(|item| self.item_line(&added, &item, cx))
             .collect()
@@ -474,7 +489,9 @@ impl PluginsPage {
     /// What somebody reads before a plugin is added. What matters most comes first, so that it is in sight.
     fn offer_lines(&self, added: &Added, cx: &App) -> Vec<String> {
         let plugins = self.plugins.read(cx);
-        let mut lines = vec![words::about_offered(added).get(cx)];
+        // Words of the plugin never stand in front of what we say on a line.
+        let about = [words::kind_offered(added), words::made_by(added)];
+        let mut lines = about.map(|line| line.get(cx)).to_vec();
         for old in plugins.replaced_by(added) {
             lines.push(words::takes_place_of(old).get(cx));
             if old.maker() != added.maker() {
@@ -484,9 +501,23 @@ impl PluginsPage {
         if plugins.has(added) {
             lines.push(words::ALREADY_THERE.get(cx).to_owned());
         }
+        lines.extend(self.lines_of_script(added, cx));
         lines.extend(self.lines_of_uses(added, cx));
         lines.extend(self.lines_of_taken(added, cx));
         lines
+    }
+
+    /// What its script hears, and who has to go for it, or that it has no room.
+    fn lines_of_script(&self, added: &Added, cx: &App) -> Vec<String> {
+        let Some(place) = added.place() else {
+            return Vec::new();
+        };
+        let others = match self.plugins.read(cx).goes_for(added, place, cx) {
+            Ok(gone) => gone.map(|other| words::goes_for(place, &other.name())),
+            Err(_) => Some(words::STAYS_OFF.into()),
+        };
+        let lines = [words::SCRIPT_HEARS.into()].into_iter().chain(others);
+        lines.map(|line: Text<String>| line.get(cx)).collect()
     }
 
     /// Each thing that it may use after a yes, or that it uses nothing.
@@ -501,6 +532,7 @@ impl PluginsPage {
             let what = match plugins.compare(added, wanted, cx) {
                 Compared::New => words::before(words::NEW_USE, &what),
                 Compared::TakenBack => words::before(words::STILL_NO, &what),
+                Compared::NotYet => words::before(words::NOT_YET, &what),
                 Compared::Same => what,
             };
             what.get(cx)

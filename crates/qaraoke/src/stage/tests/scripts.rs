@@ -15,8 +15,7 @@ struct Drawn {
 
 fn source(script: &str) -> Ready {
     Ready {
-        hash: String::new(),
-        id: script.to_owned(),
+        hash: script.to_owned(),
         name: Line {
             thai: "ทดสอบ".to_owned(),
             english: "Test".to_owned(),
@@ -27,6 +26,7 @@ fn source(script: &str) -> Ready {
             images: Vec::new(),
         },
         images: Vec::new(),
+        settings: Default::default(),
     }
 }
 
@@ -281,6 +281,55 @@ fn only_the_one_with_the_stage_moves_the_lyrics_and_without_scripts_all_is_as_be
     };
     let mut top = Drawn::new(WINDOWS[0], two_lines(), vec![on_top]);
     assert!(top.settle(secs(50)).pixels == before.pixels);
+}
+
+/// The guard against flashes compares the next picture with the one that it holds, so that one has to be what is seen.
+#[test]
+fn what_the_guard_holds_is_drawn_also_when_its_script_is_off() {
+    let of_color = |color: &str| draws(shapes(json!([whole(color)])));
+    let light = of_color("#ffffff");
+    let cover = Ready {
+        on: DrawsOn::Top,
+        ..of_color("#202020")
+    };
+    let mut drawn = Drawn::new(WINDOWS[0], two_lines(), vec![of_color("#101010")]);
+    let corner = |picture: &Picture| picture.light(0.01, 0.99);
+    let turn = |drawn: &mut Drawn, change: &dyn Fn(&mut Scripts, &mut Context<Scripts>)| {
+        let scripts = drawn.scripts.clone();
+        scripts.update(&mut *drawn.screen.cx, |scripts, cx| change(scripts, cx));
+        corner(&drawn.settle(secs(50)))
+    };
+    assert_eq!(
+        turn(&mut drawn, &|it, cx| it.turn_on(light.clone(), cx)),
+        1.
+    );
+    let covered = turn(&mut drawn, &|it, cx| it.turn_on(cover.clone(), cx));
+    assert!(covered > 0.01 && covered < 0.05, "{covered}");
+    // A second light within half a second has to wait, and until then the cover is there.
+    let waiting = turn(&mut drawn, &|it, cx| it.turn_off(&cover.hash, cx));
+    assert_eq!(waiting, covered);
+    let later = drawn.after(Duration::from_millis(600), secs(50));
+    assert_eq!(corner(&later), 1.);
+}
+
+/// The pictures of one can take 42 MB, and the stage may not be drawn for hours.
+#[test]
+fn without_a_stage_only_what_the_guard_shows_is_kept() {
+    let light = draws(shapes(json!([whole("#ffffff")])));
+    let other = Ready {
+        on: DrawsOn::Top,
+        ..draws(shapes(json!([whole("#202020")])))
+    };
+    let mut drawn = Drawn::new(WINDOWS[0], two_lines(), vec![light.clone(), other]);
+    drawn.settle(secs(50));
+    let scripts = drawn.scripts.clone();
+    scripts.update(&mut *drawn.screen.cx, |scripts, cx| {
+        for _ in 0..3 {
+            scripts.turn_off(&light.hash, cx);
+            assert_eq!(scripts.leaving(), 1);
+            scripts.turn_on(light.clone(), cx);
+        }
+    });
 }
 
 #[test]

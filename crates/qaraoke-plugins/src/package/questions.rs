@@ -78,6 +78,15 @@ impl Question {
         }
     }
 
+    /// An answer as the script gets it, with the type that `start` has in the file.
+    pub fn value(&self, answer: &str) -> Value {
+        match &self.kind {
+            Kind::Text | Kind::Choice(_) => answer.into(),
+            Kind::Number { .. } => answer.parse::<i64>().unwrap_or_default().into(),
+            Kind::Switch => (answer == "on").into(),
+        }
+    }
+
     /// The answer some steps further, or back when negative. Numbers stop at both ends, choices go round. `None` for a text.
     pub fn step(&self, answer: &str, by: i8) -> Option<String> {
         match &self.kind {
@@ -219,6 +228,16 @@ mod tests {
         };
         assert_eq!(one(without_step).kind, kind);
         assert_eq!(one(with(text(), "start", json!(""))).start, "");
+    }
+
+    #[test]
+    fn a_script_gets_an_answer_with_the_type_of_its_start() {
+        for question in [text(), number(), choice(), switch()] {
+            let read = one(question.clone());
+            assert_eq!(read.value(&read.start), question["start"]);
+        }
+        assert_eq!(one(switch()).value("off"), json!(false));
+        assert_eq!(one(number()).value("9"), json!(9));
     }
 
     #[test]

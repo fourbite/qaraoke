@@ -77,6 +77,7 @@ fn start() -> Script {
         title: String::new(),
         number: 0,
         singer: String::new(),
+        settings: Default::default(),
         is_new_song: true,
     };
     script.tell(Event {
