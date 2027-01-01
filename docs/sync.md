@@ -68,14 +68,21 @@ the other computer. The files need a little more than a backup for that:
 - **A setting of a song that was edited** moves along to the new file, and keeps the write that it had. Nobody chose it anew. So
   it gives way to what somebody chose after seeing it, whichever computer gets the edited file first. For this, each computer
   remembers for which song its settings were shared. What somebody chooses is not shared yet, and gets a new write.
+- **A file that only got another name** looks the same at its path as one that was edited. When the song of before is still in the
+  library, or the one that is there now was here already with settings of its own, nobody edited anything: each song has the
+  settings that are shared for it, and no hint is noted. So songs can swap their names or get new numbers. Who keeps the old file
+  beside an edited one finds the settings at the old one. A file that another song replaces, with the song of before gone, cannot
+  be told from an edit.
 - **An entry of the history** is known by its song and second, as in a backup, and also has its write. Entries from before have
   none and go by song and second alone. The song is what was in its files before somebody edited them, or when the entry was
   first shared. So it stays the same entry on every computer, and a backup says by which song it is known.
 - **Where to show an entry of an edited song** is a hint beside it: what the computers saw in the file later, each with a number
   that says which came last. It is only added to, so two computers that edited a song in two ways do not take turns. A
   computer that has only the edited file shows the entry there, also when it joins after the edit. When the file comes later, the
-  entry waits for the last edit. Who then gets the file from before the edit sees the entry there after the next look. The hint
-  goes when the entry goes. When the file of this computer is more than five sixths full, no new hints are noted.
+  entry waits for the last edit. Who then gets the file from before the edit sees the entry there after the next look, and not at
+  the edited one any more. So the order in which files come changes nothing. The hint goes when the entry goes. New hints are
+  noted, and taken from others, only while the file of this computer is at most half full with them. Without room for the hints of
+  another computer, the rest of its file comes in alone, so they never keep a favourite or an entry from anybody.
 - **Clearing the history** works like taking a favourite away. For the entries without a write, it writes down a short number
   made from the song and the second. What was sung on the other computer and not seen here yet stays.
 - **A name has a random id,** and the history has the id and not the name. When a name is deleted, only its id is kept as
@@ -224,7 +231,7 @@ such a file cannot do is stop the sharing for good, or touch anything else on th
 | Done when | With the folder |
 |---|---|
 | Signed out, nothing changes and no connection is opened | There is no sign-in. Without a folder nothing changes, and the app opens no connection in either case, so N-7 stays as it is |
-| Two computers that were apart come together without losing anything | [Coming together](#coming-together). The tests go through every order of a few changes on three computers, also with a copied one and with entries from before, and through random runs in which songs are edited, backups are made and brought back, and one computer joins late. All have to end the same, and nothing may be gone that nobody took away |
+| Two computers that were apart come together without losing anything | [Coming together](#coming-together). The tests go through every order of a few changes on three computers, also with a copied one and with entries from before, and through random runs in which songs are edited, renamed and replaced, backups are made and brought back, and one computer joins late. All have to end the same, and nothing may be gone that nobody took away |
 | Deleting the account deletes the data, and the app goes on | There is no account. `Delete everything in the folder` deletes the data of all computers there, and each app goes on with what is on its computer |
 
 ## Agreed on

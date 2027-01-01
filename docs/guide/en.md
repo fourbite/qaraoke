@@ -172,7 +172,7 @@ The app remembers the key, the speed and the guide melody of each song.
   4. Do the same on the other computer.
   5. From then on each one looks when it starts, and writes when it ends. So close Qaraoke on one before you open it on the other, and give the service a moment.
 
-  Songs do not go along: copy them yourself. To end it, press Enter on the folder twice. `Delete everything in the folder` deletes the files of all your computers there, and what is on each computer stays. The service may keep deleted files for some weeks. When a file could not be deleted, for example because its drive is away, Qaraoke tries again at each start. `Stop trying to delete the old files` ends that, and the file may still be there.
+  Songs do not go along: copy them yourself. To end it, press Enter on the folder twice. `Delete everything in the folder` deletes the files of all your computers there, and what is on each computer stays. The service may keep deleted files for some weeks. When a file could not be deleted, for example because its drive is away, Qaraoke tries again at each start. `Stop trying to delete the old files` ends that, and the file may still be there. If you deleted the file yourself, press it too.
 
 ![The summary of a night](../images/released/summary.png)
 

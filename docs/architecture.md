@@ -722,14 +722,16 @@ it opens in any editor, with some lines for people first and a format number.
   file at its path, whether a folder is shared or not. By the digest of the file alone the entry would be a new one, and the
   old one would come back beside it.
 - **`Entry::edits`** says what the file of a song became. `note_edits` adds to it after the others came in, and `Places` shows an
-  entry at the song itself or at the last edit that is here. It looks for each song once, and not for each entry: a made-up file
-  can have very many of both.
+  entry at the song itself or at the last edit that is here, also one that was at another file until now. It looks for each song
+  once, and not for each entry: a made-up file can have very many of both.
 - **Settings of a song say where they are from,** in the columns `song` and `is_from_before`. `Origin::Chosen` is what somebody chose
   since the last look, and gets a new write. `Origin::SharedFor` has the song that they were shared for: when the file has another
-  one now, they only moved along, with the write of before. `Origin::FromBefore` gives way to all others. When a scan finds
-  a song that settings wait for, `gives_way` in `store.rs` goes by the same rule.
+  one now, they only moved along, with the write of before. `Moves` tells that from a file that only got another name. `Origin::FromBefore` gives way to all others. When a scan finds
+  a song that settings wait for, `gives_way` in `store.rs` goes by the writes too. It cannot know yet whether the song of before
+  comes under another name in the same scan, so the next look has the last word.
 - **`Shared::take_in` takes a file whole or not at all.** Other computers can fill at most five sixths of the limits, and one file at most
-  three quarters of what is left of that. So a change here always has room, and so has the next file.
+  three quarters of what is left of that. So a change here always has room, and so has the next file. Only hints may be left out:
+  they never fill more than half, and a file that is too much with them comes in without.
 - **A file that has to go is remembered** in `left_behind`, in the transaction that ends the sharing, until `SyncLeft::remove` worked
   or somebody gives up on it. In a folder without any file of ours, `remove` is an error.
 - **Two copies of one file** are one song: a favourite goes when no copy is one, and settings go to every copy that has some. A file
