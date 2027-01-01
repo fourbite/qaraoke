@@ -287,11 +287,24 @@ try_speaker() {
     wait_for "sound again" 10 has_sound
   done
   picture speaker-back
+  try_quick_speaker
   try_new_server
   try_microphone
   press space
   wait_for "display that may go dark in a pause" 10 display_is over
   press Escape
+}
+
+# As a USB device that resets: it is there again before the app looks the next time, under the same name.
+try_quick_speaker() {
+  local lost opened
+  lost=$(grep -c "trouble: OutputLost" "$log")
+  opened=$(grep -c "a speaker is open" "$log")
+  pactl unload-module "$speaker"
+  add_speaker
+  wait_for "word about the speaker that came back at once" 10 said "trouble: OutputLost" $((lost + 1))
+  wait_for "speaker that came back at once" 10 said "a speaker is open" $((opened + 1))
+  wait_for "sound of the speaker that came back at once" 10 has_sound
 }
 
 # The app looks for its speaker twice a second, and the settings list all devices every two seconds.
@@ -367,8 +380,18 @@ try_microphone() {
     sleep 0.2
   done
   picture microphone-away
-  add_microphone Chosen >/dev/null
+  chosen=$(add_microphone Chosen)
   wait_for "chosen microphone again" 10 listens_to Chosen
+  # As a USB device that resets: it is there again before the app looks the next time, under the same name.
+  pactl unload-module "$chosen"
+  add_microphone Chosen >/dev/null
+  # Until that look, the server may let the app listen to the other one.
+  sleep 1
+  for _ in {1..25}; do
+    ! listens_to Another || fail "the app listens to another microphone after the chosen one came back at once"
+    sleep 0.2
+  done
+  wait_for "chosen microphone that came back at once" 10 listens_to Chosen
   press ctrl+59
 }
 
