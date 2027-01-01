@@ -188,11 +188,9 @@ impl Host {
 
     /// The same after the file of this computer should have gone. One that stays is told until somebody lets it be.
     fn left(&mut self, result: Result<(), NotShared>) {
-        self.sharing.is_left |= result == Err(NotShared::NotDeleted);
-        self.done(result.or_else(|why| match why {
-            NotShared::NotDeleted => Ok(()),
-            why => Err(why),
-        }));
+        let stays = result == Err(NotShared::NotDeleted);
+        self.sharing.is_left |= stays;
+        self.done(if stays { Ok(()) } else { result });
     }
 
     /// Whether a file of this computer may still be in a folder that it does not share any more.
