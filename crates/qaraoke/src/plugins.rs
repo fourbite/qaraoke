@@ -368,9 +368,8 @@ impl Plugins {
                         (this.added, this.list) = (added, List::Known);
                         this.put_lost_away(cx);
                     }
-                    Err(_) if this.list == List::Unknown => this.list = List::Unreadable,
                     // What was there before is still the best that is known.
-                    Err(_) => {}
+                    Err(_) => this.list = List::Unreadable,
                 }
                 this.next_order(cx);
                 cx.notify();
