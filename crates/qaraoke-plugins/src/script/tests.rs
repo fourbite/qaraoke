@@ -326,7 +326,8 @@ fn a_script_hears_the_answers_with_each_start() {
             settings.extend([("side".into(), json!("left")), ("lamps".into(), json!(3))]);
         }
         tell(&script, [answered]);
-        assert_eq!(texts(&script), [r#"{"side":"left","lamps":3}"#]);
+        let heard: Value = serde_json::from_str(&texts(&script)[0]).unwrap();
+        assert_eq!(heard, json!({"side": "left", "lamps": 3}));
     }
 }
 
