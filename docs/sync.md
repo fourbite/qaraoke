@@ -81,10 +81,15 @@ the other computer. The files need a little more than a backup for that:
 - **A setting that was not shared yet** belongs to the path. When the files swap their names before the next look, it stays at the name.
 - **A favourite** goes with its song when files only get other names, and an edited song stays one, by the same rules as a setting. But
   the edited one gets a new write: a computer that knew the old write, and not the edited song, would count as having taken it
-  away. A mark is written down for the others at the moment when somebody makes it, so a name that changes before the next look does
-  no harm. Only when files get other names twice between two looks, with a mark in between, can a second song become a favourite. Who
-  makes a copy of the old file beside an edited one finds the favourite at the old one. Without a shared folder there is no last
-  look to compare with, and a favourite stays at the name of the file.
+  away. A mark is written down for the others at the moment when somebody makes it, and the library remembers for which song it
+  was. So a name that changes before the next look does no harm, also for songs that came since the last one. Three things between
+  two looks still end in another way:
+  - A marked song is deleted, and one that came since the last look gets its name. That looks like an edit, so it becomes a favourite.
+  - Files get other names, a favourite is taken away, and its file gets the old name back. Then it is a favourite again.
+  - An edited song that has a copy of the old file beside it, which was not there at the last look, is no favourite any more. The
+    copy is.
+
+  Without a shared folder there is no last look to compare with, and a favourite stays at the name of the file.
 - **An entry of the history** is known by its song and second, as in a backup, and also has its write. Entries from before have
   none and go by song and second alone. The song is what was in its files before somebody edited them, or when the entry was
   first shared. So it stays the same entry on every computer, and a backup says by which song it is known.

@@ -168,6 +168,22 @@ impl Computer {
         self.library.wait_for_scan();
     }
 
+    /// Does this while the drive with the songs is not there.
+    fn without_drive(&mut self, act: impl FnOnce(&mut Self)) {
+        let away = self.folder.path().join("away");
+        fs::rename(self.folder.songs(), &away).unwrap();
+        self.library.scan();
+        act(self);
+        fs::rename(&away, self.folder.songs()).unwrap();
+        self.library.scan();
+    }
+
+    /// A new song gets the name of Moon, and that gets another one.
+    fn put_in_front_of_moon(&mut self) {
+        self.folder.write_song("New", "New");
+        self.rename(&[("New", "Moon"), ("Moon", "Tree")]);
+    }
+
     /// Somebody copies Moon here as it is after it was edited.
     fn get_moon(&mut self, words: &str) {
         self.folder.write_song("Moon", "Moon");
@@ -1707,6 +1723,63 @@ fn a_favourite_that_nobody_had_read_goes_with_its_song_after_that() {
     one.rename(&CIRCLE);
     one.look(&shared.path());
     assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+}
+
+/// It waits at its song and is at the old name of Moon as well.
+#[test]
+fn a_favourite_from_a_backup_can_be_taken_away_before_the_next_look() {
+    let shared = Shared::new();
+    let [mut one, _] = with_favourites(&shared.path(), &["Moon"]);
+    let mut old = Computer::new();
+    old.like("Rain");
+    one.rename(&CIRCLE);
+    let mut one = one.bring_back(old.back_up());
+    one.library.scan();
+    one.like("Moon");
+    one.look(&shared.path());
+    assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+}
+
+#[test]
+fn an_edited_favourite_goes_with_its_song_after_the_next_look() {
+    let shared = Shared::new();
+    let [mut one, _] = with_favourites(&shared.path(), &["Moon"]);
+    one.edit("Moon", "better");
+    one.look(&shared.path());
+    one.put_in_front_of_moon();
+    one.look(&shared.path());
+    assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+}
+
+/// Somebody marked the song, edited it and began to share later, when the drive was away or before the first scan.
+#[test]
+fn a_favourite_that_was_edited_before_the_sharing_goes_with_its_song() {
+    for is_away in [false, true] {
+        let shared = Shared::new();
+        let mut one = Computer::new();
+        one.like("Moon");
+        one.edit("Moon", "better");
+        if is_away {
+            one.without_drive(|one| one.begin(&shared.path()));
+        } else {
+            one = one.reopen();
+            one.begin(&shared.path());
+        }
+        one.put_in_front_of_moon();
+        one.look(&shared.path());
+        assert_eq!(one.list(SongList::Favourites), ["Moon"], "{is_away}");
+    }
+}
+
+#[test]
+fn a_look_without_the_drive_gives_no_mark_to_another_song() {
+    let shared = Shared::new();
+    let [mut one, mut two] = with_favourites(&shared.path(), &["Moon"]);
+    one.rename(&CIRCLE);
+    one.without_drive(|one| _ = one.look(&shared.path()));
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+    assert_eq!(two.list(SongList::Favourites), ["Moon"]);
 }
 
 /// Before this, a favourite was only the name of its file. One is from before the last look, one is new, and one waits.
