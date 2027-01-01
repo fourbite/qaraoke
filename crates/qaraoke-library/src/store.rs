@@ -18,7 +18,7 @@ use crate::{
     night::{Night, ROOM, SungSong},
     queue::{Queue, QueueEntry},
     scan::Known,
-    singers::Singers,
+    singers::{Singers, known_as},
     song::{SongDetails, SongSettings},
     sync::{Member, Shared, SyncFailure},
     taste::{Sung, Taste, TasteChange},
@@ -960,6 +960,7 @@ fn save_difference(db: &Connection, before: &Kept, after: &Kept) -> rusqlite::Re
     }
     save_settings_difference(db, &before.song_settings, &after.song_settings)?;
     save_names_difference(db, &before.singers, &after.singers)?;
+    save_names_in_queue(db, &before.singers, &after.singers)?;
     save_history_difference(db, &before.history, &after.history)
 }
 
@@ -985,7 +986,6 @@ fn save_names_difference(
 ) -> rusqlite::Result<()> {
     for name in before.keys().filter(|name| !after.contains_key(*name)) {
         run(db, "DELETE FROM singers WHERE name = ?", params![name])?;
-        take_from_queue(db, name)?;
     }
     let mut new = after
         .iter()
@@ -993,12 +993,33 @@ fn save_names_difference(
     new.try_for_each(|(name, at)| save_taste(db, &TasteChange::Singer(name.clone(), *at)))
 }
 
-/// The interface takes the name out of its queue later, and the app may end before that.
-fn take_from_queue(db: &Connection, name: &str) -> rusqlite::Result<()> {
-    let sql = "UPDATE queue SET singer = NULL WHERE singer = ?";
-    run(db, sql, params![name])?;
-    let sql = "DELETE FROM settings WHERE name = ? AND value = ?";
-    run(db, sql, params![SINGER, name])
+/// The interface does the same to its queue later, and the app may end before that. Of two ways to write one name the queue
+/// takes the one that stays. A name that is in neither list stays as it is.
+fn save_names_in_queue(
+    db: &Connection,
+    before: &HashMap<String, i64>,
+    after: &HashMap<String, i64>,
+) -> rusqlite::Result<()> {
+    let gone = before.keys().map(|name| (known_as(name), None));
+    let here = after.keys().map(|name| (known_as(name), Some(name)));
+    let mut names: HashMap<_, _> = gone.chain(here).collect();
+    // Names in which nobody sees anything are not one name.
+    names.remove("");
+    let written = |singer: &String| names.get(&known_as(singer)).copied();
+    let sql = "SELECT DISTINCT singer FROM queue WHERE singer IS NOT NULL";
+    let singers: Vec<String> = rows(db, sql, |row| row.get(0))?;
+    for singer in singers {
+        if let Some(name) = written(&singer) {
+            let sql = "UPDATE queue SET singer = ? WHERE singer = ?";
+            run(db, sql, params![name, singer])?;
+        }
+    }
+    let sql = "SELECT name, value FROM settings";
+    let settings: HashMap<String, String> = rows(db, sql, |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let next = settings.get(SINGER).and_then(written);
+    next.map_or(Ok(()), |name| {
+        save_setting(db, SINGER, name.map(String::as_str))
+    })
 }
 
 fn save_history_difference(

@@ -120,6 +120,12 @@ impl Computer {
         self.library.library.song_settings(&self.song(title)).key
     }
 
+    /// Who sings each song that waits.
+    fn queue_singers(&self) -> Vec<Option<&str>> {
+        let entries = self.library.library.queue().entries().iter();
+        entries.map(|entry| entry.singer.as_deref()).collect()
+    }
+
     /// Takes in all that is on its way.
     fn settle(&mut self) {
         for _ in 0..3 {
@@ -578,11 +584,54 @@ fn a_name_that_is_deleted_elsewhere_leaves_the_saved_queue_in_the_same_step() {
         two.take_in_unseen(&shared.path());
         let two = two.reopen();
         assert_eq!(two.names(), ["Bo"]);
-        let saved = two.library.library.queue();
-        let singers = saved.entries().iter().map(|entry| entry.singer.as_deref());
-        assert_eq!(singers.collect::<Vec<_>>(), queue);
-        assert_eq!(saved.singer(), next);
+        assert_eq!(two.queue_singers(), queue);
+        assert_eq!(two.library.library.queue().singer(), next);
     }
+}
+
+/// Two computers wrote it in two ways. The app ends before its window hears that they are one name.
+#[test]
+fn the_saved_queue_takes_the_way_to_write_a_name_that_stays() {
+    let shared = Shared::new();
+    let one = Computer::sharing(&shared.path());
+    let mut one = one.reopen_with(
+        "INSERT INTO singers VALUES ('Ann', 100), ('ann', 200);
+         INSERT INTO queue (path, singer, is_placed) VALUES ('/a', 'ann', 0), ('/b', 'Ann', 0);
+         INSERT INTO settings VALUES ('queue_singer', 'ann');",
+    );
+    one.take_in_unseen(&shared.path());
+    let one = one.reopen();
+    assert_eq!(one.names(), ["Ann"]);
+    assert_eq!(one.queue_singers(), [Some("Ann"), Some("Ann")]);
+    assert_eq!(one.library.library.queue().singer(), Some("Ann"));
+}
+
+/// The app ends before its window hears that the name is deleted.
+#[test]
+fn a_deleted_name_leaves_the_saved_queue_in_every_way_to_write_it() {
+    let shared = Shared::new();
+    let mut one = Computer::sharing(&shared.path());
+    one.sing("Moon", "Ann", 100);
+    one.look(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    // Nobody sees anything in the last two, so they are not shared and nobody else can delete them.
+    let mut one = one.reopen_with(
+        "INSERT INTO singers VALUES ('\u{2800}', 100);
+         INSERT INTO queue (path, singer, is_placed) VALUES ('/a', 'ann', 0), ('/b', ' ANN', 0),
+             ('/c', 'Cat', 0), ('/d', '\u{2800}', 0), ('/e', '\u{3164}', 0);
+         INSERT INTO settings VALUES ('queue_singer', 'ann');",
+    );
+    two.library.library.forget_singer("Ann");
+    two.look(&shared.path());
+    one.take_in_unseen(&shared.path());
+    let one = one.reopen();
+    assert_eq!(one.names(), ["\u{2800}"]);
+    let others = [Some("Cat"), Some("\u{2800}"), Some("\u{3164}")];
+    assert_eq!(
+        one.queue_singers(),
+        [[None; 2].as_slice(), &others].concat()
+    );
+    assert_eq!(one.library.library.queue().singer(), None);
 }
 
 #[test]
