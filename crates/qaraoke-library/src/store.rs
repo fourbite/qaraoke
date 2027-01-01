@@ -960,11 +960,20 @@ fn save_names_difference(
 ) -> rusqlite::Result<()> {
     for name in before.keys().filter(|name| !after.contains_key(*name)) {
         run(db, "DELETE FROM singers WHERE name = ?", params![name])?;
+        take_from_queue(db, name)?;
     }
     let mut new = after
         .iter()
         .filter(|(name, at)| before.get(*name) != Some(at));
     new.try_for_each(|(name, at)| save_taste(db, &TasteChange::Singer(name.clone(), *at)))
+}
+
+/// The interface takes the name out of its queue later, and the app may end before that.
+fn take_from_queue(db: &Connection, name: &str) -> rusqlite::Result<()> {
+    let sql = "UPDATE queue SET singer = NULL WHERE singer = ?";
+    run(db, sql, params![name])?;
+    let sql = "DELETE FROM settings WHERE name = ? AND value = ?";
+    run(db, sql, params![SINGER, name])
 }
 
 fn save_history_difference(

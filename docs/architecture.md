@@ -720,7 +720,8 @@ it opens in any editor, with some lines for people first and a format number.
   its own lock for changes, so one that hangs holds up no other. In one folder there is a single change at a time, and a
   computer that left is noted there, so a write that comes late brings nothing back.
 - **Names** are texts in the database and ids in `Shared`. Two ids whose names differ only in case or spaces are one name here. A name
-  that is deleted elsewhere leaves the queue too, or the next song would bring it back.
+  that is deleted elsewhere leaves the queue too, or the next song would bring it back. It leaves the saved one in the same
+  transaction, because the app may end before the interface knows.
 - **An entry of the history keeps its song** in the column `song` once it was shared, and from the moment when a scan finds another
   file at its path, whether a folder is shared or not. By the digest of the file alone the entry would be a new one, and the
   old one would come back beside it.
