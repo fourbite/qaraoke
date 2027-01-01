@@ -621,6 +621,10 @@ fn one_without_a_copy_keeps_no_place() {
     assert_eq!(party.kept_on().1.len(), 3);
     party.add_plugin(&says("E", "top"));
     assert_eq!(party.scripts_on(), ["A", "C", "D", "E"]);
+    // Without the folder, there is none of them, and that is no trouble with reading it.
+    fs::remove_dir_all(&copies).unwrap();
+    let mut party = again(party, english());
+    assert_eq!(party.kept_on(), (String::new(), vec![]));
 }
 
 #[test]
