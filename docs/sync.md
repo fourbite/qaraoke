@@ -87,10 +87,12 @@ the other computer. The files need a little more than a backup for that:
   computer that has only the edited file shows the entry there, also when it joins after the edit. When the file comes later,
   the entry waits for the last edit. Who then gets the file from before the edit sees the entry there after the next look, and
   not at the edited one any more. So the order in which files come changes nothing. The hint goes when the entry goes. New
-  hints are noted, and taken from others, only while the file of this computer is at most half full with them. While the song
-  or an edit of it that is known is in the library, there is no new hint, so an entry stays with an edited song whose file
-  gets another name. Without room for the hints of another computer, the rest of its file comes in alone, so they never keep a
-  favourite or an entry from anybody.
+  hints are noted, and taken from others, only while the file of this computer is at most half full with them. When an edit
+  that is known was at the path at the last look, that one tells whether the file was edited again or only moved. So an entry
+  stays with an edited song whose file gets another name, also when a song that nobody knew gets the name of before. And when
+  another song was saved over a file by mistake and the right one came back, a later edit of that one is noted. Without room
+  for the hints of another computer, the rest of its file comes in alone, so they never keep a favourite or an entry from
+  anybody.
 - **Clearing the history** works like taking a favourite away. For the entries without a write, it writes down a short number
   made from the song and the second. What was sung on the other computer and not seen here yet stays.
 - **A name has a random id,** and the history has the id and not the name. When a name is deleted, only its id is kept as

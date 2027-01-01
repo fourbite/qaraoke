@@ -78,12 +78,6 @@ impl Files {
         digest.or_else(|| Digest::waiting_at(path))
     }
 
-    /// What is in the files of the library.
-    pub fn songs(&self) -> HashSet<&Digest> {
-        let here = self.here.iter();
-        here.filter_map(|path| self.digests.get(path)).collect()
-    }
-
     /// Whether what is known about this file can be compared with the others. A song that seems to be gone may come under
     /// another name while a scan goes on, and a file out of reach can be from a scan that did not end.
     pub fn is_settled(&self, path: &Path) -> bool {

@@ -721,9 +721,10 @@ it opens in any editor, with some lines for people first and a format number.
 - **An entry of the history keeps its song** in the column `song` once it was shared, and from the moment when a scan finds another
   file at its path, whether a folder is shared or not. By the digest of the file alone the entry would be a new one, and the
   old one would come back beside it.
-- **`Entry::edits`** says what the file of a song became. `note_edits` adds to it after the others came in, but not while the song
-  or a known edit of it is here. `Places` shows an entry at the song itself or at the last edit that is here, also one that was at
-  another file until now. It looks for each song once, and not for each entry: a made-up file can have very many of both.
+- **`Entry::edits`** says what the file of a song became. `note_edits` adds to it after the others came in. Whether the file was
+  edited or only moved, `Moves` tells by the known edit that was at the path at the last look, or else by the song. `Places` shows
+  an entry at the song itself or at the last edit that is here, also one that was at another file until now. It looks for each song
+  once, and not for each entry: a made-up file can have very many of both.
 - **Settings of a song say where they are from,** in the columns `song` and `is_from_before`. `Origin::Chosen` is what somebody
   chose since the last look, and gets a new write. `Origin::SharedFor` has the song that they were shared for: when the file has
   another one now, they only moved along, with the write of before. `Moves` tells that from a file that only got another name, by

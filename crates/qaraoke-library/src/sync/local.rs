@@ -156,16 +156,19 @@ fn shown_at(song: &Digest, edits: &BTreeMap<Digest, u32>, copies: &Copies) -> Di
 }
 
 /// The entries of a song that somebody edited, each with what is in its file now. One that waits for an edit, as after a backup
-/// was brought back, is at no file that could have moved.
-fn edited(kept: &Kept, files: &Files) -> Vec<(Moment, Digest)> {
-    let here = files.songs();
+/// was brought back, is at no file that could have moved. When a known edit was at the path at the last look, that is what became
+/// another one or moved, and not the song.
+fn edited(kept: &Kept, files: &Files, edits: &Edits) -> Vec<(Moment, Digest)> {
     let moves = Moves::new(files);
     let is_edit = |path: &Path, song: &Digest, now: &Digest| {
-        Digest::waiting_at(path).is_some() || moves.is_edit(path, song, now)
+        let known = edits.get(song).zip(files.last_look.get(path));
+        let known = known.filter(|(edits, before)| edits.contains_key(*before));
+        let before = known.map_or(song, |(_, before)| before);
+        Digest::waiting_at(path).is_some() || moves.is_edit(path, before, now)
     };
     let edited = kept.history.iter().filter_map(|sung| {
         let (song, now) = files.sung(sung).zip(files.digest(&sung.path))?;
-        let is_edit = song != now && !here.contains(&song) && is_edit(&sung.path, &song, &now);
+        let is_edit = song != now && is_edit(&sung.path, &song, &now);
         is_edit.then(|| ((song, backup::time(sung.at)), now))
     });
     edited.collect()
@@ -335,26 +338,17 @@ impl Shared {
     }
 
     /// Notes what is in the file of each entry now, when somebody edited it and no entry of that song says so. This goes after
-    /// the others came in, because an entry that said so may have gone with them. When the song itself or an edit of it is still
-    /// here, the file only got another name. Gives whether there is anything new.
+    /// the others came in, because an entry that said so may have gone with them. Gives whether there is anything new.
     pub fn note_edits(&mut self, kept: &Kept, files: &Files) -> bool {
         let mut is_changed = false;
         let mut edits = self.edits();
-        let here = files.songs();
-        let is_here = |known: &BTreeMap<_, _>| known.keys().any(|edit| here.contains(edit));
-        // Each song once, because a file of another computer can have many entries of one song and many edits of it.
-        let known = edits.iter().filter(|(_, known)| is_here(known));
-        let mut is_known: HashSet<_> = known.map(|(song, _)| song.clone()).collect();
-        for (moment, now) in edited(kept, files) {
+        for (moment, now) in edited(kept, files, &edits) {
             let Some(entry) = self.history.get_mut(&moment) else {
                 continue;
             };
             let (song, _) = moment;
-            let known = edits.entry(song.clone()).or_default();
-            if !known.contains_key(&now) && !is_known.contains(&song) {
-                if here.contains(&now) {
-                    is_known.insert(song);
-                }
+            let known = edits.entry(song).or_default();
+            if !known.contains_key(&now) {
                 let last = known.values().max().copied().unwrap_or_default();
                 // A made-up file can have the highest number there is. Then the order is lost, and nothing else.
                 let number = last.saturating_add(1);
