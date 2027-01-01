@@ -63,7 +63,8 @@ fn is_gone(error: &cpal::Error) -> bool {
 /// The number of the device that has this id now, or `None` when there is none, for [`SoundDevice::watch`].
 // untested: the computers of the tests may have none
 pub(crate) fn number_now(id: &str) -> Option<u32> {
-    Some(number(&host().device_by_id(&id.parse().ok()?)?))
+    let id = id.parse().ok()?;
+    host().device_by_id(&id).as_ref().map(number)
 }
 
 /// The server gives a device another number each time it comes, also under the same id. It is 0 on the other systems.
