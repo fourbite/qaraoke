@@ -677,6 +677,8 @@ fn of_two_copies_the_settings_that_somebody_chose_go_first() {
     let mut shared = none();
     shared.settings.insert(before.clone(), known(4));
     assert_eq!(note(&moved, &mut shared), (4, 3, 0));
+    // The same ones are not later.
+    assert_eq!(shared.moved(&before, &song), None);
     shared.settings.insert(before, known(2));
     assert_eq!(note(&moved, &mut shared), (4, 3, 0));
 }
