@@ -9,14 +9,14 @@ use sha2::{Digest as _, Sha256};
 
 use super::{
     folder::is_id,
-    shared::{Entry, Moment, Name, NameId, Shared, Write, join_highest, known_as, number, short},
+    shared::{Entry, Moment, Name, NameId, Shared, Write, join_highest, number, short},
 };
 use crate::{
     backup,
     digest::Digest,
-    index::fold,
     kept::{Copies, Files, Kept, Origin, Tuned},
     night::{ROOM, SungSong},
+    singers::{known_as, tidy},
     song::SongSettings,
 };
 
@@ -229,13 +229,13 @@ impl Shared {
         }
     }
 
-    /// Gives the id of each name, by what [`fold`] makes of it.
+    /// Gives the id of each name, by what [`known_as`] makes of it.
     fn note_names(&mut self, kept: &Kept, random: &mut Random) -> HashMap<String, NameId> {
         let mut ids = HashMap::new();
         // One name can have an id from each computer. It is enough when one of them knows the last use.
         let mut last: HashMap<_, i64> = HashMap::new();
         for (id, name) in &self.names {
-            let folded = fold(&name.text);
+            let folded = known_as(&name.text);
             ids.entry(folded.clone()).or_insert(*id);
             let at = last.entry(folded).or_insert(name.at);
             *at = name.at.max(*at);
@@ -244,15 +244,21 @@ impl Shared {
         for (text, at) in used {
             let at = backup::time(*at);
             let folded = known_as(text);
+            // Nobody sees anything in this one, and the others would refuse it. It stays here alone.
+            if folded.is_empty() {
+                continue;
+            }
             if last.get(&folded).is_some_and(|last| *last >= at) {
                 continue;
             }
             let id = *ids.entry(folded).or_insert_with(|| random.next());
             let name = Name {
-                text: backup::short(text),
+                text: tidy(text),
                 at,
             };
-            self.names.entry(id).or_insert(name).at = at;
+            // Another way to write it may have been here a moment ago, with a later use.
+            let known = self.names.entry(id).or_insert(name);
+            known.at = at.max(known.at);
         }
         ids
     }
@@ -341,7 +347,10 @@ impl Shared {
         ids: &HashMap<String, NameId>,
     ) -> bool {
         let before = self.history.len();
-        let folded = self.names.iter().map(|(id, name)| (*id, fold(&name.text)));
+        let folded = self
+            .names
+            .iter()
+            .map(|(id, name)| (*id, known_as(&name.text)));
         let folded: HashMap<_, _> = folded.collect();
         for sung in &kept.history {
             let Some(song) = files.sung(sung) else {
@@ -414,9 +423,12 @@ impl Shared {
         kept
     }
 
-    /// A name that is here already stays as it is written.
+    /// A name that is here already stays as it is written, and so does one that is not shared because it has nothing to see.
     fn names_here(&self, kept: &mut Kept) -> Names {
-        let before = std::mem::take(&mut kept.singers);
+        let before = std::mem::take(&mut kept.singers).into_iter();
+        let (hidden, before): (HashMap<_, _>, HashMap<_, _>) =
+            before.partition(|(text, _)| known_as(text).is_empty());
+        kept.singers = hidden;
         let mut spelled: HashMap<_, _> = before
             .into_keys()
             .collect::<BTreeSet<_>>()
@@ -426,7 +438,7 @@ impl Shared {
             .collect();
         let mut texts = BTreeMap::new();
         for (id, name) in &self.names {
-            let text = spelled.entry(fold(&name.text));
+            let text = spelled.entry(known_as(&name.text));
             let text = text.or_insert_with(|| name.text.clone()).clone();
             let at = kept.singers.entry(text.clone()).or_insert(name.at);
             *at = name.at.max(*at);
@@ -512,6 +524,11 @@ impl Shared {
 
 impl Names {
     fn fill(&self, sung: SungSong, entry: &Entry) -> SungSong {
+        let is_hidden = |name: &String| known_as(name).is_empty();
+        if entry.singers.is_empty() && sung.singer.as_ref().is_some_and(is_hidden) {
+            let seconds = entry.seconds;
+            return SungSong { seconds, ..sung };
+        }
         // Every computer takes the first one, when there is more than one.
         let singer = entry.singers.iter().next();
         SungSong {

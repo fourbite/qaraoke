@@ -216,6 +216,10 @@ impl Library {
         self.taste = chosen.taste;
         self.night = chosen.night;
         self.singers = chosen.singers;
+        // Of two ways to write one name only one stays. The other one would come back with the next song.
+        let Self { queue, singers, .. } = self;
+        queue.write_names_as(singers);
+        self.save(Change::Queue(self.queue.clone()));
         self.ask(ShareJob::Taken);
     }
 

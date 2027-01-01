@@ -102,6 +102,31 @@ fn a_name_is_the_same_however_it_is_typed() {
 }
 
 #[test]
+fn a_name_is_what_people_see_of_it() {
+    let folder = TestFolder::new();
+    let mut library = open(&folder);
+    let song = add(&mut library.library, "a");
+    let hidden = "\u{200b}".repeat(100);
+    library
+        .library
+        .name_singer(song, &format!("{hidden}A\u{202e}ek\u{2028}Jr"), 100);
+    assert_eq!(queue(&library.library), [("a", Some("Aek Jr"))]);
+    library.library.name_singer(song, "ae\u{2066}k jr", 200);
+    assert_eq!(library.library.singers("", 200), ["Aek Jr"]);
+    assert_eq!(library.library.singers("k\u{202e} j", 200), ["Aek Jr"]);
+    library.library.name_singer(song, "\u{2066}\u{3164}", 300);
+    assert_eq!(queue(&library.library), [("a", None)]);
+    // The colour of a picture takes no place either, and belongs to it.
+    library
+        .library
+        .name_singer(song, "Bo \u{2764}\u{fe0f}", 400);
+    assert_eq!(
+        queue(&library.library),
+        [("a", Some("Bo \u{2764}\u{fe0f}"))]
+    );
+}
+
+#[test]
 fn a_song_for_somebody_else_leaves_the_name_for_the_next_songs() {
     let folder = TestFolder::new();
     let mut library = open(&folder);

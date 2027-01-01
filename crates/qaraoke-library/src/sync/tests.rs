@@ -719,6 +719,74 @@ fn a_name_that_is_only_in_the_history_is_not_shared() {
     assert!(entries.len() == 1 && entries[0].singers.is_empty());
 }
 
+/// Names that older versions let somebody type.
+#[test]
+fn no_name_on_a_computer_stops_it_from_sharing() {
+    let hidden = "\u{200b}".repeat(100);
+    let names = [&format!("{hidden}Ann"), "B\u{202e}o", "\u{2066}\u{3164}"];
+    let mut world = World::new(|place, computer| {
+        for (at, name) in (100..).zip(names).filter(|_| place == 0) {
+            computer.sing(1, at, name);
+        }
+    });
+    world.look(0, 11);
+    let (file, _) = &world.folder[&1];
+    let bytes = file.to_bytes(Vec::new()).unwrap();
+    assert_eq!(Shared::from_bytes(&bytes).as_ref(), Ok(file));
+    world.look(1, 12);
+    world.look(2, 13);
+    for place in [1, 2] {
+        let kept = &world.computers[&place].kept;
+        let singers = kept.history.iter().map(|sung| sung.singer.as_deref());
+        // A name in which nobody sees anything is nobody's.
+        assert_eq!(singers.collect::<Vec<_>>(), [Some("Ann"), Some("Bo"), None]);
+        let known: BTreeMap<_, _> = kept.singers.clone().into_iter().collect();
+        let expected = [("Ann".to_owned(), 100), ("Bo".to_owned(), 101)];
+        assert_eq!(known, expected.into());
+    }
+    // Where they were typed, they stay as they are, each with its score.
+    let kept = &world.computers[&0].kept;
+    let singers = kept.history.iter().map(|sung| sung.singer.as_deref());
+    assert_eq!(singers.collect::<Vec<_>>(), names.map(Some));
+    assert!(kept.history.iter().all(|sung| sung.score == Some(80)));
+    assert_eq!(kept.singers.len(), 3);
+}
+
+#[test]
+fn of_two_ways_to_write_a_name_the_later_use_counts() {
+    for (plain, hidden) in [(1000, 100), (100, 1000)] {
+        let mut world = World::new(|place, computer| {
+            if place == 0 {
+                computer.sing(1, plain, "Mali");
+                computer.sing(2, hidden, "Mali\u{202e}");
+            }
+        });
+        world.look(0, 11);
+        world.look(1, 12);
+        for place in [0, 1] {
+            let singers = &world.computers[&place].kept.singers;
+            let expected = [("Mali".to_owned(), 1000)];
+            assert_eq!(*singers, expected.into(), "{place} {plain}");
+        }
+    }
+}
+
+#[test]
+fn an_entry_with_a_hidden_name_still_learns_how_long_it_was() {
+    let mut computer = Computer::new(1);
+    computer.sing(1, 100, "\u{2800}");
+    let files = Files::default();
+    let mut shared = Shared::default();
+    let mut random = Random::new([1; 32]);
+    shared.note(&computer.kept, &files, 1, true, &mut random);
+    let mut entries = shared.history.values_mut();
+    entries.next().unwrap().seconds = 200;
+    let kept = shared.put_into(computer.kept, &files);
+    let sung = &kept.history[0];
+    let singer = sung.singer.as_deref();
+    assert_eq!((singer, sung.seconds), (Some("\u{2800}"), 200));
+}
+
 /// Brings together what a look found in which these files were good.
 fn look_found(member: &mut Member, good: &[u32]) {
     let found = SyncFound {
