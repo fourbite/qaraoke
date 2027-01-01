@@ -173,6 +173,31 @@ impl Computer {
         Self::open(TestFolder::new())
     }
 
+    /// Somebody copies Moon, Sun and Rain here.
+    fn get_songs(&mut self) {
+        for title in ["Moon", "Sun", "Rain"] {
+            self.folder.write_song(title, title);
+        }
+        self.library.library.add_folder(&self.folder.songs());
+        self.library.wait_for_scan();
+    }
+
+    /// Does this while the drive with the songs is not there.
+    fn without_drive(&mut self, act: impl FnOnce(&mut Self)) {
+        let away = self.folder.path().join("away");
+        fs::rename(self.folder.songs(), &away).unwrap();
+        self.library.scan();
+        act(self);
+        fs::rename(&away, self.folder.songs()).unwrap();
+        self.library.scan();
+    }
+
+    /// A new song gets the name of Moon, and that gets another one.
+    fn put_in_front_of_moon(&mut self) {
+        self.folder.write_song("New", "New");
+        self.rename(&[("New", "Moon"), ("Moon", "Tree")]);
+    }
+
     /// Somebody copies Moon here as it is after it was edited.
     fn get_moon(&mut self, words: &str) {
         self.folder.write_song("Moon", "Moon");
@@ -1574,6 +1599,7 @@ fn a_look_in_the_middle_of_a_scan_takes_nothing_for_an_edit() {
         let shared = Shared::new();
         let [mut one, mut two] = with_keys(&shared.path(), &[("Moon", 4)]);
         one.sing("Moon", "Ann", 100);
+        one.like("Moon");
         one.look(&shared.path());
         one.folder.write_song("New", "New");
         one.rename_files(&[
@@ -1616,6 +1642,8 @@ fn a_look_in_the_middle_of_a_scan_takes_nothing_for_an_edit() {
         assert_eq!(two.keys(["Moon", "Rain", "Sun"]), [4, 0, 0]);
         assert_eq!(one.list(SongList::Lately), ["Moon"]);
         assert_eq!(two.list(SongList::Lately), ["Moon"]);
+        assert_eq!(one.list(SongList::Favourites), ["Moon", "Sun"]);
+        assert_eq!(two.list(SongList::Favourites), ["Moon", "Sun"]);
     }
 }
 
@@ -1624,6 +1652,8 @@ fn a_look_in_the_middle_of_a_scan_takes_nothing_for_an_edit() {
 fn an_edit_that_waits_for_the_scan_does_not_get_lost() {
     let shared = Shared::new();
     let [mut one, _] = with_keys(&shared.path(), &[("Moon", 4)]);
+    one.like("Moon");
+    one.look(&shared.path());
     one.edit("Moon", "better");
     let mut one = one.reopen();
     one.look(&shared.path());
@@ -1634,6 +1664,361 @@ fn an_edit_that_waits_for_the_scan_does_not_get_lost() {
     late.get_moon("better");
     late.begin(&shared.path());
     assert_eq!((one.key("Moon"), late.key("Moon")), (4, 4));
+    let favourites = [&one, &late].map(|computer| computer.list(SongList::Favourites));
+    assert_eq!(favourites, [["Moon"], ["Moon"]]);
+}
+
+/// Two that share these favourites.
+fn with_favourites(shared: &Path, titles: &[&str]) -> [Computer; 2] {
+    let mut one = Computer::new();
+    titles.iter().for_each(|title| one.like(title));
+    one.begin(shared);
+    [one, Computer::sharing(shared)]
+}
+
+/// The names of three songs in a circle, as with new numbers.
+const CIRCLE: [(&str, &str); 3] = [("Moon", "Sun"), ("Sun", "Rain"), ("Rain", "Moon")];
+
+#[test]
+fn songs_that_swap_their_names_stay_the_same_favourites() {
+    let shared = Shared::new();
+    let [mut one, mut two] = with_favourites(&shared.path(), &["Moon"]);
+    for _ in 0..3 {
+        one.rename(&CIRCLE);
+        look_at_each_other(&shared.path(), [&mut one, &mut two]);
+        assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+        assert_eq!(two.list(SongList::Favourites), ["Moon"]);
+    }
+    // It can still be taken away, and that goes along.
+    one.like("Moon");
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.list(SongList::Favourites), [""; 0]);
+    assert_eq!(two.list(SongList::Favourites), [""; 0]);
+}
+
+#[test]
+fn songs_with_new_numbers_stay_the_same_favourites() {
+    let shared = Shared::new();
+    let [mut one, mut two] = with_favourites(&shared.path(), &["Moon", "Sun"]);
+    one.folder.write_song("New", "New");
+    one.rename(&[
+        ("New", "Moon"),
+        ("Moon", "Rain"),
+        ("Rain", "Sun"),
+        ("Sun", "Tree"),
+    ]);
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.list(SongList::Favourites), ["Moon", "Sun"]);
+    assert_eq!(two.list(SongList::Favourites), ["Moon", "Sun"]);
+    // The first one goes, and the others move up.
+    one.delete("Moon");
+    one.rename(&[("Rain", "Moon"), ("Sun", "Rain"), ("Tree", "Sun")]);
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.list(SongList::Favourites), ["Moon", "Sun"]);
+    assert_eq!(two.list(SongList::Favourites), ["Moon", "Sun"]);
+}
+
+#[test]
+fn a_favourite_that_was_edited_stays_one() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.folder.write_song("Copy", "Moon");
+    one.library.scan();
+    one.like("Moon");
+    one.begin(&shared.path());
+    one.edit("Moon", "better");
+    one.look(&shared.path());
+    let moon = one.song("Moon");
+    assert!(one.library.library.is_favourite(&moon));
+    let mut late = Computer::without_songs();
+    late.get_moon("better");
+    late.begin(&shared.path());
+    assert_eq!(late.list(SongList::Favourites), ["Moon"]);
+}
+
+/// Nobody has a last look to compare with then. It is as it was before there was a folder.
+#[test]
+fn without_a_folder_a_favourite_stays_at_the_name_of_its_file() {
+    let mut one = Computer::new();
+    one.like("Moon");
+    one.rename(&CIRCLE);
+    let moon = one.song("Moon");
+    assert!(one.library.library.is_favourite(&moon));
+    assert_eq!(one.list(SongList::Favourites), ["Rain"]);
+    one.edit("Moon", "better");
+    assert!(one.library.library.is_favourite(&moon));
+}
+
+/// Somebody sees the wrong song among the favourites before the next look, and marks it on purpose.
+#[test]
+fn what_somebody_marks_after_the_files_changed_their_names_stays() {
+    let shared = Shared::new();
+    let [mut one, mut two] = with_favourites(&shared.path(), &["Moon"]);
+    one.rename(&CIRCLE);
+    // Rain has the name of Moon now, and is marked only by that.
+    one.like("Moon");
+    one.like("Moon");
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.list(SongList::Favourites), ["Moon", "Rain"]);
+    assert_eq!(two.list(SongList::Favourites), ["Moon", "Rain"]);
+}
+
+/// The app did not look at the folder since that.
+#[test]
+fn a_new_mark_goes_with_its_song_too() {
+    let shared = Shared::new();
+    let [mut one, mut two] = with_favourites(&shared.path(), &[]);
+    one.like("Moon");
+    one.rename(&CIRCLE);
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+    assert_eq!(two.list(SongList::Favourites), ["Moon"]);
+}
+
+/// The app looks only at its start and at its end, so the last look knows nothing of these.
+#[test]
+fn songs_that_came_since_the_last_look_stay_the_same_favourites() {
+    let shared = Shared::new();
+    let mut one = Computer::without_songs();
+    one.begin(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    one.get_songs();
+    one.like("Moon");
+    one.rename(&CIRCLE);
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+    assert_eq!(two.list(SongList::Favourites), ["Moon"]);
+}
+
+#[test]
+fn a_new_song_in_front_of_another_new_one_is_no_favourite() {
+    let shared = Shared::new();
+    let [mut one, mut two] = with_favourites(&shared.path(), &[]);
+    one.folder.write_song("Tree", "Tree");
+    one.library.scan();
+    one.like("Tree");
+    one.folder.write_song("New", "New");
+    one.rename(&[("New", "Tree"), ("Tree", "Wood")]);
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.list(SongList::Favourites), ["Tree"]);
+    let mut late = Computer::without_songs();
+    late.folder.write_song("New", "New");
+    late.get_songs();
+    late.begin(&shared.path());
+    assert_eq!(late.list(SongList::Favourites), [""; 0]);
+}
+
+/// The favourite was there before its song.
+#[test]
+fn a_favourite_that_waited_for_its_song_goes_with_it() {
+    let shared = Shared::new();
+    let [mut one, _] = with_favourites(&shared.path(), &["Moon"]);
+    let mut late = Computer::without_songs();
+    late.begin(&shared.path());
+    late.get_songs();
+    late.rename(&CIRCLE);
+    look_at_each_other(&shared.path(), [&mut late, &mut one]);
+    assert_eq!(late.list(SongList::Favourites), ["Moon"]);
+    assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+}
+
+/// The mark from before is still at the old name, where no file is any more.
+#[test]
+fn a_favourite_with_a_new_name_can_be_taken_away_before_the_next_look() {
+    let shared = Shared::new();
+    let [mut one, mut two] = with_favourites(&shared.path(), &["Moon"]);
+    one.rename(&[("Moon", "Tree")]);
+    one.like("Tree");
+    one.like("Tree");
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.list(SongList::Favourites), [""; 0]);
+    assert_eq!(two.list(SongList::Favourites), [""; 0]);
+}
+
+#[test]
+fn a_favourite_that_was_edited_and_has_a_new_name_can_be_taken_away() {
+    let shared = Shared::new();
+    let [mut one, _] = with_favourites(&shared.path(), &["Moon"]);
+    one.edit("Moon", "better");
+    one.rename(&[("Moon", "Tree")]);
+    one.like("Tree");
+    one.like("Tree");
+    one.look(&shared.path());
+    let tree = one.song("Tree");
+    assert!(!one.library.library.is_favourite(&tree));
+}
+
+/// Tree waits for its file, and that comes under the name that another favourite had.
+#[test]
+fn a_favourite_from_a_backup_comes_to_the_name_of_another_one() {
+    let shared = Shared::new();
+    let [one, mut two] = with_favourites(&shared.path(), &["Moon"]);
+    let mut old = Computer::new();
+    old.folder.write_song("Tree", "Tree");
+    old.library.scan();
+    old.like("Tree");
+    let mut one = one.bring_back(old.back_up());
+    one.library.scan();
+    one.folder.write_song("Tree", "Tree");
+    one.rename(&[("Moon", "Wood"), ("Tree", "Moon")]);
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.list(SongList::Favourites), ["Moon", "Tree"]);
+}
+
+/// Without a folder, a favourite is only the name of its file, also after that was edited.
+#[test]
+fn a_backup_without_a_folder_leaves_nothing_that_comes_back() {
+    let mut old = Computer::new();
+    old.edit("Moon", "better");
+    old.like("Moon");
+    let mut one = Computer::new();
+    one.like("Moon");
+    one.edit("Moon", "better");
+    let mut one = one.bring_back(old.back_up());
+    one.library.scan();
+    one.like("Moon");
+    let shared = Shared::new();
+    one.begin(&shared.path());
+    assert_eq!(one.list(SongList::Favourites), [""; 0]);
+}
+
+/// As with a library from before the songs were known by what is in their files.
+#[test]
+fn a_favourite_that_nobody_had_read_goes_with_its_song_after_that() {
+    let shared = Shared::new();
+    let [one, _] = with_favourites(&shared.path(), &["Moon"]);
+    let mut one = one.reopen_with(
+        "UPDATE favourites SET song = NULL;
+         DELETE FROM digests;
+         DELETE FROM last_look;
+         UPDATE scanned SET fingerprint = '';",
+    );
+    one.library.scan();
+    one.rename(&CIRCLE);
+    one.look(&shared.path());
+    assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+}
+
+/// It waits at its song and is at the old name of Moon as well.
+#[test]
+fn a_favourite_from_a_backup_can_be_taken_away_before_the_next_look() {
+    let shared = Shared::new();
+    let [mut one, _] = with_favourites(&shared.path(), &["Moon"]);
+    let mut old = Computer::new();
+    old.like("Rain");
+    one.rename(&CIRCLE);
+    let mut one = one.bring_back(old.back_up());
+    one.library.scan();
+    one.like("Moon");
+    one.look(&shared.path());
+    assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+}
+
+#[test]
+fn an_edited_favourite_goes_with_its_song_after_the_next_look() {
+    let shared = Shared::new();
+    let [mut one, _] = with_favourites(&shared.path(), &["Moon"]);
+    one.edit("Moon", "better");
+    one.look(&shared.path());
+    one.put_in_front_of_moon();
+    one.look(&shared.path());
+    assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+}
+
+/// Somebody marked the song, edited it and began to share later, when the drive was away or before the first scan.
+#[test]
+fn a_favourite_that_was_edited_before_the_sharing_goes_with_its_song() {
+    for is_away in [false, true] {
+        let shared = Shared::new();
+        let mut one = Computer::new();
+        one.like("Moon");
+        one.edit("Moon", "better");
+        if is_away {
+            one.without_drive(|one| one.begin(&shared.path()));
+        } else {
+            one = one.reopen();
+            one.begin(&shared.path());
+        }
+        one.put_in_front_of_moon();
+        one.look(&shared.path());
+        assert_eq!(one.list(SongList::Favourites), ["Moon"], "{is_away}");
+    }
+}
+
+#[test]
+fn a_look_without_the_drive_gives_no_mark_to_another_song() {
+    let shared = Shared::new();
+    let [mut one, mut two] = with_favourites(&shared.path(), &["Moon"]);
+    one.rename(&CIRCLE);
+    one.without_drive(|one| _ = one.look(&shared.path()));
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.list(SongList::Favourites), ["Moon"]);
+    assert_eq!(two.list(SongList::Favourites), ["Moon"]);
+}
+
+/// Before this, a favourite was only the name of its file. One is from before the last look, one is new, and one waits.
+#[test]
+fn favourites_from_an_older_version_go_with_their_songs_too() {
+    const OLDER: &str = "ALTER TABLE favourites DROP COLUMN song; PRAGMA user_version = 14;";
+    let shared = Shared::new();
+    let [mut one, _] = with_favourites(&shared.path(), &["Moon"]);
+    one.folder.write_song("Tree", "Tree");
+    one.folder.write_song("Wood", "Wood");
+    one.library.scan();
+    one.like("Tree");
+    let mut one = one.reopen_with(OLDER);
+    one.rename(&CIRCLE);
+    one.rename(&[("Tree", "Wood"), ("Wood", "Tree")]);
+    one.look(&shared.path());
+    assert_eq!(one.list(SongList::Favourites), ["Moon", "Tree"]);
+    let mut late = Computer::without_songs();
+    late.begin(&shared.path());
+    let mut late = late.reopen_with(OLDER);
+    late.get_songs();
+    late.rename(&CIRCLE);
+    late.look(&shared.path());
+    assert_eq!(late.list(SongList::Favourites), ["Moon"]);
+}
+
+/// The database has nothing of what was shared that can be read, so the next look is like the first one. Nobody knows then
+/// that the song at the name of a favourite is another one, and it stays one rather than being lost.
+#[test]
+fn favourites_stay_when_what_was_shared_cannot_be_read() {
+    for is_swapped in [false, true] {
+        let shared = Shared::new();
+        let [one, _] = with_favourites(&shared.path(), &["Moon"]);
+        let mut one = one.reopen_with("UPDATE sharing SET shared = x'00'");
+        if is_swapped {
+            one.rename(&CIRCLE);
+        } else {
+            one.edit("Moon", "better");
+        }
+        one.look(&shared.path());
+        let moon = one.song("Moon");
+        assert!(one.library.library.is_favourite(&moon));
+    }
+}
+
+#[test]
+fn a_backup_after_the_files_changed_their_names_brings_only_its_own_favourites() {
+    for is_rain_in_it in [false, true] {
+        let shared = Shared::new();
+        let [mut one, mut two] = with_favourites(&shared.path(), &["Moon"]);
+        let mut old = Computer::new();
+        old.like(if is_rain_in_it { "Rain" } else { "Moon" });
+        let backup = old.back_up();
+        one.rename(&CIRCLE);
+        let mut one = one.bring_back(backup);
+        one.library.scan();
+        look_at_each_other(&shared.path(), [&mut one, &mut two]);
+        let expected: &[_] = if is_rain_in_it {
+            &["Moon", "Rain"]
+        } else {
+            &["Moon"]
+        };
+        assert_eq!(one.list(SongList::Favourites), expected);
+        assert_eq!(two.list(SongList::Favourites), expected);
+    }
 }
 
 /// Somebody who can write in the folder puts more files there than are read.
@@ -1700,7 +2085,10 @@ fn a_library_from_before_the_good_files_were_remembered_still_shares() {
     let mut two = Computer::sharing(&shared.path());
     two.like("Sun");
     two.look(&shared.path());
-    let sql = "ALTER TABLE sharing DROP COLUMN good; PRAGMA user_version = 13;";
+    let sql = "
+        ALTER TABLE favourites DROP COLUMN song;
+        ALTER TABLE sharing DROP COLUMN good;
+        PRAGMA user_version = 13;";
     let mut one = one.reopen_with(sql);
     assert!(one.library.library.good_files().is_empty());
     one.look(&shared.path());
