@@ -14,7 +14,7 @@ use std::{
 use crate::{
     digest::Digest,
     folder,
-    kept::{Files, Kept},
+    kept::{Files, Kept, Tuned},
     scan::{Between, Finding, Known, Target, Task},
     song::{News, ScanProgress},
     store::{Change, Content, InFiles, Saved, Scanned, Store},
@@ -593,10 +593,10 @@ impl Keeper {
         let gone = before.singers.keys();
         let gone = gone.filter(|name| !after.singers.contains_key(*name));
         self.tell_came_in(gone.cloned().collect());
-        for (path, settings) in &after.song_settings {
+        let encoding = |tuned: &Tuned| tuned.settings.encoding.clone();
+        for (path, tuned) in &after.song_settings {
             let old = before.song_settings.get(path);
-            let old = old.and_then(|old| old.encoding.as_ref());
-            if old != settings.encoding.as_ref() && self.owner(path).is_some() {
+            if old.and_then(encoding) != encoding(tuned) && self.owner(path).is_some() {
                 self.request(Target::Song(path.clone()));
             }
         }

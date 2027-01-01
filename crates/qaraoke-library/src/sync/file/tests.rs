@@ -38,6 +38,7 @@ fn full() -> Shared {
         writes: writes.iter().copied().collect(),
         seconds: 200,
         singers: singers.iter().copied().collect(),
+        edits: [(song(7), 2), (song(8), 1)].into(),
     };
     let ann = Name {
         text: "แอน".into(),
@@ -97,6 +98,11 @@ fn a_file_with_one_wrong_thing_is_not_used_at_all() {
     let mut long = settings.clone();
     long["encoding"] = "x".repeat(LONGEST_TEXT + 1).into();
     let entry = |song: usize, at: i64, old: bool, writes: Value, singers: Value| json!([{"song": song, "at": at, "old": old, "writes": writes, "seconds": 1, "singers": singers}]);
+    let edited = |edits: Value| {
+        let mut entry = entry(0, 1, true, json!([]), json!([]));
+        entry[0]["edits"] = edits;
+        entry
+    };
     let wrong = [
         ("writes", json!([[1, 7, 100], [3, 8, 200]])),
         ("writes", json!([[1, 7, 100]])),
@@ -106,23 +112,25 @@ fn a_file_with_one_wrong_thing_is_not_used_at_all() {
         ("songs", json!([])),
         ("favourites", json!([[0, []]])),
         ("favourites", json!([[0, [2]]])),
-        ("favourites", json!([[4, [0]]])),
+        ("favourites", json!([[6, [0]]])),
         ("settings", json!([[0, [1, 7, 101], settings]])),
         ("settings", json!([[0, [1, 7, 100], long]])),
-        ("settings", json!([[4, [1, 7, 100], settings]])),
+        ("settings", json!([[6, [1, 7, 100], settings]])),
         ("names", json!([[11, "a", 0]])),
         ("names", json!([[11, "a", -1], [12, "b", 0]])),
         ("names", json!([[11, "a", LAST_TIME + 1], [12, "b", 0]])),
         ("names", json!([[11, "  ", 0], [12, "b", 0]])),
         ("names", json!([[11, "a\u{7}", 0], [12, "b", 0]])),
         ("names", json!([[11, "a".repeat(101), 0], [12, "b", 0]])),
-        ("history", entry(4, 1, true, json!([]), json!([]))),
+        ("history", entry(6, 1, true, json!([]), json!([]))),
         ("history", entry(0, -1, true, json!([]), json!([]))),
         ("history", entry(0, 1, false, json!([]), json!([]))),
         ("history", entry(0, 1, false, json!([2]), json!([]))),
         ("history", entry(0, 1, true, json!([]), json!([[2, null]]))),
         ("history", entry(0, 1, true, json!([]), json!([[0, 0]]))),
         ("history", entry(0, 1, true, json!([]), json!([[0, 101]]))),
+        ("history", edited(json!([[6, 1]]))),
+        ("history", edited(json!([[0, -1]]))),
         ("cleared", json!("x")),
         ("format", json!("1")),
     ];
@@ -140,6 +148,7 @@ fn a_file_with_one_wrong_thing_is_not_used_at_all() {
             json!([[11, "a".repeat(100), LAST_TIME], [12, "b", 0]]),
         ),
         ("settings", json!([[0, [1, 7, 100], settings]])),
+        ("history", edited(json!([[0, u32::MAX]]))),
     ];
     for (part, value) in fine {
         assert!(with(part, value).is_ok(), "{part}");
@@ -167,6 +176,17 @@ fn a_newer_file_and_one_that_is_too_large_say_so() {
         assert!(with(part, numbers(MOST - 2)).is_ok());
         assert_eq!(with(part, numbers(MOST - 1)), Err(SyncTrouble::TooLarge));
     }
+    // All entries together may have so many edits.
+    let edits = |count: usize| {
+        let mut entry =
+            json!({"song": 0, "at": 1, "old": true, "writes": [], "seconds": 1, "singers": []});
+        entry["edits"] = vec![json!([0, 1]); count].into();
+        entry
+    };
+    let fits = json!([edits(MOST / 2), edits(MOST / 2)]);
+    assert!(with("history", fits).is_ok());
+    let too_many = json!([edits(MOST / 2), edits(MOST / 2 + 1)]);
+    assert_eq!(with("history", too_many), Err(SyncTrouble::TooLarge));
     let mut full = with("cleared", numbers(MOST - 2)).unwrap();
     full.gone_names = (100..100 + MOST as u64 - 2).collect();
     full.clear_history();

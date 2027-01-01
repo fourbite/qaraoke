@@ -28,7 +28,7 @@ pub(crate) use shared::Shared;
 use crate::{
     backup::BackupOnItsWay,
     keeper::{Job, Question, ShareJob},
-    kept::{Files, Kept},
+    kept::{Files, Kept, Origin},
 };
 
 /// Why nothing was shared this time. Everything on this computer is as it was.
@@ -98,13 +98,17 @@ impl Member {
     /// Brings what is here together with what the look found. Without one, only what is here is written down.
     pub fn come_together(
         &mut self,
-        kept: Kept,
+        mut kept: Kept,
         files: &Files,
         found: SyncFound,
         random: &mut Random,
     ) -> Together {
         let is_first = self.shared.is_none();
         let mut shared = self.shared.take().unwrap_or_default();
+        if is_first {
+            let tuned = kept.song_settings.values_mut();
+            tuned.for_each(|tuned| tuned.origin = Origin::FromBefore);
+        }
         let SyncFound {
             computers: others,
             mut troubles,
@@ -126,6 +130,7 @@ impl Member {
                 troubles.push(SyncTrouble::TooLarge);
             }
         }
+        shared.note_edits(&kept, files);
         let file = SyncFile {
             left: (before != self.id && had).then_some(before),
             is_there: is_there(self.id, &shared),

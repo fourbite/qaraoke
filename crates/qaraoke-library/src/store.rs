@@ -14,7 +14,7 @@ use rusqlite::{
 
 use crate::{
     digest::Digest,
-    kept::{Files, Kept},
+    kept::{Files, Kept, Origin, Tuned},
     night::{Night, ROOM, SungSong},
     queue::{Queue, QueueEntry},
     scan::Known,
@@ -125,6 +125,10 @@ const STEPS: &[&str] = &[
     ALTER TABLE song_settings ADD COLUMN is_from_before INTEGER NOT NULL DEFAULT 0;
     CREATE TABLE left_behind (folder TEXT NOT NULL, id INTEGER NOT NULL, PRIMARY KEY (folder, id)) STRICT;
 ",
+    // The song for which all computers have these settings. Nothing for the ones that somebody chose since the last look.
+    "
+    ALTER TABLE song_settings ADD COLUMN song TEXT;
+",
 ];
 
 /// The tables with something about a song that a scan cannot find again.
@@ -167,7 +171,7 @@ pub(crate) enum Change {
     Scanned(Scanned, Option<InFiles>),
     Available(PathBuf, bool),
     Gone(Vec<PathBuf>),
-    SongSettings(PathBuf, SongSettings),
+    SongSettings(PathBuf, Tuned),
     Setting(String, String),
     Queue(Queue),
     Taste(TasteChange),
@@ -295,7 +299,9 @@ impl Store {
             singers: Singers::new(singers),
             taste: self.taste()?,
             night: self.night()?,
-            song_settings: self.rows("SELECT * FROM song_settings", song_settings)?,
+            song_settings: self.rows("SELECT * FROM song_settings", |row| {
+                Ok((path(row)?, song_settings(row)?))
+            })?,
             ..Saved::default()
         })
     }
@@ -374,23 +380,23 @@ impl Store {
     }
 
     /// About a song that comes to this path, and what waits for it: how many entries of the history are at both places, and
-    /// whether there are settings at both and the ones here are from before a folder was shared.
+    /// whether the settings here give way to the ones that wait.
     pub fn meets(&self, path: &Path, digest: &Digest) -> rusqlite::Result<(u32, bool)> {
-        let sql = "SELECT (SELECT COUNT(*) FROM history WHERE path = ?2
-                AND sung_at IN (SELECT sung_at FROM history WHERE path = ?1)),
-            EXISTS (SELECT 1 FROM song_settings WHERE path = ?1 AND is_from_before)
-                AND EXISTS (SELECT 1 FROM song_settings WHERE path = ?2)";
+        let sql = "SELECT COUNT(*) FROM history WHERE path = ?2
+            AND sung_at IN (SELECT sung_at FROM history WHERE path = ?1)";
         let waiting = digest.waiting_path();
         let paths = params![text(path), text(&waiting)];
-        let read = |row: &Row| Ok((row.get(0)?, row.get(1)?));
-        self.connection.query_row(sql, paths, read)
+        let twice = self.connection.query_row(sql, paths, |row| row.get(0))?;
+        Ok((twice, gives_way(&self.connection, path, digest)?))
     }
 
     pub fn kept(&self) -> rusqlite::Result<Kept> {
         Ok(Kept {
             favourites: self.rows("SELECT path FROM favourites", path)?,
             history: self.rows("SELECT * FROM history ORDER BY id", sung_song)?,
-            song_settings: self.rows("SELECT * FROM song_settings", song_settings)?,
+            song_settings: self.rows("SELECT * FROM song_settings", |row| {
+                Ok((path(row)?, tuned(row)?))
+            })?,
             made_here: self.rows("SELECT path FROM made_here", path)?,
             singers: self.by_name("SELECT name, used_at FROM singers")?,
             settings: self.by_name("SELECT name, value FROM settings")?,
@@ -425,12 +431,6 @@ impl Store {
     ) -> Result<(), SyncFailure> {
         let shared = pack(member)?;
         let transaction = self.connection.transaction()?;
-        let is_shared = "SELECT EXISTS (SELECT 1 FROM sharing)";
-        if !transaction.query_row(is_shared, [], |row| row.get(0))? {
-            let sql = "UPDATE song_settings SET is_from_before = 1
-                WHERE path NOT LIKE 'digest:%' AND path NOT IN (SELECT path FROM digests)";
-            run(&transaction, sql, params![])?;
-        }
         save_difference(&transaction, before, after)?;
         save_member(&transaction, member, shared)?;
         Ok(transaction.commit()?)
@@ -442,7 +442,7 @@ impl Store {
         transaction.execute_batch(
             "INSERT OR IGNORE INTO left_behind SELECT folder, id FROM sharing;
              DELETE FROM sharing;
-             UPDATE song_settings SET is_from_before = 0;",
+             UPDATE song_settings SET is_from_before = 0, song = NULL;",
         )?;
         transaction.commit()
     }
@@ -502,11 +502,6 @@ fn files(db: &Connection) -> rusqlite::Result<Files> {
         digests: digests.collect(),
         here: rows(db, "SELECT path FROM scanned", path)?,
         away: rows(db, "SELECT path FROM scanned WHERE NOT is_available", path)?,
-        from_before: rows(
-            db,
-            "SELECT path FROM song_settings WHERE is_from_before",
-            path,
-        )?,
     })
 }
 
@@ -546,7 +541,7 @@ fn save(db: &Connection, change: &Change) -> rusqlite::Result<()> {
             run(db, sql, params![is_available, text(path)])
         }
         Change::Gone(paths) => save_gone(db, paths),
-        Change::SongSettings(path, settings) => save_song_settings(db, path, settings),
+        Change::SongSettings(path, tuned) => save_song_settings(db, path, tuned),
         Change::Setting(name, value) => save_setting(db, name, Some(value)),
         Change::Queue(queue) => save_queue(db, queue),
         Change::Taste(change) => save_taste(db, change),
@@ -583,16 +578,46 @@ fn save_gone(db: &Connection, paths: &[PathBuf]) -> rusqlite::Result<()> {
     run(db, &sql, params![])
 }
 
-/// Moves what was kept for a song to its path. What is there already stays, but for settings from before a folder was
-/// shared: the ones that came from another computer are newer.
-fn save_found(db: &Connection, path: &Path, waiting: &Path) -> rusqlite::Result<()> {
-    let (path, waiting) = (text(path), text(waiting));
+/// Whether the settings at this path are older than the ones that wait for the song that is there now. Nobody chose them
+/// here since the last look.
+fn gives_way(db: &Connection, path: &Path, song: &Digest) -> rusqlite::Result<bool> {
+    let sql = "SELECT * FROM song_settings WHERE path = ?1
+        AND EXISTS (SELECT 1 FROM song_settings WHERE path = ?2)";
+    let waiting = song.waiting_path();
+    let here = db.query_row(sql, params![text(path), text(&waiting)], tuned);
+    let origin = here.optional()?.map(|tuned| tuned.origin);
+    // What the other computers know takes long to read, and is not needed for most songs.
+    let Some(origin) = origin.filter(|origin| *origin != Origin::Chosen) else {
+        return Ok(false);
+    };
+    let shared = member(db)?.and_then(|member| member.shared);
+    Ok(shared.is_some_and(|shared| match origin {
+        Origin::SharedFor(before) => shared.moved(&before, song).is_none(),
+        _ => true,
+    }))
+}
+
+/// Moves what was kept for a song to its path. What is there already stays, but for settings that are older.
+fn save_found(db: &Connection, path: &Path, song: &Digest) -> rusqlite::Result<()> {
+    let gives_way = gives_way(db, path, song)?;
+    let waiting = song.waiting_path();
+    let (path, waiting) = (text(path), text(&waiting));
+    // Of two that are the same, the other computers may know only the one that goes.
+    let known_as = "UPDATE history SET song = (SELECT other.song FROM history AS other
+            WHERE other.path = ?2 AND other.sung_at = history.sung_at)
+        WHERE path = ?1 AND song IS NULL
+            AND sung_at IN (SELECT sung_at FROM history WHERE path = ?2)";
+    run(db, known_as, params![path, waiting])?;
     let twice = "DELETE FROM history WHERE path = ?2
         AND sung_at IN (SELECT sung_at FROM history WHERE path = ?1)";
     run(db, twice, params![path, waiting])?;
-    let from_before = "DELETE FROM song_settings WHERE path = ?1 AND is_from_before
-        AND EXISTS (SELECT 1 FROM song_settings WHERE path = ?2)";
-    run(db, from_before, params![path, waiting])?;
+    if gives_way {
+        run(
+            db,
+            "DELETE FROM song_settings WHERE path = ?",
+            params![path],
+        )?;
+    }
     for table in KEPT {
         let sql = format!("UPDATE OR IGNORE {table} SET path = ?1 WHERE path = ?2");
         run(db, &sql, params![path, waiting])?;
@@ -623,7 +648,7 @@ fn changes(kept: &Kept) -> impl Iterator<Item = Change> {
     let taste = favourites.chain(made_here).chain(history).chain(singers);
 
     let songs = kept.song_settings.clone().into_iter();
-    let songs = songs.map(|(path, settings)| Change::SongSettings(path, settings));
+    let songs = songs.map(|(path, tuned)| Change::SongSettings(path, tuned));
     let settings = kept.settings.clone().into_iter();
     let settings = settings.map(|(name, value)| Change::Setting(name, value));
     taste.map(Change::Taste).chain(songs).chain(settings)
@@ -639,10 +664,14 @@ fn save_scanned(
         was_awaited,
     }) = files
     {
+        // The entries from before the song was edited stay the same ones for the other computers and for a backup.
+        let keep = "UPDATE history SET song = (SELECT digest FROM digests WHERE path = ?1)
+            WHERE path = ?1 AND song IS NULL";
+        run(db, keep, params![text(&scanned.path)])?;
         let sql = "INSERT OR REPLACE INTO digests VALUES (?, ?)";
         run(db, sql, params![text(&scanned.path), digest.as_str()])?;
         if *was_awaited {
-            save_found(db, &scanned.path, &digest.waiting_path())?;
+            save_found(db, &scanned.path, digest)?;
         }
     }
     let (details, reason) = match &scanned.content {
@@ -668,13 +697,18 @@ fn save_scanned(
 fn save_song_settings(
     db: &Connection,
     path: &Path,
-    settings: &SongSettings,
+    Tuned { settings, origin }: &Tuned,
 ) -> rusqlite::Result<()> {
+    let song = match origin {
+        Origin::SharedFor(song) => Some(song.as_str()),
+        Origin::Chosen | Origin::FromBefore => None,
+    };
     run(
         db,
         "INSERT OR REPLACE INTO song_settings
-            (path, key, speed, has_guide_melody, guide_channel, lyric_offset_ms, encoding)
-            VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (path, key, speed, has_guide_melody, guide_channel, lyric_offset_ms, encoding,
+                is_from_before, song)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         params![
             text(path),
             settings.key,
@@ -683,6 +717,8 @@ fn save_song_settings(
             settings.guide_channel,
             settings.lyric_offset_ms,
             settings.encoding,
+            *origin == Origin::FromBefore,
+            song,
         ],
     )
 }
@@ -870,8 +906,8 @@ fn save_difference(db: &Connection, before: &Kept, after: &Kept) -> rusqlite::Re
 
 fn save_settings_difference(
     db: &Connection,
-    before: &BTreeMap<PathBuf, SongSettings>,
-    after: &BTreeMap<PathBuf, SongSettings>,
+    before: &BTreeMap<PathBuf, Tuned>,
+    after: &BTreeMap<PathBuf, Tuned>,
 ) -> rusqlite::Result<()> {
     for path in before.keys().filter(|path| !after.contains_key(*path)) {
         let sql = "DELETE FROM song_settings WHERE path = ?";
@@ -879,8 +915,8 @@ fn save_settings_difference(
     }
     let mut new = after
         .iter()
-        .filter(|(path, settings)| before.get(*path) != Some(settings));
-    new.try_for_each(|(path, settings)| save_song_settings(db, path, settings))
+        .filter(|(path, tuned)| before.get(*path) != Some(tuned));
+    new.try_for_each(|(path, tuned)| save_song_settings(db, path, tuned))
 }
 
 fn save_names_difference(
@@ -977,16 +1013,29 @@ fn details(row: &Row) -> rusqlite::Result<SongDetails> {
     })
 }
 
-fn song_settings(row: &Row) -> rusqlite::Result<(PathBuf, SongSettings)> {
-    let settings = SongSettings {
+fn tuned(row: &Row) -> rusqlite::Result<Tuned> {
+    let song: Option<String> = row.get("song")?;
+    let song = song.and_then(|song| Digest::from_text(&song));
+    let origin = if row.get("is_from_before")? {
+        Origin::FromBefore
+    } else {
+        song.map_or(Origin::Chosen, Origin::SharedFor)
+    };
+    Ok(Tuned {
+        settings: song_settings(row)?,
+        origin,
+    })
+}
+
+fn song_settings(row: &Row) -> rusqlite::Result<SongSettings> {
+    Ok(SongSettings {
         key: row.get("key")?,
         speed: row.get("speed")?,
         has_guide_melody: row.get("has_guide_melody")?,
         guide_channel: row.get("guide_channel")?,
         lyric_offset_ms: row.get("lyric_offset_ms")?,
         encoding: row.get("encoding")?,
-    };
-    Ok((path(row)?, settings))
+    })
 }
 
 fn update_schema(connection: &mut Connection) -> Result<(), Fault> {

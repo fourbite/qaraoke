@@ -67,8 +67,8 @@ pub struct Song {
     pub is_available: bool,
 }
 
-/// What is remembered for one song.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// What is remembered for one song. The order means nothing, but it is the same on every computer.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct SongSettings {
     /// In semitones.
     pub key: i8,

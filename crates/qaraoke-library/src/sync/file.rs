@@ -76,6 +76,9 @@ struct WrittenEntry {
     seconds: u32,
     /// Each with the place in the list of names, and the score.
     singers: Vec<(usize, Option<u8>)>,
+    /// Each with the place in the list of songs, and a number that is higher for a later one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    edits: Vec<(usize, u32)>,
 }
 
 /// All that is read of a file from another version.
@@ -127,6 +130,7 @@ impl Shared {
         let places = |writes: &Writes| writes.iter().map(|one| places[&write(one)]).collect();
         let songs = self.favourites.keys().chain(self.settings.keys());
         let songs = songs.chain(self.history.keys().map(|(song, _)| song));
+        let songs = songs.chain(self.history.values().flat_map(|entry| entry.edits.keys()));
         let songs: BTreeSet<_> = songs.collect();
         let song: HashMap<_, _> = songs.iter().copied().zip(0..).collect();
         let name: HashMap<_, _> = self.names.keys().zip(0..).collect();
@@ -140,6 +144,9 @@ impl Shared {
                 .singers
                 .iter()
                 .map(|(id, score)| (name[id], *score))
+                .collect(),
+            edits: (entry.edits.iter())
+                .map(|(edited, number)| (song[edited], *number))
                 .collect(),
         };
         let favourites = self.favourites.iter();
@@ -234,6 +241,7 @@ impl Written {
             // Together, so that there is always room to note that a name or the history is taken away.
             self.names.len() + self.gone_names.len(),
             self.history.len() + self.cleared.len(),
+            self.history.iter().map(|entry| entry.edits.len()).sum(),
         ];
         lengths.into_iter().max().unwrap_or_default()
     }
@@ -316,12 +324,15 @@ impl Lists<'_> {
             Some((*id, *score))
         };
         let singers = entry.singers.iter().map(singer).collect::<Option<_>>()?;
+        let edit = |(place, number): &(usize, u32)| Some((self.song(*place)?, *number));
+        let edits = entry.edits.iter().map(edit).collect::<Option<_>>()?;
         let is_fine = (entry.old || !writes.is_empty()) && is_time(entry.at);
         let known = Entry {
             is_old: entry.old,
             writes,
             seconds: entry.seconds,
             singers,
+            edits,
         };
         let song = self.song(entry.song)?;
         is_fine.then_some(((song, entry.at), known))

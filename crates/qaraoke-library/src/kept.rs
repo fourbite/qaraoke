@@ -7,6 +7,26 @@ use std::{
 
 use crate::{digest::Digest, night::SungSong, singers::Spellings, song::SongSettings};
 
+/// The settings of a song, and where they are from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Tuned {
+    pub settings: SongSettings,
+    pub origin: Origin,
+}
+
+/// Tells other computers what somebody chose from what is only still there. It goes in this order when two copies of a
+/// song have other settings.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Origin {
+    /// Somebody chose them here, and the other computers do not know that yet.
+    Chosen,
+    /// They are the ones that all computers have for this song. When the file has another one by now, they only moved
+    /// along.
+    SharedFor(Digest),
+    /// From before this computer shared a folder, or out of a backup. What other computers have is newer.
+    FromBefore,
+}
+
 /// Everything that a scan cannot find again, without the queue and the folders. A song that is not here is under
 /// [`Digest::waiting_path`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -14,7 +34,7 @@ pub(crate) struct Kept {
     pub favourites: BTreeSet<PathBuf>,
     /// In the order in which they were sung. The ids are the ones of the database, and mean nothing elsewhere.
     pub history: Vec<SungSong>,
-    pub song_settings: BTreeMap<PathBuf, SongSettings>,
+    pub song_settings: BTreeMap<PathBuf, Tuned>,
     /// The songs that somebody made here.
     pub made_here: BTreeSet<PathBuf>,
     /// The names, each with the time when it was used last.
@@ -32,9 +52,6 @@ pub(crate) struct Files {
     pub here: BTreeSet<PathBuf>,
     /// The ones of these that are out of reach now.
     pub away: HashSet<PathBuf>,
-    /// The songs with settings from before this computer shared a folder, which nobody had read by then. What other
-    /// computers have is newer.
-    pub from_before: HashSet<PathBuf>,
 }
 
 impl Files {
@@ -84,6 +101,11 @@ impl Copies<'_> {
         let used = copies.iter().find(|copy| self.used.contains(**copy));
         let place = used.or(copies.first()).map(|copy| copy.as_path());
         place.unwrap_or(identity).to_owned()
+    }
+
+    /// Whether the library has the song.
+    pub fn is_here(&self, identity: &Path) -> bool {
+        self.by_identity.contains_key(identity)
     }
 
     /// Whether this is so for one of the copies of a song.
@@ -192,17 +214,25 @@ impl Kept {
         spelled.collect()
     }
 
-    /// Two entries for the same song in the same second are one. The others go in by their time. Both histories keep
-    /// their own order, because somebody may have put the clock back.
+    /// Two entries for the same song in the same second are one, by the song that other computers know or by the one in the
+    /// file now. The others go in by their time. Both histories keep their own order, because somebody may have put the
+    /// clock back.
     fn add_history(&mut self, sung: Vec<SungSong>, files: &Files, copies: &Copies) {
-        let key = |song: &SungSong| (files.identity(&song.path), song.at);
-        let places = self.history.iter().enumerate();
-        let mut known: HashMap<_, _> = places.map(|(place, song)| (key(song), place)).collect();
+        let by_file = |song: &SungSong| (files.identity(&song.path), song.at);
+        let by_song = |song: &SungSong| {
+            let known_as = files.sung(song)?;
+            Some((known_as.waiting_path(), song.at))
+        };
+        let places = || self.history.iter().enumerate();
+        let mut known: HashMap<_, _> = places().map(|(at, song)| (by_file(song), at)).collect();
+        // After the others, because nobody edits what this one goes by.
+        known.extend(places().filter_map(|(at, song)| Some((by_song(song)?, at))));
         let mut new = Vec::new();
         let old = self.history.len();
         for song in sung {
             let next = old + new.len();
-            let place_of = *known.entry(key(&song)).or_insert(next);
+            let same = by_song(&song).and_then(|song| known.get(&song).copied());
+            let place_of = same.unwrap_or_else(|| *known.entry(by_file(&song)).or_insert(next));
             if place_of < old {
                 fill_in(&mut self.history[place_of], song);
             } else if place_of == next {
@@ -227,6 +257,7 @@ impl Kept {
 
 /// Adds what another copy of the same entry knows.
 fn fill_in(here: &mut SungSong, other: SungSong) {
+    here.song = here.song.take().or(other.song);
     here.seconds = here.seconds.max(other.seconds);
     if here.singer.is_none() {
         here.singer.clone_from(&other.singer);
