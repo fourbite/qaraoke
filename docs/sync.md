@@ -3,10 +3,11 @@
 ใครมีคอมสองเครื่อง จะให้เพลงโปรด ประวัติ และการตั้งค่าเหมือนกันทั้งสองเครื่องได้ แบบที่เสนอคือใช้โฟลเดอร์ที่ซิงก์กันอยู่แล้ว เช่น iCloud Drive หรือ
 Dropbox ไม่ต้องมีบัญชีของเราและไม่ต้องมีเซิร์ฟเวอร์ ไม่เปิดใช้ก็ร้องได้เหมือนเดิมทุกอย่าง
 
-**This is a proposal for [#82](https://github.com/fourbite/qaraoke/issues/82). Nothing of it is in the app, and no code is
-written before it is agreed on.** It compares a folder that people sync by themselves with a server and a sign-in.
+**The folder is in the app from 0.4 on.** This page was the proposal for [#82](https://github.com/fourbite/qaraoke/issues/82),
+and was agreed on there: the folder, no server and no sign-in, and names go along. It compares both, and says how the folder
+works. [Formats](formats.md#the-file-for-other-computers) has the file itself.
 
-## What we propose
+## What was agreed on
 
 **Build the folder. Do not build the server now.** The folder does what most people with two computers need. It costs
 nothing, and we never hold the names of people or what they sang. The server would use the same files, so nothing of the
@@ -36,7 +37,7 @@ other.
 | The history, with names and scores | The folders of the library |
 | The names of singers | The queue |
 | The settings of each song | The speaker, the volume, the lyric timing of a speaker, the microphone |
-| Language, theme, countdown, the song to guess, whether there is a score, the moving background | Plugins, the picture behind the stage, updates |
+| Not yet: language, theme, countdown, the song to guess, whether there is a score, the moving background | Plugins, the picture behind the stage, updates |
 
 A song is known by what is in its files, as in a backup. What belongs to a song that is not on this computer waits until it
 comes. The list of settings is not quite that of a backup, which has the volume too. Songs never go along, in either way of
@@ -53,18 +54,22 @@ is made like a backup: JSON, with lines for people at its start and a format num
 `Kept::put_together` puts two backups together today. It only adds, so a favourite that was taken away would come back from
 the other computer. The files need a little more than a backup for that:
 
-- **Numbers in place of a clock.** Clocks of computers are wrong. Each change has the id of its computer and a number that is
-  one higher than every number that this computer has seen. Each file says up to which number of every computer it has seen.
-  So it is known whether a change was made after another one was seen, or while the two were apart.
+- **Numbers in place of a clock.** Clocks of computers are wrong. What changed on a computer between two looks at the folder is
+  one *write*. It has the id of the computer, a number that is one higher than every number that this computer has seen, and
+  a random mark. Each file has the list of all writes that it has seen. So it is known whether a change was made after
+  another one was seen, or while the two were apart.
 - **Taking a favourite away** takes away only what was seen by then. When it was marked on the other computer while they were
   apart, it stays a favourite.
 - **A setting** goes by the highest number, and with the same number by the computer whose id comes later. So a change that
   was made after seeing the other one always wins, and any number of computers in any order choose the same. When it was
-  changed on two while they were apart, one of the two values is lost.
-- **An entry of the history** is known by its song and second, as in a backup, and also has the id and the number of its
-  computer. Entries from before have no number and go by song and second alone.
-- **Clearing the history** writes down up to which number of each computer it was cleared, and for the entries without a
-  number a short number made from the song and the second. What was sung on the other computer and not seen here yet stays.
+  changed on two while they were apart, one of the two values is lost. Settings from before a computer had a folder have the
+  number 0, so one that comes along late does not undo newer ones. That is so too when the song is read only later, as after
+  an update or on a drive that was away.
+- **An entry of the history** is known by its song and second, as in a backup, and also has its write. Entries from before have
+  none and go by song and second alone. The song is what was in its files when the entry was first shared. When somebody edits
+  them later, it stays the same entry on every computer.
+- **Clearing the history** works like taking a favourite away. For the entries without a write, it writes down a short number
+  made from the song and the second. What was sung on the other computer and not seen here yet stays.
 - **A name has a random id,** and the history has the id and not the name. When a name is deleted, only its id is kept as
   deleted. A name that was typed on both computers has two ids, and all that were seen go. One that was typed on another
   computer and not seen here yet comes in with it, and has to be deleted again.
@@ -74,38 +79,48 @@ the other computer. The files need a little more than a backup for that:
 "Without losing anything" means: every favourite, every entry of the history and every name of both computers is there,
 unless somebody took it away. Only when one setting was changed on both can one of two values stay.
 
-**The first time** nothing was taken away yet, so both computers have everything of both. The app says first how much will
-come in, as before a backup.
+**The first time** nothing is taken away, so both computers have everything of both. That is so also for an old entry of the
+history that was cleared on the others before this computer came along: it is there again on all of them. The app says first
+how much will come in, as before a backup.
+
+**What was taken away** is written down at the moment when somebody does it. The app never finds out by comparing: a song whose
+file was edited, or whose drive is gone, would look the same.
 
 **When it happens:** at the start of the app and at its end. Files are read, checked and put together in the background.
 Putting a backup in closes the library for a moment today. That is not good enough here: the finished change has to go in
 through the storage thread, while the library is open and no song is on. Nobody waits for any of it before they sing.
 
 **A file is untrusted,** as a backup is. The limit for its size counts after it is unpacked, so a small file cannot ask for
-all memory. A number has a largest value, and a file may clear only entries up to the numbers that it says it has seen. A
+all memory. A number is never higher than there are writes, and what a file takes away has to be in its list of writes. A
 file that is broken, half there or too large is left alone and tried again later. One of a newer version is left alone too,
-and the settings say to update.
+and the settings say to update. The files come in one after the other, and [none may fill all the
+room](formats.md#limits), so one of them stops neither the others nor this computer.
 
 ## A folder
 
 In the settings, under the backup, a person chooses a folder. On the other computer they choose the same one. That is all.
 
 - **In it** is one file for each computer, such as `Qaraoke 7f3a91c2.sync`, and a small [notice](#how-it-is-deleted) after
-  everything was deleted. The app never lists or touches other files there.
-- **It is written under another name first** and then gets its own, so a service does not send half of it.
+  everything was deleted, such as `Qaraoke deleted 0b52e6aa.sync`. The app goes by these names and never opens, changes or
+  deletes another file there. The number always has a letter in it, so that a date in the name of somebody's own file is not
+  taken for one.
+- **It is written under another name first,** with `.part` at its end, and then gets its own, so a service does not send half
+  of it.
 - **A service may keep a file only in the cloud** until somebody opens it. Opening it can take long, or never end without a
-  network. So a thread of its own reads the folder, as for the folders with songs.
-- **A copied or restored computer** would go on with an id and numbers that were used already, and the others would take its
-  changes for ones they know. So each time the app writes its file, it puts a new random mark in it and remembers it. When
-  its file has another mark, or the system says that this is another computer, it takes a new id and gives new numbers to
-  everything that was changed since the copy. Of two copies, both do this. Entries that both made by then still differ by
-  song and second.
+  network. So each file is read on a thread of its own, and after 30 seconds the app goes on without the ones that are not
+  there. They come in at another start.
+- **A copied or restored computer** goes on with an id and numbers that were used already. The random mark tells its writes
+  from the others with the same number, so nothing is taken for something that is known. When a computer sees a write with
+  its id that it did not make, it takes a new id, so that two do not write one file. It deletes the file that it had, after
+  all of it is in the new one. Should the other computer still use that one, it writes it again.
+- **A service may set a file aside** when two computers wrote it, such as `Qaraoke 7f3a91c2 (conflicted copy).sync`. Such files are
+  not read. They have names in them too, so they are deleted together with the file that they were made from.
 - **When the folder is not there,** the app goes on, says so in the settings only, and tries again at the next start.
 - **A USB stick** works as well, and so does a folder on a network drive.
 
 iCloud Drive comes with macOS and OneDrive with Windows, and each has a program for the other system. Dropbox and Syncthing
-run on macOS, Windows and Linux. Syncthing needs no account and no server. We test with one that has an account and with
-Syncthing, and name no other as tested.
+run on macOS, Windows and Linux. Syncthing needs no account and no server. We name none as tested until somebody has done it by
+hand.
 
 ## A server
 
@@ -152,7 +167,7 @@ a person asks what we have of them.
 |---|---|---|
 | We | Nothing, and we do not know that it is used | Which account has how many files, how large they are and when they changed, and the address on the network. Not what is in them |
 | The service or host | What is in the files, unless the service seals them, as Syncthing does on the way and iCloud with Advanced Data Protection | The same as we |
-| Somebody with the account of the person | Everything in the folder | Not without the code |
+| Somebody with the account of the person, or who the folder is shared with | Everything in the folder. Who can also write there [can delete it on every computer](#who-can-delete-it) | Not without the code. Who has the account can delete what is there |
 | Somebody at one of the computers | Everything, as today: the database there is not sealed | The same |
 
 The names in the history are of guests who never agreed to anything. With the folder that stays between the person and a
@@ -160,13 +175,20 @@ service that they chose. With the server it is our duty too: the personal data l
 notice about what we keep, for deletion when somebody asks, and for a report within 72 hours when data gets out. Whether
 sealed files change any of that is a question for somebody who knows the law, before a server is built.
 
+### Who can delete it
+
+Every computer takes in what the others took away. So somebody who can write in the folder can make a file that takes away
+favourites, names and the history on every computer that reads it. A checksum does not help, because they can make that
+too. The settings and the guide say so: use a folder of your own, and [keep a backup](architecture.md#backup) first. What
+such a file cannot do is stop the sharing for good, or touch anything else on the computer.
+
 ### How it is deleted
 
 - **Folder:** `Stop` in the settings takes the file of this computer away. That is not all of the data, because the files of
   the others have it too. `Delete everything in the folder` takes away all files of Qaraoke there, also those of a computer
   that is sold or broken, and leaves a notice with a random id and nothing about anybody. Each other computer that sees a new
   notice deletes its own file, which its service may have sent late, and stops until somebody chooses the folder there once
-  more. The notice stays then, so that a third computer still sees it. The service may keep deleted files for some weeks, and
+  more. When the own file cannot be deleted, the app says so and tries again at each start until it is gone. The notice stays then, so that a third computer still sees it. The service may keep deleted files for some weeks, and
   the settings say so.
 - **Server:** `Delete what is on the server` deletes all files at once and signs the other computers out of it. R2 keeps no
   older versions, and we make no copy. Deleting the account at Fourbite ID has to do the same, so Fourbite ID has to tell the
@@ -190,15 +212,12 @@ sealed files change any of that is a question for somebody who knows the law, be
 | Done when | With the folder |
 |---|---|
 | Signed out, nothing changes and no connection is opened | There is no sign-in. Without a folder nothing changes, and the app opens no connection in either case, so N-7 stays as it is |
-| Two computers that were apart come together without losing anything | [Coming together](#coming-together). Tests go through every order of a few changes on three computers, also with a copied one and with entries from before. All have to end the same, and nothing may be gone that nobody took away |
+| Two computers that were apart come together without losing anything | [Coming together](#coming-together). The tests go through every order of a few changes on three computers, also with a copied one and with entries from before. All have to end the same, and nothing may be gone that nobody took away |
 | Deleting the account deletes the data, and the app goes on | There is no account. `Delete everything in the folder` deletes the data of all computers there, and each app goes on with what is on its computer |
 
-## To agree on
+## Agreed on
 
-1. **The folder first, and no server now.** We propose yes. It means that 0.4 has no sign-in with Fourbite ID.
-2. **When a server is worth it.** We propose to look again after 1.0, when people ask for it who cannot use a folder.
-3. **Names go along.** We propose yes, because the history and the scores mean little without them. The settings say it
-   before the folder is chosen.
-
-After that, the texts and the look of the row go into [Design](design.md), the requirements into the [SRS](SRS.md), and the
-choice into [Decisions](decisions.md), together with the code.
+1. **The folder first, and no server now.** 0.4 has no sign-in with Fourbite ID.
+2. **When a server is worth it.** We look again after 1.0, when people ask for it who cannot use a folder.
+3. **Names go along,** because the history and the scores mean little without them. The settings say it before anything is
+   written.

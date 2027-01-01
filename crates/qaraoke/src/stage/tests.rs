@@ -1,6 +1,7 @@
 //! Draws the stage off screen, with a clock that the test sets, and reads the picture.
 
 mod moving;
+mod scripts;
 
 use std::{cell::Cell, rc::Rc};
 
@@ -86,6 +87,23 @@ impl Screen {
             width: image.size().width.0 as usize,
             pixels: image.pixels().to_vec(),
         }
+    }
+
+    /// The rows of both lines as a script has them when it leaves them where they are.
+    fn rows(&mut self) -> Vec<Bounds<Pixels>> {
+        self.with_layout(|layout| {
+            let (rows, next) = layout.place(0);
+            let both = [rows, next].into_iter().zip(&layout.lines);
+            both.flat_map(|(rows, line)| {
+                rows.into_iter().map(|PlacedRow { origin, bytes }| {
+                    let [left, right] =
+                        [bytes.start, bytes.end].map(|at| line.shaped.x_for_index(at));
+                    let size = size(right - left, line.row_height());
+                    Bounds::new(origin + point(left, px(0.)), size)
+                })
+            })
+            .collect()
+        })
     }
 
     fn with_layout<R>(&mut self, read: impl FnOnce(&Layout) -> R) -> R {

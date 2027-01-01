@@ -6,6 +6,7 @@
 //! schedule. `--microphone NAME` listens to that one as well, and the system may ask first. The end of the report says yes or no, and so does the exit code.
 //! In a run of only a few minutes it can be that no song comes to its end, and then it is a no.
 //! Ctrl + C ends it early, without a result.
+//! `--scripts 3` lets so many scripts of plugins work at the same time, as hard as they may.
 //! `--speaker NAME` stays on that one, whatever the system uses. `--launches no` opens no window at the start.
 //!
 //! The songs play without a window, so the screen may be locked once they do. Before that, the app is
@@ -14,6 +15,7 @@
 #[path = "../common/songs.rs"]
 mod songs;
 
+mod busy;
 mod launch;
 mod memory;
 mod party;
@@ -80,6 +82,8 @@ struct Options {
     songs: usize,
     new_songs: usize,
     volume: u8,
+    /// How many scripts work at the same time.
+    scripts: usize,
     /// What the system calls it.
     microphone: Option<String>,
     sound_font: PathBuf,
@@ -96,6 +100,7 @@ impl Default for Options {
             songs: 10_000,
             new_songs: 1000,
             volume: 100,
+            scripts: 0,
             microphone: None,
             sound_font: "target/packaging/GeneralUser-GS.sf2".into(),
             report: "target/long-play.txt".into(),
@@ -129,6 +134,7 @@ impl Options {
             "--seed" => self.seed = number.into(),
             "--songs" => self.songs = number.max(1) as usize,
             "--new-songs" => self.new_songs = number.max(1) as usize,
+            "--scripts" => self.scripts = number.min(6) as usize,
             "--volume" => self.volume = number.min(100) as u8,
             _ => return Err(format!("there is no {name}")),
         }
@@ -229,6 +235,7 @@ fn run(options: Options, folder: &Path, computer: &Computer) -> Result<bool, Box
         new_folder: folder.join("songs").join(NEW),
         new_songs: options.new_songs,
         volume: options.volume,
+        scripts: options.scripts,
         seed: options.seed,
         length,
         speakers: Arc::new(speakers),

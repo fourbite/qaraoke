@@ -57,9 +57,8 @@ APP_PACE = Pace(30 * 60, 160)
 SHORTEST, LONGEST = 5 * 60, 60 * 60
 # The mutants of a change are shared out, so that each runner has about this many seconds of them.
 SHARD_SECONDS = 15 * 60
-# Enough for 270 mutants of the app. A change with 950 had 60 in each of 16 parts, and three of these were not done
-# after their hour. With 24 there are 40 in each. GitHub gives us 20 runners at once, so the last parts wait for one.
-MOST_SHARDS = 24
+# Enough for 360 mutants of the app. quality.yml lets 16 run at once, so the last ones of a very large change wait.
+MOST_SHARDS = 32
 # The tests of the app mostly wait for the sound and the drawing, so all but the app itself is optimized: about a
 # minute instead of more than two. Only mutation gains from it, because the first build takes longer. Many mutants make
 # a test wait for what never comes. It gives up after a minute, so three times the usual minute is enough to call

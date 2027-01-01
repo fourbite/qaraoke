@@ -4,7 +4,7 @@ use midly::{Format, MetaMessage, Smf, TrackEventKind};
 
 use super::*;
 use crate::{
-    Encoding, MidiError, Song, SongFiles,
+    Encoding, MidiError, Music, Song, SongFiles,
     test_files::{Folder, LYRIC, QUARTER, TEXT, TRACK_NAME, Text, cur, file, lines, song},
 };
 
@@ -32,8 +32,7 @@ fn save(music: &[u8], lyrics: &[LyricLine]) -> Result<Vec<u8>, Problem> {
         lyrics,
     };
     let path = folder.0.join("new.kar");
-    new.save(&folder.add("music.mid", music), &path)
-        .map_err(|error| error.problem)?;
+    new.save(music, &path).map_err(|error| error.problem)?;
     Ok(fs::read(path).unwrap())
 }
 
@@ -105,7 +104,7 @@ fn the_words_go_into_a_track_of_their_own() {
 #[test]
 fn what_nobody_knows_is_left_out() {
     let folder = Folder::new();
-    let music = folder.add("music.mid", &file(1, QUARTER, &[NOTE]));
+    let music = file(1, QUARTER, &[NOTE]);
     let new = NewKar {
         title: " \n",
         artist: None,
@@ -346,7 +345,7 @@ fn every_kind_of_song_reads_back_the_same() {
             lyrics: &old.lyrics,
         };
         let saved = path.with_extension("new.kar");
-        new.save(&path, &saved).unwrap();
+        new.save(&fs::read(&path).unwrap(), &saved).unwrap();
         let new = read(&saved);
         assert_eq!(
             (new.title.as_str(), &new.artist),
@@ -369,7 +368,7 @@ fn a_file_that_is_there_stays_as_it_is() {
         language: None,
         lyrics: &[line(&[(1, "new")])],
     };
-    let error = new.save(&music, &music).unwrap_err();
+    let error = new.save(&before, &music).unwrap_err();
     assert_eq!(error.path, music);
     let there = Problem::Unreadable(io::ErrorKind::AlreadyExists);
     assert_eq!(error.problem, there);
@@ -379,21 +378,21 @@ fn a_file_that_is_there_stays_as_it_is() {
 #[test]
 fn a_song_that_would_not_open_is_not_saved() {
     let folder = Folder::new();
-    let music = folder.add("music.mid", &file(1, QUARTER, &[NOTE]));
-    let broken = folder.add("broken.mid", &file(1, QUARTER, &[&[(0, END)]]));
+    let music = file(1, QUARTER, &[NOTE]);
+    let broken = file(1, QUARTER, &[&[(0, END)]]);
     let path = folder.0.join("new.kar");
     let long = "ก".repeat(100);
     let long = vec![line(&[(1, &long)]); 1_000];
     let too_late = [LyricLine::new([(Duration::MAX, "la")]).unwrap()];
     let words = [line(&[(1, "la")])];
     let no_notes = Problem::Midi(MidiError::NoNotes);
-    for (music, lyrics, file, problem) in [
-        (&music, &[][..], &path, Problem::NoLyrics),
+    for (music, lyrics, problem) in [
+        (&music, &[][..], Problem::NoLyrics),
         // Words that are all on the first tick are comments to other players.
-        (&music, &[line(&[(0, "la")])], &path, Problem::NoLyrics),
-        (&music, &long, &path, Problem::TooLarge),
-        (&music, &too_late, &path, Problem::Midi(MidiError::TooLong)),
-        (&broken, &words, &broken, no_notes),
+        (&music, &[line(&[(0, "la")])], Problem::NoLyrics),
+        (&music, &long, Problem::TooLarge),
+        (&music, &too_late, Problem::Midi(MidiError::TooLong)),
+        (&broken, &words, no_notes),
     ] {
         let new = NewKar {
             title: "",
@@ -402,7 +401,7 @@ fn a_song_that_would_not_open_is_not_saved() {
             lyrics,
         };
         let error = new.save(music, &path).unwrap_err();
-        assert_eq!((&error.path, error.problem), (file, problem));
+        assert_eq!((&error.path, error.problem), (&path, problem));
         assert!(!path.exists());
     }
 }

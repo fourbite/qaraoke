@@ -17,6 +17,7 @@ mod scan;
 mod singers;
 mod song;
 mod store;
+mod sync;
 mod taste;
 mod watch;
 
@@ -28,4 +29,8 @@ pub use night::Night;
 pub use queue::{Queue, QueueEntry};
 pub use song::{News, ReadError, ScanProgress, Song, SongDetails, SongReader, SongSettings};
 pub use store::OpenError;
+pub use sync::{
+    SyncContents, SyncFailure, SyncFile, SyncFound, SyncLeft, SyncOnItsWay, SyncTrouble, Synced,
+    delete_everything, look,
+};
 pub use taste::{Now, SongList};

@@ -2,6 +2,7 @@
 
 mod own_songs;
 pub(crate) mod plugins;
+mod sharing;
 mod sound;
 
 use std::{
@@ -37,6 +38,7 @@ const LOOK_PAUSE: Duration = Duration::from_secs(3);
 
 pub use own_songs::OwnSong;
 pub use plugins::NotOn;
+pub use sharing::{NotShared, SharingNow};
 
 /// Whether a setting goes into a backup and comes out of it. The speaker, the display and the files of this computer
 /// mean nothing on another one. Whether the app updates itself is for each computer to say: a file from somebody else
@@ -77,6 +79,11 @@ pub struct Host {
     tried: Vec<u64>,
     /// Reads the words of a song in the encoding that was chosen last.
     reading_words: Option<Task<()>>,
+    /// The folder that keeps other computers the same.
+    sharing: sharing::Sharing,
+    /// A scan that has seen more songs than a test can make files for.
+    #[cfg(test)]
+    pub large_scan: Option<ScanProgress>,
     _library_news: Task<()>,
     _looks: Task<()>,
     _subscriptions: [Subscription; 3],
@@ -156,11 +163,14 @@ impl Host {
             cx.on_app_quit(|this, cx| {
                 this.keep_heard_so_far(cx);
                 this.plugins.stop();
-                this.library = None;
+                this.close_library();
                 async {}
             }),
             // With the last window, this goes before the app hears that it should quit.
-            cx.on_release(|this, cx| this.keep_heard_so_far(cx)),
+            cx.on_release(|this, cx| {
+                this.keep_heard_so_far(cx);
+                this.close_library();
+            }),
         ];
         // After the library, which must not have to wait for a speaker that hangs.
         player.update(cx, Player::let_go_at_end);
@@ -177,6 +187,9 @@ impl Host {
             opening: None,
             tried: Vec::new(),
             reading_words: None,
+            sharing: sharing::Sharing::default(),
+            #[cfg(test)]
+            large_scan: None,
             _library_news: Self::open_library(data_folder, &plugins, is_careful, || None, cx),
             run: plugins::Run::new(is_careful),
             plugins,
@@ -265,6 +278,8 @@ impl Host {
         }
         self.library = Some(library);
         self.restore_sound(cx);
+        self.delete_left(cx);
+        self.look_at_shared(cx);
         cx.notify();
     }
 
@@ -420,6 +435,10 @@ impl Host {
 
     /// `None` when no scan runs.
     pub fn scan_progress(&self) -> Option<ScanProgress> {
+        #[cfg(test)]
+        if self.large_scan.is_some() {
+            return self.large_scan;
+        }
         self.library()?.scan_progress()
     }
 
@@ -974,6 +993,7 @@ impl Host {
                 self.failed(*trouble, None, cx);
             }
         }
+        self.share_when_silent(cx);
         cx.notify();
     }
 

@@ -8,6 +8,7 @@ use qaraoke_plugins::Package;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::scripts;
 
 /// Colours that no theme of ours has. The fireworks are the last four.
 pub const COLORS: [&str; 10] = [
@@ -65,6 +66,38 @@ pub fn packed(look: &Value, files: &[(&str, &[u8])]) -> Vec<u8> {
         ("look.json", look.as_bytes()),
     ];
     zip(&[&own[..], files].concat())
+}
+
+/// The content of a `.qaraoke` file with this script, for `place`, and these other files.
+pub fn scripted(id: &str, place: &str, script: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
+    let manifest = json!({
+        "api": 1, "id": format!("test-{id}"), "name": {"th": format!("ไทย {id}"), "en": id},
+        "about": "Made for a test", "version": "1", "by": "Nobody", "license": "CC0-1.0",
+        "script": "script.js", "place": place,
+    });
+    let manifest = manifest.to_string();
+    let own = [
+        ("plugin.json", manifest.as_bytes()),
+        ("script.js", script.as_bytes()),
+    ];
+    zip(&[&own[..], files].concat())
+}
+
+/// The same, ready to run.
+pub fn ready_script(
+    id: &str,
+    place: &str,
+    script: &str,
+    files: &[(&str, &[u8])],
+) -> scripts::Ready {
+    let ready = script_of(&scripted(id, place, script, files));
+    ready.unwrap_or_else(|refusal| panic!("{refusal:?}"))
+}
+
+/// Reads the script of a package, as the app will.
+fn script_of(file: &[u8]) -> Result<scripts::Ready, Refusal> {
+    let script = read_script(&Package::from_zip(file)?, &hash_of(file))?;
+    Ok(script.expect("it has a script"))
 }
 
 /// Files that are not made smaller.
@@ -189,4 +222,100 @@ pub fn our_own() -> Vec<u8> {
         .map(|(name, file)| (name.as_str(), &file[..]))
         .collect();
     zip(&files)
+}
+
+#[test]
+fn the_pictures_of_a_script_have_room_for_eight_million_pixels_together() {
+    let picture = |width, height| {
+        let picture = image::GrayImage::new(width, height);
+        let mut file = std::io::Cursor::new(Vec::new());
+        picture
+            .write_to(&mut file, image::ImageFormat::Png)
+            .unwrap();
+        file.into_inner()
+    };
+    let (half, more) = (picture(2000, 2000), picture(2000, 2001));
+    let read = |files: &[(&str, &[u8])]| script_of(&scripted("a", "top", "", files));
+    let fits = read(&[("a.png", &half), ("b.png", &half)]).unwrap_or_else(|it| panic!("{it:?}"));
+    assert_eq!(fits.source.images, ["a.png", "b.png"]);
+    let refused = read(&[("a.png", &half), ("b.png", &more)]).err();
+    let too_large = Refusal::Picture("b.png".into(), background::Refusal::TooLarge);
+    assert_eq!(refused, Some(too_large));
+    let small = picture(1, 1);
+    let names: Vec<_> = (10..43).map(|number| format!("{number}.png")).collect();
+    let files: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_str(), &small[..]))
+        .collect();
+    assert!(read(&files[..32]).is_ok());
+    let too_many = Refusal::Picture("42.png".into(), background::Refusal::TooLarge);
+    assert_eq!(read(&files).err(), Some(too_many));
+}
+
+/// Each pixel is the mean of four, and one that nobody sees through has more of the colour.
+#[test]
+fn a_picture_has_copies_that_are_half_as_large() {
+    let pixels = [
+        [[10, 0, 0, 255], [20, 0, 0, 255], [200, 0, 0, 100]],
+        [[32, 0, 0, 255], [41, 0, 0, 0], [100, 0, 0, 50]],
+        [[7, 0, 0, 3], [9, 0, 0, 0], [50, 60, 70, 1]],
+    ];
+    let bytes = pixels.as_flattened().as_flattened().to_vec();
+    let images = with_copies(image::RgbaImage::from_raw(3, 3, bytes).unwrap()).unwrap();
+    let copies: Vec<_> = images.drawn.iter().map(|it| it.as_bytes(0)).collect();
+    assert_eq!(copies.len(), 3);
+    // Blue comes first.
+    let half = [
+        [0, 0, 21, 191],
+        [0, 0, 167, 75],
+        [0, 0, 7, 2],
+        [70, 60, 50, 1],
+    ];
+    assert_eq!(copies[1], Some(half.as_flattened()));
+    assert_eq!(copies[2].map(<[u8]>::len), Some(4));
+}
+
+/// The ones for the tests go through what every package goes through.
+#[test]
+fn the_scripts_to_try_fit() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../qaraoke-plugins/examples/scripts");
+    for name in ["truck", "teams", "paper", "greedy"] {
+        let ready = script_in(&folder.join(name)).unwrap_or_else(|refusal| panic!("{refusal:?}"));
+        assert_eq!(ready.id, format!("try-{name}"));
+    }
+    let look = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/temple-fair");
+    let empty = Refusal::Package(Unfit::Empty);
+    assert_eq!(script_in(&look).err(), Some(empty));
+}
+
+#[test]
+fn a_package_with_only_a_script_is_not_taken_yet() {
+    let script = scripted("a", "top", "", &[]);
+    assert_eq!(Ready::new(&script).err(), Some(Refusal::NoLook));
+}
+
+#[test]
+fn a_look_is_not_taken_with_a_script_that_is_broken() {
+    let name = format!("qaraoke-both-{}.qaraoke", std::process::id());
+    let file = std::env::temp_dir().join(name);
+    let manifest = json!({
+        "api": 1, "id": "abc", "name": "a", "about": "a", "version": "1", "by": "a", "license": "a",
+        "look": "look.json", "script": "script.js",
+    });
+    let manifest = manifest.to_string();
+    let offer = |picture: &[u8]| {
+        let content = zip(&[
+            ("plugin.json", manifest.as_bytes()),
+            ("look.json", b"{}"),
+            ("script.js", b""),
+            ("a.png", picture),
+        ]);
+        fs::write(&file, content).unwrap();
+        let offer = Offer::read(&file).map(|_| ());
+        fs::remove_file(&file).unwrap();
+        offer
+    };
+    assert_eq!(offer(&png([0; 3])), Ok(()));
+    let broken = Refusal::Picture("a.png".into(), background::Refusal::Broken);
+    assert_eq!(offer(b"no picture"), Err(broken));
 }

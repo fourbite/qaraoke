@@ -165,6 +165,15 @@ The app remembers the key, the speed and the guide melody of each song.
 
 - **A new computer:** from 0.4 on, press Cmd + , and choose `Keep everything in one file`. It has your favourites, what was sung, the names, the settings of your songs and of the app, and the songs you made in it. On the other computer, choose `Bring back from a file`, look at what is in it, and press Enter again. Copy your songs there yourself: they are not in the file. Their folder may have another name, and may come later. What is there already stays. The speaker, the microphone, the display, your own background picture, the instrument file and whether the app updates itself are chosen anew. Words for a MIDI file that you are still working on stay on this computer too. The file has names of people. It can also have the full path of a song, such as `/Users/malee/Music/Moon.kar`, which often has a name in it: that is so for a song that the app has not read since the update to 0.4, for example because its drive is away. So give the file only to somebody you trust.
 
+- **Two computers:** from 0.4 on, both can have the same favourites, history, names and song settings. You need a folder that both have, from a service such as iCloud Drive, OneDrive, Dropbox or Syncthing.
+  1. Take a folder of your own that you share with nobody. The names of people go into it, and whoever can open it can read them. They can also delete the favourites, the names and the history on all your computers.
+  2. Make a backup first: press Cmd + , and choose `Keep everything in one file`.
+  3. Go down to `Other computers`, press Enter and choose the folder. Qaraoke says how much would come in, and Enter again begins.
+  4. Do the same on the other computer.
+  5. From then on each one looks when it starts, and writes when it ends. So close Qaraoke on one before you open it on the other, and give the service a moment.
+
+  Songs do not go along: copy them yourself. To end it, press Enter on the folder twice. `Delete everything in the folder` deletes the files of all your computers there, and what is on each computer stays. The service may keep deleted files for some weeks.
+
 ![The summary of a night](../images/released/summary.png)
 
 ![The countdown and the greeting](../images/released/new-year.png)
@@ -201,7 +210,7 @@ Press Cmd + , and go down to these two rows:
   makes it darker, so that the words can always be read, and keeps its own copy. Cmd + Backspace takes it away.
 - **A background that moves with the music:** on the same row, press Left or Right until it says `Moves with the music`.
   Drums, bass, piano and guitar, strings, and the guide melody each move a dark shape behind the lyrics. Left or Right
-  again brings your picture back.
+  again brings your picture back. From 0.4 on, it changes once, also when you hold the key down.
 
 ![Lyrics on a white picture and on a busy one](../images/released/background.png)
 
@@ -252,8 +261,9 @@ Most MIDI files have no words. From 0.4 on, you can give them some. Press Cmd + 
 ![The word that is corrected, and the last step](../images/save-song.png)
 
 Everything is kept at once, also when you close the app in the middle. Press Cmd + K again to go on. The song is in your
-list of songs once you save it. Until then, the work belongs to the name of the file and its folder: do not move or rename the file, and do not put
-another one in its place, until you are done. A song that a guest adds from a phone waits until you close the page.
+list of songs once you save it. Until then, the work belongs to the name of the file and its folder: do not move or rename the file until you
+are done. When another file is in its place, the page says so. Put the old one back, and your work on it is there again. The
+page knows them apart by the length of the music. A song that a guest adds from a phone waits until you close the page.
 
 Saving makes a new `.kar` file. Your MIDI file and your other songs stay as they are. To correct a song later, press Cmd + K:
 the last one is there. For another one, press Esc until you are at the first step, then Cmd + O, and choose its `.kar` file. Save

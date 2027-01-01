@@ -922,6 +922,7 @@ impl Picker {
                     })
                     .children(self.busy_text(cx).map(|text| {
                         div()
+                            .debug_selector(|| "busy".to_owned())
                             .ml_auto()
                             .max_w_full()
                             .truncate()

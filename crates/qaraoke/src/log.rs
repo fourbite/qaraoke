@@ -53,6 +53,8 @@ pub enum Event {
     PluginLost,
     /// A plugin reached a limit on file after file, and the scan asks it no more.
     PluginGivenUp,
+    /// The script of a plugin was stopped until the next song. Only the kind of the reason: an error can hold a line of the lyrics.
+    ScriptStopped(&'static str),
     /// With the frames in its buffers, when they are known. After one that was lost, this says how long it was
     /// silent.
     SpeakerOpened(Option<u32>),
@@ -103,6 +105,7 @@ impl Event {
             Self::Trouble(_)
             | Self::Plugin(_)
             | Self::PluginGivenUp
+            | Self::ScriptStopped(_)
             | Self::SpeakerOpened(_)
             | Self::LibraryFolder(_)
             | Self::NoUpdate(_) => return None, // untested: `fmt` has these itself
@@ -118,6 +121,7 @@ impl fmt::Display for Event {
             Self::PluginGivenUp => {
                 f.write_str("a plugin reached a limit on many files, the scan stops asking it")
             }
+            Self::ScriptStopped(why) => write!(f, "a script was stopped: {why}"),
             Self::SpeakerOpened(frames) => f.write_str(&speaker_opened(*frames)),
             Self::LibraryFolder(kind) => {
                 write!(f, "the folder of the library cannot be used: {kind:?}")
@@ -389,6 +393,8 @@ mod tests {
             given_up.starts_with("a plugin reached a limit"),
             "{given_up}"
         );
+        let stopped = Event::ScriptStopped("late").to_string();
+        assert_eq!(stopped, "a script was stopped: late");
         let opened = [None, Some(2048)].map(|frames| Event::SpeakerOpened(frames).to_string());
         assert_eq!(opened[0], "a speaker is open");
         assert_eq!(opened[1], "a speaker is open, 2048 frames in a buffer");

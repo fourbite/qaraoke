@@ -1,7 +1,8 @@
 //! The library as the interface sees it.
 
 use std::{
-    collections::{HashMap, HashSet},
+    cell::Cell,
+    collections::{BTreeSet, HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -15,13 +16,14 @@ use crate::{
     backup::BackupOnItsWay,
     folder::{self, Folder},
     index::{Index, Songs},
-    keeper::{Job, Keeper, Question, Update, WatchJob},
+    keeper::{CameIn, Job, Keeper, Question, ShareJob, ShareUpdate, Update, WatchJob},
     night::{Night, SungSong},
     queue::Queue,
     scan::{self, Target},
     singers::Singers,
     song::{News, ScanProgress, Song, SongReader, SongSettings},
     store::{Change, OpenError, Saved, Store},
+    sync::{SyncFound, SyncLeft, SyncOnItsWay},
     taste::{Now, SongList, Taste, TasteChange},
     watch::Watches,
 };
@@ -40,6 +42,12 @@ pub struct Library {
     settings: HashMap<String, String>,
     /// Whether the storage thread has nothing left that was refused.
     is_saved: bool,
+    /// How many changes the storage thread was told.
+    changes: Cell<u64>,
+    /// The folder that is shared with other computers.
+    shared_folder: Option<PathBuf>,
+    /// The files of this computer in folders that it does not share any more.
+    left: Vec<SyncLeft>,
     queue: Queue,
     taste: Taste,
     night: Night,
@@ -100,7 +108,13 @@ impl Library {
             index.put(scanned);
         }
         index.sort();
+        let left = saved.left_behind.into_iter().map(|(folder, id)| SyncLeft {
+            folder,
+            id,
+            jobs: jobs.clone(),
+        });
         Self {
+            left: left.collect(),
             index,
             folders: saved.folders,
             folders_away: HashSet::new(),
@@ -108,6 +122,8 @@ impl Library {
             song_settings: saved.song_settings,
             settings: saved.settings,
             is_saved: true,
+            changes: Cell::new(0),
+            shared_folder: saved.shared_folder,
             queue: saved.queue,
             taste: saved.taste,
             night: saved.night,
@@ -138,7 +154,19 @@ impl Library {
             Update::Folders { all, away } => (self.folders, self.folders_away) = (all, away),
             Update::Progress(progress) => self.scan_progress = progress,
             Update::Saved(is_saved) => self.is_saved = is_saved,
+            Update::Share(update) => self.take_shared(update),
             Update::News(one) => news.push(one),
+            song @ (Update::Scanned(_)
+            | Update::Found { .. }
+            | Update::Available(..)
+            | Update::Gone(_)) => return self.take_song(song),
+        }
+        false
+    }
+
+    /// The same for what a scan found.
+    fn take_song(&mut self, update: Update) -> bool {
+        match update {
             Update::Scanned(scanned) => {
                 self.index.put(scanned);
                 return true;
@@ -147,24 +175,59 @@ impl Library {
                 digest,
                 path,
                 twice,
-            } => self.found(&digest.waiting_path(), path, twice),
+                settings,
+            } => self.found(&digest.waiting_path(), path, twice, settings),
             Update::Available(path, is_available) => {
                 return self.index.set_available(&path, is_available);
             }
-            Update::Gone(paths) => {
-                paths.iter().for_each(|path| self.index.remove(path));
-                return !paths.is_empty();
-            }
+            Update::Gone(paths) => return self.index.remove_all(&paths),
+            _ => {} // untested: nothing else is about a song
         }
         false
     }
 
+    fn take_shared(&mut self, update: ShareUpdate) {
+        match update {
+            ShareUpdate::CameIn(came_in) => self.came_in(*came_in),
+            ShareUpdate::Folder(folder) => self.shared_folder = folder,
+        }
+    }
+
+    /// Takes what came in from another computer. What the user did in this moment is not in it yet, so then this asks again.
+    fn came_in(&mut self, came_in: CameIn) {
+        let CameIn {
+            chosen,
+            changes,
+            forgotten,
+        } = came_in;
+        if !forgotten.is_empty() {
+            self.edit_queue(|queue| {
+                forgotten.iter().for_each(|name| queue.forget_singer(name));
+            });
+        }
+        if changes != self.changes.get() {
+            return self.ask(ShareJob::TellAgain);
+        }
+        self.song_settings = chosen.song_settings;
+        self.taste = chosen.taste;
+        self.night = chosen.night;
+        self.singers = chosen.singers;
+        self.ask(ShareJob::Taken);
+    }
+
     /// What was kept for a song that was not here belongs to this path now.
-    fn found(&mut self, waiting: &Path, path: PathBuf, twice: u32) {
+    fn found(&mut self, waiting: &Path, path: PathBuf, twice: u32, settings: Option<u64>) {
         self.night.found(waiting, &path);
         self.taste.found(waiting, &path, twice);
-        if let Some(settings) = self.song_settings.remove(waiting) {
-            self.song_settings.entry(path).or_insert(settings);
+        if settings.is_some_and(|changes| changes != self.changes.get()) {
+            // The user may have changed them in this moment.
+            return self.ask(ShareJob::TellAgain);
+        }
+        if let Some(new) = self.song_settings.remove(waiting) {
+            let is_taken = settings.is_some() || !self.song_settings.contains_key(&path);
+            if is_taken {
+                self.song_settings.insert(path, new);
+            }
         }
     }
 
@@ -346,6 +409,7 @@ impl Library {
             at,
             seconds: 0,
             score: None,
+            song: None,
         };
         let id = song.id;
         self.night.add(song.clone());
@@ -388,7 +452,7 @@ impl Library {
     pub fn clear_history(&mut self) {
         self.taste.sung.clear();
         self.night = Night::default();
-        self.save_taste(TasteChange::ClearHistory);
+        self.save_taste(TasteChange::ClearHistory(BTreeSet::new()));
     }
 
     fn save_taste(&self, change: TasteChange) {
@@ -471,6 +535,48 @@ impl Library {
         BackupOnItsWay(kept)
     }
 
+    /// The folder that this computer shares with others. `None` until somebody chooses one.
+    pub fn shared_folder(&self) -> Option<&Path> {
+        self.shared_folder.as_deref()
+    }
+
+    /// Begins to share a folder, with everything that the look at it found. What was taken away here before does not
+    /// matter to anybody.
+    pub fn begin_to_share(&self, folder: &Path, found: SyncFound) -> SyncOnItsWay {
+        self.come_together(Some(folder.to_owned()), found)
+    }
+
+    /// Brings together what is here and what a look at the shared folder found, or writes down only what is here when
+    /// that is empty. All that comes in is there after an [`update`](Self::update) as if somebody had just done it here,
+    /// so do this while no song is on.
+    pub fn share(&self, found: SyncFound) -> SyncOnItsWay {
+        self.come_together(None, found)
+    }
+
+    fn come_together(&self, begin: Option<PathBuf>, found: SyncFound) -> SyncOnItsWay {
+        let (answer, together) = mpsc::channel();
+        self.ask(ShareJob::Together {
+            begin,
+            found,
+            answer,
+            jobs: self.jobs.clone(),
+        });
+        SyncOnItsWay(together)
+    }
+
+    /// Ends the sharing. Everything here stays. There is no answer when that cannot be saved.
+    pub fn stop_sharing(&self) -> Receiver<SyncLeft> {
+        let (answer, left) = mpsc::channel();
+        let jobs = self.jobs.clone();
+        self.ask(ShareJob::Stop { answer, jobs });
+        left
+    }
+
+    /// The files that this computer could not delete when it stopped sharing their folders, for another try.
+    pub fn take_left(&mut self) -> Vec<SyncLeft> {
+        std::mem::take(&mut self.left)
+    }
+
     /// Waits until every change made here is saved. What a scan found may still be waiting. For the moment before the app ends.
     pub fn flush(&self) {
         self.wait(|done| Job::Answer(Question::IsDone(done)));
@@ -484,7 +590,12 @@ impl Library {
     }
 
     fn save(&self, change: Change) {
+        self.changes.set(self.changes.get() + 1);
         self.send(Job::Save(change));
+    }
+
+    fn ask(&self, job: ShareJob) {
+        self.send(Job::Answer(Question::Share(job)));
     }
 
     fn send(&self, job: Job) {

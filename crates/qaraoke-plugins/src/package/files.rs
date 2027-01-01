@@ -39,6 +39,10 @@ impl Files {
         Ok(())
     }
 
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &Arc<[u8]>)> {
+        self.files.iter()
+    }
+
     pub fn get(&self, name: &str) -> Option<&[u8]> {
         self.files.get(name).map(|content| &**content)
     }

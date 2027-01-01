@@ -10,6 +10,7 @@ mod displays;
 mod first_run;
 mod folders;
 mod guess;
+mod held_keys;
 mod language;
 mod look;
 mod lyrics;
@@ -19,6 +20,7 @@ mod microphone;
 mod moving;
 mod new_year;
 mod offers;
+mod other_music;
 mod own_songs;
 mod pauses;
 mod phones;
@@ -26,6 +28,8 @@ mod plugins;
 mod plugins_page;
 mod report;
 mod score;
+mod scripts;
+mod sharing;
 mod singers;
 mod speaker;
 mod summary;
@@ -34,6 +38,7 @@ mod taste;
 mod title_bar;
 mod updates;
 mod watch;
+mod window_size;
 
 use std::{
     fs,
@@ -542,6 +547,43 @@ impl Party {
 
     fn press(&mut self, keys: &str) {
         self.cx.simulate_keystrokes(keys);
+    }
+
+    /// Puts a key down and holds it for a second, without letting it go. Gives how often `read` changed. On X11 nothing
+    /// marks a repeat.
+    fn changes_while_held<T: PartialEq>(
+        &mut self,
+        name: &str,
+        marks_repeats: bool,
+        read: impl Fn(&mut Self) -> T,
+    ) -> usize {
+        let window = self.window.clone();
+        self.cx.update(|_, cx| {
+            window.update(cx, |window, _| {
+                window.held_key.are_repeats_marked = marks_repeats;
+            });
+        });
+        let mut last = read(self);
+        let mut changes = 0;
+        for repeat in 0..12 {
+            self.cx.simulate_event(KeyDownEvent {
+                keystroke: key(name),
+                is_held: marks_repeats && repeat > 0,
+                prefer_character_input: false,
+            });
+            self.cx
+                .advance_clock(ms(if repeat == 0 { 660 } else { 30 }));
+            let next = read(self);
+            changes += usize::from(next != last);
+            last = next;
+        }
+        changes
+    }
+
+    fn let_go_of(&mut self, name: &str) {
+        self.cx.simulate_event(KeyUpEvent {
+            keystroke: key(name),
+        });
     }
 
     fn add_folder(&mut self) {

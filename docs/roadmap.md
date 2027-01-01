@@ -8,7 +8,7 @@ released when its checks pass, not on a day. The dates are estimates.
 | **0.1** | Sing: songs, Thai lyrics, key, speed, queue, new year countdown. macOS | Out since 31 December 2026 |
 | **0.2** | Party: Windows, updates, Thai and English, two screens, singers, favourites, themes, song quiz, search inside the lyrics, and problem reports | Out |
 | **0.3** | Microphone and remote: experimental score, phone remote on the home network | 5 January 2027 |
-| **0.4** | Make your own: put lyrics on a MIDI file by tapping along, correct a word, back up; the same favourites on [two computers](sync.md), if that is agreed on | 9 January 2027 |
+| **0.4** | Make your own: put lyrics on a MIDI file by tapping along, correct a word, back up; the same favourites on [two computers](sync.md), through a folder | 9 January 2027 |
 | **0.5** | Open to others: [plugins](plugins.md) that bring a stage, a game, a look or another kind of song file, and a kit to make them | 15 January 2027 |
 | **1.0** | Finish: Linux, speed on every system, the whole guide inside the app, and a [market](plugins.md#the-market) with plugins of our own | 20 January 2027 |
 

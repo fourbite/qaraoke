@@ -14,10 +14,10 @@ pub enum Token {
 }
 
 /// How much brighter text is at least than what is behind it.
-const CONTRAST: f32 = 4.5;
+pub(crate) const CONTRAST: f32 = 4.5;
 
 /// The same for the lyrics that are not sung yet, next to those that are.
-const SUNG_CONTRAST: f32 = 1.5;
+pub(crate) const SUNG_CONTRAST: f32 = 1.5;
 
 /// How much of the accent is behind text that is selected in the search.
 pub const SELECTED: f32 = 0.35;
@@ -96,6 +96,15 @@ pub fn linear(channel: f32) -> f32 {
         channel / 12.92
     } else {
         ((channel + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// The gray that gives this much light, as a channel from 0 to 1.
+pub fn gray_of(light: f32) -> f32 {
+    if light <= 0.04045 / 12.92 {
+        light * 12.92
+    } else {
+        1.055 * light.powf(1. / 2.4) - 0.055
     }
 }
 
@@ -198,5 +207,15 @@ mod tests {
         let expected = (darkest + 0.05) / 4.5 - 0.05;
         assert!((NIGHT.brightest_behind() - expected).abs() < 1e-6);
         assert!((0.02..0.05).contains(&expected), "{expected}");
+    }
+
+    #[test]
+    fn a_gray_gives_the_light_that_it_was_made_for() {
+        for light in [0., 0.001, 0.0031, 0.0032, 0.035, 0.5, 1.] {
+            let gray = gray_of(light);
+            assert!((linear(gray) - light).abs() < 1e-4, "{light}: {gray}");
+        }
+        assert!((gray_of(1.) - 1.).abs() < 1e-6);
+        assert!((gray_of(0.2140) - 0.5).abs() < 1e-3);
     }
 }

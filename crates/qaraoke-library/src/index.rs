@@ -155,7 +155,13 @@ impl Index {
         }
     }
 
-    pub fn remove(&mut self, path: &Path) {
+    /// Gives whether there was something to remove.
+    pub fn remove_all(&mut self, paths: &[PathBuf]) -> bool {
+        paths.iter().for_each(|path| self.remove(path));
+        !paths.is_empty()
+    }
+
+    fn remove(&mut self, path: &Path) {
         self.songs.remove(path);
         self.skipped.remove(path);
     }

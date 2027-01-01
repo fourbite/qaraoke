@@ -10,7 +10,7 @@ user of it appears.
 | `qaraoke-song` | The song model, readers for `.kar` and NCN, a writer for `.kar`, text decoding, lyric lines | nothing of ours |
 | `qaraoke-engine` | The player: clock, key, speed, seek, guide melody, synthesizer, audio output, the microphone, the note of a voice, the score | `qaraoke-song` |
 | `qaraoke-library` | Folder scan, search, favourites, history, queue, singers, per-song settings, storage | `qaraoke-song` |
-| `qaraoke-plugins` | Reads packages with a look and their typeface, and runs plugins that read other kinds of song files in a closed box | nothing of ours |
+| `qaraoke-plugins` | Reads packages with a look and their typeface, runs scripts that draw, and runs plugins that read other kinds of song files in a closed box | nothing of ours |
 | `qaraoke-plugin` | The kit for people who make such plugins, with an example in `lrc`. The app does not have it | `qaraoke-song`, and one file of `qaraoke-plugins` |
 | `qaraoke-remote` | The server for phones on the home network: who may ask, for what, and how much | nothing of ours |
 | `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above |
@@ -37,6 +37,8 @@ flowchart LR
   thread each, see Library.
 - **Phones:** while the server for them is on, it has a thread that waits for connections and one for each of them. None
   touches the library or the sound, see [Remote](#remote).
+
+- **Scripts:** each has a thread of its own, see [Scripts](#scripts). The interface thread only takes its last picture.
 
 ## Player
 
@@ -240,7 +242,10 @@ but turn keys into its steps.
   timing and the new year work as always. But `Player::song` does not give it, and no event tells of it, so it never gets
   into the queue, the history or the stage. At its end it stands still.
 - **Kept** as one text in a setting of the library, under the path of the file, after each step. So a crash loses nothing,
-  and every file has its own work. The page does not open without a library. When something could not be saved, the library
+  and every file has its own work. `KeptWork` keeps it apart for each length of the music that was under that path, so another
+  file there never writes over the work on the old one. There is no limit, because one would throw work away. Work from before
+  the length was kept gets it when it is opened. Other music with the same length is not noticed. The page also keeps the bytes of
+  the file for the new song, because the file can be replaced while the page is open. The page does not open without a library. When something could not be saved, the library
   saves all settings together every three seconds until that works, because a later change that is saved does not bring back
   the one that was refused. The page tells of the trouble until then.
 - **Only two lines are shaped** for a frame, the one with the next piece and the one after it, because a text can have ten
@@ -376,6 +381,8 @@ of these, so nothing depends on the order in which the system tells them.
   and each window follows its own display.
 - **On macOS** it is a window without a frame over the whole display, because the full screen of the system is a space
   of its own. The Dock and the menu bar hide while it is there.
+- **Leaving full screen:** on Wayland the desktop may send no size, as Weston does, and GPUI then keeps the one of the
+  display. `WindowSize` remembers the one from before and gives it back. A size that the desktop sends always counts.
 - **On Linux** this needs Wayland. On X11, GPUI knows all displays only as one, so there is no other one to choose.
 - **Which display it is:** the UUID on macOS. On Windows, GPUI only knows the place of a display, so the path of the
   monitor is asked from Windows, with its name. On Wayland it is the UUID that GPUI makes from the connector, and there is no name.
@@ -462,6 +469,62 @@ what somebody chose. So without it everything is as before, whatever happened in
   rate of the speaker and before the volume. The one before goes back to be freed. Its loudest twentieth of a second has a strength of
   0.02 at most. With the instruments of the app, the demo song has 0.038 in the middle and 0.077 at its loudest.
 - **Words:** `CHANGEABLE` in `words.rs` has the sentences. `words::said` gives each as it is now.
+
+## Scripts
+
+What a [script](plugins.md#a-script) hears and draws is on the page for plugins, and why it runs in the closed box in
+[decision 23](decisions.md#23-scripts-run-in-the-closed-box-too).
+
+```mermaid
+flowchart LR
+  STAGE[Stage] -- place, line, beat --> SCRIPTS[Scripts]
+  SCRIPTS -- events --> T[A thread for each script]
+  T -- the last whole picture --> SCRIPTS
+  SCRIPTS -- what may be shown --> SHAPES[Shapes]
+```
+
+- **`Script`** in `qaraoke-plugins` is one that runs: its thread, what waits to be heard, and its last whole picture. The lock between them is
+  only held to move something in or out. Dropping it waits for nothing: the thread sees that at its next look at the clock and ends.
+- **`ScriptBox`** has the engine. It gives out steps in portions, and between two of them looks at the time that the thread has worked. After
+  that time it writes a 1 into the memory of the engine, which then ends by itself. `CompilationMode::Eager` has to stay, because a
+  call that runs out of steps while a function is translated cannot go on.
+- **The clock** is `CLOCK_THREAD_CPUTIME_ID`, and `GetThreadTimes` on Windows. That one counts in steps of 16 ms, so a script gets one step
+  more there.
+- **Wants all memory:** filling 32 MB takes far longer than an answer may, so such a script is late before its memory is full. It is named
+  as one that wants all of it when each late answer took at least 1 MB more than ever before.
+- **An answer is read once,** with all limits, in `reading.rs`, and trusted after that. A part that stays is the same object in the next picture.
+  By that, `Shapes` knows that its texts and paths are still good.
+- **`Look`** follows what is seen. For each frame it draws all shapes into `Small`, a picture of 128 x 72 points. The guard gets the light and the saturated
+  red of each point, and the brightest points say how dark it has to be behind the texts of the app. When the guard says no, the pictures, the
+  moment and the place of the lyrics from before stay together. The time is real time, and there is one guard for the whole app, as for the
+  picture that moves.
+- **What the guard sees has to be what is drawn.** Otherwise a script could flash where the guard looks at something else. So both take the
+  same `Outline` of a shape, `Small` mixes colours in sRGB in the same order as GPUI, and an image is mixed between its pixels as on the graphics card.
+  `the_small_picture_of_the_guard_is_the_one_that_is_drawn` compares the two. `Outline` is the one place that cuts a shape at the edge of the screen, puts it
+  on whole pixels, and leaves out what is thinner than one. GPUI would make a whole row of a thin line here and nothing there. An image has copies that are each
+  half as large, and `Copies::fitting` says to both which one is used, because a pixel of the screen looks at four pixels of an image only.
+- **Where the points are, nobody knows.** Each lies somewhere in its place, and `scripts::seed` gives another number for that at each start of the app. With the
+  same points on every computer, an image could be black only there. The tests always have the same ones.
+- **Many points together** are followed too: the mean light of tiles of 8 x 8 points, and of blocks of 5 x 4 tiles. When lamps take turns, each point is quiet and
+  all of them flash. A tile that flashes counts whole, unless its points that flash themselves are enough to say why. The points lie anywhere, so a mean is a
+  little rough, and only a tenth of the light of white counts there.
+- **Texts:** nobody knows where in its box a text has ink. So a point keeps a colour for every choice of the texts on it, there or not, and a flash in one of
+  them counts. That is why a third text on the same place is not drawn. A text is cut off at its box. A text that
+  changes its letters, or goes more than half a letter farther, may have ink at each of its points now where there was none. So there the darkest and the brightest
+  choice count as if both had been seen.
+- **One budget for a frame.** The limits of a script are for its answers. What takes time in a frame is what all of them cover together,
+  so they share that, and the small picture takes no more than about 92,000 tests of a point for it. When three frames in a row come more than 45 ms
+  apart, `Pace` lets them draw half of what they drew. When that does not make the frames a tenth shorter, it tries nothing at all, and stays with that when it takes three tenths of the time away.
+  Otherwise it goes back to the last step that helped. After a while it tries more again. In 4K without a graphics card, the darkness behind the lyrics alone takes
+  about 45 ms, so it is only drawn where something is dark.
+- **`Scripts`** in the app knows which ones are on and what each has heard, and tells it what is new when the stage asks for a frame. Without a
+  stage nothing is told. Only tests and measurements turn one on. In the app that comes with the question for it, and until then `Plugins` takes the look of a package with both
+  and refuses one that has only a script.
+- **`Shapes`** draws, and knows nothing of plugins. GPUI keeps a picture of every letter in every size and never lets go of it, so texts come
+  in four sizes between one and twice as large, and no new letter is drawn once they take 64 MB. A path is cut at the edge of the screen,
+  because GPUI divides all of it into tiles.
+
+`cargo run --release -p qaraoke --example scripts` measures the frames of the stage with none, one, three and six scripts.
 
 ## Library
 
@@ -622,6 +685,40 @@ it opens in any editor, with some lines for people first and a format number.
 - **A score goes along** only next to a name, and only to an entry with the same name.
 - **A damaged database is not replaced here.** That is an error, and opening the library after it replaces the database and
   says so.
+
+### Other computers
+
+[Two computers](sync.md) says what the folder does and why. The code is in `sync.rs` of the library and the folder `sync` beside it.
+
+- **`Shared` is what one computer knows.** `join` brings two of them together, in any order and any number of times with the same end. It
+  has no file and no clock in it, and a test goes through every order of a few steps on three computers.
+- **`Member`** is this computer: the folder, its id, the notices it has seen, and `Shared` as it was after the last look. It is one row
+  in the database, and is not there without a folder.
+- **What was added** is found by `note`, which compares the database with that row. **What was taken away** is put into the row in the
+  transaction of the change itself, by `share` in `store.rs`. Nothing else ever takes anything away.
+- **One job of the storage thread** does all of it in one transaction while the library is open: note, join, and `put_into`, which gives
+  what the database should have. Only the difference is saved, and not at all when something else is refused by the disk.
+- **The interface gets the new state** as `CameIn`, with the number of changes that are in it. When it has made more, they are
+  still on their way, and it asks again. The answer waits until everything is saved: without a song that the disk refused, its
+  number would be given to the next one. A history that is cleared in that moment keeps the entries that only just came in,
+  because nobody saw them.
+- **`Host` looks at the folder** when the library opens, on a thread of its own, and hands in what it found once no song is on. The own
+  file is written after that, and again when the library closes. The end waits for what the user did to be saved, and then at most 5
+  seconds for the file. What a look found and could not go in yet is left for the next start. Both ways to end the app go there:
+  the last window, and quitting.
+- **Files are read at once and opened one after the other.** One that never comes holds up none of the others, and the room for all of
+  them together has a limit.
+- **Names** are texts in the database and ids in `Shared`. Two ids whose names differ only in case or spaces are one name here. A name
+  that is deleted elsewhere leaves the queue too, or the next song would bring it back.
+- **An entry of the history keeps its song** in the column `song` once it was shared. The files at its path may be edited, and by
+  their digest alone the entry would be a new one, and the old one would come back beside it.
+- **Settings of a song that nobody read before the sharing began** are marked in `is_from_before`. When its digest is known, they
+  give way to the ones that came from another computer. A change by the user takes the mark away.
+- **`Shared::take_in` takes a file whole or not at all.** Other computers can fill at most five sixths of the limits, and one file at most
+  three quarters of what is left of that. So a change here always has room, and so has the next file.
+- **A file that has to go is remembered** in `left_behind`, in the transaction that ends the sharing, until `SyncLeft::remove` worked.
+- **Two copies of one file** are one song: a favourite goes when no copy is one, and settings go to every copy that has some. A file
+  that was edited is another song, as in a backup, but for its entries in the history. What else the old one had waits for it.
 
 ### The last night
 
@@ -919,7 +1016,7 @@ The font is inside the program, and on Windows the icon and the C runtime are to
   ![On Windows 11: the first start, a lost speaker, a search in Thai and the settings](images/windows.png)
 - **Tried on Ubuntu and Fedora:** `packaging/linux/try.sh` runs in clean containers of both in CI. It first gives them only
   what every desktop has and looks for missing libraries. Then it opens the AppImage on X11 and on Wayland, presses keys
-  with a Thai layout, and takes the speaker of a real PipeWire away three times, and once the chosen microphone while another one is there. On X11 it also plays through ALSA with no
+  with a Thai layout, measures the window before and after full screen, and takes the speaker of a real PipeWire away three times, and once the chosen microphone while another one is there. On X11 it also plays through ALSA with no
   sound server in sight. The display is a virtual one, there is no sound card, and Weston stands in for GNOME, so a person
   tries a real desktop.
   ![On Fedora: the first start, the stage, a search in Thai and the settings](images/linux.png)

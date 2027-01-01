@@ -306,3 +306,60 @@ is ALSA.
   old connection that a speaker which came later is the default. Its thread also asks our callback for sound, so an answer to a look is read between two calls.
 - **A lock next to the callback.** After each call, `cpal` takes one for a moment, to wake the thread that measures the delay.
   That is outside of our code, and the thread holds it only to read a flag.
+
+## 23. Scripts run in the closed box too
+
+2026-12-31. [#181](https://github.com/fourbite/qaraoke/issues/181) tried two ways to run QuickJS: as WebAssembly in the box of 18, and
+straight in the app. The box is 7 to 16 times slower, and still quick enough. Measured there with a truck of about 150 shapes that are
+all new with every beat, on GitHub's Mac with Intel, a slow one:
+
+| | In the box | Straight in the app |
+|---|---|---|
+| An answer: the median, 99 of 100, the longest | 12.7, 16.5, 24.2 ms | 0.8, 1.2, 1.3 ms |
+| Shapes that can be new with every beat in 50 ms | 200 | over 500 |
+| Until the first picture | 99 ms | 4 ms |
+| Memory with one script and with three | 6.6 and 11 MB | 0.8 and 2.9 MB |
+| A loop that hides inside of the engine | is stopped | cannot be stopped |
+
+- **The last row decides it.** `Array.prototype.reverse.call({length: 2 ** 53 - 1})` is one line, and QuickJS never looks up from it. In the
+  app, one core would be busy until the app ends.
+- **The engine is written in C.** A mistake in it stays in the box and is no hole in the app. That is not a thought only: QuickJS-ng had
+  several of them reported in 2026.
+- **We build it ourselves,** from QuickJS-ng 0.19.0 and `glue.c`, with a script of a few lines next to it. The result imports nothing. It is
+  in Git, 1 MB, because building it needs a compiler that nobody else here needs. A test compares it with its SHA-256, and a job on GitHub builds it again when
+  something of it changes.
+- **Time and not steps.** The same number of steps can take a thousand times as long, depending on what a script does. It is the time
+  that its thread has worked, because on a busy Mac a script that did nothing wrong got no time for half a second.
+- **Answers are values and not JSON.** That made the truck twice as fast in the box.
+- **The guard against flashes draws a small picture** of 128 x 72 points for itself, in the way that the graphics card does. Reading the screen back
+  would be exact, but takes longer than drawing. A first try reckoned the mean light of 32 x 18 places from the outlines. A script
+  could go round that at full contrast, for example with stripes that lie side by side and then on each other.
+- **The points of that picture are other ones at each start,** because a script that knew them drew around them. And next to the points, the light of
+  many of them together is followed: a floor of lamps that take turns flashes eight times in a second, and no lamp more than twice.
+- **Not more than a quarter of a third by a half may flash.** WCAG 2.3.1 means a quarter of any 10 degrees of what one sees, and that is about a
+  twentieth of a television seen from the sofa. The block of a third of the width and half of the height is our own number, wherever on the screen it
+  is. Twice in a second is allowed, where WCAG allows three times.
+- **A saturated red counts apart from the light,** when it is at least four fifths of the light of a colour. How much of it has to change is from the older
+  formula of WCAG, red less green and blue by a sixteenth. The one of WCAG 2.2 has no answer for black.
+- **Two texts can lie on the same place, and no third one.** Nobody knows here how much of its place a text fills. So the guard looks at the picture with every
+  choice of them, there or not, and each more makes that twice as much.
+- **The lyrics are over everything,** also over scripts on top. Otherwise nobody could promise that they can be read.
+- **Texts and images do not turn,** because GPUI cannot turn them. Turning an image by hand would take a copy for each angle.
+- **No picture letters,** such as a cat's face. They have colours of their own, whatever the script says, and would go past the guard.
+
+## 24. A folder keeps two computers the same, and no server
+
+2026-12-31. [Two computers](sync.md) compares a folder that people sync already with a server of ours. The folder won. It costs
+nothing, we never hold the names of people or what they sang, and nothing breaks for anybody when we stop.
+
+- **Each computer writes one file and reads the others,** so a service has no conflict to solve.
+- **No clock decides.** Each write has a number, its computer and a random mark. With the mark, the writes of two copies of one
+  computer are never taken for each other. The proposal wanted to find out about a copy first and then number its changes
+  again, which would lose something when both copies wrote before either of them noticed.
+- **The list of writes is never cut short.** A computer that was off for a year would otherwise lose what it has. A write
+  takes about ten bytes in the file, and there is at most one for each start and each end of the app.
+- **Taking away is written down when it happens,** and not found by comparing. A song that was edited or a drive that is gone
+  looks like something that was taken away.
+- **The ids of the history lie 2^32 apart.** So an entry from another computer fits between two others while the library is open,
+  and no part of the app has to learn new ids. They are put apart again each time the library opens.
+- **The settings of the app stay out for now.** They matter less, and a theme that changes by itself has to be thought about.

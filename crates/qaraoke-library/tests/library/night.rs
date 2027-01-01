@@ -115,6 +115,10 @@ fn a_library_from_before_the_times_keeps_its_history() {
         ALTER TABLE history DROP COLUMN score;
         DROP TABLE digests;
         DROP TABLE made_here;
+        DROP TABLE sharing;
+        DROP TABLE left_behind;
+        ALTER TABLE song_settings DROP COLUMN is_from_before;
+        ALTER TABLE history DROP COLUMN song;
         DROP INDEX history_by_path;
         PRAGMA user_version = 4;";
     database.execute_batch(sql).unwrap();
@@ -186,6 +190,10 @@ fn a_library_from_before_the_scores_keeps_its_history() {
         ALTER TABLE history DROP COLUMN score;
         DROP TABLE digests;
         DROP TABLE made_here;
+        DROP TABLE sharing;
+        DROP TABLE left_behind;
+        ALTER TABLE song_settings DROP COLUMN is_from_before;
+        ALTER TABLE history DROP COLUMN song;
         DROP INDEX history_by_path;
         PRAGMA user_version = 5;";
     database.execute_batch(sql).unwrap();

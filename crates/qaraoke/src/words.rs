@@ -9,13 +9,15 @@ use std::{collections::BTreeMap, time::Duration};
 
 use gpui::{App, Global};
 use jiff::civil::Date;
-use qaraoke_library::{BackupContents, News, OpenError, ScanProgress};
-use qaraoke_plugins::{Line, shown};
+use qaraoke_library::{
+    BackupContents, News, OpenError, ScanProgress, SyncContents, SyncFailure, SyncTrouble,
+};
+use qaraoke_plugins::{Line, script::Miss, shown};
 use qaraoke_song::Channel;
 
 use crate::{
-    background::Refusal, backups::Failure, language::Language, microphone::Deaf, phones::NoPhones,
-    player::Trouble, reader, theme::Theme, updates::NoUpdates,
+    background::Refusal, backups::Failure, host::NotShared, language::Language, microphone::Deaf,
+    phones::NoPhones, player::Trouble, reader, theme::Theme, updates::NoUpdates,
 };
 use reasons::REASONS;
 
@@ -415,6 +417,31 @@ pub const BRING_BACK: Text = text("ใส่จากไฟล์ที่เก
 pub const PUT_IN: Text = text("Enter ใส่เลย", "Enter to put it in");
 pub const PUTTING_IN: Text = text("กำลังใส่", "Putting it in");
 pub const BROUGHT_BACK: Text = text("ใส่ครบแล้ว", "All of it is here now");
+pub const SHARING: Text = text("ใช้กับเครื่องอื่น", "Other computers");
+pub const SHARE_FOLDER: Text = text("เลือกโฟลเดอร์ที่ซิงก์อยู่แล้ว", "Choose a folder that you sync");
+pub const BEGIN: Text = text("Enter เริ่มเลย", "Enter to begin");
+pub const BEGINNING: Text = text("กำลังเริ่ม", "Beginning");
+/// Before anything is written into the folder, and for as long as it is in use.
+pub const NAMES_GO_ALONG: Text = text(
+    "ชื่อคนและประวัติของเครื่องนี้จะไปอยู่ในโฟลเดอร์ด้วย ใครเปิดโฟลเดอร์ได้ ก็อ่านและลบของพวกนี้ได้",
+    "Names and history go into the folder too. Whoever can open it can read and delete them",
+);
+pub const STOP_SHARING_QUESTION: Text = text(
+    "หยุดไหม ทุกอย่างในเครื่องนี้ยังอยู่",
+    "Stop? All stays on this computer",
+);
+pub const STOP: Text = text("Enter หยุดเลย", "Enter to stop");
+pub const STOPPING: Text = text("กำลังหยุด", "Stopping");
+pub const DELETE_SHARED: Text = text("ลบทุกอย่างในโฟลเดอร์", "Delete everything in the folder");
+pub const DELETE_SHARED_QUESTION: Text = text(
+    "ลบไฟล์ของทุกเครื่องไหม ในเครื่องยังอยู่",
+    "Delete for all? Each computer keeps its own",
+);
+pub const DELETING: Text = text("กำลังลบ", "Deleting");
+pub const DELETED_FILES_STAY: Text = text(
+    "บริการที่ซิงก์อาจเก็บไฟล์ที่ลบไว้อีกหลายสัปดาห์",
+    "The service that syncs it may keep deleted files for some weeks",
+);
 /// In both at once, for somebody who cannot read the one that is on.
 pub const LANGUAGE: &str = "ภาษา / Language";
 pub const CHANGE: Text = text("ปรับ", "Change");
@@ -521,6 +548,11 @@ pub const ALL_TAPPED: Text = text(
 pub const TAPS_NOT_SAVED: Text = text(
     "บันทึกไม่ได้ ถ้าปิดแอปตอนนี้ งานที่ทำไว้จะหาย ลองดูว่าดิสก์ยังมีที่ว่าง",
     "Cannot save. Your work is lost if the app closes now. See if the disk still has room",
+);
+/// Another file is under the path of the one that somebody worked on.
+pub const OTHER_MUSIC: Text = text(
+    "ไฟล์นี้เป็นเพลงอื่นแล้ว งานของไฟล์เดิมยังอยู่ ถ้าจะทำต่อ ให้เอาไฟล์เดิมกลับมาไว้ที่เดิม",
+    "This file has other music now. Your work on the old one is kept. Put that file back to go on with it",
 );
 /// After words were changed, and some of them are new.
 pub const NEW_WORDS: Text = text(
@@ -849,12 +881,10 @@ pub fn plays_on(speaker: &str) -> Text<String> {
 
 /// How much is in a backup.
 pub fn in_backup(contents: &BackupContents) -> Text<String> {
-    let BackupContents {
-        favourites,
-        sung,
-        names,
-        ..
-    } = contents;
+    amounts([contents.favourites, contents.sung, contents.names])
+}
+
+fn amounts([favourites, sung, names]: [usize; 3]) -> Text<String> {
     Text {
         thai: format!("เพลงโปรด {favourites} ร้อง {sung} ครั้ง ชื่อคน {names}"),
         english: format!("favourites {favourites}, sung {sung}, names {names}"),
@@ -937,31 +967,129 @@ pub fn no_backup(failure: Failure) -> Text {
     }
 }
 
+/// How much comes in from the other computers when this one begins to share a folder.
+pub fn comes_in(contents: &SyncContents) -> Text<String> {
+    let mut comes = amounts([contents.favourites, contents.sung, contents.names]);
+    comes.thai.insert_str(0, "จะได้เพิ่ม ");
+    comes.english.insert_str(0, "Comes in: ");
+    comes
+}
+
+/// Why something is not shared with the other computers, or why the file of another one was left alone.
+pub fn not_shared(why: NotShared) -> Text {
+    match why {
+        NotShared::File(SyncTrouble::Broken) => text(
+            "ไฟล์ของเครื่องอื่นไม่ครบหรือเสียหาย ไม่มีอะไรหาย จะลองใหม่เมื่อเปิดแอปครั้งหน้า",
+            "A file of another computer is not whole. Nothing is lost, and the next start tries again",
+        ),
+        NotShared::File(SyncTrouble::Newer) => text(
+            "เครื่องอื่นใช้ Qaraoke รุ่นใหม่กว่า อัปเดตเครื่องนี้ก่อน",
+            "Another computer has a newer Qaraoke. Update this one",
+        ),
+        NotShared::File(SyncTrouble::TooLarge) => text(
+            "ไฟล์ของเครื่องอื่นใหญ่เกินไป เลยไม่ได้อ่าน",
+            "A file of another computer is too large, so it was not read",
+        ),
+        NotShared::File(SyncTrouble::Away) => text(
+            "ไฟล์ของเครื่องอื่นยังมาไม่ถึง ดูว่าแอปที่ซิงก์ทำงานอยู่ แล้วเปิด Qaraoke ใหม่",
+            "A file of another computer is not here yet. See if the app that syncs it runs, then open Qaraoke again",
+        ),
+        NotShared::Failed(failure) => sharing_failed(failure),
+        NotShared::Singing => text(
+            "มีคนร้องอยู่ จบเพลงก่อนแล้วค่อยเริ่ม",
+            "Somebody sings. Begin after the song",
+        ),
+        NotShared::Ended => text(
+            "เครื่องอื่นลบทุกอย่างในโฟลเดอร์แล้ว ในเครื่องนี้ยังอยู่ครบ ถ้าจะใช้ต่อ เลือกโฟลเดอร์อีกครั้ง",
+            "Another computer deleted all in the folder. All is still here. Choose the folder again to go on",
+        ),
+        NotShared::NotDeleted => text(
+            "ลบไฟล์ในโฟลเดอร์ได้ไม่หมด ลองอีกครั้ง หรือลบไฟล์ที่ชื่อขึ้นต้นด้วย Qaraoke เอง",
+            "Not all files in the folder could be deleted. Try again, or delete those that begin with Qaraoke",
+        ),
+    }
+}
+
+const FOLDER_NOT_USED: Text = text(
+    "ใช้โฟลเดอร์นี้ไม่ได้ ดูว่ายังอยู่และเขียนได้ จะลองใหม่เมื่อเปิดแอปครั้งหน้า",
+    "Cannot use the folder. See if it is there and takes files. The next start tries again",
+);
+const NOT_ON_THE_DISK: Text = text(
+    "ยังทำไม่ได้ เพราะบันทึกล่าสุดลงดิสก์ไม่ได้ ดูว่าดิสก์ยังมีที่ว่าง",
+    "Not now, the last changes are not on the disk. See if it still has room",
+);
+const TOO_MUCH_TO_SHARE: Text = text(
+    "มากเกินกว่าที่ไฟล์เดียวจะเก็บได้ ไม่มีอะไรเปลี่ยน",
+    "This is more than one file can hold. Nothing changed",
+);
+
+fn sharing_failed(failure: SyncFailure) -> Text {
+    match failure {
+        SyncFailure::Folder => FOLDER_NOT_USED,
+        SyncFailure::NotSaved => NOT_ON_THE_DISK,
+        SyncFailure::TooLarge => TOO_MUCH_TO_SHARE,
+    }
+}
+
+/// The first lines of the file for the other computers, for whoever unpacks it.
+const ABOUT_SHARED: [Text; 3] = [
+    text(
+        "ไฟล์นี้ทำให้ Qaraoke ในเครื่องอื่นเหมือนกับเครื่องนี้",
+        "With this file, Qaraoke on other computers has the same as this one.",
+    ),
+    text(
+        "ในนี้มีชื่อของคนที่ร้อง ใครร้องเมื่อไร ได้คะแนนเท่าไร เพลงโปรด และการตั้งค่าของแต่ละเพลง",
+        "It has the names of people who sang, who sang when and with which score, the favourites, and the settings of each song.",
+    ),
+    text(
+        "ไม่มีไฟล์เพลง เพลงอยู่ในนี้แค่เป็นรหัส",
+        "No song is in it, only a code for each.",
+    ),
+];
+
+pub fn about_shared() -> Vec<String> {
+    in_both(&ABOUT_SHARED)
+}
+
+/// What the notice says after everything in the folder was deleted. It has nothing about anybody.
+pub fn about_deleted() -> Vec<String> {
+    in_both(&[text(
+        "มีคนลบไฟล์ของ Qaraoke ในโฟลเดอร์นี้ เครื่องอื่นจะหยุดใช้โฟลเดอร์นี้เมื่อเห็นไฟล์นี้",
+        "Somebody deleted the files of Qaraoke in this folder. Other computers stop using it when they see this one.",
+    )])
+}
+
 /// The first lines of a backup, for whoever opens it in an editor. In both languages, because nobody knows who
 /// that is.
+const ABOUT_BACKUP: [Text; 5] = [
+    text(
+        "ไฟล์สำรองของ Qaraoke",
+        "A backup of Qaraoke, for karaoke at home.",
+    ),
+    text(
+        "ในนี้มีชื่อของคนที่ร้อง ใครร้องเมื่อไร ได้คะแนนเท่าไร เพลงโปรด การตั้งค่า และเพลงที่ทำเองในแอป",
+        "It has the names of people who sang, who sang when and with which score, the favourites, the settings, and the songs made in the app.",
+    ),
+    text(
+        "ไม่มีเพลงจากที่อื่น เพลงเหล่านั้นอยู่ในนี้แค่เป็นรหัส หรือชื่อไฟล์และโฟลเดอร์",
+        "Songs from elsewhere are not in it, only a code for each, or the name of its file and folder.",
+    ),
+    text(
+        "มีชื่อคนอยู่ ส่งให้เฉพาะคนที่ไว้ใจ",
+        "Because it has names of people, give it only to somebody you trust.",
+    ),
+    text(
+        "ใส่กลับ: เปิดการตั้งค่าใน Qaraoke แล้วเลือก ใส่จากไฟล์ที่เก็บไว้",
+        "To bring it back, open the settings of Qaraoke and choose Bring back from a file.",
+    ),
+];
+
 pub fn about_backup() -> Vec<String> {
-    let lines = [
-        text(
-            "ไฟล์สำรองของ Qaraoke",
-            "A backup of Qaraoke, for karaoke at home.",
-        ),
-        text(
-            "ในนี้มีชื่อของคนที่ร้อง ใครร้องเมื่อไร ได้คะแนนเท่าไร เพลงโปรด การตั้งค่า และเพลงที่ทำเองในแอป",
-            "It has the names of people who sang, who sang when and with which score, the favourites, the settings, and the songs made in the app.",
-        ),
-        text(
-            "ไม่มีเพลงจากที่อื่น เพลงเหล่านั้นอยู่ในนี้แค่เป็นรหัส หรือชื่อไฟล์และโฟลเดอร์",
-            "Songs from elsewhere are not in it, only a code for each, or the name of its file and folder.",
-        ),
-        text(
-            "มีชื่อคนอยู่ ส่งให้เฉพาะคนที่ไว้ใจ",
-            "Because it has names of people, give it only to somebody you trust.",
-        ),
-        text(
-            "ใส่กลับ: เปิดการตั้งค่าใน Qaraoke แล้วเลือก ใส่จากไฟล์ที่เก็บไว้",
-            "To bring it back, open the settings of Qaraoke and choose Bring back from a file.",
-        ),
-    ];
+    in_both(&ABOUT_BACKUP)
+}
+
+/// All lines in one language, and then in the other.
+fn in_both(lines: &[Text]) -> Vec<String> {
     let thai = lines.iter().map(|line| line.thai);
     let english = lines.iter().map(|line| line.english);
     thai.chain(english).map(str::to_owned).collect()
@@ -1052,6 +1180,27 @@ pub fn next_singer(name: &str) -> Text<String> {
     Text {
         thai: format!("ถัดไป {name}"),
         english: format!("Next up {name}"),
+    }
+}
+
+/// On the stage, when a script of a plugin was stopped until the next song.
+pub fn script_stopped(name: &Line, why: &Miss) -> Text<String> {
+    let why: Text<String> = match why {
+        Miss::Late => text("วาดช้าเกินไป", "it draws too slowly").into(),
+        Miss::Stuck => text("ทำงานไม่จบ", "it never finishes").into(),
+        Miss::TooMuchMemory => text("ใช้หน่วยความจำมากเกินไป", "it uses too much memory").into(),
+        Miss::Broken => text("ทำงานต่อไม่ได้", "it cannot go on").into(),
+        Miss::Threw(error) | Miss::Wrong(error) => Text {
+            thai: format!("มีข้อผิดพลาด {error}"),
+            english: format!("it has a mistake: {error}"),
+        },
+    };
+    Text {
+        thai: format!("ปิด {} ไว้จนกว่าจะถึงเพลงหน้า เพราะ{}", name.thai, why.thai),
+        english: format!(
+            "{} is off until the next song: {}",
+            name.english, why.english
+        ),
     }
 }
 
@@ -1321,6 +1470,16 @@ mod tests {
     }
 
     #[test]
+    fn the_files_for_other_computers_say_what_they_are_in_both_languages() {
+        let about = about_shared();
+        assert_eq!(about.len(), 2 * ABOUT_SHARED.len());
+        assert!(about[1].contains("ชื่อของคนที่ร้อง") && about[4].contains("names of people"));
+        let deleted = about_deleted();
+        assert_eq!(deleted.len(), 2);
+        assert!(deleted[0].contains("ลบ") && deleted[1].contains("deleted"));
+    }
+
+    #[test]
     fn a_backup_says_how_many_songs_were_made_here_when_there_are_some() {
         let made = |made| {
             made_in_backup(&BackupContents {
@@ -1349,6 +1508,11 @@ mod tests {
             names: 5,
             ..BackupContents::default()
         };
+        let coming = SyncContents {
+            favourites: 2,
+            sung: 34,
+            names: 3,
+        };
         let texts = [
             NO_SONGS.into(),
             TRY_DEMO.into(),
@@ -1368,6 +1532,23 @@ mod tests {
             no_backup(Failure::Singing).into(),
             no_backup(Failure::Broken).into(),
             no_backup(Failure::Newer).into(),
+            SHARE_FOLDER.into(),
+            comes_in(&coming),
+            NAMES_GO_ALONG.into(),
+            STOP_SHARING_QUESTION.into(),
+            DELETE_SHARED.into(),
+            DELETE_SHARED_QUESTION.into(),
+            DELETED_FILES_STAY.into(),
+            not_shared(NotShared::File(SyncTrouble::Broken)).into(),
+            not_shared(NotShared::File(SyncTrouble::Newer)).into(),
+            not_shared(NotShared::File(SyncTrouble::TooLarge)).into(),
+            not_shared(NotShared::File(SyncTrouble::Away)).into(),
+            not_shared(NotShared::Failed(SyncFailure::Folder)).into(),
+            not_shared(NotShared::Failed(SyncFailure::NotSaved)).into(),
+            not_shared(NotShared::Failed(SyncFailure::TooLarge)).into(),
+            not_shared(NotShared::Singing).into(),
+            not_shared(NotShared::Ended).into(),
+            not_shared(NotShared::NotDeleted).into(),
             remove_folder_question("Karaoke"),
             songs_in(320, false),
             NO_NEW_SONGS.into(),
@@ -1442,6 +1623,7 @@ mod tests {
             TOO_MANY_WORDS.into(),
             ALL_TAPPED.into(),
             TAPS_NOT_SAVED.into(),
+            OTHER_MUSIC.into(),
             NEW_WORDS.into(),
             RIGHTS.into(),
             SONG_SAVED.into(),
@@ -1558,5 +1740,31 @@ mod tests {
     fn a_year_is_in_the_calendar_of_the_language() {
         let year = year(2027);
         assert_eq!([year.thai, year.english], ["2570", "2027"]);
+    }
+
+    #[test]
+    fn a_script_that_was_stopped_is_named_with_the_reason() {
+        let name = Line {
+            thai: "รถแห่".to_owned(),
+            english: "Parade truck".to_owned(),
+        };
+        let said = |why| script_stopped(&name, &why).english;
+        let start = "Parade truck is off until the next song: ";
+        for (why, reason) in [
+            (Miss::Late, "it draws too slowly"),
+            (Miss::Stuck, "it never finishes"),
+            (Miss::TooMuchMemory, "it uses too much memory"),
+            (Miss::Broken, "it cannot go on"),
+            (
+                Miss::Wrong("no name".to_owned()),
+                "it has a mistake: no name",
+            ),
+            (Miss::Threw("a".to_owned()), "it has a mistake: a"),
+        ] {
+            assert_eq!(said(why), format!("{start}{reason}"));
+        }
+        let page = include_str!("../../../docs/design.md");
+        let Text { thai, english } = script_stopped(&name, &Miss::Late);
+        assert!(page.contains(&thai) && page.contains(&english));
     }
 }

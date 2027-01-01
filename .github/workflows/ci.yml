@@ -57,6 +57,7 @@ jobs:
           echo "systems=$systems" | tee -a "$GITHUB_OUTPUT"
       - run: shellcheck packaging/*.sh packaging/*/*.sh packaging/linux/AppRun
       - run: packaging/test.sh
+      - run: python3 .github/test_retry.py
       - run: packaging/windows/test.ps1
         shell: pwsh
       - run: rustup toolchain install
