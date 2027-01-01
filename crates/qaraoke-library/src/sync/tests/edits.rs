@@ -432,6 +432,28 @@ fn an_entry_goes_to_the_song_itself_then_to_the_last_edit_that_is_here() {
     assert_eq!(shown(&[4]), version(0, 2).waiting_path());
 }
 
+#[test]
+fn entries_at_two_copies_of_a_song_stay_where_they_are() {
+    let paths = [place(0), place(1)];
+    let files = Files {
+        digests: paths.clone().map(|path| (path, version(0, 0))).into(),
+        here: paths.clone().into(),
+        ..Files::default()
+    };
+    let history = (1..).zip(&paths).map(|(at, path)| SungSong {
+        path: path.clone(),
+        ..sung(at * ROOM, 0, at, "Ann")
+    });
+    let kept = Kept {
+        history: history.collect(),
+        ..Kept::default()
+    };
+    let (mut member, mut random) = (super::Computer::new(1).member, Random::new([1; 32]));
+    let together = member.come_together(kept, &files, SyncFound::default(), &mut random);
+    let shown = together.kept.history.into_iter().map(|sung| sung.path);
+    assert!(shown.eq(paths));
+}
+
 /// Another computer says that very many songs became the one that is here, and then somebody edits that.
 #[test]
 fn edits_never_fill_the_room_for_what_happens_here() {

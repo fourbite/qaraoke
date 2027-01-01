@@ -109,9 +109,9 @@ impl Shared {
     /// Takes in what another computer knows, or nothing of it when that is too much. Its hints about edits never are what is too
     /// much: without room for them, the rest comes in alone. Gives whether it did.
     pub fn take_in(&mut self, other: &Self) -> bool {
-        let has_room = |before, after| has_room_for_hints(after) && is_room_for(before, after);
         let mut other = other.clone();
-        if self.take_if(other.clone(), has_room) {
+        // What fits with its hints is never more than one file may take.
+        if self.take_if(other.clone(), |_, after| has_room_for_hints(after)) {
             return true;
         }
         for entry in other.history.values_mut() {
