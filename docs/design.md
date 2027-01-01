@@ -388,7 +388,7 @@ flashes are dangerous to some people.
 ### Settings
 
 One page: folders, sound (device, microphone, score, volume, lyric timing, SoundFont), the display of the lyrics, theme, background
-picture, countdown, the song to guess, phones, [plugins](#plugins), what was sung, backup, language, updates, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
+picture, countdown, the song to guess, phones, [plugins](#plugins), what was sung, backup, other computers, language, updates, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
 
 Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
 by 5%, the lyric timing by 0.05 seconds, the display of the lyrics between `จอเดียวกัน` or
@@ -466,6 +466,21 @@ more is asked. The theme, the language and the other settings that came along sh
 says to wait for the end of the song. When something does not work, a sentence at the bottom says why.
 
 ![A backup after it was saved, in Thai, and the question before one is put in, in English](images/settings-backup.png)
+
+`ใช้กับเครื่องอื่น` or `Other computers` is under the backup. Enter asks for a folder that the person syncs already, with iCloud Drive
+or Syncthing for example. The row then says how much would come in from the computers that have it, and the line at the bottom
+that the names and the history of this one go along, and that whoever can open the folder can read and delete them. Nothing is written before the second Enter, and another row or Esc means
+no. From then on the row has the folder, with `ใช้อยู่` or `In use` behind it.
+
+- **Enter on the folder** asks whether to stop, and a second Enter does. The file of this computer goes, and those of the others
+  stay.
+- **`ลบทุกอย่างในโฟลเดอร์` or `Delete everything in the folder`** is there only while a folder is in use. It asks once, and then
+  deletes the files of all computers. The others stop when they see that.
+- **With both questions** the line at the bottom says that the service may keep deleted files for a while.
+- **When something does not work,** a sentence at the bottom says so, on this page only. No other screen tells of the folder. A
+  file of this computer that could not be deleted is told again after each start until it is gone.
+
+![The folder for other computers: the question before it begins, in Thai, and the folder in use, in English](images/settings-sharing.png)
 
 The row of the language is `ภาษา / Language` in both, for somebody who cannot read the one that is on. Until
 somebody chooses, the language is the one of the system: Thai on a Thai system, and English on every other. A
@@ -707,6 +722,23 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | A backup while somebody sings | `มีคนร้องอยู่ จบเพลงก่อนแล้วค่อยใส่` | `Somebody sings. Bring it back after the song` |
 | No backup, or a damaged one | `ไฟล์นี้ไม่ใช่ไฟล์สำรองของ Qaraoke หรือเสียหาย ไม่มีอะไรเปลี่ยน` | `This is no backup of Qaraoke, or it is damaged. Nothing changed` |
 | A backup of a newer version | `ไฟล์นี้มาจาก Qaraoke รุ่นใหม่กว่า อัปเดตก่อนแล้วลองอีกครั้ง ไม่มีอะไรเปลี่ยน` | `This is from a newer Qaraoke. Update first, then try again. Nothing changed` |
+| No folder for other computers yet | `เลือกโฟลเดอร์ที่ซิงก์อยู่แล้ว` | `Choose a folder that you sync` |
+| Before this computer begins to share one | `จะได้เพิ่ม เพลงโปรด 2 ร้อง 34 ครั้ง ชื่อคน 3` | `Comes in: favourites 2, sung 34, names 3` |
+| With it, and while a folder is shared | `ชื่อคนและประวัติของเครื่องนี้จะไปอยู่ในโฟลเดอร์ด้วย ใครเปิดโฟลเดอร์ได้ ก็อ่านและลบของพวกนี้ได้` | `Names and history go into the folder too. Whoever can open it can read and delete them` |
+| Before the sharing stops | `หยุดไหม ทุกอย่างในเครื่องนี้ยังอยู่` | `Stop? All stays on this computer` |
+| The row to delete all of it | `ลบทุกอย่างในโฟลเดอร์` | `Delete everything in the folder` |
+| Before that | `ลบไฟล์ของทุกเครื่องไหม ในเครื่องยังอยู่` | `Delete for all? Each computer keeps its own` |
+| With both questions | `บริการที่ซิงก์อาจเก็บไฟล์ที่ลบไว้อีกหลายสัปดาห์` | `The service that syncs it may keep deleted files for some weeks` |
+| A file of another computer is broken or half there | `ไฟล์ของเครื่องอื่นไม่ครบหรือเสียหาย ไม่มีอะไรหาย จะลองใหม่เมื่อเปิดแอปครั้งหน้า` | `A file of another computer is not whole. Nothing is lost, and the next start tries again` |
+| It is from a newer version | `เครื่องอื่นใช้ Qaraoke รุ่นใหม่กว่า อัปเดตเครื่องนี้ก่อน` | `Another computer has a newer Qaraoke. Update this one` |
+| It is too large | `ไฟล์ของเครื่องอื่นใหญ่เกินไป เลยไม่ได้อ่าน` | `A file of another computer is too large, so it was not read` |
+| It is only in the cloud | `ไฟล์ของเครื่องอื่นยังมาไม่ถึง ดูว่าแอปที่ซิงก์ทำงานอยู่ แล้วเปิด Qaraoke ใหม่` | `A file of another computer is not here yet. See if the app that syncs it runs, then open Qaraoke again` |
+| The folder is gone, or takes no file | `ใช้โฟลเดอร์นี้ไม่ได้ ดูว่ายังอยู่และเขียนได้ จะลองใหม่เมื่อเปิดแอปครั้งหน้า` | `Cannot use the folder. See if it is there and takes files. The next start tries again` |
+| The disk is full | `ยังทำไม่ได้ เพราะบันทึกล่าสุดลงดิสก์ไม่ได้ ดูว่าดิสก์ยังมีที่ว่าง` | `Not now, the last changes are not on the disk. See if it still has room` |
+| More than one file can hold | `มากเกินกว่าที่ไฟล์เดียวจะเก็บได้ ไม่มีอะไรเปลี่ยน` | `This is more than one file can hold. Nothing changed` |
+| Somebody sings | `มีคนร้องอยู่ จบเพลงก่อนแล้วค่อยเริ่ม` | `Somebody sings. Begin after the song` |
+| Everything was deleted on another computer | `เครื่องอื่นลบทุกอย่างในโฟลเดอร์แล้ว ในเครื่องนี้ยังอยู่ครบ ถ้าจะใช้ต่อ เลือกโฟลเดอร์อีกครั้ง` | `Another computer deleted all in the folder. All is still here. Choose the folder again to go on` |
+| Not all could be deleted | `ลบไฟล์ในโฟลเดอร์ได้ไม่หมด ลองอีกครั้ง หรือลบไฟล์ที่ชื่อขึ้นต้นด้วย Qaraoke เอง` | `Not all files in the folder could be deleted. Try again, or delete those that begin with Qaraoke` |
 | Before a folder is taken out | `เอา Karaoke ออกไหม ไฟล์เพลงยังอยู่` | `Remove Karaoke? The files stay` |
 | A folder that cannot be reached | `เข้าไม่ถึง 320 เพลง` | `Away, 320 songs` |
 | Looked again, nothing new | `ไม่มีเพลงใหม่` | `No new songs` |

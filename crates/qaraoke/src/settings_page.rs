@@ -18,7 +18,7 @@ use crate::{
     beat::Flash,
     countdown::{self, Countdown},
     displays::Displays,
-    host::{Host, HostEvent},
+    host::{Host, HostEvent, SharingNow},
     language::Language,
     microphone::Microphone,
     phones::Phones,
@@ -131,6 +131,8 @@ pub struct SettingsPage {
     asks: Option<Choice>,
     /// The code for phones is above the rows.
     has_code: bool,
+    /// How many sentences are under the rows.
+    sentences: usize,
     /// The version is on the clipboard.
     has_copied: bool,
     /// Whether the log is gone, after somebody deleted it.
@@ -162,6 +164,9 @@ enum Choice {
     ClearHistory,
     SaveBackup,
     BringBack,
+    /// The folder that keeps other computers the same.
+    Share,
+    DeleteShared,
     Language,
     Updates,
     Version,
@@ -212,6 +217,8 @@ impl SettingsPage {
             search,
         } = parts;
         let backups = cx.new(|cx| Backups::new(host.clone(), cx));
+        // A question from the last time has no for an answer.
+        host.update(cx, |host, _| host.go_on_sharing());
         let subscriptions = [
             cx.observe(&backups, |_, _, cx| cx.notify()),
             cx.observe(&host, |_, _, cx| cx.notify()),
@@ -279,6 +286,7 @@ impl SettingsPage {
             has_failed: false,
             asks: None,
             has_code,
+            sentences: 0,
             has_copied: false,
             is_log_gone: None,
             _looks: looks,
@@ -334,6 +342,15 @@ impl SettingsPage {
         cx.notify();
     }
 
+    /// Each sentence takes its place from the rows too, and may be about the one that is selected. When none came or went,
+    /// somebody may be looking around.
+    fn follow_sentences(&mut self, cx: &App) {
+        let sentences = self.sentences(cx).iter().flatten().count();
+        if std::mem::replace(&mut self.sentences, sentences) != sentences {
+            self.selected.show(self.selected.place());
+        }
+    }
+
     fn choices(&self, cx: &App) -> Vec<Choice> {
         let has_library = self.host.read(cx).has_library();
         let folders = self.folders.iter().map(|folder| folder.path.clone());
@@ -366,6 +383,14 @@ impl SettingsPage {
             Choice::ClearHistory,
             Choice::SaveBackup,
             Choice::BringBack,
+            Choice::Share,
+        ];
+        let can_delete = matches!(
+            self.host.read(cx).sharing(),
+            SharingNow::On(_) | SharingNow::Deleting(_)
+        );
+        let delete = can_delete.then_some(Choice::DeleteShared);
+        let about = [
             Choice::Language,
             Choice::Updates,
             Choice::Version,
@@ -376,6 +401,7 @@ impl SettingsPage {
         let log = log.into_iter().filter(|_| self.about.logs.is_some());
         let licenses = self.about.licenses.is_some().then_some(Choice::Licenses);
         let rows = folders.chain(speakers).chain(microphones).chain(others);
+        let rows = rows.chain(delete).chain(about);
         let rows = rows.chain(log).chain(licenses);
         rows.collect()
     }
@@ -399,6 +425,9 @@ impl SettingsPage {
         self.go_on();
         if choice != Some(&Choice::BringBack) {
             self.backups.update(cx, |backups, _| backups.go_on());
+        }
+        if choice != Some(&Choice::Share) {
+            self.host.update(cx, |host, _| host.go_on_sharing());
         }
     }
 
@@ -438,8 +467,13 @@ impl SettingsPage {
             }
             Some(Choice::Phones) => self.toggle_phones(was_asked, cx),
             Some(Choice::TryCountdown) => self.countdown.update(cx, Countdown::toggle_try),
-            Some(Choice::SaveBackup | Choice::BringBack) => self.use_backup(choice.as_ref(), cx),
             Some(Choice::Plugins) => self.open_plugins(cx),
+            Some(
+                file @ (Choice::SaveBackup
+                | Choice::BringBack
+                | Choice::Share
+                | Choice::DeleteShared),
+            ) => self.use_files(file, was_asked, cx),
             Some(Choice::ClearHistory) => self.clear_history(was_asked, cx),
             Some(Choice::Volume | Choice::LyricsDisplay | Choice::Theme | Choice::Language)
             | None => {}
@@ -489,14 +523,47 @@ impl SettingsPage {
         self.plugins_page.as_ref()?.read(cx).field()
     }
 
-    fn use_backup(&mut self, choice: Option<&Choice>, cx: &mut Context<Self>) {
-        let is_new = choice == Some(&Choice::SaveBackup);
-        let does = if is_new {
-            Backups::save
-        } else {
-            Backups::bring_back
-        };
-        self.backups.update(cx, does);
+    /// The rows for the backup and for the folder of other computers.
+    fn use_files(&mut self, choice: Choice, was_asked: bool, cx: &mut Context<Self>) {
+        match choice {
+            Choice::SaveBackup => self.backups.update(cx, Backups::save),
+            Choice::BringBack => self.backups.update(cx, Backups::bring_back),
+            Choice::DeleteShared if was_asked => self.host.update(cx, Host::delete_shared),
+            Choice::DeleteShared => self.asks = Some(choice),
+            _ => self.use_shared(was_asked, cx),
+        }
+    }
+
+    /// Chooses a folder, says yes to what comes in, or stops.
+    fn use_shared(&mut self, was_asked: bool, cx: &mut Context<Self>) {
+        match self.host.read(cx).sharing() {
+            SharingNow::Off | SharingNow::Deleted => self.ask_for_shared(cx),
+            SharingNow::Asking(_) => self.host.update(cx, Host::begin_to_share),
+            SharingNow::On(_) if was_asked => self.host.update(cx, Host::stop_sharing),
+            SharingNow::On(_) => self.asks = Some(Choice::Share),
+            SharingNow::Reading
+            | SharingNow::Beginning
+            | SharingNow::Stopping
+            | SharingNow::Deleting(_) => {}
+        }
+    }
+
+    fn ask_for_shared(&mut self, cx: &mut Context<Self>) {
+        let folders = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(words::SHARE_FOLDER.get(cx).into()),
+        });
+        let host = self.host.downgrade();
+        cx.spawn(async move |_, cx| {
+            if let Ok(Ok(Some(folders))) = folders.await
+                && let Some(folder) = folders.into_iter().next()
+            {
+                let _ = host.update(cx, |host, cx| host.read_shared(folder, cx));
+            }
+        })
+        .detach();
     }
 
     fn clear_history(&mut self, was_asked: bool, cx: &mut Context<Self>) {
@@ -757,7 +824,9 @@ impl SettingsPage {
                 self.background_text(cx).get(cx).to_owned(),
                 words::CHANGE_OR_CHOOSE_FILE.get(cx),
             ),
-            Choice::SaveBackup | Choice::BringBack => self.describe_backup(choice, cx),
+            Choice::SaveBackup | Choice::BringBack | Choice::Share | Choice::DeleteShared => {
+                self.describe_files(choice, cx)
+            }
             Choice::Countdown | Choice::Guess | Choice::Score => self.describe_switch(choice, cx),
             Choice::Phones => self.describe_phones(cx),
             Choice::Plugins => {
@@ -778,13 +847,60 @@ impl SettingsPage {
         }
     }
 
-    fn describe_backup(&self, choice: &Choice, cx: &App) -> Line {
+    fn describe_files(&self, choice: &Choice, cx: &App) -> Line {
         let backups = self.backups.read(cx);
         let (heading, (text, status)) = match choice {
+            Choice::Share => return self.describe_shared(cx),
+            Choice::DeleteShared => return self.describe_delete_shared(cx),
             Choice::SaveBackup => (words::BACKUP.get(cx), backups.save_text()),
             _ => ("", backups.bring_back_text()),
         };
         Line::new(heading, text.get(cx), status.get(cx))
+    }
+
+    fn describe_shared(&self, cx: &App) -> Line {
+        let is_asked = self.asks == Some(Choice::Share);
+        let (text, status) = match self.host.read(cx).sharing() {
+            SharingNow::Off => (words::SHARE_FOLDER.into(), words::NO_STATUS),
+            SharingNow::Deleted => (words::SHARE_FOLDER.into(), words::DELETED),
+            SharingNow::Reading => (words::OPENING.into(), words::NO_STATUS),
+            SharingNow::Asking(contents) => (words::comes_in(&contents), words::BEGIN),
+            SharingNow::Beginning => (words::BEGINNING.into(), words::NO_STATUS),
+            SharingNow::On(_) if is_asked => (words::STOP_SHARING_QUESTION.into(), words::STOP),
+            SharingNow::On(folder) | SharingNow::Deleting(folder) => {
+                let folder = folder.display().to_string();
+                return Line::new(words::SHARING.get(cx), folder, words::IN_USE.get(cx));
+            }
+            SharingNow::Stopping => (words::STOPPING.into(), words::NO_STATUS),
+        };
+        Line::new(words::SHARING.get(cx), text.get(cx), status.get(cx))
+    }
+
+    fn describe_delete_shared(&self, cx: &App) -> Line {
+        let is_deleting = matches!(self.host.read(cx).sharing(), SharingNow::Deleting(_));
+        let (text, status) = if is_deleting {
+            (words::DELETING, words::NO_STATUS)
+        } else if self.asks == Some(Choice::DeleteShared) {
+            (words::DELETE_SHARED_QUESTION, words::DELETE)
+        } else {
+            (words::DELETE_SHARED, words::NO_STATUS)
+        };
+        Line::new("", text.get(cx), status.get(cx))
+    }
+
+    /// What somebody has to know before the next Enter, also when something else does not work.
+    fn about_shared(&self, choice: &Choice, cx: &App) -> Option<Text> {
+        let sharing = self.host.read(cx).sharing();
+        match (choice, sharing) {
+            (Choice::Share, SharingNow::Asking(_)) => Some(words::NAMES_GO_ALONG),
+            (Choice::Share, SharingNow::On(_)) if self.asks.as_ref() != Some(choice) => {
+                Some(words::NAMES_GO_ALONG)
+            }
+            (Choice::Share | Choice::DeleteShared, SharingNow::On(_) | SharingNow::Deleted) => {
+                Some(words::DELETED_FILES_STAY)
+            }
+            _ => None,
+        }
     }
 
     fn describe_history(&self, cx: &App) -> Line {
@@ -993,6 +1109,7 @@ impl SettingsPage {
             window.request_animation_frame();
         }
         let light = beat.map(|beat| self.flash.is_on(beat));
+        self.follow_sentences(cx);
         let length = self.choices(cx).len();
         let row =
             move |this: &Self, place, cx: &Context<Self>| this.choice_row(place, text_size, cx);
@@ -1102,6 +1219,8 @@ impl SettingsPage {
                 // The end of a path says which folder it is.
                 wide(text, look.color(color, cx)).text_ellipsis_start()
             }
+            // It is the folder most of the time.
+            Choice::Share => wide(text, look.color(theme::text(cx), cx)).text_ellipsis_start(),
             Choice::Device(Kind::Microphone, Some(id))
                 if self.microphone.read(cx).chosen() == Some(id) =>
             {
@@ -1133,8 +1252,11 @@ impl SettingsPage {
         let deaf = deaf.map(|deaf| deaf.get(cx).to_owned());
         let backup = self.backups.read(cx).trouble();
         let backup = backup.map(|backup| backup.get(cx));
+        let not_shared = self.host.read(cx).not_shared().map(words::not_shared);
+        let not_shared = not_shared.map(|why| why.get(cx).to_owned());
         let of_devices = no_phones.or(deaf);
-        trouble.or(refused).or(refusal).or(of_devices).or(backup)
+        let of_files = backup.or(not_shared);
+        trouble.or(refused).or(refusal).or(of_devices).or(of_files)
     }
 
     /// How phones join, while they can: the code, the same as text, and what to check when one does not get here.
@@ -1186,7 +1308,9 @@ impl SettingsPage {
                 let [experimental, depends] = [words::EXPERIMENTAL, words::SCORE_DEPENDS];
                 Some(format!("{}  {}", experimental.get(cx), depends.get(cx)))
             }
-            _ => None,
+            choice => self
+                .about_shared(&choice, cx)
+                .map(|about| about.get(cx).to_owned()),
         }
     }
 
@@ -1197,9 +1321,18 @@ impl SettingsPage {
         about.or_else(|| backup.map(|backup| backup.get(cx)))
     }
 
-    fn render_foot(&self, text_size: Pixels, cx: &App) -> impl IntoElement + use<> {
+    /// What is wrong, and what there is to know about the selected row. Trouble goes first, unless the next Enter needs the
+    /// other one.
+    fn sentences(&self, cx: &App) -> [Option<String>; 2] {
         let trouble = self.trouble(cx);
-        let about = self.about_choice(cx).filter(|_| trouble.is_none());
+        let must_know = matches!(self.host.read(cx).sharing(), SharingNow::Asking(_));
+        let about = self.about_choice(cx);
+        let about = about.filter(|_| trouble.is_none() || must_know);
+        [trouble, about]
+    }
+
+    fn render_foot(&self, text_size: Pixels, cx: &App) -> impl IntoElement + use<> {
+        let [trouble, about] = self.sentences(cx);
         let enter = match self.selected_choice(cx) {
             Some(Choice::Folder(_)) => words::REMOVE,
             _ => words::CHOOSE,
@@ -1255,7 +1388,8 @@ impl SettingsPage {
     }
 
     pub fn about_selected(&self, cx: &App) -> Option<String> {
-        self.about_choice(cx)
+        let [_, about] = self.sentences(cx);
+        about
     }
 
     pub fn plugins_page(&self) -> Option<Entity<PluginsPage>> {

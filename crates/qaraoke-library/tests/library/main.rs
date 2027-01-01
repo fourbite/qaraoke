@@ -7,5 +7,6 @@ mod night;
 mod scan;
 mod singers;
 mod storage;
+mod sync;
 mod taste;
 mod watch;

@@ -32,6 +32,9 @@ pub(crate) struct Files {
     pub here: BTreeSet<PathBuf>,
     /// The ones of these that are out of reach now.
     pub away: HashSet<PathBuf>,
+    /// The songs with settings from before this computer shared a folder, which nobody had read by then. What other
+    /// computers have is newer.
+    pub from_before: HashSet<PathBuf>,
 }
 
 impl Files {
@@ -39,6 +42,18 @@ impl Files {
     pub fn identity(&self, path: &Path) -> PathBuf {
         let digest = self.digests.get(path);
         digest.map_or_else(|| path.to_owned(), Digest::waiting_path)
+    }
+
+    /// What is in the files of a song, also of one that is not here yet. `None` when nobody read them.
+    pub fn digest(&self, path: &Path) -> Option<Digest> {
+        let digest = self.digests.get(path).cloned();
+        digest.or_else(|| Digest::waiting_at(path))
+    }
+
+    /// The song of an entry, as other computers know it.
+    pub fn sung(&self, sung: &SungSong) -> Option<Digest> {
+        let song = sung.song.clone();
+        song.or_else(|| self.digest(&sung.path))
     }
 
     /// The copies in the library of each song, by its identity. The ones that can be sung now go first.
@@ -54,7 +69,7 @@ impl Files {
 }
 
 /// The files in the library for each song, by its identity.
-struct Copies<'a> {
+pub(crate) struct Copies<'a> {
     by_identity: HashMap<PathBuf, Vec<&'a PathBuf>>,
     /// The ones that have something.
     used: HashSet<PathBuf>,
@@ -63,7 +78,7 @@ struct Copies<'a> {
 impl Copies<'_> {
     /// Where to keep something for a song: at the copy that has something already, or at the first one. Without a
     /// copy, it waits under its identity.
-    fn place(&self, identity: &Path) -> PathBuf {
+    pub fn place(&self, identity: &Path) -> PathBuf {
         let copies = self.by_identity.get(identity).map(Vec::as_slice);
         let copies = copies.unwrap_or_default();
         let used = copies.iter().find(|copy| self.used.contains(**copy));
@@ -80,7 +95,7 @@ impl Copies<'_> {
         )
     }
 
-    fn add(&self, here: &mut BTreeSet<PathBuf>, other: &BTreeSet<PathBuf>) {
+    pub fn add(&self, here: &mut BTreeSet<PathBuf>, other: &BTreeSet<PathBuf>) {
         for song in other {
             if !self.is_any(song, |path| here.contains(path)) {
                 here.insert(self.place(song));
@@ -120,14 +135,13 @@ impl Kept {
         }
     }
 
-    /// Puts another one into this one. What is here already stays as it is, and doing it again changes nothing.
-    pub fn put_together(self, other: Self, files: &Files) -> Self {
+    /// The same with what is kept for a file which is gone at the song itself, and where to put something new.
+    pub fn at_the_songs(self, files: &Files) -> (Self, Copies<'_>) {
         let mut copies = Copies {
             by_identity: files.copies(),
             used: HashSet::new(),
         };
-        // Something that is kept for a file which is gone moves to the song itself.
-        let mut here = self.with_paths(|path| {
+        let here = self.with_paths(|path| {
             if files.here.contains(path) {
                 path.to_owned()
             } else {
@@ -135,7 +149,12 @@ impl Kept {
             }
         });
         copies.used = here.songs().into_iter().cloned().collect();
+        (here, copies)
+    }
 
+    /// Puts another one into this one. What is here already stays as it is, and doing it again changes nothing.
+    pub fn put_together(self, other: Self, files: &Files) -> Self {
+        let (mut here, copies) = self.at_the_songs(files);
         copies.add(&mut here.favourites, &other.favourites);
         copies.add(&mut here.made_here, &other.made_here);
         for (path, settings) in other.song_settings {

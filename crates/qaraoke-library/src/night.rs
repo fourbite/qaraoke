@@ -7,8 +7,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::digest::Digest;
+
 /// A night begins with the first song after this many seconds without one.
 const GAP: u64 = 6 * 60 * 60;
+
+/// The ids of two entries that were sung here one after the other lie this far apart. So an entry from another
+/// computer fits between them, and nobody who knows an id has to learn a new one.
+pub(crate) const ROOM: i64 = 0x1_0000_0000;
 
 /// An entry of the history.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,6 +28,9 @@ pub(crate) struct SungSong {
     pub seconds: u32,
     /// From 1 to 100. Only a singer with a name has one.
     pub score: Option<u8>,
+    /// What was in the files of the song when this was first shared with other computers. They know the entry by it, also
+    /// after somebody edited the files here.
+    pub song: Option<Digest>,
 }
 
 /// The songs of the last night, also when it is over. It stays until the next one begins.
@@ -162,6 +171,7 @@ mod tests {
                 at: id * 200,
                 seconds: *seconds,
                 score: None,
+                song: None,
             });
         }
         night

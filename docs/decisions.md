@@ -346,3 +346,20 @@ all new with every beat, on GitHub's Mac with Intel, a slow one:
 - **The lyrics are over everything,** also over scripts on top. Otherwise nobody could promise that they can be read.
 - **Texts and images do not turn,** because GPUI cannot turn them. Turning an image by hand would take a copy for each angle.
 - **No picture letters,** such as a cat's face. They have colours of their own, whatever the script says, and would go past the guard.
+
+## 24. A folder keeps two computers the same, and no server
+
+2026-12-31. [Two computers](sync.md) compares a folder that people sync already with a server of ours. The folder won. It costs
+nothing, we never hold the names of people or what they sang, and nothing breaks for anybody when we stop.
+
+- **Each computer writes one file and reads the others,** so a service has no conflict to solve.
+- **No clock decides.** Each write has a number, its computer and a random mark. With the mark, the writes of two copies of one
+  computer are never taken for each other. The proposal wanted to find out about a copy first and then number its changes
+  again, which would lose something when both copies wrote before either of them noticed.
+- **The list of writes is never cut short.** A computer that was off for a year would otherwise lose what it has. A write
+  takes about ten bytes in the file, and there is at most one for each start and each end of the app.
+- **Taking away is written down when it happens,** and not found by comparing. A song that was edited or a drive that is gone
+  looks like something that was taken away.
+- **The ids of the history lie 2^32 apart.** So an entry from another computer fits between two others while the library is open,
+  and no part of the app has to learn new ids. They are put apart again each time the library opens.
+- **The settings of the app stay out for now.** They matter less, and a theme that changes by itself has to be thought about.

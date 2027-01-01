@@ -1,7 +1,7 @@
 //! The storage thread. It saves every change, starts the scans, and tells the interface what is new.
 
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -17,7 +17,9 @@ use crate::{
     kept::{Files, Kept},
     scan::{Between, Finding, Known, Target, Task},
     song::{News, ScanProgress},
-    store::{Change, Content, InFiles, Scanned, Store},
+    store::{Change, Content, InFiles, Saved, Scanned, Store},
+    sync::{self, Member, Random, SyncFailure, SyncFile, SyncFound, SyncLeft, Synced, Together},
+    taste::TasteChange,
     watch::{Looked, Watches},
 };
 
@@ -43,6 +45,30 @@ pub(crate) enum Question {
     IsDone(#[expect(dead_code, reason = "dropping it is the answer")] Sender<()>),
     /// Everything for a backup. The answer is dropped when that cannot be read or was not saved.
     Kept(Sender<(Kept, Files)>),
+    Share(ShareJob),
+}
+
+/// About the folder that is shared with other computers.
+pub(crate) enum ShareJob {
+    /// Brings together what is here and what a look found. With a folder, this is the first time.
+    Together {
+        begin: Option<PathBuf>,
+        found: SyncFound,
+        answer: Sender<Result<Synced, SyncFailure>>,
+        /// For what is left in the folder when this ends the sharing.
+        jobs: Sender<Job>,
+    },
+    /// From now on there is no folder.
+    Stop {
+        answer: Sender<SyncLeft>,
+        jobs: Sender<Job>,
+    },
+    /// The file that a computer with this number left in this folder is gone.
+    Removed(PathBuf, u32),
+    /// Tells once more what is here now.
+    TellAgain,
+    /// The interface has everything that came in.
+    Taken,
 }
 
 pub(crate) enum WatchJob {
@@ -70,14 +96,35 @@ pub(crate) enum Update {
         path: PathBuf,
         /// How many of its entries in the history were there twice.
         twice: u32,
+        /// When the settings that were kept took the place of the ones at this path: how many changes by the user are in
+        /// that.
+        settings: Option<u64>,
     },
     Available(PathBuf, bool),
     Gone(Vec<PathBuf>),
+    Share(ShareUpdate),
     /// `None` when no scan runs.
     Progress(Option<ScanProgress>),
     /// Whether everything that the user did is on disk now. Told when that changes.
     Saved(bool),
     News(News),
+}
+
+pub(crate) enum ShareUpdate {
+    /// Something came in from another computer.
+    CameIn(Box<CameIn>),
+    /// The folder that is shared from now on.
+    Folder(Option<PathBuf>),
+}
+
+/// What is here after something came in.
+pub(crate) struct CameIn {
+    /// Only [`Store::chosen`].
+    pub chosen: Saved,
+    /// How many changes by the user are in it. When there were more, they are still on their way.
+    pub changes: u64,
+    /// The names that were deleted elsewhere.
+    pub forgotten: Vec<String>,
 }
 
 pub(crate) struct Keeper {
@@ -102,6 +149,12 @@ pub(crate) struct Keeper {
     is_all_saved: bool,
     /// The user heard that something could not be saved, and since then nothing was.
     is_broken: bool,
+    /// How many changes by the user came so far.
+    changes: u64,
+    /// The entries of the history that came in and that the interface does not have yet.
+    unseen: BTreeSet<i64>,
+    /// The interface asked what is here now, and waits until everything is saved.
+    must_tell: bool,
 }
 
 /// One scan at a time, so that each starts from what the last one found.
@@ -139,6 +192,9 @@ impl Keeper {
             unsaved: Vec::new(),
             is_all_saved: true,
             is_broken: false,
+            changes: 0,
+            unseen: BTreeSet::new(),
+            must_tell: false,
         }
     }
 
@@ -158,11 +214,19 @@ impl Keeper {
             Job::Scan(target) => self.request_all(target),
             Job::Watch(job) => self.watch(job),
             Job::Read(path) => self.request(Target::Song(path)),
-            Job::Save(change) => self.save([change]),
-            Job::Answer(Question::Kept(answer)) => self.back_up(&answer),
+            Job::Save(change) => self.save_change(change),
+            Job::Answer(question) => self.answer(question),
             Job::Found(finding) => self.take(finding),
+            Job::Close => {} // untested: the loop ends before it gets here
+        }
+    }
+
+    fn answer(&mut self, question: Question) {
+        match question {
+            Question::Kept(answer) => self.back_up(&answer),
+            Question::Share(job) => self.share(job),
             // Whoever waits hears that the question is dropped.
-            Job::Answer(Question::IsDone(_)) | Job::Close => {}
+            Question::IsDone(_) => {}
         }
     }
 
@@ -401,8 +465,8 @@ impl Keeper {
 
     /// Something was kept for this song before it was here. When it cannot be saved, it waits for the next scan.
     fn found(&mut self, path: PathBuf, digest: Digest, scanned: Change) {
-        let twice = self.store.sung_twice(&path, &digest);
-        let twice = self.or_report(twice);
+        let meets = self.store.meets(&path, &digest);
+        let (twice, gives_way) = self.or_report(meets);
         if !self.save_found(&[scanned]) {
             return;
         }
@@ -411,9 +475,11 @@ impl Keeper {
             digest,
             path: path.clone(),
             twice,
+            settings: gives_way.then_some(self.changes),
         });
         let encodings = self.store.encodings();
-        if self.or_report(encodings).contains_key(&path) {
+        // It was read with the encoding of before.
+        if self.or_report(encodings).contains_key(&path) || gives_way {
             self.request(Target::Song(path));
         }
     }
@@ -427,6 +493,141 @@ impl Keeper {
         {
             let _ = answer.send(kept);
         }
+    }
+
+    fn save_change(&mut self, change: Change) {
+        self.changes += 1;
+        let change = match change {
+            // Nobody clears what is not on the screen yet.
+            Change::Taste(TasteChange::ClearHistory(_)) => {
+                Change::Taste(TasteChange::ClearHistory(self.unseen.clone()))
+            }
+            change => change,
+        };
+        self.save([change]);
+    }
+
+    fn share(&mut self, job: ShareJob) {
+        match job {
+            ShareJob::Together {
+                begin,
+                found,
+                answer,
+                jobs,
+            } => {
+                let _ = answer.send(self.come_together(begin, found, jobs));
+            }
+            ShareJob::Stop { answer, jobs } => {
+                // Without an answer, nothing was stopped.
+                if let Ok(Some(left)) = self.stop_sharing(jobs) {
+                    let _ = answer.send(left);
+                }
+            }
+            // When it stays there, the next start finds that the file is gone.
+            ShareJob::Removed(folder, id) => _ = self.store.forget_left(&folder, id),
+            ShareJob::TellAgain => {
+                self.must_tell = true;
+                self.save_again();
+                self.tell_when_saved();
+            }
+            ShareJob::Taken => self.unseen.clear(),
+        }
+    }
+
+    fn come_together(
+        &mut self,
+        begin: Option<PathBuf>,
+        found: SyncFound,
+        jobs: Sender<Job>,
+    ) -> Result<Synced, SyncFailure> {
+        self.save_again();
+        if !self.unsaved.is_empty() {
+            return Err(SyncFailure::NotSaved);
+        }
+        let mut random = sync::random()?;
+        if let Some(folder) = begin {
+            return self.begin_to_share(folder, found, &mut random);
+        }
+        let member = self.store.member()?.ok_or(SyncFailure::NotSaved)?;
+        if member.is_ended(&found) {
+            let left = self.stop_sharing(jobs)?;
+            return left.map(Synced::Ended).ok_or(SyncFailure::NotSaved);
+        }
+        let file = self.share_as(member, found, &mut random)?;
+        Ok(Synced::Together(Box::new(file)))
+    }
+
+    fn begin_to_share(
+        &mut self,
+        folder: PathBuf,
+        found: SyncFound,
+        random: &mut Random,
+    ) -> Result<Synced, SyncFailure> {
+        let member = Member::new(folder.clone(), &found, random);
+        let file = self.share_as(member, found, random)?;
+        self.tell(Update::Share(ShareUpdate::Folder(Some(folder))));
+        Ok(Synced::Together(Box::new(file)))
+    }
+
+    fn share_as(
+        &mut self,
+        mut member: Member,
+        found: SyncFound,
+        random: &mut Random,
+    ) -> Result<SyncFile, SyncFailure> {
+        let (before, files) = (self.store.kept()?, self.store.files()?);
+        let Together { kept, file } = member.come_together(before.clone(), &files, found, random);
+        self.store.save_together(&before, &kept, &member)?;
+        if kept != before {
+            self.take_in(&before, &kept)?;
+        }
+        Ok(file)
+    }
+
+    /// Everything is saved already, and now the others have to know.
+    fn take_in(&mut self, before: &Kept, after: &Kept) -> rusqlite::Result<()> {
+        let known: HashSet<_> = before.history.iter().map(|sung| sung.id).collect();
+        let ids = after.history.iter().map(|sung| sung.id);
+        self.unseen.extend(ids.filter(|id| !known.contains(id)));
+        self.waiting = self.store.waiting()?;
+        let gone = before.singers.keys();
+        let gone = gone.filter(|name| !after.singers.contains_key(*name));
+        self.tell_came_in(gone.cloned().collect());
+        for (path, settings) in &after.song_settings {
+            let old = before.song_settings.get(path);
+            let old = old.and_then(|old| old.encoding.as_ref());
+            if old != settings.encoding.as_ref() && self.owner(path).is_some() {
+                self.request(Target::Song(path.clone()));
+            }
+        }
+        Ok(())
+    }
+
+    fn tell_came_in(&mut self, forgotten: Vec<String>) {
+        match self.store.chosen() {
+            Ok(chosen) => self.tell(Update::Share(ShareUpdate::CameIn(Box::new(CameIn {
+                chosen,
+                changes: self.changes,
+                forgotten,
+            })))),
+            // untested: the disk has to break after everything was read a moment ago
+            Err(error) => self.or_report(Err(error)),
+        }
+    }
+
+    /// What was refused is not in the database. The interface would take that for gone, and give its number to the next
+    /// song.
+    fn tell_when_saved(&mut self) {
+        if self.unsaved.is_empty() && std::mem::take(&mut self.must_tell) {
+            self.tell_came_in(Vec::new());
+        }
+    }
+
+    fn stop_sharing(&mut self, jobs: Sender<Job>) -> rusqlite::Result<Option<SyncLeft>> {
+        let member = self.store.member()?;
+        self.store.stop_sharing()?;
+        self.tell(Update::Share(ShareUpdate::Folder(None)));
+        Ok(member.map(|Member { folder, id, .. }| SyncLeft { folder, id, jobs }))
     }
 
     fn set_available(&mut self, path: PathBuf, is_available: bool) {
@@ -484,6 +685,7 @@ impl Keeper {
             self.tell(Update::Saved(is_all_saved));
         }
         self.or_report(result);
+        self.tell_when_saved();
         is_saved
     }
 
@@ -534,7 +736,7 @@ mod tests {
     use std::{fs, sync::mpsc};
 
     use super::*;
-    use crate::{night::SungSong, taste::TasteChange};
+    use crate::night::SungSong;
 
     fn not_saved(updates: &Receiver<Update>) -> usize {
         let is_not_saved = |update: &Update| matches!(update, Update::News(News::NotSaved(_)));
@@ -790,6 +992,7 @@ mod tests {
             at: at as i64,
             seconds: 0,
             score: None,
+            song: None,
         };
         let kept = Kept {
             history: (0..200_000).map(sung).collect(),
@@ -835,7 +1038,7 @@ mod tests {
             (&waiting, 300),
             (&waiting, 400),
         ];
-        assert_eq!(keeper.store.sung_twice(&song, &digest).unwrap(), 0);
+        assert_eq!(keeper.store.meets(&song, &digest).unwrap().0, 0);
         for (id, (path, at)) in (1..).zip(sung) {
             let song = SungSong {
                 id,
@@ -844,10 +1047,106 @@ mod tests {
                 at,
                 seconds: 0,
                 score: None,
+                song: None,
             };
             keeper.handle(Job::Save(Change::Taste(TasteChange::Sung(song))));
         }
-        assert_eq!(keeper.store.sung_twice(&song, &digest).unwrap(), 2);
+        assert_eq!(keeper.store.meets(&song, &digest).unwrap().0, 2);
+        drop(keeper);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    fn share(keeper: &mut Keeper, begin: Option<&str>) -> Result<Synced, SyncFailure> {
+        let (answer, together) = mpsc::channel();
+        keeper.handle(Job::Answer(Question::Share(ShareJob::Together {
+            begin: begin.map(PathBuf::from),
+            found: SyncFound::default(),
+            answer,
+            jobs: mpsc::channel().0,
+        })));
+        together.recv().unwrap()
+    }
+
+    /// Something came in, and the disk is full when somebody sings before the interface has it.
+    #[test]
+    fn what_is_told_again_waits_until_everything_is_saved() {
+        let folder = data_folder("again");
+        let (mut keeper, _tasks, updates) = keeper_in(&folder);
+        let song = Digest::of_bytes(b"a").waiting_path();
+        let sing = |at| {
+            Job::Save(Change::Taste(TasteChange::Sung(SungSong {
+                id: at,
+                path: song.clone(),
+                singer: None,
+                at,
+                seconds: 0,
+                score: None,
+                song: None,
+            })))
+        };
+        let told = || {
+            let came_in = updates.try_iter().filter_map(|update| match update {
+                Update::Share(ShareUpdate::CameIn(came_in)) => {
+                    let times = came_in.chosen.taste.sung[&song].times;
+                    Some((came_in.changes, times))
+                }
+                _ => None,
+            });
+            came_in.collect::<Vec<_>>()
+        };
+        let ask = || Job::Answer(Question::Share(ShareJob::TellAgain));
+        keeper.handle(sing(100));
+        keeper.handle(ask());
+        assert_eq!(told(), [(1, 1)]);
+        keeper.store.refuse_changes(true);
+        keeper.handle(sing(200));
+        keeper.handle(ask());
+        assert_eq!(told(), []);
+        keeper.store.refuse_changes(false);
+        keeper.handle(sing(300));
+        assert_eq!(told(), [(3, 3)]);
+        // Once is enough.
+        keeper.handle(sing(400));
+        assert_eq!(told(), []);
+        // The question itself tries it once more.
+        keeper.store.refuse_changes(true);
+        keeper.handle(sing(500));
+        keeper.store.refuse_changes(false);
+        keeper.handle(ask());
+        assert_eq!(told(), [(5, 5)]);
+        drop(keeper);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_disk_that_is_full_shares_nothing_and_changes_nothing() {
+        let folder = data_folder("share");
+        let (mut keeper, _tasks, _updates) = keeper_in(&folder);
+        let like = |song: &[u8], is_liked| {
+            let song = Digest::of_bytes(song).waiting_path();
+            Job::Save(Change::Taste(TasteChange::Favourite(song, is_liked)))
+        };
+        keeper.handle(like(b"a", true));
+        keeper.store.refuse_changes(true);
+        assert!(matches!(
+            share(&mut keeper, Some("/a")),
+            Err(SyncFailure::NotSaved)
+        ));
+        keeper.store.refuse_changes(false);
+        assert_eq!(keeper.store.member().unwrap(), None);
+
+        share(&mut keeper, Some("/a")).unwrap();
+        let before = keeper.store.member().unwrap().unwrap();
+        // What the disk refused would be missing in the file, and the others would take that for an answer.
+        keeper.store.refuse_changes(true);
+        keeper.handle(like(b"a", false));
+        assert!(share(&mut keeper, None).is_err());
+        assert_eq!(keeper.store.member().unwrap().as_ref(), Some(&before));
+        keeper.store.refuse_changes(false);
+        share(&mut keeper, None).unwrap();
+        let after = keeper.store.member().unwrap().unwrap();
+        assert!(after.shared.unwrap().favourites.is_empty());
+        assert!(keeper.store.kept().unwrap().favourites.is_empty());
         drop(keeper);
         fs::remove_dir_all(folder).unwrap();
     }

@@ -2,12 +2,15 @@
 
 use std::{
     cmp::Reverse,
-    collections::{HashMap, HashSet, hash_map::DefaultHasher},
+    collections::{BTreeSet, HashMap, HashSet, hash_map::DefaultHasher},
     hash::{Hash, Hasher},
     path::{Path, PathBuf},
 };
 
-use crate::{night::SungSong, queue::Queue};
+use crate::{
+    night::{ROOM, SungSong},
+    queue::Queue,
+};
 
 /// Which songs to look through.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -89,7 +92,8 @@ pub(crate) enum TasteChange {
     Heard(i64, u32),
     /// The score of an entry of the history, by its id.
     Score(i64, u8),
-    ClearHistory,
+    /// All of it, without the entries that the user could not see yet, by their ids.
+    ClearHistory(BTreeSet<i64>),
     /// Somebody sang or wants to, at this time.
     Singer(String, i64),
     /// Takes the name out of everything, with the queue as it is without it.
@@ -119,7 +123,7 @@ impl Taste {
 
     /// Adds a song to the end of the history and gives the id of its entry.
     pub fn add(&mut self, path: &Path, at: i64) -> i64 {
-        self.last_id += 1;
+        self.last_id = (self.last_id / ROOM + 1) * ROOM;
         let sung = self.sung.entry(path.to_owned()).or_default();
         sung.times += 1;
         sung.last = self.last_id;
@@ -176,16 +180,16 @@ mod tests {
         let song = Path::new("a");
         let sung = Sung {
             times: 2,
-            last: 7,
+            last: 7 * ROOM + 1,
             at: 100,
         };
         let mut taste = Taste::new(HashSet::new(), HashMap::from([(song.to_owned(), sung)]));
-        assert_eq!(taste.add(song, 200), 8);
+        assert_eq!(taste.add(song, 200), 8 * ROOM);
         taste.sung.clear();
-        assert_eq!(taste.add(song, 300), 9);
+        assert_eq!(taste.add(song, 300), 9 * ROOM);
         let sung = Sung {
             times: 1,
-            last: 9,
+            last: 9 * ROOM,
             at: 300,
         };
         assert_eq!(taste.sung[song], sung);

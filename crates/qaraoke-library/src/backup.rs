@@ -32,13 +32,13 @@ const LONGEST: u64 = 100_000_000;
 const LONGEST_HISTORY: u64 = 8_000_000;
 
 /// The end of the year 9999, in seconds since 1970. Later times, and ones before 1970, are no times of a song.
-const LAST_TIME: i64 = 253_402_300_799;
+pub(crate) const LAST_TIME: i64 = 253_402_300_799;
 
 /// The most letters in the name of a singer.
 const LONGEST_NAME: usize = 100;
 
 /// The most bytes in a path, in the value of a setting and in the name of an encoding.
-const LONGEST_TEXT: usize = 4096;
+pub(crate) const LONGEST_TEXT: usize = 4096;
 
 /// In bytes. Linux takes 255 with a number and the ending, and a Thai letter has three.
 const LONGEST_FILE_NAME: usize = 200;
@@ -367,6 +367,7 @@ fn history(history: Vec<WrittenSung>, songs: &[WrittenSong]) -> Result<Vec<SungS
             at: time(sung.at),
             seconds: sung.seconds,
             score: sung.score.filter(|score| (1..=100).contains(score)),
+            song: None,
         })
     };
     let entries: Option<_> = history.into_iter().map(entry).collect();
@@ -374,12 +375,12 @@ fn history(history: Vec<WrittenSung>, songs: &[WrittenSong]) -> Result<Vec<SungS
 }
 
 /// Without signs that nobody sees. Spaces of every kind are for [`Spellings`](crate::singers::Spellings).
-fn short(name: &str) -> String {
+pub(crate) fn short(name: &str) -> String {
     let is_seen = |c: &char| !c.is_control() || c.is_whitespace();
     name.chars().filter(is_seen).take(LONGEST_NAME).collect()
 }
 
-fn time(at: i64) -> i64 {
+pub(crate) fn time(at: i64) -> i64 {
     at.clamp(0, LAST_TIME)
 }
 
