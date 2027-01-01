@@ -97,6 +97,12 @@ impl<'a> Moves<'a> {
     fn is_edit(&self, path: &Path, before: &Digest, now: &Digest) -> bool {
         self.files.is_settled(path) && !self.came.contains(before) && !self.is_move(path, now)
     }
+
+    /// Whether both songs were here at the last look, and this one is at its path again. Then they only had the name of each
+    /// other for a while.
+    fn is_back(&self, path: &Path, before: &Digest, now: &Digest) -> bool {
+        self.files.last_look.get(path) == Some(now) && self.had.contains(before)
+    }
 }
 
 /// Where to show an entry.
@@ -251,8 +257,8 @@ impl Shared {
         ids
     }
 
-    /// Whoever marks a song here shares that at once. So a mark at a file that has another song since the last look is the one
-    /// of the song before, and goes along only when somebody edited that.
+    /// Whoever marks a song here shares that at once. So a mark that was made for another song than the one in the file now goes
+    /// along only when somebody edited that.
     fn note_favourites(
         &mut self,
         kept: &Kept,
@@ -261,15 +267,16 @@ impl Shared {
         is_first: bool,
     ) -> bool {
         let moves = Moves::new(files);
-        let is_edit = |path: &Path, song: &Digest| {
-            let before = files.last_look.get(path);
-            before.is_some_and(|before| moves.is_edit(path, before, song))
-        };
         let mut new = BTreeSet::new();
         for path in &kept.favourites {
             let song = files.digest(path);
             let song = song.filter(|song| !self.favourites.contains_key(song));
-            let goes_in = |song: &Digest| is_first || !files.is_new_at(path) || is_edit(path, song);
+            let before = files.marked_before(path).filter(|_| !is_first);
+            let goes_in = |song: &Digest| {
+                before.is_none_or(|before| {
+                    moves.is_edit(path, before, song) && !moves.is_back(path, before, song)
+                })
+            };
             new.extend(song.filter(goes_in));
         }
         let is_changed = !new.is_empty();
@@ -434,7 +441,7 @@ impl Shared {
             let Some(song) = files.digest(path) else {
                 return true;
             };
-            let waits = files.is_new_at(path) && !files.is_settled(path);
+            let waits = files.marked_before(path).is_some() && !files.is_settled(path);
             self.favourites.contains_key(&song) || waits
         });
         let all = self.favourites.keys().map(Digest::waiting_path).collect();

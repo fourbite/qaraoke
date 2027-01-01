@@ -7,6 +7,9 @@ use super::*;
 
 const SONGS: u8 = 3;
 
+/// What is at a place without a file.
+const NONE: (u8, u8) = (u8::MAX, 0);
+
 /// The file of a song after so many edits.
 fn version(song: u8, version: u8) -> Digest {
     static DIGESTS: LazyLock<Vec<Digest>> = LazyLock::new(|| {
@@ -55,6 +58,10 @@ struct Computer {
     /// What a scan that goes on did not read yet.
     unread: Vec<(u8, (u8, u8))>,
     last_look: HashMap<PathBuf, Digest>,
+    /// The song for which each favourite was marked.
+    marked: HashMap<PathBuf, Digest>,
+    /// What was last at the places without a file.
+    gone: HashMap<PathBuf, Digest>,
     random: Random,
     /// The choices that were made here or came in, each by its key. Every one has another.
     knows: BTreeSet<i8>,
@@ -74,13 +81,15 @@ struct World {
 
 impl Computer {
     fn files(&self) -> Files {
-        let songs = (0..SONGS).zip(self.files);
+        let songs = (0..SONGS).zip(self.files).filter(|(_, file)| *file != NONE);
         let digests = songs.map(|(at, (song, number))| (place(at), version(song, number)));
+        let digests: HashMap<_, _> = digests.collect();
         Files {
-            digests: digests.collect(),
-            here: (0..SONGS).map(place).collect(),
+            here: digests.keys().cloned().collect(),
+            digests: digests.into_iter().chain(self.gone.clone()).collect(),
             is_partial: !self.unread.is_empty(),
             last_look: self.last_look.clone(),
+            marked: self.marked.clone(),
             ..Files::default()
         }
     }
@@ -99,10 +108,30 @@ impl Computer {
                 sung.song = before.sung(sung);
             }
         }
-        self.files[usize::from(at)] = file;
+        let old = std::mem::replace(&mut self.files[usize::from(at)], file);
+        if file == NONE {
+            if old != NONE {
+                self.gone.insert(place(at), version(old.0, old.1));
+            }
+            return;
+        }
+        self.gone.remove(&place(at));
         let waiting = version(file.0, file.1).waiting_path();
         if self.kept.favourites.remove(&waiting) {
             self.kept.favourites.insert(place(at));
+            self.note_marks();
+        }
+    }
+
+    /// As the store does it: a mark that is there already stays the one for its song.
+    fn note_marks(&mut self) {
+        let files = self.files();
+        let marks = &self.kept.favourites;
+        self.marked.retain(|path, _| marks.contains(path));
+        for path in marks {
+            if let Some(song) = files.digest(path) {
+                self.marked.entry(path.clone()).or_insert(song);
+            }
         }
     }
 
@@ -110,6 +139,7 @@ impl Computer {
     fn like(&mut self, song: u8) {
         let files = self.files();
         if self.kept.favourites.insert(place(song)) {
+            self.note_marks();
             let digest = files.digest(&place(song)).unwrap();
             let (id, random) = (self.member.id, &mut self.random);
             if let Some(shared) = &mut self.member.shared {
@@ -122,7 +152,13 @@ impl Computer {
         let files = self.files();
         if self.kept.favourites.remove(&place(song)) {
             let digest = files.digest(&place(song)).unwrap();
+            let marked = &self.marked;
+            self.kept
+                .favourites
+                .retain(|path| files.here.contains(path) || marked.get(path) != Some(&digest));
+            self.note_marks();
             let mut others = self.kept.favourites.iter();
+            let mut others = others.by_ref().filter(|path| files.here.contains(*path));
             let is_last = others.all(|path| files.digest(path).as_ref() != Some(&digest));
             if let Some(shared) = self.member.shared.as_mut().filter(|_| is_last) {
                 shared.take_favourite(&digest);
@@ -139,6 +175,8 @@ impl World {
             files: std::array::from_fn(|song| (song as u8, 0)),
             unread: Vec::new(),
             last_look: HashMap::new(),
+            marked: HashMap::new(),
+            gone: HashMap::new(),
             random: Random::new([id as u8; 32]),
             knows: BTreeSet::new(),
         };
@@ -222,6 +260,7 @@ impl World {
                 if let Some(backup) = self.backup.clone() {
                     let kept = std::mem::take(&mut computer.kept);
                     computer.kept = kept.put_together(backup, &computer.files());
+                    computer.note_marks();
                     for (place, sung) in (1..).zip(&mut computer.kept.history) {
                         sung.id = place * ROOM;
                     }
@@ -243,12 +282,21 @@ impl World {
         }
         let (files, random) = (computer.files(), &mut computer.random);
         let kept = std::mem::take(&mut computer.kept);
+        let is_first = computer.member.shared.is_none();
         let together = computer.member.come_together(kept, &files, found, random);
         computer.kept = together.kept;
         let file = (together.file.shared, computer.knows.clone());
         self.folder.insert(computer.member.id, file);
+        if is_first || !files.is_partial {
+            computer.marked.clear();
+        }
+        computer.note_marks();
         if !files.is_partial {
-            computer.last_look = files.digests;
+            let (is_here, digests) = (|path: &PathBuf| files.here.contains(path), files.digests);
+            computer.last_look = digests
+                .into_iter()
+                .filter(|(path, _)| is_here(path))
+                .collect();
         }
         // Another look without a change in between is the same as none.
         let (mut again, kept) = (computer.member.clone(), computer.kept.clone());
@@ -467,42 +515,64 @@ fn files_that_only_swap_their_names_keep_everything() {
     }
 }
 
-/// Somebody marks songs and takes that away while the files get other names, also before a look and in the middle of a scan.
-/// What they saw at that moment counts. Between two looks, files get other names only once: of a mark from between two times
-/// nobody knows that it is from there.
+/// Somebody marks songs and takes that away while new songs come and files get other names, as often as they like, also before a
+/// look and in the middle of a scan. What they saw at that moment counts. Only after a favourite was taken away between two
+/// looks, files that had other names by then do not get others again: its mark may still be at a name that it comes back to. In half of the cases, the computers begin to share
+/// before they have any song.
 #[test]
 fn favourites_go_with_their_songs_whenever_files_swap_their_names() {
-    for case in 0..600 {
+    for case in 0..1200 {
         let mut random = Rng::with_seed(case);
         let mut world = World::new();
         let mut liked = BTreeSet::new();
         let mut steps = Vec::new();
+        if random.bool() {
+            let computers = world.computers.iter_mut();
+            computers.for_each(|computer| computer.files = [NONE; SONGS as usize]);
+        }
         (0..3).for_each(|at| world.look(at));
         for _ in 0..random.usize(1..8) {
             let at = random.usize(0..3);
             world.look(at);
-            let mut is_moved = false;
-            for now in 0..random.usize(1..8) {
+            let (mut is_moved, mut is_taken) = (false, false);
+            for now in 0..random.usize(1..10) {
                 let song = random.u8(0..SONGS);
                 let other = (song + random.u8(1..SONGS)) % SONGS;
-                let step = match random.u8(0..8) {
+                let step = match random.u8(0..10) {
                     0..4 => {
                         world.computers[at].end_scan();
                         let Computer { kept, files, .. } = &world.computers[at];
-                        let (own, _) = files[usize::from(song)];
-                        if kept.favourites.contains(&place(song)) {
-                            liked.remove(&own);
+                        let file = files[usize::from(song)];
+                        if file == NONE {
+                            Look(at)
+                        } else if kept.favourites.contains(&place(song)) {
+                            liked.remove(&file.0);
                             Unlike(at, song)
                         } else {
-                            liked.insert(own);
+                            liked.insert(file.0);
                             Like(at, song)
                         }
                     }
-                    4 if !is_moved => Swap(at, song, other),
-                    5 | 6 if !is_moved => Half(at, song, other),
+                    4 | 5 if !is_taken => Swap(at, song, other),
+                    6 if !is_taken => Half(at, song, other),
+                    // A song that this computer does not have comes to a free place.
+                    7 | 8 => {
+                        world.computers[at].end_scan();
+                        let files = &world.computers[at].files;
+                        let new = random.u8(0..2 * SONGS);
+                        let is_free = files[usize::from(song)] == NONE;
+                        if is_free && files.iter().all(|(own, _)| *own != new) {
+                            world.computers[at].put_file(song, (new, 0));
+                        }
+                        Rest(at)
+                    }
                     _ => Look(at),
                 };
                 is_moved |= matches!(step, Swap(..) | Half(..));
+                is_taken |= is_moved && matches!(step, Unlike(..));
+                if matches!(step, Look(_)) && world.computers[at].unread.is_empty() {
+                    (is_moved, is_taken) = (false, false);
+                }
                 steps.push(step);
                 world.go(step, now);
             }
@@ -512,9 +582,10 @@ fn favourites_go_with_their_songs_whenever_files_swap_their_names() {
         for at in [0, 1, 2] {
             world.look(at);
             let Computer { kept, files, .. } = &world.computers[at];
-            let marked = (0..SONGS).filter(|one| kept.favourites.contains(&place(*one)));
-            let marked: BTreeSet<_> = marked.map(|one| files[usize::from(one)].0).collect();
-            assert_eq!(marked, liked, "case {case} {steps:?}");
+            for (one, file) in (0..SONGS).zip(files).filter(|(_, file)| **file != NONE) {
+                let is_liked = kept.favourites.contains(&place(one));
+                assert_eq!(is_liked, liked.contains(&file.0), "case {case} {steps:?}");
+            }
         }
     }
 }

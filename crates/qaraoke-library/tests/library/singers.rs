@@ -252,12 +252,13 @@ fn a_library_from_before_the_names_keeps_everything() {
         ) STRICT;
         INSERT INTO queue (path) VALUES ('b'), ('a');
         INSERT INTO history (path, sung_at) VALUES ('a', 100);
-        INSERT INTO favourites VALUES ('a');
+        INSERT INTO favourites (path) VALUES ('a');
         DROP TABLE digests;
         DROP TABLE made_here;
         DROP TABLE sharing;
         DROP TABLE left_behind;
         DROP TABLE last_look;
+        ALTER TABLE favourites DROP COLUMN song;
         ALTER TABLE song_settings DROP COLUMN is_from_before;
         ALTER TABLE song_settings DROP COLUMN song;
         PRAGMA user_version = 2;";
