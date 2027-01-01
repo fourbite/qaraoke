@@ -721,14 +721,19 @@ it opens in any editor, with some lines for people first and a format number.
 - **An entry of the history keeps its song** in the column `song` once it was shared, and from the moment when a scan finds another
   file at its path, whether a folder is shared or not. By the digest of the file alone the entry would be a new one, and the
   old one would come back beside it.
-- **`Entry::edits`** says what the file of a song became. `note_edits` adds to it after the others came in, and `Places` shows an
-  entry at the song itself or at the last edit that is here, also one that was at another file until now. It looks for each song
-  once, and not for each entry: a made-up file can have very many of both.
-- **Settings of a song say where they are from,** in the columns `song` and `is_from_before`. `Origin::Chosen` is what somebody chose
-  since the last look, and gets a new write. `Origin::SharedFor` has the song that they were shared for: when the file has another
-  one now, they only moved along, with the write of before. `Moves` tells that from a file that only got another name. `Origin::FromBefore` gives way to all others. When a scan finds
-  a song that settings wait for, `gives_way` in `store.rs` goes by the writes too. It cannot know yet whether the song of before
-  comes under another name in the same scan, so the next look has the last word.
+- **`Entry::edits`** says what the file of a song became. `note_edits` adds to it after the others came in, but not while the song
+  or a known edit of it is here. `Places` shows an entry at the song itself or at the last edit that is here, also one that was at
+  another file until now. It looks for each song once, and not for each entry: a made-up file can have very many of both.
+- **Settings of a song say where they are from,** in the columns `song` and `is_from_before`. `Origin::Chosen` is what somebody
+  chose since the last look, and gets a new write. `Origin::SharedFor` has the song that they were shared for: when the file has
+  another one now, they only moved along, with the write of before. `Moves` tells that from a file that only got another name, by
+  the table `last_look`: which song was at which path at the last look. `Origin::FromBefore` gives way to all others. When a scan
+  finds a song that settings wait for, `gives_way` in `store.rs` goes by the writes too. It cannot know yet whether the song of
+  before comes under another name in the same scan, so the next look has the last word.
+- **A look in the middle of a scan** sees some files as they are and others as they were. `Keeper::is_partial` says so: a folder is being
+  scanned or waits for that, was not scanned since the start, or has files that are still written to. Then, and for files out of
+  reach, nothing counts as an edit. Settings of the song of before stay at the path as they are, and `last_look` stays too, so the first
+  look after the scan decides it with all that is needed.
 - **`Shared::take_in` takes a file whole or not at all.** Other computers can fill at most five sixths of the limits, and one file at most
   three quarters of what is left of that. So a change here always has room, and so has the next file. Only hints may be left out:
   they never fill more than half, and a file that is too much with them comes in without.
