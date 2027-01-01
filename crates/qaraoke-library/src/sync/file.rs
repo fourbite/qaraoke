@@ -13,6 +13,7 @@ use crate::{
     backup::{LAST_TIME, LONGEST_TEXT, short},
     digest::Digest,
     index::fold,
+    kept::{Files, Kept},
     song::SongSettings,
 };
 
@@ -110,6 +111,15 @@ impl Shared {
             *self = both;
         }
         fits
+    }
+
+    /// Notes the edits that are here, or none of them when the file is nearly full. They only say where to show an entry, and
+    /// one song that is edited here can be a new edit of very many songs that somebody made up.
+    pub fn take_edits(&mut self, kept: &Kept, files: &Files) {
+        let mut noted = self.clone();
+        if noted.note_edits(kept, files) && noted.size().iter().all(|full| *full <= FROM_OTHERS) {
+            *self = noted;
+        }
     }
 
     /// How much of a file this fills: by its longest list, and by its bytes. It is full at 1.

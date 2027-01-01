@@ -582,6 +582,12 @@ impl Library {
         std::mem::take(&mut self.left)
     }
 
+    /// Somebody does not want another try. The files may still be in their folders.
+    pub fn forget_left(&mut self) {
+        self.left.clear();
+        self.ask(ShareJob::ForgetLeft);
+    }
+
     /// Waits until every change made here is saved. What a scan found may still be waiting. For the moment before the app ends.
     pub fn flush(&self) {
         self.wait(|done| Job::Answer(Question::IsDone(done)));

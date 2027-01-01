@@ -13,7 +13,7 @@ use fastrand::Rng;
 use super::{
     Member, SyncFound,
     local::{Random, put_between},
-    shared::{Name, Shared, Write, short},
+    shared::{Entry, Name, Shared, Write, short},
 };
 use crate::{
     digest::Digest,

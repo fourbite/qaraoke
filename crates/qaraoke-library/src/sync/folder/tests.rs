@@ -215,6 +215,18 @@ fn a_file_that_cannot_be_deleted_is_told_and_the_others_go() {
     assert_eq!(folder.names(), left);
 }
 
+/// The place of a drive that is away, or another drive under the same name.
+#[test]
+fn a_file_is_gone_only_from_a_folder_with_something_of_ours() {
+    let folder = Folder::new();
+    assert!(remove(&folder.0, 0xa1).is_err());
+    fs::write(folder.0.join("Letter.txt"), "").unwrap();
+    assert!(remove(&folder.0, 0xa1).is_err());
+    write(&folder.0, 0xa2, &NONE, b"two").unwrap();
+    remove(&folder.0, 0xa1).unwrap();
+    assert_eq!(folder.names(), ["Letter.txt", "Qaraoke 000000a2.sync"]);
+}
+
 #[test]
 fn a_file_that_somebody_else_deletes_just_now_is_no_problem() {
     let folder = Folder::new();

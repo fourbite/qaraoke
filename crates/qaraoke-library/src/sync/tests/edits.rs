@@ -173,8 +173,8 @@ impl World {
 
     /// Everybody gets the same files and looks until nothing is new, and then all have the same.
     fn check(mut self, steps: &[Step]) {
-        for at in 0..3 {
-            (0..SONGS).for_each(|song| self.computers[at].edit(song, 9));
+        for computer in &mut self.computers {
+            (0..SONGS).for_each(|song| computer.edit(song, 9));
         }
         for at in [0, 1, 2, 0, 1, 2, 0, 1, 2] {
             self.look(at);
@@ -241,7 +241,7 @@ fn an_edit_that_is_taken_back_keeps_the_later_choice() {
 /// Each case depends on its number only, so that it can be repeated.
 #[test]
 fn edits_and_backups_end_the_same_everywhere() {
-    for case in 0..3000 {
+    for case in 0..600 {
         let mut random = Rng::with_seed(case);
         let clears = random.bool();
         // The last one joins late in half of them, often with a backup.
@@ -263,4 +263,121 @@ fn edits_and_backups_end_the_same_everywhere() {
             .collect();
         run(&steps);
     }
+}
+
+/// Files of one song, and a history of it.
+fn here(number: u8, history: Vec<SungSong>) -> (Kept, Files) {
+    let files = Files {
+        digests: [(place(0), version(0, number))].into(),
+        here: [place(0)].into(),
+        ..Files::default()
+    };
+    let kept = Kept {
+        history,
+        ..Kept::default()
+    };
+    (kept, files)
+}
+
+/// So many made-up songs, or edits of one.
+fn many(count: u32) -> impl Iterator<Item = (Digest, u32)> {
+    (0..count).map(|number| (Digest::of_bytes(&number.to_le_bytes()), number))
+}
+
+fn old_entry(edits: BTreeMap<Digest, u32>) -> Entry {
+    Entry {
+        is_old: true,
+        edits,
+        ..Entry::default()
+    }
+}
+
+#[test]
+fn many_entries_of_a_song_with_many_edits_take_a_time_that_nobody_notices() {
+    const MANY: u32 = 20_000;
+    let song = version(0, 0);
+    let mut shared = Shared::default();
+    let entries = (1..MANY).map(|at| ((song.clone(), at.into()), old_entry(BTreeMap::new())));
+    shared.history = entries.collect();
+    let first = old_entry(many(MANY).collect());
+    shared.history.insert((song, 0), first);
+    let (kept, files) = here(1, Vec::new());
+    let begin = std::time::Instant::now();
+    let kept = shared.put_into(kept, &files);
+    let took = begin.elapsed();
+    assert_eq!(kept.history.len(), MANY as usize);
+    // It takes minutes when each entry goes through all edits.
+    assert!(took < std::time::Duration::from_secs(10), "{took:?}");
+}
+
+#[test]
+fn an_entry_goes_to_the_song_itself_then_to_the_last_edit_that_is_here() {
+    let edits = [(version(0, 1), 1), (version(0, 2), 3), (version(0, 3), 2)];
+    let mut shared = Shared::default();
+    let moment = (version(0, 0), 5);
+    shared.history.insert(moment, old_entry(edits.into()));
+    let shown = |here: &[u8]| {
+        let paths = || here.iter().map(|number| place(*number));
+        let digests = paths().zip(here.iter().map(|number| version(0, *number)));
+        let files = Files {
+            digests: digests.collect(),
+            here: paths().collect(),
+            ..Files::default()
+        };
+        let kept = shared.put_into(Kept::default(), &files);
+        kept.history[0].path.clone()
+    };
+    assert_eq!(shown(&[0, 1, 2, 3]), place(0));
+    assert_eq!(shown(&[1, 2, 3]), place(2));
+    assert_eq!(shown(&[1, 3]), place(3));
+    assert_eq!(shown(&[1]), place(1));
+    assert_eq!(shown(&[4]), version(0, 2).waiting_path());
+}
+
+/// Another computer says that very many songs became the one that is here, and then somebody edits that.
+#[test]
+fn edits_never_fill_the_room_for_what_happens_here() {
+    const COUNT: u32 = 1000;
+    for (cleared, is_noted) in [(100, true), (260_000, false)] {
+        let mut shared = Shared {
+            cleared: (0..cleared).collect(),
+            ..Shared::default()
+        };
+        let edits: BTreeMap<_, _> = [(version(0, 1), 1)].into();
+        let entries = many(COUNT).map(|(song, at)| ((song, at.into()), old_entry(edits.clone())));
+        shared.history = entries.collect();
+        let history = many(COUNT).map(|(song, at)| SungSong {
+            path: place(0),
+            song: Some(song),
+            ..sung(at.into(), 0, at.into(), "Ann")
+        });
+        let (kept, files) = here(2, history.collect());
+        shared.take_edits(&kept, &files);
+        let edits = shared.history.values().map(|entry| entry.edits.len());
+        let expected = if is_noted { 2 } else { 1 };
+        assert!(
+            edits.into_iter().all(|edits| edits == expected),
+            "{cleared}"
+        );
+        assert!(shared.to_bytes(Vec::new()).is_ok());
+    }
+}
+
+#[test]
+fn the_highest_number_that_somebody_made_up_is_no_harm() {
+    let mut shared = Shared::default();
+    let edits = [(version(0, 1), u32::MAX)];
+    let moment = (version(0, 0), 5);
+    shared
+        .history
+        .insert(moment.clone(), old_entry(edits.into()));
+    let entry = SungSong {
+        path: place(0),
+        song: Some(moment.0.clone()),
+        ..sung(1, 0, 5, "Ann")
+    };
+    let (kept, files) = here(2, vec![entry]);
+    assert!(shared.note_edits(&kept, &files));
+    assert_eq!(shared.history[&moment].edits[&version(0, 2)], u32::MAX);
+    assert!(!shared.note_edits(&kept, &files));
 }

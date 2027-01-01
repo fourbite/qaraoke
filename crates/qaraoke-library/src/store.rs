@@ -452,6 +452,10 @@ impl Store {
         run(&self.connection, sql, params![text(folder), id])
     }
 
+    pub fn forget_all_left(&self) -> rusqlite::Result<()> {
+        run(&self.connection, "DELETE FROM left_behind", params![])
+    }
+
     fn by_name<T: FromSql, C: FromIterator<(String, T)>>(&self, sql: &str) -> rusqlite::Result<C> {
         self.rows(sql, |row| Ok((row.get(0)?, row.get(1)?)))
     }

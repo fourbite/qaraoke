@@ -65,6 +65,8 @@ pub(crate) enum ShareJob {
     },
     /// The file that a computer with this number left in this folder is gone.
     Removed(PathBuf, u32),
+    /// Nobody tries any more to delete the files that are left in folders.
+    ForgetLeft,
     /// Tells once more what is here now.
     TellAgain,
     /// The interface has everything that came in.
@@ -523,8 +525,9 @@ impl Keeper {
                     let _ = answer.send(left);
                 }
             }
-            // When it stays there, the next start finds that the file is gone.
+            // When one of these stays there, the next start tries once more.
             ShareJob::Removed(folder, id) => _ = self.store.forget_left(&folder, id),
+            ShareJob::ForgetLeft => _ = self.store.forget_all_left(),
             ShareJob::TellAgain => {
                 self.must_tell = true;
                 self.save_again();

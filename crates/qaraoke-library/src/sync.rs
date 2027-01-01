@@ -130,7 +130,7 @@ impl Member {
                 troubles.push(SyncTrouble::TooLarge);
             }
         }
-        shared.note_edits(&kept, files);
+        shared.take_edits(&kept, files);
         let file = SyncFile {
             left: (before != self.id && had).then_some(before),
             is_there: is_there(self.id, &shared),
@@ -197,7 +197,7 @@ impl SyncLeft {
     pub fn remove(self) -> Result<(), SyncFailure> {
         folder::remove(&self.folder, self.id)?;
         let removed = ShareJob::Removed(self.folder, self.id);
-        // Without a library, the next start finds that the file is gone.
+        // Without a library, the next start tries once more.
         let _ = self.jobs.send(Job::Answer(Question::Share(removed)));
         Ok(())
     }

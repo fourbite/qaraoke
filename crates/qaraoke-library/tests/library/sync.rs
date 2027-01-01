@@ -1095,3 +1095,70 @@ fn a_backup_makes_no_old_setting_a_new_one() {
     one.look(&shared.path());
     assert_eq!((one.key("Moon"), two.key("Moon")), (7, 7));
 }
+
+#[test]
+fn a_file_on_a_drive_that_is_away_is_not_forgotten() {
+    let shared = Shared::new();
+    let mut one = Computer::sharing(&shared.path());
+    let away = shared.0.path().join("away");
+    fs::rename(shared.path(), &away).unwrap();
+    // The system keeps the place of the drive.
+    fs::create_dir(shared.path()).unwrap();
+    assert_eq!(one.stop().remove(), Err(SyncFailure::Folder));
+    let mut one = one.reopen();
+    let left = one.library.library.take_left().remove(0);
+    assert_eq!(left.remove(), Err(SyncFailure::Folder));
+    let mut one = one.reopen();
+    fs::remove_dir(shared.path()).unwrap();
+    fs::rename(away, shared.path()).unwrap();
+    let left = one.library.library.take_left().remove(0);
+    left.remove().unwrap();
+    assert!(shared.files().is_empty());
+    one.settle();
+    assert!(one.reopen().library.library.take_left().is_empty());
+}
+
+#[test]
+fn a_file_that_somebody_lets_be_is_not_tried_again() {
+    let shared = Shared::new();
+    let mut one = Computer::sharing(&shared.path());
+    drop(one.stop());
+    let mut one = one.reopen();
+    one.library.library.forget_left();
+    assert!(one.library.library.take_left().is_empty());
+    let mut one = one.reopen();
+    assert!(one.library.library.take_left().is_empty());
+    assert_eq!(shared.files().len(), 1);
+}
+
+/// As after the update to this version, with a drive that is away while the computer joins.
+#[test]
+fn an_entry_of_a_song_that_was_read_late_is_the_one_that_the_others_know() {
+    let shared = Shared::new();
+    let mut one = with_edited_moon(&shared.path());
+    let mut two = Computer::new();
+    two.sing("Moon", "Ann", 100);
+    two.edit("Moon", "better");
+    let sql =
+        "DELETE FROM digests; UPDATE scanned SET fingerprint = ''; UPDATE history SET song = NULL";
+    let mut two = two.reopen_with(sql);
+    two.begin(&shared.path());
+    two.library.scan();
+    for _ in 0..2 {
+        two.look(&shared.path());
+        one.look(&shared.path());
+        assert_eq!((one.times(), two.times()), (vec![100], vec![100]));
+    }
+}
+
+#[test]
+fn a_choice_that_was_seen_stays_when_the_song_is_edited_and_the_sharing_ends() {
+    let shared = Shared::new();
+    let [_one, mut two] = with_the_same_key(&shared.path());
+    two.stop().remove().unwrap();
+    two.edit("Moon", "better");
+    assert_eq!(two.key("Moon"), 2);
+    two.set_key("Moon", 3);
+    two.begin(&shared.path());
+    assert_eq!(two.reopen().key("Moon"), 3);
+}

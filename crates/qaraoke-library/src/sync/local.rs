@@ -64,20 +64,38 @@ struct Names {
 /// Where to show an entry.
 struct Places<'a> {
     copies: &'a Copies<'a>,
-    /// What songs became when somebody edited them, the last one first.
-    edits: HashMap<&'a Digest, Vec<&'a Digest>>,
+    /// The same for every song that somebody edited. Each is looked for once, because a file of another computer can have many
+    /// entries of one song and many edits of it.
+    edited: HashMap<Digest, PathBuf>,
 }
 
-impl Places<'_> {
-    /// At the song itself or at the last edit of it that is here. Without any, it waits for the last one.
-    fn of(&self, song: &Digest) -> PathBuf {
-        let edits = self.edits.get(song).map_or(&[][..], Vec::as_slice);
-        let all = std::iter::once(song).chain(edits.iter().copied());
-        let here = all.map(Digest::waiting_path);
-        let here = here.into_iter().find(|song| self.copies.is_here(song));
-        let last = || edits.first().copied().unwrap_or(song).waiting_path();
-        self.copies.place(&here.unwrap_or_else(last))
+impl<'a> Places<'a> {
+    fn new(copies: &'a Copies<'a>, edits: HashMap<Digest, BTreeMap<Digest, u32>>) -> Self {
+        let edited = edits.into_iter().map(|(song, edits)| {
+            let place = place_of(&song, &edits, copies);
+            (song, place)
+        });
+        Self {
+            edited: edited.collect(),
+            copies,
+        }
     }
+
+    fn of(&self, song: &Digest) -> PathBuf {
+        let edited = self.edited.get(song).cloned();
+        edited.unwrap_or_else(|| self.copies.place(&song.waiting_path()))
+    }
+}
+
+/// At the song itself or at the last edit of it that is here. Without any, an entry waits for the last one.
+fn place_of(song: &Digest, edits: &BTreeMap<Digest, u32>, copies: &Copies) -> PathBuf {
+    let mut last_first: Vec<_> = edits.iter().map(|(song, number)| (number, song)).collect();
+    last_first.sort_unstable_by(|one, other| other.cmp(one));
+    let edits = last_first.iter().map(|(_, edited)| *edited);
+    let mut all = std::iter::once(song).chain(edits).map(Digest::waiting_path);
+    let here = all.find(|song| copies.is_here(song));
+    let last = last_first.first().map_or(song, |(_, last)| last);
+    copies.place(&here.unwrap_or_else(|| last.waiting_path()))
 }
 
 impl Shared {
@@ -237,8 +255,9 @@ impl Shared {
     }
 
     /// Notes what is in the file of each entry now, when somebody edited it and no entry of that song says so. This goes after
-    /// the others came in, because an entry that said so may have gone with them.
-    pub fn note_edits(&mut self, kept: &Kept, files: &Files) {
+    /// the others came in, because an entry that said so may have gone with them. Gives whether there is anything new.
+    pub fn note_edits(&mut self, kept: &Kept, files: &Files) -> bool {
+        let mut is_changed = false;
         let mut edits = self.edits();
         for sung in &kept.history {
             let Some((song, now)) = files.sung(sung).zip(files.digest(&sung.path)) else {
@@ -255,8 +274,10 @@ impl Shared {
                 let number = last.saturating_add(1);
                 known.insert(now.clone(), number);
                 entry.edits.insert(now, number);
+                is_changed = true;
             }
         }
+        is_changed
     }
 
     /// What is known about the edits of each song, by all of its entries together.
@@ -333,14 +354,7 @@ impl Shared {
     }
 
     fn put_history(&self, kept: &mut Kept, files: &Files, copies: &Copies, names: &Names) {
-        let edits = self.edits();
-        let places = Places {
-            copies,
-            edits: edits
-                .iter()
-                .map(|(song, known)| (song, last_first(known)))
-                .collect(),
-        };
+        let places = Places::new(copies, self.edits());
         let mut missing: BTreeMap<_, _> = self.history.iter().collect();
         let here = std::mem::take(&mut kept.history);
         let moment = |sung: &SungSong| Some((files.sung(sung)?, backup::time(sung.at)));
@@ -400,13 +414,6 @@ impl Names {
         };
         self.fill(sung, entry)
     }
-}
-
-/// The edits of a song in an order that is the same on every computer.
-fn last_first(edits: &BTreeMap<Digest, u32>) -> Vec<&Digest> {
-    let mut all: Vec<_> = edits.iter().map(|(song, number)| (number, song)).collect();
-    all.sort_unstable_by(|one, other| other.cmp(one));
-    all.into_iter().map(|(_, song)| song).collect()
 }
 
 /// Puts the new entries where their time is, and gives them ids that fit there. The ones that are here keep theirs, and

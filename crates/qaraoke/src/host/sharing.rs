@@ -186,6 +186,29 @@ impl Host {
         cx.notify();
     }
 
+    /// The same after the file of this computer should have gone. One that stays is told until somebody lets it be.
+    fn left(&mut self, result: Result<(), NotShared>) {
+        self.sharing.is_left |= result == Err(NotShared::NotDeleted);
+        self.done(result.or_else(|why| match why {
+            NotShared::NotDeleted => Ok(()),
+            why => Err(why),
+        }));
+    }
+
+    /// Whether a file of this computer may still be in a folder that it does not share any more.
+    pub fn has_left(&self) -> bool {
+        self.sharing.is_left
+    }
+
+    /// Tries no more to delete what is left, and says nothing about it any more.
+    pub fn forget_left(&mut self, cx: &mut Context<Self>) {
+        if let Some(library) = self.library_mut() {
+            library.forget_left();
+            self.sharing.is_left = false;
+            cx.notify();
+        }
+    }
+
     fn done(&mut self, result: Result<(), NotShared>) {
         self.sharing.step = Step::Idle;
         self.sharing.trouble = result.err();
@@ -237,7 +260,7 @@ impl Host {
     fn finish(&mut self, step: Step, together: SyncOnItsWay, cx: &mut Context<Self>) {
         let done = on_a_thread(move || finish(together));
         let then = |this: &mut Self, done: Result<(), NotShared>, _: &mut Context<Self>| {
-            this.done(done);
+            this.left(done);
         };
         self.work(step, done, then, cx);
     }
@@ -310,7 +333,7 @@ impl Host {
         });
         self.sharing.found = None;
         let then = |this: &mut Self, result: Result<(), NotShared>, _: &mut Context<Self>| {
-            this.done(result)
+            this.left(result)
         };
         self.work(Step::Stopping, stopped, then, cx);
     }
