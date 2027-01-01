@@ -250,7 +250,9 @@ impl Shared {
                 text: tidy(text),
                 at,
             };
-            self.names.entry(id).or_insert(name).at = at;
+            // Another way to write it may have been here a moment ago, with a later use.
+            let known = self.names.entry(id).or_insert(name);
+            known.at = at.max(known.at);
         }
         ids
     }

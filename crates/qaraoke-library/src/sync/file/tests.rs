@@ -119,8 +119,7 @@ fn a_file_with_one_wrong_thing_is_not_used_at_all() {
         ("names", json!([[11, "a", 0]])),
         ("names", json!([[11, "a", -1], [12, "b", 0]])),
         ("names", json!([[11, "a", LAST_TIME + 1], [12, "b", 0]])),
-        ("names", json!([[11, "  ", 0], [12, "b", 0]])),
-        ("names", json!([[11, "\u{200b}\u{202e}", 0], [12, "b", 0]])),
+        ("names", json!([[11, "\u{200b}", -1], [12, "b", 0]])),
         ("history", entry(6, 1, true, json!([]), json!([]))),
         ("history", entry(0, -1, true, json!([]), json!([]))),
         ("history", entry(0, 1, false, json!([]), json!([]))),
@@ -151,6 +150,22 @@ fn a_file_with_one_wrong_thing_is_not_used_at_all() {
     ];
     for (part, value) in fine {
         assert!(with(part, value).is_ok(), "{part}");
+    }
+}
+
+/// A build from before names were tidied could write one.
+#[test]
+fn a_name_in_which_nobody_sees_anything_is_left_out_of_a_file() {
+    for hidden in ["  ", "\u{200b}\u{202e}"] {
+        let read = with("names", json!([[11, hidden, 5], [12, "b", 0]])).unwrap();
+        let mut expected = full();
+        expected.names.remove(&11);
+        expected.names.get_mut(&12).unwrap().text = "b".into();
+        let moment = (Digest::of_bytes(&[1]), 500);
+        let entry = expected.history.get_mut(&moment).unwrap();
+        // Bo sang it too, and stays.
+        entry.singers = [(12, None)].into();
+        assert_eq!(read, expected, "{hidden:?}");
     }
 }
 

@@ -752,6 +752,25 @@ fn no_name_on_a_computer_stops_it_from_sharing() {
 }
 
 #[test]
+fn of_two_ways_to_write_a_name_the_later_use_counts() {
+    for (plain, hidden) in [(1000, 100), (100, 1000)] {
+        let mut world = World::new(|place, computer| {
+            if place == 0 {
+                computer.sing(1, plain, "Mali");
+                computer.sing(2, hidden, "Mali\u{202e}");
+            }
+        });
+        world.look(0, 11);
+        world.look(1, 12);
+        for place in [0, 1] {
+            let singers = &world.computers[&place].kept.singers;
+            let expected = [("Mali".to_owned(), 1000)];
+            assert_eq!(*singers, expected.into(), "{place} {plain}");
+        }
+    }
+}
+
+#[test]
 fn an_entry_with_a_hidden_name_still_learns_how_long_it_was() {
     let mut computer = Computer::new(1);
     computer.sing(1, 100, "\u{2800}");

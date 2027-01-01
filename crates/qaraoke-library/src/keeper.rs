@@ -633,7 +633,7 @@ impl Keeper {
         let ids = after.history.iter().map(|sung| sung.id);
         self.unseen.extend(ids.filter(|id| !known.contains(id)));
         self.waiting = self.store.waiting()?;
-        // Of two ways to write one name only one stays. Its songs in the queue still have their singer.
+        // Of two ways to write one name only one stays. Its songs in the queue keep their singer.
         let known: HashSet<_> = after.singers.keys().map(|name| known_as(name)).collect();
         let gone = before.singers.keys();
         let gone = gone.filter(|name| !known.contains(&known_as(name)));

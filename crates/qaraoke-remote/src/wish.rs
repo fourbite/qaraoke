@@ -95,7 +95,8 @@ fn read_name(text: &str) -> Option<String> {
     (!name.is_empty() && fits(&name, NAME)).then_some(name)
 }
 
-/// Whether a sign takes no place, turns around the text behind it, or is a letter that looks like nothing.
+/// Whether a sign takes no place, turns around the text behind it, or is a letter that looks like nothing. `singers.rs` in
+/// the library has the same list, and a sign that is new here has to go in there too.
 fn is_hidden(c: char) -> bool {
     !c.is_whitespace() && c.is_control()
         || matches!(

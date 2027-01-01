@@ -6,12 +6,14 @@ use std::{
     ops::RangeInclusive,
 };
 
+use unicode_segmentation::UnicodeSegmentation as _;
+
 use crate::index::fold;
 
 /// How long a name is offered after it was used last, in seconds. About three months.
 const OFFERED: i64 = 92 * 24 * 60 * 60;
 
-/// The most letters in a name.
+/// The most letters in a name, and each mark on one counts too.
 const LONGEST: usize = 100;
 
 /// The signs that take no place, turn around the text behind them, or are letters that look like nothing. The one for the
@@ -71,11 +73,16 @@ impl Singers {
         if wanted.is_empty() {
             return None;
         }
-        let is_wanted = |name: &&str| known_as(name) == wanted;
-        // An older version may have kept two ways to write one name. Then it is the same one each time.
-        let here = self.0.keys().map(String::as_str).filter(is_wanted).min();
-        let known = here.or_else(|| others.find(is_wanted));
+        let known = self.written(&wanted);
+        let known = known.or_else(|| others.find(|name| known_as(name) == wanted));
         Some(known.map_or_else(|| tidy(text), str::to_owned))
+    }
+
+    /// How the name that is [`known_as`] this is written here. An older version may have kept two ways to write one name. Then
+    /// it is the same one each time.
+    pub fn written(&self, known: &str) -> Option<&str> {
+        let names = self.0.keys().map(String::as_str);
+        names.filter(|name| known_as(name) == known).min()
     }
 
     pub fn use_name(&mut self, name: &str, at: i64) {
@@ -92,8 +99,16 @@ impl Singers {
 pub(crate) fn tidy(name: &str) -> String {
     let seen: String = name.chars().filter(|c| !is_hidden(*c)).collect();
     let line = seen.split_whitespace().collect::<Vec<_>>().join(" ");
-    let short: String = line.chars().take(LONGEST).collect();
-    short.trim_end().to_owned()
+    line[..cut(&line)].trim_end().to_owned()
+}
+
+/// Where a name of a sensible length ends. A letter keeps all of its marks or goes, unless it alone is too long.
+fn cut(line: &str) -> usize {
+    let end = line.char_indices().nth(LONGEST);
+    let end = end.map_or(line.len(), |(at, _)| at);
+    let letters = line.grapheme_indices(true);
+    let ends = letters.map(|(at, letter)| at + letter.len());
+    ends.take_while(|at| *at <= end).last().unwrap_or(end)
 }
 
 /// The same for every way to write a name, and empty when nobody sees anything in it.
@@ -162,6 +177,24 @@ mod tests {
         }
         for seen in ["ก๋วยเตี๋ยว น้ำ", "\u{2764}\u{fe0f}", "P'Aek"] {
             assert_eq!(tidy(seen), seen);
+        }
+    }
+
+    #[test]
+    fn a_long_name_ends_in_a_whole_letter_with_its_marks() {
+        let marks = "\u{301}".repeat(200);
+        for (letters, end, kept) in [
+            (98, "ก้ข", "ก้"),
+            (99, "ก้", ""),
+            (98, "น้ำ", ""),
+            (99, "bc", "b"),
+            // No sensible name has this, and it is still one.
+            (0, &format!("e{marks}"), &format!("e{}", &marks[..99 * 2])),
+        ] {
+            let letters = "a".repeat(letters);
+            let short = tidy(&format!("{letters}{end}"));
+            assert_eq!(short, format!("{letters}{kept}"));
+            assert_eq!(tidy(&short), short);
         }
     }
 }

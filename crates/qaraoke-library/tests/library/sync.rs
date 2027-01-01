@@ -339,7 +339,7 @@ fn what_is_taken_away_goes_from_the_other_one_too() {
 
 /// An older version took the two for two names.
 #[test]
-fn of_two_ways_to_write_a_name_one_stays_and_the_queue_keeps_its_singers() {
+fn of_two_ways_to_write_a_name_one_stays_in_the_queue_too() {
     let shared = Shared::new();
     let mut one = Computer::new();
     one.sing("Moon", "Mali\u{202e}", 100);
@@ -355,8 +355,48 @@ fn of_two_ways_to_write_a_name_one_stays_and_the_queue_keeps_its_singers() {
     assert_eq!(singers.collect::<Vec<_>>(), expected);
     let queue = one.library.library.queue().entries().iter();
     let singers: Vec<_> = queue.map(|entry| entry.singer.as_deref()).collect();
-    assert_eq!(singers, [Some("Mali\u{202e}"), Some("\u{2800}")]);
+    assert_eq!(singers, [Some("Mali"), Some("\u{2800}")]);
     assert_eq!(Computer::sharing(&shared.path()).names(), ["Mali"]);
+}
+
+#[test]
+fn a_name_with_two_ways_to_write_it_is_one_singer_and_does_not_come_back_from_the_queue() {
+    let shared = Shared::new();
+    let mut one = Computer::new();
+    one.sing("Moon", "Mali\u{202e}", 100);
+    one.sing("Sun", "Mali", 200);
+    let sql = "INSERT INTO queue (path, singer, is_placed) VALUES ('/a', 'Mali\u{202e}', 0),
+        ('/b', 'Mali', 0), ('/c', 'Bo', 0)";
+    let mut one = one.reopen_with(sql);
+    let library = &mut one.library.library;
+    library.edit_queue(|queue| queue.set_takes_turns(true));
+    one.begin(&shared.path());
+    let waiting = |one: &Computer| {
+        let queue = one.library.library.queue().entries().iter();
+        let entries = queue.map(|entry| (entry.path.clone(), entry.singer.clone()));
+        entries.collect::<Vec<_>>()
+    };
+    let expected = |mali: Option<&str>| {
+        let songs = [("/a", mali), ("/c", Some("Bo")), ("/b", mali)];
+        songs.map(|(path, singer)| (PathBuf::from(path), singer.map(str::to_owned)))
+    };
+    assert_eq!(waiting(&one), expected(Some("Mali")));
+    let mut one = one.reopen();
+    assert_eq!(waiting(&one), expected(Some("Mali")));
+
+    let mut two = Computer::sharing(&shared.path());
+    two.library.library.forget_singer("Mali");
+    two.look(&shared.path());
+    one.look(&shared.path());
+    assert_eq!(waiting(&one), expected(None));
+    let (_, singer) = waiting(&one).remove(0);
+    let song = one.song("Rain");
+    one.library.library.add_sung(&song, singer.as_deref(), 300);
+    one.look(&shared.path());
+    two.look(&shared.path());
+    for computer in [&one, &two] {
+        assert!(computer.names().is_empty());
+    }
 }
 
 #[test]

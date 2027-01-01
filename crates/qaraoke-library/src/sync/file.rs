@@ -1,7 +1,7 @@
 //! The file that one computer writes and the others read. It is JSON, packed with gzip.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap},
     io::{self, Read, Write as _},
 };
 
@@ -282,10 +282,19 @@ impl Written {
     fn check(self) -> Option<Shared> {
         let writes: Vec<_> = self.writes.into_iter().map(write).collect();
         let songs: Option<Vec<_>> = self.songs.iter().map(|s| Digest::from_text(s)).collect();
-        let names: Option<BTreeMap<_, _>> = self.names.iter().map(name).collect();
+        let names: Vec<_> = self.names.iter().map(name).collect::<Option<_>>()?;
+        // A build from before names were tidied could write one in which nobody sees anything. Only that one is left out.
+        let is_seen = |name: &Name| !name.text.is_empty();
+        let ids: Vec<_> = names
+            .iter()
+            .map(|(id, name)| is_seen(name).then_some(*id))
+            .collect();
         let shared = Shared {
             seen: writes.iter().copied().collect(),
-            names: names?,
+            names: names
+                .into_iter()
+                .filter(|(_, name)| is_seen(name))
+                .collect(),
             gone_names: self.gone_names.into_iter().collect(),
             cleared: self.cleared.into_iter().collect(),
             ..Shared::default()
@@ -294,7 +303,6 @@ impl Written {
         if shared.last_number() > shared.seen.len() as u64 {
             return None;
         }
-        let ids: Vec<_> = self.names.iter().map(|(id, ..)| *id).collect();
         let lists = Lists {
             writes: &writes,
             songs: &songs?,
@@ -317,7 +325,8 @@ impl Written {
 struct Lists<'a> {
     writes: &'a [Write],
     songs: &'a [Digest],
-    names: &'a [NameId],
+    /// `None` for a name that was left out.
+    names: &'a [Option<NameId>],
 }
 
 impl Lists<'_> {
@@ -353,9 +362,10 @@ impl Lists<'_> {
         let singer = |(place, score): &(usize, Option<u8>)| {
             let is_fine = score.is_none_or(|score| (1..=100).contains(&score));
             let id = self.names.get(*place).filter(|_| is_fine)?;
-            Some((*id, *score))
+            Some(id.map(|id| (id, *score)))
         };
-        let singers = entry.singers.iter().map(singer).collect::<Option<_>>()?;
+        let singers = entry.singers.iter().map(singer);
+        let singers: Vec<_> = singers.collect::<Option<_>>()?;
         let edit = |(place, number): &(usize, u32)| Some((self.song(*place)?, *number));
         let edits = entry.edits.iter().map(edit).collect::<Option<_>>()?;
         let is_fine = (entry.old || !writes.is_empty()) && is_time(entry.at);
@@ -363,7 +373,7 @@ impl Lists<'_> {
             is_old: entry.old,
             writes,
             seconds: entry.seconds,
-            singers,
+            singers: singers.into_iter().flatten().collect(),
             edits,
         };
         let song = self.song(entry.song)?;
@@ -381,8 +391,7 @@ fn write((number, computer, mark): WrittenWrite) -> Write {
 
 fn name((id, text, at): &(NameId, String, i64)) -> Option<(NameId, Name)> {
     let text = tidy(text);
-    let is_fine = is_time(*at) && !text.is_empty();
-    is_fine.then_some((*id, Name { text, at: *at }))
+    is_time(*at).then_some((*id, Name { text, at: *at }))
 }
 
 fn is_time(at: i64) -> bool {
