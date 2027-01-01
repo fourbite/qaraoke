@@ -1,5 +1,7 @@
 //! Three computers and a folder, without a window, a file or a clock.
 
+mod edits;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
@@ -11,11 +13,11 @@ use fastrand::Rng;
 use super::{
     Member, SyncFound,
     local::{Random, put_between},
-    shared::{Name, Shared, short},
+    shared::{Entry, Name, Shared, Write, short},
 };
 use crate::{
     digest::Digest,
-    kept::{Files, Kept},
+    kept::{Files, Kept, Origin, Tuned},
     night::{ROOM, SungSong},
     song::SongSettings,
 };
@@ -252,7 +254,9 @@ impl World {
                     key,
                     ..SongSettings::default()
                 };
-                computer.kept.song_settings.insert(path(song), settings);
+                let origin = Origin::Chosen;
+                let tuned = Tuned { settings, origin };
+                computer.kept.song_settings.insert(path(song), tuned);
                 computer.knows.insert(Done::Tuned(song, key, now));
             }
             _ => self.look(place, now),
@@ -342,7 +346,8 @@ impl World {
             assert_eq!(who_sang(kept), who_sang(first), "{steps:?}");
             assert_eq!(kept.song_settings, first.song_settings, "{steps:?}");
         }
-        for (song, settings) in &first.song_settings {
+        for (song, tuned) in &first.song_settings {
+            let settings = &tuned.settings;
             let mut chosen = left.iter();
             let is_left = chosen.any(|done| {
                 matches!(done, Done::Tuned(s, key, _) if path(*s) == *song && *key == settings.key)
@@ -619,37 +624,63 @@ fn of_two_texts_for_one_name_every_computer_takes_the_same() {
     }
 }
 
-#[test]
-fn of_two_copies_the_settings_from_before_give_way() {
-    let song = Digest::of_bytes(b"a song");
-    let paths = ["/away/moon.kar", "/moon.kar"].map(PathBuf::from);
-    let with = |key| SongSettings {
+fn tuned(key: i8, origin: Origin) -> Tuned {
+    let settings = SongSettings {
         key,
         ..SongSettings::default()
     };
+    Tuned { settings, origin }
+}
+
+#[test]
+fn of_two_copies_the_settings_that_somebody_chose_go_first() {
+    use Origin::{Chosen, FromBefore, SharedFor};
+    let [before, song] = [1, 2].map(digest);
+    let paths = ["/away/moon.kar", "/moon.kar"].map(PathBuf::from);
     let files = Files {
         digests: paths.clone().map(|path| (path, song.clone())).into(),
-        from_before: [paths[0].clone()].into(),
         ..Files::default()
     };
-    let note = |settings: &[(usize, i8)], shared: &mut Shared| {
-        let settings = settings.iter();
+    let note = |settings: &[(i8, Origin)], shared: &mut Shared| {
+        let settings = settings.iter().cloned();
+        let settings = settings.map(|(key, origin)| tuned(key, origin));
         let kept = Kept {
-            song_settings: settings
-                .map(|(place, key)| (paths[*place].clone(), with(*key)))
-                .collect(),
+            song_settings: paths.iter().cloned().zip(settings).collect(),
             ..Kept::default()
         };
         shared.note(&kept, &files, 1, false, &mut Random::new([1; 32]));
         let (write, settings) = &shared.settings[&song];
         (write.number, settings.key, shared.seen.len())
     };
-    assert_eq!(note(&[(0, 1), (1, 5)], &mut Shared::default()), (1, 5, 1));
+    let none = Shared::default;
+    let old = [(1, FromBefore), (5, Chosen)];
+    assert_eq!(note(&old, &mut none()), (1, 5, 1));
+    assert_eq!(note(&[(4, Chosen), (5, Chosen)], &mut none()), (1, 4, 1));
     // Alone they go along, and every later one wins.
-    let mut shared = Shared::default();
-    assert_eq!(note(&[(0, 1)], &mut shared), (0, 1, 0));
-    assert_eq!(note(&[(1, 5)], &mut shared), (1, 5, 1));
-    assert_eq!(note(&[(0, 1)], &mut shared), (1, 5, 1));
+    let mut shared = none();
+    assert_eq!(note(&old[..1], &mut shared), (0, 1, 0));
+    assert_eq!(note(&[(5, Chosen)], &mut shared), (1, 5, 1));
+    assert_eq!(note(&old[..1], &mut shared), (1, 5, 1));
+    // The same once more is no change.
+    assert_eq!(note(&[(5, Chosen)], &mut shared), (1, 5, 1));
+
+    // What moved along brings the write that it had, and no new one.
+    let moved = [(3, SharedFor(before.clone()))];
+    let known = |number| {
+        let write = Write {
+            number,
+            computer: 7,
+            mark: 7,
+        };
+        (write, tuned(3, Chosen).settings)
+    };
+    let mut shared = none();
+    shared.settings.insert(before.clone(), known(4));
+    assert_eq!(note(&moved, &mut shared), (4, 3, 0));
+    // The same ones are not later.
+    assert_eq!(shared.moved(&before, &song), None);
+    shared.settings.insert(before, known(2));
+    assert_eq!(note(&moved, &mut shared), (4, 3, 0));
 }
 
 /// A song on a drive that is away has no digest yet.
@@ -657,12 +688,8 @@ fn of_two_copies_the_settings_from_before_give_way() {
 fn a_song_that_nobody_looked_into_stays_here_and_is_not_shared() {
     let mut computer = Computer::new(1);
     let unknown = PathBuf::from("/away/moon.kar");
-    let settings = SongSettings {
-        key: 3,
-        ..SongSettings::default()
-    };
     computer.kept.favourites = [unknown.clone()].into();
-    computer.kept.song_settings = [(unknown.clone(), settings)].into();
+    computer.kept.song_settings = [(unknown.clone(), tuned(3, Origin::Chosen))].into();
     computer.sing(1, 100, "Ann");
     computer.sing(2, 200, "Ann");
     computer.kept.history[0].path = unknown;

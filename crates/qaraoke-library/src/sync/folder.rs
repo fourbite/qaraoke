@@ -274,9 +274,15 @@ fn put(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
 
 /// Deletes the file of one computer, and what a service made of it. This computer never writes it again: whoever begins
 /// once more has another number.
+///
+/// Without any file of ours, it is an error: this can be the empty place of a drive that is away, or another drive, and the
+/// file is still on the one that was there.
 pub(super) fn remove(folder: &Path, computer: u32) -> io::Result<()> {
     alone(folder, |left| {
         left.insert(computer);
+        if ours(folder)?.is_empty() {
+            return Err(io::ErrorKind::NotFound.into());
+        }
         remove_files(folder, computer)
     })
 }

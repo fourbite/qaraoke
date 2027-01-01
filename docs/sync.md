@@ -64,10 +64,35 @@ the other computer. The files need a little more than a backup for that:
   was made after seeing the other one always wins, and any number of computers in any order choose the same. When it was
   changed on two while they were apart, one of the two values is lost. Settings from before a computer had a folder have the
   number 0, so one that comes along late does not undo newer ones. That is so too when the song is read only later, as after
-  an update or on a drive that was away.
+  an update or on a drive that was away. Settings that come out of a backup have it as well.
+- **A setting of a song that was edited** moves along to the new file, and keeps the write that it had. Nobody chose it anew. So
+  it gives way to what somebody chose after seeing it, whichever computer gets the edited file first. For this, each computer
+  remembers for which song its settings were shared. What somebody chooses is not shared yet, and gets a new write.
+- **A file that only got another name** looks the same at its path as one that was edited. So each computer remembers which song was
+  at which path at the last look. When the song of before is at a new path now, or the one that is there now was here already under
+  another name, nobody edited anything: each song has the settings that are shared for it, and no hint is noted. So songs can swap
+  their names or get new numbers. Who makes a copy of the old file beside an edited one finds the settings at the old one. A copy
+  that was there before says nothing, and both have the settings then. A file that another song replaces, with the song of before
+  gone, cannot be told from an edit when the other song is new here.
+- **While a scan goes on,** nobody can say which songs are gone: the next file may have one under another name. So nothing is taken
+  for an edit until every folder was scanned once since the start and no file in them is still written to. The same goes for files on
+  a drive that is away. What is new elsewhere comes in at once. What is open stays as it is until the first look after that, also
+  when the app closes before.
+- **A choice that was not shared yet** belongs to the path. When the files swap their names before the next look, it stays at the name.
 - **An entry of the history** is known by its song and second, as in a backup, and also has its write. Entries from before have
-  none and go by song and second alone. The song is what was in its files when the entry was first shared. When somebody edits
-  them later, it stays the same entry on every computer.
+  none and go by song and second alone. The song is what was in its files before somebody edited them, or when the entry was
+  first shared. So it stays the same entry on every computer, and a backup says by which song it is known.
+- **Where to show an entry of an edited song** is a hint beside it: what the computers saw in the file later, each with a
+  number that says which came last. It is only added to, so two computers that edited a song in two ways do not take turns. A
+  computer that has only the edited file shows the entry there, also when it joins after the edit. When the file comes later,
+  the entry waits for the last edit. Who then gets the file from before the edit sees the entry there after the next look, and
+  not at the edited one any more. So the order in which files come changes nothing. The hint goes when the entry goes. New
+  hints are noted, and taken from others, only while the file of this computer is at most half full with them. When an edit
+  that is known was at the path at the last look, that one tells whether the file was edited again or only moved. So an entry
+  stays with an edited song whose file gets another name, also when a song that nobody knew gets the name of before. And when
+  another song was saved over a file by mistake and the right one came back, a later edit of that one is noted. Without room
+  for the hints of another computer, the rest of its file comes in alone, so they never keep a favourite or an entry from
+  anybody.
 - **Clearing the history** works like taking a favourite away. For the entries without a write, it writes down a short number
   made from the song and the second. What was sung on the other computer and not seen here yet stays.
 - **A name has a random id,** and the history has the id and not the name. When a name is deleted, only its id is kept as
@@ -193,8 +218,12 @@ such a file cannot do is stop the sharing for good, or touch anything else on th
   the others have it too. `Delete everything in the folder` takes away all files of Qaraoke there, also those of a computer
   that is sold or broken, and leaves a notice with a random id and nothing about anybody. Each other computer that sees a new
   notice deletes its own file, which its service may have sent late, and stops until somebody chooses the folder there once
-  more. When the own file cannot be deleted, the app says so and tries again at each start until it is gone. The notice stays then, so that a third computer still sees it. The service may keep deleted files for some weeks, and
-  the settings say so.
+  more. When the own file cannot be deleted, the app says so and tries again at each start until it is gone. The notice stays
+  then, so that a third computer still sees it. The service may keep deleted files for some weeks, and the settings say so.
+- **When the file counts as gone:** only when something of ours is in the folder, be it that file, the one of another computer or
+  a notice. A folder without any can be the empty place of a drive that is away, and the file with the names is still on that
+  drive. Somebody who knows better, or whose folder never comes back, ends it with `Stop trying to delete the old files` in the
+  settings. The app then forgets the file, which may still be there.
 - **Server:** `Delete what is on the server` deletes all files at once and signs the other computers out of it. R2 keeps no
   older versions, and we make no copy. Deleting the account at Fourbite ID has to do the same, so Fourbite ID has to tell the
   Worker. **Without that there is no server.** Files that nobody touched for 13 months go by themselves.
@@ -217,7 +246,7 @@ such a file cannot do is stop the sharing for good, or touch anything else on th
 | Done when | With the folder |
 |---|---|
 | Signed out, nothing changes and no connection is opened | There is no sign-in. Without a folder nothing changes, and the app opens no connection in either case, so N-7 stays as it is |
-| Two computers that were apart come together without losing anything | [Coming together](#coming-together). The tests go through every order of a few changes on three computers, also with a copied one and with entries from before. All have to end the same, and nothing may be gone that nobody took away |
+| Two computers that were apart come together without losing anything | [Coming together](#coming-together). The tests go through every order of a few changes on three computers, also with a copied one and with entries from before, and through random runs in which songs are edited, renamed and replaced, backups are made and brought back, and one computer joins late. All have to end the same, and nothing may be gone that nobody took away |
 | Deleting the account deletes the data, and the app goes on | There is no account. `Delete everything in the folder` deletes the data of all computers there, and each app goes on with what is on its computer |
 
 ## Agreed on

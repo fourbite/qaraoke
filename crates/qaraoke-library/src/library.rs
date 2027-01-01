@@ -17,6 +17,7 @@ use crate::{
     folder::{self, Folder},
     index::{Index, Songs},
     keeper::{CameIn, Job, Keeper, Question, ShareJob, ShareUpdate, Update, WatchJob},
+    kept::{Origin, Tuned},
     night::{Night, SungSong},
     queue::Queue,
     scan::{self, Target},
@@ -360,7 +361,11 @@ impl Library {
         let path = path.to_owned();
         let old = self.song_settings.insert(path.clone(), settings.clone());
         let must_read = old.unwrap_or_default().encoding != settings.encoding;
-        self.save(Change::SongSettings(path.clone(), settings));
+        let tuned = Tuned {
+            settings,
+            origin: Origin::Chosen,
+        };
+        self.save(Change::SongSettings(path.clone(), tuned));
         if must_read {
             self.send(Job::Read(path));
         }
@@ -575,6 +580,12 @@ impl Library {
     /// The files that this computer could not delete when it stopped sharing their folders, for another try.
     pub fn take_left(&mut self) -> Vec<SyncLeft> {
         std::mem::take(&mut self.left)
+    }
+
+    /// Somebody does not want another try. The files may still be in their folders.
+    pub fn forget_left(&mut self) {
+        self.left.clear();
+        self.ask(ShareJob::ForgetLeft);
     }
 
     /// Waits until every change made here is saved. What a scan found may still be waiting. For the moment before the app ends.

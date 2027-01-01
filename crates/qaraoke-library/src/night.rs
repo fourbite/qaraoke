@@ -28,8 +28,8 @@ pub(crate) struct SungSong {
     pub seconds: u32,
     /// From 1 to 100. Only a singer with a name has one.
     pub score: Option<u8>,
-    /// What was in the files of the song when this was first shared with other computers. They know the entry by it, also
-    /// after somebody edited the files here.
+    /// What was in the files of the song before somebody edited them, or when this was first shared. Other computers and
+    /// backups know the entry by it. `None` when what is there now counts.
     pub song: Option<Digest>,
 }
 

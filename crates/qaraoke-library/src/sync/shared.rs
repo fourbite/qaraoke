@@ -32,6 +32,9 @@ pub(crate) struct Entry {
     pub seconds: u32,
     /// Who sang it, each with the score. More than one only when two computers had another name for the same second.
     pub singers: BTreeMap<NameId, Option<u8>>,
+    /// What computers saw in the file of the song after somebody edited it, each with a number that is higher for a later
+    /// one. It only says where to show the entry, and one entry of a song is enough to know it.
+    pub edits: BTreeMap<Digest, u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,13 +87,14 @@ impl Shared {
                     is_old,
                     writes,
                     seconds: here.seconds.max(there.seconds),
-                    singers: join_singers(here.singers, there.singers),
+                    singers: join_highest(here.singers, there.singers),
+                    edits: join_highest(here.edits, there.edits),
                 })
             },
         );
         for (song, theirs) in other.settings {
             let last = match self.settings.remove(&song) {
-                Some(ours) => std::cmp::max_by_key(ours, theirs, |(write, _)| *write),
+                Some(ours) => ours.max(theirs),
                 None => theirs,
             };
             self.settings.insert(song, last);
@@ -133,6 +137,12 @@ impl Shared {
         last.map_or(0, |write| write.number)
     }
 
+    /// The settings of a song that somebody edited, when they were chosen later than what the new song has.
+    pub fn moved(&self, before: &Digest, now: &Digest) -> Option<&(Write, SongSettings)> {
+        let settings = self.settings.get(before)?;
+        (self.settings.get(now) < Some(settings)).then_some(settings)
+    }
+
     /// Somebody took a favourite away here.
     pub fn take_favourite(&mut self, song: &Digest) {
         self.favourites.remove(song);
@@ -170,13 +180,14 @@ fn still_there([here, there]: [&Writes; 2], [saw_here, saw_there]: [&Writes; 2])
     stay.chain(come).copied().collect()
 }
 
-fn join_singers(
-    mut here: BTreeMap<NameId, Option<u8>>,
-    there: BTreeMap<NameId, Option<u8>>,
-) -> BTreeMap<NameId, Option<u8>> {
-    for (id, score) in there {
-        let ours = here.entry(id).or_default();
-        *ours = score.max(*ours);
+/// All of both, each with the higher of its two values.
+pub(super) fn join_highest<K: Ord, V: Ord + Default>(
+    mut here: BTreeMap<K, V>,
+    there: BTreeMap<K, V>,
+) -> BTreeMap<K, V> {
+    for (key, theirs) in there {
+        let ours = here.entry(key).or_default();
+        *ours = std::mem::take(ours).max(theirs);
     }
     here
 }

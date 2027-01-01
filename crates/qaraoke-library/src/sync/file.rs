@@ -13,6 +13,7 @@ use crate::{
     backup::{LAST_TIME, LONGEST_TEXT, short},
     digest::Digest,
     index::fold,
+    kept::{Files, Kept},
     song::SongSettings,
 };
 
@@ -32,6 +33,10 @@ const FROM_OTHERS: f64 = 5.0 / 6.0;
 /// How much of what is left of that one file can take. So there is always room for the next one, whatever somebody puts into
 /// the folder.
 const FROM_ONE: f64 = 3.0 / 4.0;
+
+/// How full a file may be with new hints about edits. What other computers bring goes by how full this one is, so hints must
+/// leave room for what somebody did.
+const WITH_HINTS: f64 = 1.0 / 2.0;
 
 /// Why a file is left alone. The next look tries it again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +81,9 @@ struct WrittenEntry {
     seconds: u32,
     /// Each with the place in the list of names, and the score.
     singers: Vec<(usize, Option<u8>)>,
+    /// Each with the place in the list of songs, and a number that is higher for a later one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    edits: Vec<(usize, u32)>,
 }
 
 /// All that is read of a file from another version.
@@ -98,15 +106,38 @@ impl Shared {
         Ok(packed)
     }
 
-    /// Takes in what another computer knows, or nothing of it when that is too much. Gives whether it did.
+    /// Takes in what another computer knows, or nothing of it when that is too much. Its hints about edits never are what is too
+    /// much: without room for them, the rest comes in alone. Gives whether it did.
     pub fn take_in(&mut self, other: &Self) -> bool {
+        let mut other = other.clone();
+        // What fits with its hints is never more than one file may take.
+        if self.take_if(other.clone(), |_, after| has_room_for_hints(after)) {
+            return true;
+        }
+        for entry in other.history.values_mut() {
+            entry.edits.clear();
+        }
+        self.take_if(other, is_room_for)
+    }
+
+    /// Takes it in when nothing of it is new, or when this says so about how full the file is before and after that.
+    fn take_if(&mut self, other: Self, fits: impl Fn([f64; 2], [f64; 2]) -> bool) -> bool {
         let mut both = self.clone();
-        both.join(other.clone());
-        let fits = both == *self || is_room_for(self.size(), both.size());
+        both.join(other);
+        let fits = both == *self || fits(self.size(), both.size());
         if fits {
             *self = both;
         }
         fits
+    }
+
+    /// Notes the edits that are here, or none of them when there is no room for hints. They only say where to show an entry, and
+    /// one song that is edited here can be a new edit of very many songs that somebody made up.
+    pub fn take_edits(&mut self, kept: &Kept, files: &Files) {
+        let mut noted = self.clone();
+        if noted.note_edits(kept, files) && has_room_for_hints(noted.size()) {
+            *self = noted;
+        }
     }
 
     /// How much of a file this fills: by its longest list, and by its bytes. It is full at 1.
@@ -127,6 +158,7 @@ impl Shared {
         let places = |writes: &Writes| writes.iter().map(|one| places[&write(one)]).collect();
         let songs = self.favourites.keys().chain(self.settings.keys());
         let songs = songs.chain(self.history.keys().map(|(song, _)| song));
+        let songs = songs.chain(self.history.values().flat_map(|entry| entry.edits.keys()));
         let songs: BTreeSet<_> = songs.collect();
         let song: HashMap<_, _> = songs.iter().copied().zip(0..).collect();
         let name: HashMap<_, _> = self.names.keys().zip(0..).collect();
@@ -140,6 +172,9 @@ impl Shared {
                 .singers
                 .iter()
                 .map(|(id, score)| (name[id], *score))
+                .collect(),
+            edits: (entry.edits.iter())
+                .map(|(edited, number)| (song[edited], *number))
                 .collect(),
         };
         let favourites = self.favourites.iter();
@@ -195,6 +230,10 @@ fn is_room_for(before: [f64; 2], after: [f64; 2]) -> bool {
     })
 }
 
+fn has_room_for_hints(after: [f64; 2]) -> bool {
+    after.iter().all(|full| *full <= WITH_HINTS)
+}
+
 /// Counts the bytes that are written, and keeps none.
 struct Counted(usize);
 
@@ -234,6 +273,7 @@ impl Written {
             // Together, so that there is always room to note that a name or the history is taken away.
             self.names.len() + self.gone_names.len(),
             self.history.len() + self.cleared.len(),
+            self.history.iter().map(|entry| entry.edits.len()).sum(),
         ];
         lengths.into_iter().max().unwrap_or_default()
     }
@@ -316,12 +356,15 @@ impl Lists<'_> {
             Some((*id, *score))
         };
         let singers = entry.singers.iter().map(singer).collect::<Option<_>>()?;
+        let edit = |(place, number): &(usize, u32)| Some((self.song(*place)?, *number));
+        let edits = entry.edits.iter().map(edit).collect::<Option<_>>()?;
         let is_fine = (entry.old || !writes.is_empty()) && is_time(entry.at);
         let known = Entry {
             is_old: entry.old,
             writes,
             seconds: entry.seconds,
             singers,
+            edits,
         };
         let song = self.song(entry.song)?;
         is_fine.then_some(((song, entry.at), known))

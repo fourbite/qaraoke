@@ -167,6 +167,8 @@ enum Choice {
     /// The folder that keeps other computers the same.
     Share,
     DeleteShared,
+    /// Tries no more to delete a file that is left in a folder.
+    ForgetLeft,
     Language,
     Updates,
     Version,
@@ -390,6 +392,7 @@ impl SettingsPage {
             SharingNow::On(_) | SharingNow::Deleting(_)
         );
         let delete = can_delete.then_some(Choice::DeleteShared);
+        let left = self.host.read(cx).has_left().then_some(Choice::ForgetLeft);
         let about = [
             Choice::Language,
             Choice::Updates,
@@ -401,7 +404,7 @@ impl SettingsPage {
         let log = log.into_iter().filter(|_| self.about.logs.is_some());
         let licenses = self.about.licenses.is_some().then_some(Choice::Licenses);
         let rows = folders.chain(speakers).chain(microphones).chain(others);
-        let rows = rows.chain(delete).chain(about);
+        let rows = rows.chain(delete).chain(left).chain(about);
         let rows = rows.chain(log).chain(licenses);
         rows.collect()
     }
@@ -472,7 +475,8 @@ impl SettingsPage {
                 file @ (Choice::SaveBackup
                 | Choice::BringBack
                 | Choice::Share
-                | Choice::DeleteShared),
+                | Choice::DeleteShared
+                | Choice::ForgetLeft),
             ) => self.use_files(file, was_asked, cx),
             Some(Choice::ClearHistory) => self.clear_history(was_asked, cx),
             Some(Choice::Volume | Choice::LyricsDisplay | Choice::Theme | Choice::Language)
@@ -529,7 +533,8 @@ impl SettingsPage {
             Choice::SaveBackup => self.backups.update(cx, Backups::save),
             Choice::BringBack => self.backups.update(cx, Backups::bring_back),
             Choice::DeleteShared if was_asked => self.host.update(cx, Host::delete_shared),
-            Choice::DeleteShared => self.asks = Some(choice),
+            Choice::ForgetLeft if was_asked => self.host.update(cx, Host::forget_left),
+            Choice::DeleteShared | Choice::ForgetLeft => self.asks = Some(choice),
             _ => self.use_shared(was_asked, cx),
         }
     }
@@ -824,9 +829,11 @@ impl SettingsPage {
                 self.background_text(cx).get(cx).to_owned(),
                 words::CHANGE_OR_CHOOSE_FILE.get(cx),
             ),
-            Choice::SaveBackup | Choice::BringBack | Choice::Share | Choice::DeleteShared => {
-                self.describe_files(choice, cx)
-            }
+            Choice::SaveBackup
+            | Choice::BringBack
+            | Choice::Share
+            | Choice::DeleteShared
+            | Choice::ForgetLeft => self.describe_files(choice, cx),
             Choice::Countdown | Choice::Guess | Choice::Score => self.describe_switch(choice, cx),
             Choice::Phones => self.describe_phones(cx),
             Choice::Plugins => {
@@ -852,6 +859,10 @@ impl SettingsPage {
         let (heading, (text, status)) = match choice {
             Choice::Share => return self.describe_shared(cx),
             Choice::DeleteShared => return self.describe_delete_shared(cx),
+            Choice::ForgetLeft if self.asks.as_ref() == Some(choice) => {
+                ("", (words::FORGET_LEFT_QUESTION.into(), words::STOP))
+            }
+            Choice::ForgetLeft => ("", (words::FORGET_LEFT.into(), words::NO_STATUS)),
             Choice::SaveBackup => (words::BACKUP.get(cx), backups.save_text()),
             _ => ("", backups.bring_back_text()),
         };

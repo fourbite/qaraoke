@@ -479,6 +479,10 @@ no. From then on the row has the folder, with `ใช้อยู่` or `In use
 - **With both questions** the line at the bottom says that the service may keep deleted files for a while.
 - **When something does not work,** a sentence at the bottom says so, on this page only. No other screen tells of the folder. A
   file of this computer that could not be deleted is told again after each start until it is gone.
+- **`ไม่ต้องลองลบไฟล์เก่าในโฟลเดอร์อีก` or `Stop trying to delete the old files`** is there only while there is such a file. It asks once,
+  and says that some may still be in the folder. After the second Enter, nothing is said about them any more.
+
+![The row for files that could not be deleted, in Thai, and its question, in English](images/settings-left-files.png)
 
 ![The folder for other computers: the question before it begins, in Thai, and the folder in use, in English](images/settings-sharing.png)
 
@@ -728,6 +732,8 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | Before the sharing stops | `หยุดไหม ทุกอย่างในเครื่องนี้ยังอยู่` | `Stop? All stays on this computer` |
 | The row to delete all of it | `ลบทุกอย่างในโฟลเดอร์` | `Delete everything in the folder` |
 | Before that | `ลบไฟล์ของทุกเครื่องไหม ในเครื่องยังอยู่` | `Delete for all? Each computer keeps its own` |
+| The row for files that could not be deleted | `ไม่ต้องลองลบไฟล์เก่าในโฟลเดอร์อีก` | `Stop trying to delete the old files` |
+| Before that ends | `อาจยังมีไฟล์อยู่ในโฟลเดอร์ เลิกลองไหม` | `Some may still be in the folder. Stop trying?` |
 | With both questions | `บริการที่ซิงก์อาจเก็บไฟล์ที่ลบไว้อีกหลายสัปดาห์` | `The service that syncs it may keep deleted files for some weeks` |
 | A file of another computer is broken or half there | `ไฟล์ของเครื่องอื่นไม่ครบหรือเสียหาย ไม่มีอะไรหาย จะลองใหม่เมื่อเปิดแอปครั้งหน้า` | `A file of another computer is not whole. Nothing is lost, and the next start tries again` |
 | It is from a newer version | `เครื่องอื่นใช้ Qaraoke รุ่นใหม่กว่า อัปเดตเครื่องนี้ก่อน` | `Another computer has a newer Qaraoke. Update this one` |

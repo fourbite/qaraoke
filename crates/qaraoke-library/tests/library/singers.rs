@@ -257,7 +257,9 @@ fn a_library_from_before_the_names_keeps_everything() {
         DROP TABLE made_here;
         DROP TABLE sharing;
         DROP TABLE left_behind;
+        DROP TABLE last_look;
         ALTER TABLE song_settings DROP COLUMN is_from_before;
+        ALTER TABLE song_settings DROP COLUMN song;
         PRAGMA user_version = 2;";
     database.execute_batch(sql).unwrap();
     drop(database);

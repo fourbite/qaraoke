@@ -677,7 +677,10 @@ it opens in any editor, with some lines for people first and a format number.
   meanwhile and gives it back, because phones know its entries by their ids. It keeps the settings too, with the changes that
   are made in that moment: the page for words can be open, and saves each tap as a setting.
 - **What is here wins.** `Kept::put_together` is a pure function. Two entries of the history are one when they have the same
-  song and second, so a file can go in twice. The two histories come together by time, each in its own order.
+  song and second, so a file can go in twice. The song is the one that other computers know the entry by, which is in the
+  backup as `known_as`, and then the one in the file now. The two histories come together by time, each in its own order.
+- **Settings of songs keep their origin** (`Origin`) when they are here, and the ones out of a backup are from before. Otherwise
+  a backup would make old settings new for [other computers](#other-computers).
 - **Settings of the app** go through `goes_along` in both directions. A speaker or the path of a file means nothing on
   another computer, and a made-up file must not set one. Neither must it turn off the updates, so these are not in it.
 - **Songs made here** have a mark, `Library::mark_made_here`, and only their files are in a backup. They go into the folder of
@@ -718,15 +721,31 @@ it opens in any editor, with some lines for people first and a format number.
   computer that left is noted there, so a write that comes late brings nothing back.
 - **Names** are texts in the database and ids in `Shared`. Two ids whose names differ only in case or spaces are one name here. A name
   that is deleted elsewhere leaves the queue too, or the next song would bring it back.
-- **An entry of the history keeps its song** in the column `song` once it was shared. The files at its path may be edited, and by
-  their digest alone the entry would be a new one, and the old one would come back beside it.
-- **Settings of a song that nobody read before the sharing began** are marked in `is_from_before`. When its digest is known, they
-  give way to the ones that came from another computer. A change by the user takes the mark away.
+- **An entry of the history keeps its song** in the column `song` once it was shared, and from the moment when a scan finds another
+  file at its path, whether a folder is shared or not. By the digest of the file alone the entry would be a new one, and the
+  old one would come back beside it.
+- **`Entry::edits`** says what the file of a song became. `note_edits` adds to it after the others came in. Whether the file was
+  edited or only moved, `Moves` tells by the known edit that was at the path at the last look, or else by the song. `Places` shows
+  an entry at the song itself or at the last edit that is here, also one that was at another file until now. It looks for each song
+  once, and not for each entry: a made-up file can have very many of both.
+- **Settings of a song say where they are from,** in the columns `song` and `is_from_before`. `Origin::Chosen` is what somebody
+  chose since the last look, and gets a new write. `Origin::SharedFor` has the song that they were shared for: when the file has
+  another one now, they only moved along, with the write of before. `Moves` tells that from a file that only got another name, by
+  the table `last_look`: which song was at which path at the last look. `Origin::FromBefore` gives way to all others. When a scan
+  finds a song that settings wait for, `gives_way` in `store.rs` goes by the writes too. It cannot know yet whether the song of
+  before comes under another name in the same scan, so the next look has the last word.
+- **A look in the middle of a scan** sees some files as they are and others as they were. `Keeper::is_partial` says so: a folder is being
+  scanned or waits for that, was not scanned since the start, or has files that are still written to. Then, and for files out of
+  reach, nothing counts as an edit. Settings of the song of before stay at the path as they are, and `last_look` stays too, so the first
+  look after the scan decides it with all that is needed.
 - **`Shared::take_in` takes a file whole or not at all.** Other computers can fill at most five sixths of the limits, and one file at most
-  three quarters of what is left of that. So a change here always has room, and so has the next file.
-- **A file that has to go is remembered** in `left_behind`, in the transaction that ends the sharing, until `SyncLeft::remove` worked.
+  three quarters of what is left of that. So a change here always has room, and so has the next file. Only hints may be left out:
+  they never fill more than half, and a file that is too much with them comes in without.
+- **A file that has to go is remembered** in `left_behind`, in the transaction that ends the sharing, until `SyncLeft::remove` worked
+  or somebody gives up on it. In a folder without any file of ours, `remove` is an error.
 - **Two copies of one file** are one song: a favourite goes when no copy is one, and settings go to every copy that has some. A file
-  that was edited is another song, as in a backup, but for its entries in the history. What else the old one had waits for it.
+  that was edited is another song, as in a backup, but for its entries in the history and its settings. What else the old one had
+  waits for it.
 
 ### The last night
 

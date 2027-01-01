@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     digest::Digest,
-    kept::{Files, Kept},
+    kept::{Files, Kept, Origin, Tuned},
     night::SungSong,
     scan,
     song::SongSettings,
@@ -94,7 +94,7 @@ pub struct BackupContents {
 /// What a library has for a backup.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Backup {
-    /// Every song under its identity, see [`Files::identity`].
+    /// Every song under its identity, see [`Files::identity`]. No settings in it are newer than those of another computer.
     kept: Kept,
     made: Vec<MadeSong>,
     unread: usize,
@@ -144,6 +144,9 @@ struct WrittenSung {
     seconds: u32,
     /// From 1 to 100, when there is one.
     score: Option<u8>,
+    /// The SHA-256 by which other computers know the entry. The song may have been edited since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    known_as: Option<String>,
 }
 
 /// All that is read of a file from another version.
@@ -166,6 +169,9 @@ impl BackupOnItsWay {
 
 impl Backup {
     fn new(mut kept: Kept, mut files: Files, goes_along: impl Fn(&str) -> bool) -> Self {
+        for sung in &mut kept.history {
+            sung.song = files.sung(sung);
+        }
         let mut made = Vec::new();
         let mut unread = 0;
         for path in std::mem::take(&mut kept.made_here) {
@@ -182,6 +188,9 @@ impl Backup {
             made.push(MadeSong { name, bytes });
         }
         kept.settings.retain(|name, _| goes_along(name));
+        for tuned in kept.song_settings.values_mut() {
+            tuned.origin = Origin::FromBefore;
+        }
         Self {
             kept: kept.with_paths(|path| files.identity(path)),
             made,
@@ -215,7 +224,7 @@ impl Backup {
         let write = |path: &&PathBuf| WrittenSong {
             song: (*path).clone(),
             favourite: self.kept.favourites.contains(*path),
-            settings: self.kept.song_settings.get(*path).cloned(),
+            settings: (self.kept.song_settings.get(*path)).map(|tuned| tuned.settings.clone()),
             made_here: files.get(*path).map(|made| WrittenFile {
                 name: made.name.clone(),
                 base64: BASE64_STANDARD.encode(&made.bytes),
@@ -227,6 +236,7 @@ impl Backup {
             singer: song.singer.clone(),
             seconds: song.seconds,
             score: song.score,
+            known_as: song.song.as_ref().map(|song| song.as_str().to_owned()),
         };
         let names = self.kept.singers.iter();
         let written = Written {
@@ -319,7 +329,9 @@ impl Written {
                 kept.favourites.insert(song.song.clone());
             }
             if let Some(settings) = song.settings {
-                kept.song_settings.insert(song.song.clone(), settings);
+                let origin = Origin::FromBefore;
+                let tuned = Tuned { settings, origin };
+                kept.song_settings.insert(song.song.clone(), tuned);
             }
             if let Some(file) = song.made_here {
                 let bytes = BASE64_STANDARD.decode(file.base64);
@@ -360,6 +372,10 @@ fn history(history: Vec<WrittenSung>, songs: &[WrittenSong]) -> Result<Vec<SungS
         return Err(BackupError::TooLarge);
     }
     let entry = |sung: WrittenSung| {
+        let song = match &sung.known_as {
+            Some(text) => Some(Digest::from_text(text)?),
+            None => None,
+        };
         Some(SungSong {
             id: 0,
             path: path(&sung)?.clone(),
@@ -367,7 +383,7 @@ fn history(history: Vec<WrittenSung>, songs: &[WrittenSong]) -> Result<Vec<SungS
             at: time(sung.at),
             seconds: sung.seconds,
             score: sung.score.filter(|score| (1..=100).contains(score)),
-            song: None,
+            song,
         })
     };
     let entries: Option<_> = history.into_iter().map(entry).collect();

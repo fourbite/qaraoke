@@ -392,6 +392,37 @@ fn a_file_that_stays_behind_after_a_notice_is_told_too() {
     });
 }
 
+#[test]
+fn whoever_lets_a_file_be_that_stays_behind_hears_no_more_of_it() {
+    let folder = shared();
+    let mut one = first(&folder);
+    let _stuck = stuck(&folder);
+    let forget = words::FORGET_LEFT.thai;
+    assert!(!one.rows().contains(&forget.to_owned()));
+    one.press("enter enter");
+    one.wait_until(|party| party.on_host(|host, _| host.has_left()));
+    drop_party(one, |songs| {
+        let mut one = Party::start(songs, None, Arc::default());
+        one.wait_until(|party| party.on_host(|host, _| host.has_left()));
+        one.select_setting(forget);
+        one.press("enter");
+        let question = words::FORGET_LEFT_QUESTION.thai;
+        assert_eq!(one.selected_setting().as_deref(), Some(question));
+        // Another row means no.
+        one.press("up down");
+        assert_eq!(one.selected_setting().as_deref(), Some(forget));
+        assert!(one.settings_said().is_some());
+        one.press("enter enter");
+        assert!(!one.rows().contains(&forget.to_owned()));
+        assert_eq!(one.settings_said(), None);
+        drop_party(one, |songs| {
+            let mut one = Party::start(songs, None, Arc::default());
+            let left = one.on_host(|host, _| host.library_mut().unwrap().take_left().len());
+            assert_eq!(left, 0);
+        });
+    });
+}
+
 /// It can be a lot, and the end does not wait for it.
 #[test]
 fn what_could_not_go_in_yet_waits_for_the_next_start() {

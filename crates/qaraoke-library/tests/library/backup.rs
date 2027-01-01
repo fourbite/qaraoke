@@ -971,3 +971,51 @@ fn songs_that_are_too_much_together_are_not_written() {
     assert!(matches!(error, Err(BackupError::TooLarge)));
     assert_eq!(files_in(&songs).len(), 10);
 }
+
+#[test]
+fn an_entry_stays_one_when_its_song_is_edited_after_the_backup() {
+    let (folder, mut library) = first();
+    let backup = carry(&back_up(&library), &folder);
+    // No folder is shared, and nobody looked at the history in between.
+    folder.write_words("a", "better");
+    library.scan();
+    let edited = carry(&back_up(&library), &folder);
+    folder.write_words("a", "right");
+    library.scan();
+    drop(library);
+    for backup in [backup, edited] {
+        bring_back(backup, &folder);
+        let library = TestLibrary::open(&folder, &TestReader::default());
+        assert_eq!(library.library.night().songs(), 3);
+        assert_eq!(listed(&library, SongList::Most), ["A", "C"]);
+    }
+}
+
+#[test]
+fn a_backup_says_as_what_an_entry_is_known_and_older_ones_do_not() {
+    let (folder, library) = first();
+    let file = folder.path().join("backup.json");
+    let bytes = back_up(&library).to_bytes(Vec::new()).unwrap();
+    let text = String::from_utf8(bytes).unwrap();
+    assert_eq!(text.matches("\"known_as\": ").count(), 3);
+    let wrong = text.replacen("\"known_as\": \"", "\"known_as\": \"no song ", 1);
+    fs::write(&file, wrong).unwrap();
+    let error = Backup::open(&file, goes_along).unwrap_err();
+    assert!(matches!(error, BackupError::Broken));
+
+    let mut older: serde_json::Value = serde_json::from_str(&text).unwrap();
+    for entry in older["history"].as_array_mut().unwrap() {
+        entry.as_object_mut().unwrap().remove("known_as").unwrap();
+    }
+    fs::write(&file, older.to_string()).unwrap();
+    let backup = Backup::open(&file, goes_along).unwrap();
+    drop(library);
+    bring_back(backup.clone(), &folder);
+    let library = TestLibrary::open(&folder, &TestReader::default());
+    assert_eq!(library.library.night().songs(), 3);
+    drop(library);
+    let folder = second();
+    bring_back(backup, &folder);
+    let library = TestLibrary::with_songs(&folder, &TestReader::default());
+    check_first(&library, &folder);
+}

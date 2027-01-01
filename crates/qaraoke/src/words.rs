@@ -437,6 +437,14 @@ pub const DELETE_SHARED_QUESTION: Text = text(
     "ลบไฟล์ของทุกเครื่องไหม ในเครื่องยังอยู่",
     "Delete for all? Each computer keeps its own",
 );
+pub const FORGET_LEFT: Text = text(
+    "ไม่ต้องลองลบไฟล์เก่าในโฟลเดอร์อีก",
+    "Stop trying to delete the old files",
+);
+pub const FORGET_LEFT_QUESTION: Text = text(
+    "อาจยังมีไฟล์อยู่ในโฟลเดอร์ เลิกลองไหม",
+    "Some may still be in the folder. Stop trying?",
+);
 pub const DELETING: Text = text("กำลังลบ", "Deleting");
 pub const DELETED_FILES_STAY: Text = text(
     "บริการที่ซิงก์อาจเก็บไฟล์ที่ลบไว้อีกหลายสัปดาห์",
@@ -1538,6 +1546,8 @@ mod tests {
             STOP_SHARING_QUESTION.into(),
             DELETE_SHARED.into(),
             DELETE_SHARED_QUESTION.into(),
+            FORGET_LEFT.into(),
+            FORGET_LEFT_QUESTION.into(),
             DELETED_FILES_STAY.into(),
             not_shared(NotShared::File(SyncTrouble::Broken)).into(),
             not_shared(NotShared::File(SyncTrouble::Newer)).into(),
