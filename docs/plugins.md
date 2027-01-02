@@ -195,25 +195,27 @@ An answer can have a list of up to 8 things in `do`. Each goes the same way as i
 |---|---|
 | `{search: "รัก"}` | Looks for songs, as in the picker. `found` has them, a moment later |
 | `{add: 12}` | Puts a song at the end of the queue, by its `song` in `found`. It has no singer. When nobody sings or waits, it starts, as one from a phone does |
-| `{move: 7, to: 0}` | Moves a song that waits to another place, by its `id` in `queue`. 0 is the next one. Only its own |
+| `{move: 7, to: 0}` | Moves a song that waits to another place, by its `id` in `queue`. 0 is the next one, and a number that goes too far is the last place. Only its own |
 | `{remove: 7}` | Takes a song out of the queue. Only its own |
 | `{pause: true}`, `{pause: false}` | Holds the song, or goes on |
-| `{next: true}` | Leaves the song for the next one. Without one, the song ends |
+| `{next: true}` | Leaves the song for the next one. Without one, the song ends. In the break between two songs there is none to leave |
 | `{key: 2}`, `{speed: 90}` | In semitones, and in percent. A number that goes too far is cut to what the keys can do |
 | `{place: 30000}` | Goes to this place in the song, in milliseconds |
 | `{guide: false}` | Turns the guide melody off or on |
 | `{say: "ทีมส้มนำ"}` | Says one line of up to 60 letters at the top of the stage, behind the name of the package, for six seconds |
-| `{sound: "horn.wav"}` | Plays a `.wav` of the package, by the rules for [the sounds of a look](#a-look). All of them together have up to 4 million frames, which is a minute and a half at 44,100 in a second. One at a time is heard |
+| `{sound: "horn.wav"}` | Plays a `.wav` of the package, by the rules for [the sounds of a look](#a-look). All of them together have up to 4 million frames, which is a minute and a half at 44,100 in a second. One at a time is heard, and it ends when the script is turned off |
 
 - **A person wins.** For 5 seconds after somebody pressed a key or clicked, no script changes the same: the queue, the key, the speed, the place, the guide melody, or
   which song is on and whether it goes on.
 - **Three songs** of a script wait in the queue at most. The app counts them from its start on.
 - **Twenty things in a minute,** also those that are refused. After that nothing is done.
 - **Nothing stays.** The key, the speed and the guide melody go with the song, and the next time it is as people left it. When somebody changes one of them
-  after the script did, they go on from what they hear, and only that one is kept. No script touches the favourites, the names, the folders, the settings of the app or the history.
-- **When nobody has touched the computer for 15 minutes** and no song is on, a script starts neither a song nor a sound.
+  after the script did, they go on from what they hear, and only that one is kept. No script touches the favourites, the names, the folders or the settings of the app.
+  A song that it adds and somebody sings is in the history like any other, without a name.
+- **When nobody touched the computer and no song was on for 15 minutes,** a script starts neither a song nor a sound, as with a song from a phone. A song that has just ended
+  counts as somebody there, so a party that is run from phones keeps its applause.
 - **What is for a song is never done to the next one.** When it is another one by the time of the answer, only the things for the queue, a search, a line and a sound count.
-- **A `start` or a `line` that comes again** draws, and does nothing a second time. Only when the script begins anew after another answer to its questions, it does.
+- **A `start` or a `line` that comes again** draws, and does nothing a second time. Only when the script begins anew, it does: after another answer to its questions, and when somebody deletes the name of a singer.
 
 What was not done comes back as `refused`, with its name in `do` and one of these in `why`:
 
@@ -242,7 +244,7 @@ function hear(event) {
 |---|---|
 | `wake: 5000` | To hear `wake` so many milliseconds later, on the clock of the app and not in the song. 100 at least, and a day at most. There is one such time: another `wake` takes its place |
 | `keys: ["F1", "F2"]` | To hear these keys, and no others from now on. `F1` to `F8` are free for plugins, and the app itself uses none of them. They are the same with a Thai and an English layout. When two scripts want the same key, both hear it. On a Mac they need Fn, unless the settings of the system say otherwise |
-| `remember: {red: 3}` | To keep this, as `remembered` in every `start`. Any value of up to 64 KB as JSON, and `null` forgets it. It is on the disk two seconds later, stays for the next version by the same maker, and goes with the plugin. When somebody deletes the name of a singer, every script begins anew, and one with this name in what it remembers forgets all of that |
+| `remember: {red: 3}` | To keep this, as `remembered` in every `start` from now on, also when the next song follows at once. Any value of up to 64 KB as JSON, and `null` forgets it. It is on the disk two seconds later, stays for the next version by the same maker, and goes with the plugin. When somebody deletes the name of a singer, every script begins anew, and one with this name in what it remembers forgets all of that, also when it is off, damaged or was replaced by one of another maker |
 
 What an answer leaves out stays as it was. One that begins anew, also with the next song after it was stopped, has no keys and no `wake` until it asks again.
 

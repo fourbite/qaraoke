@@ -535,7 +535,9 @@ flowchart LR
 - **For this song only:** `Host` has the key, the speed and the guide melody of a script next to those of the library (`passing`). Somebody who presses a key goes on from what is heard, and only what they
   changed goes into the library.
 - **A song that was found** is a number for that script. No path goes into the box.
-- **What it remembers** is in the setting `plugin_memory:<id>`, with its maker. It is written two seconds after a change, or at once when the script is turned off, and is not in a backup.
+- **What it remembers** is in the setting `plugin_memory:<id>`, with its maker. It is written two seconds after a change, or at once when the script is turned off or another version comes, and is not in a backup.
+  The thread of a script has the last value too and puts it into each `start`, because the next song can be told before the app has taken what was asked at the end of the one before.
+  A name that is deleted goes out of all these settings, whoever made the package and whether it is still there. What was said to a file names its package also when our copy is damaged.
 - **The voice** comes from `Score`, which is the one reader of the notes and passes the last one of each batch on. Only scripts with a yes hear it.
 - **Another answer to its questions** begins a script anew in the same place, with the same owner. Its last picture stays as a layer until the new one has
   answered, so neither the guard nor anybody else sees an empty stage in between. One that was turned off while the guard holds a picture of it is drawn until
