@@ -178,20 +178,19 @@ fn beats(music: &Music) -> Vec<Event> {
     let mut at = Duration::ZERO;
     while at < music.duration() {
         let beat = music.beat_at(at);
-        // The end of a beat can be a moment too early for the next one.
-        if beats.last().is_none_or(|last| last.at < beat.start) {
-            let what = What::Beat {
-                beat: beat.beat,
-                bar: beat.bar,
-                every: beat.end - beat.start,
-            };
-            beats.push(Event {
-                at: beat.start,
-                what,
-            });
-        }
+        let what = What::Beat {
+            beat: beat.beat,
+            bar: beat.bar,
+            every: beat.end - beat.start,
+        };
+        beats.push(Event {
+            at: beat.start,
+            what,
+        });
         at = beat.end.max(at + Duration::from_millis(1));
     }
+    // The end of a beat can be a moment too early for the next one.
+    beats.dedup_by_key(|beat| beat.at);
     beats
 }
 

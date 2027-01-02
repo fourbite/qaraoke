@@ -443,3 +443,68 @@ fn a_path_reads_as_people_write_it() {
         assert_eq!(usual_path(path), usual);
     }
 }
+
+#[test]
+fn what_is_left_has_its_words_too() {
+    let text = |more| manifest(&more);
+    for (more, line, help) in [
+        (json!({"id": "My Stage"}), "\"id\"", "my-stage"),
+        (json!({"api": 2}), "\"api\"", "\"api\": 1"),
+    ] {
+        let text = text(more);
+        let folder = Folder::new(&[("plugin.json", text.as_bytes()), ("script.js", b"")]);
+        let found = folder.refused();
+        let line = text.lines().position(|one| one.contains(line)).unwrap() + 1;
+        let place = found.place.unwrap().english;
+        assert_eq!(place, format!("plugin.json, line {line}"));
+        assert!(found.help.unwrap().english.contains(help), "{help}");
+    }
+    let found = Found::in_package(&Refusal::NotSaved, Path::new("nowhere"));
+    assert!(found.what.english.contains("Cannot keep the plugin"));
+    assert_eq!((found.place, found.help), (None, None));
+}
+
+#[test]
+fn a_moment_of_the_song_names_what_happened() {
+    use qaraoke_plugins::script::{What, words::Unknown};
+    let start = What::Start {
+        width: 1.,
+        title: String::new(),
+        number: 0,
+        singer: String::new(),
+        settings: Default::default(),
+        is_new_song: true,
+    };
+    let line = What::Line {
+        line: 0,
+        text: String::new(),
+    };
+    let points = What::Points {
+        points: 1,
+        number: 0,
+    };
+    let key = What::Key { key: String::new() };
+    for (what, name) in [
+        (start, "start"),
+        (line, "line"),
+        (points, "points"),
+        (key, "key"),
+    ] {
+        let said = words::moment_of_mistake(Duration::from_secs(61), &what);
+        assert_eq!(
+            said.english,
+            format!("That was with a {name} at 1:01 of the song")
+        );
+    }
+    let once = words::flashes(&[Duration::from_secs(61)]).english;
+    assert!(once.contains("back at 1:01. Let"), "{once}");
+    let unknown = Unknown {
+        word: "opacity".to_owned(),
+        near: None,
+    };
+    let said = words::nobody_knows(&unknown).english;
+    assert_eq!(
+        said,
+        "Note: Qaraoke does not know opacity, and leaves it out"
+    );
+}

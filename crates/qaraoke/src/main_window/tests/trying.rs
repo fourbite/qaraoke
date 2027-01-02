@@ -1,5 +1,6 @@
 //! `qaraoke --try`: a package in the whole app while somebody makes it.
 
+use qaraoke_plugins::script::What;
 use serde_json::{Value, json};
 
 use super::{
@@ -146,6 +147,12 @@ fn a_changed_script_remembers_the_evening() {
     party.end_with(70);
     party.sing("Sun");
     assert!(party.stage_says("one").starts_with("one s0 l p70 s1"));
+    // The same once more changes nothing.
+    let heard = party.heard("Mine");
+    party.save("script.js", said("one"));
+    party.wait_until(|party| party.told().len() == 2);
+    party.settle();
+    assert_eq!(party.heard("Mine"), heard);
     party.save("script.js", said("other"));
     let heard = party.stage_says("other");
     // The lines of the songs before are not among it.
@@ -438,4 +445,66 @@ fn pictures_that_change_quickly_are_held_back() {
     }
     // Five times in less than a second were wanted.
     assert!((1..=2).contains(&rises), "{rises}");
+}
+
+#[test]
+fn a_script_that_was_stopped_is_well_with_the_next_song() {
+    let breaks = "function hear(event) { if (event.what === 'line') lamps.push(1); }";
+    let mut party = Party::trying(breaks);
+    party.sing("Moon");
+    for _ in 0..8 {
+        party.play(ms(500));
+        party.settle_scripts();
+    }
+    assert!(party.wrong()[0].contains("lamps is not defined"));
+    party.sing("Sun");
+    party.wait_until(|party| party.found().is_none());
+}
+
+#[test]
+fn a_package_that_cannot_be_kept_says_so() {
+    let folder = two_songs();
+    let data = folder.0.join("data");
+    fs::create_dir_all(&data).unwrap();
+    // The place for the copies is a file.
+    fs::write(data.join("plugins"), "no folder").unwrap();
+    let mut party = Party::opens_to_try(folder, &said("one"));
+    assert!(party.wrong()[0].starts_with("Cannot keep the plugin"));
+    assert!(
+        party
+            .told()
+            .last()
+            .unwrap()
+            .starts_with("Cannot keep the plugin")
+    );
+}
+
+#[test]
+fn a_deleted_name_goes_out_of_the_evening() {
+    let mut party = Party::trying(&said("one"));
+    let scripts = party.scripts();
+    let singers = |party: &mut Party| {
+        party.cx.read(|cx| {
+            let told = scripts.read(cx).told_to_new(&serde_json::Map::new());
+            let singers = told.into_iter().filter_map(|event| match event.what {
+                What::Start { singer, .. } => Some(singer),
+                _ => None,
+            });
+            singers.collect::<Vec<_>>()
+        })
+    };
+    party.cx.update(|_, cx| {
+        scripts.update(cx, |scripts, cx| {
+            scripts.begin_song("Moon".into(), Some("Nan".into()), cx);
+            scripts.tell_points(50);
+            scripts.begin_song("Sun".into(), Some("Malee".into()), cx);
+        });
+    });
+    assert_eq!(singers(&mut party), ["Nan", "Malee"]);
+    let window = party.window.clone();
+    party
+        .cx
+        .update(|_, cx| window.update(cx, |window, cx| window.change_stage(cx)));
+    // The app says by itself that nobody sings the one that is on.
+    assert_eq!(singers(&mut party), ["", ""]);
 }

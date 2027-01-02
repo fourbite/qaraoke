@@ -101,7 +101,7 @@ pub fn pack(folder: &Path, language: Language) -> Result<String, String> {
     let made = made.map_err(|refusal| Found::in_package(&refusal, folder).lines(language))?;
     let written = write_beside(folder, &made);
     let file = written.map_err(|_| (*words::NOT_WRITTEN.of(language)).to_owned())?;
-    let said = words::packed(&file.display().to_string());
+    let said = words::before(words::PACKED, &file.display().to_string().into());
     Ok(said.of(language).clone())
 }
 

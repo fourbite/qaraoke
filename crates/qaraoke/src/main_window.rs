@@ -786,12 +786,7 @@ impl MainWindow {
             HostEvent::Failed { trouble, .. } => self.on_failure(*trouble, cx),
             HostEvent::WordsChanged | HostEvent::SingerForgotten => self.change_stage(cx),
             // Nothing can be kept, and the line says what may have to do with it.
-            HostEvent::LibraryNotOpened => {
-                self.offer_report(cx);
-                if let Some(to_try) = &self.to_try {
-                    (to_try.tell)(words::TRY_IS_OPEN.get(cx));
-                }
-            }
+            HostEvent::LibraryNotOpened => self.library_not_opened(cx),
             HostEvent::SongsChanged
             | HostEvent::News(_)
             | HostEvent::SongSaved(_)
@@ -799,6 +794,13 @@ impl MainWindow {
         }
         if self.host.read(cx).opening_title().is_none() {
             self.awaits_stage = None;
+        }
+    }
+
+    fn library_not_opened(&mut self, cx: &mut Context<Self>) {
+        self.offer_report(cx);
+        if let Some(to_try) = &self.to_try {
+            (to_try.tell)(words::TRY_IS_OPEN.get(cx));
         }
     }
 
@@ -928,6 +930,8 @@ impl MainWindow {
 
     /// The words of the song are other ones, or somebody deleted a name.
     fn change_stage(&mut self, cx: &mut Context<Self>) {
+        self.scripts
+            .update(cx, |scripts, _| scripts.forget_past_singers());
         if self.host.read(cx).singer_on().is_none() {
             self.scripts.update(cx, Scripts::forget_singer);
         }

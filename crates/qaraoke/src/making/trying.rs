@@ -80,7 +80,7 @@ impl Trying {
                 let folder = to_watch.clone();
                 let looked = cx.background_spawn(async move { stamps(&folder) }).await;
                 if this.update(cx, |this, cx| this.follow(looked, cx)).is_err() {
-                    return;
+                    return; // untested: the window is gone in this moment
                 }
                 cx.background_executor().timer(LOOK_PAUSE).await;
             }

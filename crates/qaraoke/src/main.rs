@@ -40,6 +40,7 @@ fn main() -> Result<ExitCode, &'static str> {
     #[cfg(windows)]
     use_terminal();
     let options = Options::new(env::args_os()).ok_or(USAGE)?;
+    // untested: only the usual start goes on from here, and that opens the window
     if let Some(package) = options.package {
         return work_on(package, options.sound_font);
     }
@@ -61,7 +62,7 @@ fn main() -> Result<ExitCode, &'static str> {
         start.logs = Some(folder);
     }
     run(start);
-    Ok(ExitCode::SUCCESS)
+    Ok(ExitCode::SUCCESS) // untested: the tests never run the whole app
 }
 
 fn work_on(package: Package, sound_font: Option<PathBuf>) -> Result<ExitCode, &'static str> {
@@ -253,14 +254,17 @@ impl Options {
             match name.to_str()? {
                 "--sound-font" => options.sound_font = Some(path),
                 "--updates" => options.updates = Source::Folder(path),
-                // One at a time.
-                name if options.package.is_none() => {
-                    options.package = Some(Package::new(name, path)?);
-                }
-                _ => return None,
+                name => options.add_package(name, path)?,
             }
         }
         Some(options)
+    }
+
+    /// One at a time.
+    fn add_package(&mut self, name: &str, folder: PathBuf) -> Option<()> {
+        let is_first = self.package.is_none();
+        self.package = Some(Package::new(name, folder).filter(|_| is_first)?);
+        Some(())
     }
 }
 
