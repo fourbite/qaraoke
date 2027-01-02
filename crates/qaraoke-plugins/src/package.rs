@@ -8,9 +8,12 @@ mod files;
 mod folder;
 mod hash;
 mod look;
+mod pack;
+mod place;
 mod questions;
 mod text;
 mod uses;
+pub mod words;
 mod zip;
 
 #[cfg(test)]
@@ -25,8 +28,11 @@ use serde_json::Value;
 use crate::api::API;
 pub use drawing::{Drawing, DrawsOn};
 use files::Files;
+pub use folder::{Stamp, stamps};
 pub use hash::{hash_of, is_hash};
 pub use look::{Color, Look, LookColors, Sounds};
+pub use pack::Packed;
+pub use place::Place;
 pub use questions::{Kind, MOST_IN_ANSWER, Question, answer_of};
 pub use text::line;
 pub use text::{Line, MOST_IN_WORDS, is_hidden, shown};
@@ -164,20 +170,21 @@ fn manifest(files: &Files) -> Result<Value, Unfit> {
 impl PackageAbout {
     fn read(manifest: &Value) -> Result<Self, Unfit> {
         let bad = Unfit::BadManifest;
-        let text = |field, most| {
-            let text = manifest[field].as_str().and_then(|text| line(text, most));
+        let text = |field| {
+            let text = manifest[field].as_str();
+            let text = text.and_then(|text| line(text, words::most_in(field)));
             text.ok_or(bad(field))
         };
-        let both = |field, most| Line::read(&manifest[field], most).ok_or(bad(field));
+        let both = |field| Line::read(&manifest[field], words::most_in(field)).ok_or(bad(field));
         let (uses, questions) = asks(manifest)?;
-        let page = (!manifest["page"].is_null()).then(|| text("page", 200));
+        let page = (!manifest["page"].is_null()).then(|| text("page"));
         Ok(Self {
             id: id(&manifest["id"])?,
-            name: both("name", 40)?,
-            about: both("about", 200)?,
-            version: text("version", 20)?,
-            by: text("by", 40)?,
-            license: text("license", 40)?,
+            name: both("name")?,
+            about: both("about")?,
+            version: text("version")?,
+            by: text("by")?,
+            license: text("license")?,
             page: page.transpose()?,
             uses,
             questions,

@@ -17,6 +17,7 @@ enum { NOTHING = 0, PICTURE = 1, THROWN = 2 };
 
 #define SCRIPT_MEMORY (32 * 1024 * 1024)
 #define SCRIPT_STACK (256 * 1024)
+#define LONGEST_STACK (16 * 1024)
 
 static JSRuntime *runtime;
 static JSContext *context;
@@ -83,27 +84,47 @@ EXPORT("late") int32_t place_of_late(void) { return (int32_t)&late; }
 
 EXPORT("space") void *space(size_t length) { return malloc(length); }
 
-static uint64_t give(uint8_t kind, const char *text, size_t length) {
+// Makes a new answer of this kind, with room for so much more.
+static uint64_t make_answer(uint8_t kind, size_t length) {
     free(answer);
     answer = malloc(length + 1);
     if (!answer)
         abort();
     answer[0] = kind;
-    if (length)
-        memcpy(answer + 1, text, length);
     return (uint64_t)(uintptr_t)answer << 32 | (uint32_t)(length + 1);
 }
 
-static uint64_t give_value(uint8_t kind, JSValue value) {
-    size_t length;
-    const char *text = JS_ToCStringLen(context, &length, value);
-    uint64_t place = text ? give(kind, text, length) : give(THROWN, "", 0);
-    JS_FreeCString(context, text);
-    JS_FreeValue(context, value);
-    return place;
+// Without memory for a text there is none, and its length is 0.
+static const char *text_of(JSValueConst value, size_t *length) {
+    *length = 0;
+    const char *text = JS_ToCStringLen(context, length, value);
+    if (!text)
+        JS_FreeValue(context, JS_GetException(context));
+    return text;
 }
 
-static uint64_t give_exception(void) { return give_value(THROWN, JS_GetException(context)); }
+// What was thrown as a text, and after a zero where that was, when it is an error that knows it.
+static uint64_t give_exception(void) {
+    JSValue error = JS_GetException(context);
+    size_t length, more = 0;
+    const char *text = text_of(error, &length);
+    JSValue place = JS_IsError(error) ? JS_GetPropertyStr(context, error, "stack") : JS_UNDEFINED;
+    const char *stack = JS_IsString(place) ? text_of(place, &more) : NULL;
+    // A script can write anything there.
+    if (more > LONGEST_STACK)
+        more = 0;
+    uint64_t given = make_answer(THROWN, length + 1 + more);
+    if (length)
+        memcpy(answer + 1, text, length);
+    answer[1 + length] = 0;
+    if (more)
+        memcpy(answer + 2 + length, stack, more);
+    JS_FreeCString(context, stack);
+    JS_FreeCString(context, text);
+    JS_FreeValue(context, place);
+    JS_FreeValue(context, error);
+    return given;
+}
 
 EXPORT("open") int32_t open_engine(void) {
     runtime = JS_NewRuntime();
@@ -233,7 +254,7 @@ EXPORT("run") uint64_t run(char *script, size_t length) {
     if (JS_IsException(result))
         return give_exception();
     JS_FreeValue(context, result);
-    return give(NOTHING, "", 0);
+    return make_answer(NOTHING, 0);
 }
 
 EXPORT("hear") uint64_t hear(char *event, size_t length) {
@@ -260,7 +281,7 @@ EXPORT("hear") uint64_t hear(char *event, size_t length) {
         return give_exception();
     }
     if (JS_IsUndefined(result) || JS_IsNull(result))
-        return give(NOTHING, "", 0);
+        return make_answer(NOTHING, 0);
     free(answer);
     answer = NULL;
     room = used = 0;

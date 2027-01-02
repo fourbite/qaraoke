@@ -30,3 +30,8 @@ windows.workspace = true
 [dev-dependencies]
 fastrand.workspace = true
 wat.workspace = true
+
+# Cargo builds the tests of an example only when it is told to run them.
+[[example]]
+name = "words"
+test = true
