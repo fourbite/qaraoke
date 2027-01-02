@@ -55,6 +55,9 @@ Then say how to look at it, with the folder in the place of `my-stage`:
 }
 ```
 
+`name` and `about` are one text, such as `"name": "คืนริมน้ำ"`, or both languages. With `th` alone they are not taken. In `by` write the
+name of the person, or `"Somebody"` when you do not know it.
+
 Take `"place": "stage"` for a whole stage. Only that one can move the words. `background` is below a stage of somebody else, and
 `top` is for something small over it, such as a sign.
 
@@ -232,11 +235,15 @@ function lamps(beat) {
 
 ### How things move
 
-The app moves shapes smoothly by itself. Never send a new answer only to move something. A `move` starts at `from` and takes `over`:
+The app moves shapes smoothly by itself. Never send a new answer only to move something. A `move` starts at `from` and takes `over`.
+Without `again` the shape stays where it went. With `again`, a `from` in the past, such as `-3000`, means that it is on its way already, so things
+that do the same are not all at the same point.
 
 - **Something that turns for ever,** such as a wheel: a `group` with `move: { turn: 360, over: 20000, again: true }`. It turns around the
-  middle of the box around all of its shapes, so make the group even on all sides: a circle as large as the whole wheel, in the
-  middle, does that.
+  middle of the box around all of its shapes, as they are without their own moves. So make the group even on all sides: a circle as
+  large as the whole wheel, in the middle, does that.
+- **Something that turns around its end,** such as a tail or the hand of a clock: the same, in a `group` with a circle around that
+  end, as large as the thing is long. With `alpha: 0` nobody sees the circle, and it still counts for the middle.
 - **Something that swings or floats:** `move: { by: [0, 2], over: 2000, again: "back" }`
 - **Something that passes by without an end:** shapes that are a fixed space apart, with one more than fit on the screen, in a `group` with
   `move: { by: [-space, 0], over: 8000, again: true }`
@@ -271,8 +278,8 @@ and `--check` fails then.
 
 ## What looks right in Qaraoke
 
-- **The words win.** They take about the middle of the screen: with `y: 42` and `size: 0.8`, from 30 to 65 high and nearly the whole width.
-  Keep that place calm and dark, with nothing that moves fast and no text. What is interesting is at the top, at the bottom and at the
+- **The words win.** With `y: 42` and `size: 0.8` they take from 30 to 65 high and nearly the whole width. With others, that is from
+  `y - 15 * size` to `y + 29 * size`. Keep that place calm and dark, with nothing that moves fast and no text. What is interesting is at the top, at the bottom and at the
   sides. The title of the song is at the top in the first 5 seconds
 - **Always dark.** The ground is a deep colour, such as `#0e1430`, `#1c1030` or `#0f2018`. Bright colours are for small things. Where a stage is too bright
   behind the words, the app puts something black there, and that is ugly
