@@ -16,6 +16,7 @@ pub mod log;
 #[path = "../examples/common/plugin.rs"]
 mod made_plugin;
 pub mod main_window;
+pub mod making;
 pub mod microphone;
 pub mod microphones;
 #[cfg(test)]

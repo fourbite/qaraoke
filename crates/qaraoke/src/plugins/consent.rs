@@ -127,6 +127,12 @@ impl Consent {
         }
     }
 
+    /// Without what nobody was asked about: only what `before` has a yes for.
+    pub fn with_yes_of(mut self, before: &Self) -> Self {
+        self.yes.retain(|code| before.yes.contains(code));
+        self
+    }
+
     /// Whether somebody heard what its script does before they said yes.
     pub fn is_about_scripts(&self) -> bool {
         self.question >= QUESTION

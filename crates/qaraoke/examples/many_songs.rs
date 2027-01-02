@@ -291,6 +291,7 @@ fn show(folder: &Path, count: usize, with_plugin: bool) -> Result<(), Box<dyn Er
         updates: Err(NoUpdates::Built),
         network: Arc::new(HomeNetwork),
         system: System::default(),
+        trying: None,
     };
     let (frames, folder) = (Rc::default(), folder.to_owned());
     gpui_platform::application()

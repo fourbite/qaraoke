@@ -6,9 +6,9 @@ use serde_json::Value;
 
 use super::{Unfit, text::shown};
 
-const MAX_FILES: usize = 200;
+pub const MAX_FILES: usize = 200;
 /// All files together.
-const MAX_UNPACKED: usize = 32 * 1024 * 1024;
+pub const MAX_UNPACKED: usize = 32 * 1024 * 1024;
 /// In bytes.
 const MAX_NAME: usize = 200;
 

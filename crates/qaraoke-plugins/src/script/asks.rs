@@ -5,20 +5,24 @@ use std::{ops::RangeInclusive, time::Duration};
 
 use serde_json::{Map, Value};
 
-use super::reading::{line, list, object};
+use super::{
+    lines::Wrong,
+    reading::{line, list, object},
+    words::ACTS,
+};
 use crate::package::{line as plain, shown};
 
 /// In one answer.
-const MOST_THINGS: usize = 8;
+pub(super) const MOST_THINGS: usize = 8;
 /// What can wait for the app. It does far less than that in a minute, so nobody misses the rest.
 const MOST_WAITING: usize = 32;
 /// On the phones of guests, and the characters in each.
 const MOST_BUTTONS: usize = 6;
 const MOST_ON_BUTTON: usize = 12;
 /// As JSON, in bytes.
-const MOST_REMEMBERED: usize = 64 * 1024;
+pub(super) const MOST_REMEMBERED: usize = 64 * 1024;
 /// In milliseconds: ten times in a second at most, and up to a day.
-const WAKES: RangeInclusive<f64> = 100.0..=86_400_000.;
+pub(super) const WAKES: RangeInclusive<f64> = 100.0..=86_400_000.;
 /// In milliseconds. Longer than every song.
 const PLACES: RangeInclusive<f64> = 0.0..=1e8;
 
@@ -161,16 +165,14 @@ pub struct Asks {
 }
 
 impl Asks {
-    pub(super) fn read(answer: &Value, sounds: &[String]) -> Result<Self, String> {
-        let acts = answer.get("do").map(|acts| read_acts(acts, sounds));
-        let wake = answer.get("wake");
-        let wake = wake.map(|wake| milliseconds(wake, "wake", WAKES));
+    pub(super) fn read(answer: &Value, sounds: &[String]) -> Result<Self, Wrong> {
+        let wake = |wake: &Value| milliseconds(wake, "wake", WAKES);
         Ok(Self {
-            acts: acts.transpose()?.unwrap_or_default(),
-            wake: wake.transpose()?,
-            keys: answer.get("keys").map(read_keys).transpose()?,
-            phones: answer.get("phones").map(read_phones).transpose()?,
-            remember: answer.get("remember").map(read_remembered).transpose()?,
+            acts: read_word(answer, "do", |acts| read_acts(acts, sounds))?.unwrap_or_default(),
+            wake: read_word(answer, "wake", wake)?,
+            keys: read_word(answer, "keys", read_keys)?,
+            phones: read_word(answer, "phones", read_phones)?,
+            remember: read_word(answer, "remember", read_remembered)?,
         })
     }
 
@@ -194,6 +196,17 @@ impl Asks {
     }
 }
 
+/// What the answer has for this word. Something wrong there is likely on a line with it.
+fn read_word<T>(
+    answer: &Value,
+    word: &str,
+    read: impl Fn(&Value) -> Result<T, String>,
+) -> Result<Option<T>, Wrong> {
+    let value = answer.get(word);
+    let read = |value| read(value).map_err(|text| Wrong::from(text).near(word, value));
+    value.map(read).transpose()
+}
+
 fn read_acts(from: &Value, sounds: &[String]) -> Result<Vec<Act>, String> {
     let from = list(from, "do")?;
     if from.len() > MOST_THINGS {
@@ -204,15 +217,11 @@ fn read_acts(from: &Value, sounds: &[String]) -> Result<Vec<Act>, String> {
 }
 
 fn read_act(from: &Map<String, Value>, sounds: &[String]) -> Result<Act, String> {
-    const KINDS: [&str; 12] = [
-        "search", "add", "move", "remove", "pause", "next", "key", "speed", "place", "guide",
-        "say", "sound",
-    ];
-    let mut kinds = KINDS
-        .into_iter()
-        .filter_map(|kind| Some((kind, from.get(kind)?)));
+    let names = || ACTS.iter().map(|act| act.name);
+    let mut kinds = names().filter_map(|kind| Some((kind, from.get(kind)?)));
     let (Some((kind, value)), None) = (kinds.next(), kinds.next()) else {
-        return Err(format!("a thing to do is one of {}", KINDS.join(", ")));
+        let names: Vec<_> = names().collect();
+        return Err(format!("a thing to do is one of {}", names.join(", ")));
     };
     match kind {
         "search" | "say" | "sound" => read_words(kind, value, sounds),

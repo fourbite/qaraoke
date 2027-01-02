@@ -21,21 +21,22 @@ use crate::patience::{End, PATIENCE};
 
 pub const MAX_FILE: usize = 16 * 1024 * 1024;
 
-const END: &[u8] = b"PK\x05\x06";
+pub const END: &[u8] = b"PK\x05\x06";
 const END_SIZE: usize = 22;
-const LISTED: &[u8] = b"PK\x01\x02";
+pub const LISTED: &[u8] = b"PK\x01\x02";
 const LISTED_SIZE: usize = 46;
-const LOCAL: &[u8] = b"PK\x03\x04";
+pub const LOCAL: &[u8] = b"PK\x03\x04";
 const LOCAL_SIZE: usize = 30;
 
-const STORED: u16 = 0;
-const DEFLATED: u16 = 8;
+pub const STORED: u16 = 0;
+pub const DEFLATED: u16 = 8;
 
 /// The sizes come after the file, and not in front of it.
 const SIZES_AFTER: u16 = 1 << 3;
 /// How well it is packed, that the sizes come after it, and that its name is UTF-8. All others are for kinds of files that
 /// are not read here, such as one with a password.
 const KNOWN_FLAGS: u16 = 0b1000_0000_1110;
+pub const UTF_8: u16 = 1 << 11;
 
 pub fn unpack(zip: &[u8]) -> Result<Files, Unfit> {
     unpack_within(zip, PATIENCE)

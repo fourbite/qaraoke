@@ -3,7 +3,7 @@
 use super::*;
 
 fn asked(answer: &Value) -> Result<Asks, String> {
-    Asks::read(answer, &source("").sounds)
+    Asks::read(answer, &source("").sounds).map_err(|wrong| wrong.text)
 }
 
 /// The one thing that this wants to do.
