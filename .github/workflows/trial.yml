@@ -1,0 +1,36 @@
+name: trial-app2
+on: {push: {branches: [try/187-app2]}}
+permissions: {contents: read}
+concurrency: {group: trial-app2, cancel-in-progress: true}
+env: {CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0"}
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - run: rustup toolchain install
+      - uses: ./.github/actions/linux-packages
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with: {shared-key: trial-mutlike, cache-on-failure: true}
+      - if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cargo test --package=qaraoke@0.4.0 --package=qaraoke-plugins@0.4.0 --locked --config=profile.dev.opt-level=1 --config=profile.dev.package.qaraoke.opt-level=0 --no-run
+      - if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          for i in $(seq 10); do (cargo test --package=qaraoke@0.4.0 --package=qaraoke-plugins@0.4.0 --locked --config=profile.dev.opt-level=1 --config=profile.dev.package.qaraoke.opt-level=0 --lib a_mistake_is_drawn_below 2>&1 | grep -E "^error|^test .*(FAILED|drawn_below_the_lyrics ... ok)$|panicked|^test result" | sed 's/; finished.*//; s/^/load idle: /') || true; done
+      - if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          for i in $(seq 12); do timeout 500 sh -c 'while :; do :; done' & done; for i in $(seq 40); do (cargo test --package=qaraoke@0.4.0 --package=qaraoke-plugins@0.4.0 --locked --config=profile.dev.opt-level=1 --config=profile.dev.package.qaraoke.opt-level=0 --lib a_mistake_is_drawn_below 2>&1 | grep -E "^error|^test .*(FAILED|drawn_below_the_lyrics ... ok)$|panicked|^test result" | sed 's/; finished.*//; s/^/load 12: /') || true; done; wait || true
+      - if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          for i in 1 2 3; do (cargo test --package=qaraoke@0.4.0 --package=qaraoke-plugins@0.4.0 --locked --config=profile.dev.opt-level=1 --config=profile.dev.package.qaraoke.opt-level=0 --no-fail-fast 2>&1 | grep -E "^error|^test .*(FAILED|drawn_below_the_lyrics ... ok)$|panicked|^test result" | sed 's/; finished.*//; s/^/load full: /') || true; done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() }}
+        with: {name: out, path: out, if-no-files-found: ignore, retention-days: 3}
