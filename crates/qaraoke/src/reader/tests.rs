@@ -36,9 +36,11 @@ impl Songs {
             fs::write(path, bytes).unwrap();
         }
         let (signal, changed) = mpsc::channel();
-        let library = Library::open(&folder.join("data"), Reader::default(), move || {
+        let notify = move || {
             let _ = signal.send(());
-        });
+        };
+        let data = folder.join("data");
+        let library = Library::open(&data, Reader::default(), notify, |_| {});
         let mut songs = Self {
             library: library.unwrap(),
             folder,

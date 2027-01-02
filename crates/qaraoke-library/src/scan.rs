@@ -10,7 +10,7 @@ use std::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
-    time::UNIX_EPOCH,
+    time::{Duration, UNIX_EPOCH},
 };
 
 use qaraoke_song::{Catcher, catch};
@@ -19,6 +19,7 @@ use crate::{
     digest::Digest,
     song::{ReadError, SongReader},
     store::{Content, Scanned},
+    watch::SETTLED,
 };
 
 /// The reason for a file whose name is not Unicode. It could not be kept under its path.
@@ -31,6 +32,8 @@ const BY: &str = "by ";
 /// How the fingerprint of a file ends that is there but could not be read. It is never the one of a file that was read, so
 /// the next scan tries again.
 pub(crate) const UNREAD: &str = "\nunread";
+/// A wait has this many parts. Between them, single songs are read, and the scan can be stopped.
+const PAUSES: u32 = 40;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
@@ -84,6 +87,10 @@ impl Between {
 }
 
 impl Task {
+    fn encoding(&self, path: &Path) -> Option<&str> {
+        self.encodings.get(path).map(String::as_str)
+    }
+
     /// Whether one of the files of a song may still be written to.
     fn is_unsettled(&self, path: &Path, files: &[PathBuf]) -> bool {
         let mut files = files.iter().map(PathBuf::as_path).chain([path]);
@@ -112,8 +119,9 @@ pub(crate) enum Finding {
         is_song: bool,
         was_available: bool,
     },
-    /// Nothing can be said about it now, so it stays as it is. It may still be written to.
-    Left,
+    /// Nothing can be said about it now, so it stays as it is. It may still be written to. With its path when the scan
+    /// saw that by itself: it could not be read, and is not as it was a moment ago.
+    Left(Option<PathBuf>),
     /// Out of reach for now. With a fingerprint, there is a file that cannot be read, such as one that is only in the cloud. It
     /// can have another song by now.
     Unavailable(PathBuf, Option<String>),
@@ -126,12 +134,17 @@ pub(crate) enum Finding {
 }
 
 /// Tells what it finds, one file at a time.
-pub(crate) fn scan(task: &mut Task, reader: &dyn SongReader, tell: &mut dyn FnMut(Finding)) {
+pub(crate) fn scan(
+    task: &mut Task,
+    reader: &dyn SongReader,
+    pause: &dyn Fn(Duration),
+    tell: &mut dyn FnMut(Finding),
+) {
     start(reader);
     match &task.target {
         Target::Song(path) => check(path, task, reader).into_iter().for_each(&mut *tell),
         Target::Folder(folder) | Target::Changes(folder) => {
-            scan_folder(folder.clone(), task, reader, tell);
+            scan_folder(folder.clone(), task, reader, pause, tell);
         }
     }
     tell(Finding::Done);
@@ -162,34 +175,136 @@ fn scan_folder(
     folder: PathBuf,
     task: &mut Task,
     reader: &dyn SongReader,
+    pause: &dyn Fn(Duration),
     tell: &mut dyn FnMut(Finding),
 ) {
-    let mut seen = HashSet::new();
-    let mut listed = Vec::new();
-    let mut unlisted = Vec::new();
+    let Some(mut walk) = walk(folder, task, reader, tell) else {
+        return;
+    };
+    let failed = std::mem::take(&mut walk.failed);
+    if !failed.is_empty() {
+        if !wait(task, reader, pause, tell) {
+            return;
+        }
+        // It may remember a folder without a file that is there now.
+        start(reader);
+        for one in failed {
+            tell(one.judge(task, reader));
+        }
+    }
+    tell_missing(walk, task, tell);
+}
+
+/// What a scan saw in a folder.
+#[derive(Default)]
+struct Walk {
+    seen: HashSet<PathBuf>,
+    listed: Vec<PathBuf>,
+    unlisted: Vec<PathBuf>,
+    failed: Vec<Failed>,
+}
+
+/// A file that could not be read. It may be damaged, or not finished.
+struct Failed {
+    path: PathBuf,
+    /// Of the time before it was read, or right after when it could not even be opened.
+    fingerprint: Option<String>,
+    finding: Finding,
+}
+
+impl Walk {
+    /// Tells what was found, or keeps it back when the file could not be read.
+    fn take(
+        &mut self,
+        path: PathBuf,
+        finding: Finding,
+        task: &Task,
+        reader: &dyn SongReader,
+        tell: &mut dyn FnMut(Finding),
+    ) {
+        self.seen.insert(path.clone());
+        let text = match &finding {
+            Finding::Changed { scanned, .. } if matches!(scanned.content, Content::Skipped(_)) => {
+                &scanned.fingerprint
+            }
+            // A known song. To those who share, this says that another one may be there by now.
+            Finding::Unavailable(_, Some(unread)) => unread,
+            _ => return tell(finding),
+        };
+        let text = text.strip_suffix(UNREAD).unwrap_or(text);
+        let before = Some(text.to_owned()).filter(|text| !text.is_empty());
+        self.failed.push(Failed {
+            fingerprint: before.or_else(|| fingerprint_now(&path, task, reader)),
+            path,
+            finding,
+        });
+    }
+}
+
+impl Failed {
+    fn judge(self, task: &Task, reader: &dyn SongReader) -> Finding {
+        if fingerprint_now(&self.path, task, reader) == self.fingerprint {
+            self.finding
+        } else {
+            Finding::Left(Some(self.path))
+        }
+    }
+}
+
+/// Lets so much time pass that a file which is still written to changes. Gives `false` when the scan was stopped.
+fn wait(
+    task: &mut Task,
+    reader: &dyn SongReader,
+    pause: &dyn Fn(Duration),
+    tell: &mut dyn FnMut(Finding),
+) -> bool {
+    (0..PAUSES).all(|_| {
+        pause(SETTLED / PAUSES);
+        scan_between(task, reader, tell);
+        !task.stop.load(Ordering::Relaxed)
+    })
+}
+
+/// Tells about all files but the ones that could not be read. Gives `None` when the scan was stopped.
+fn walk(
+    folder: PathBuf,
+    task: &mut Task,
+    reader: &dyn SongReader,
+    tell: &mut dyn FnMut(Finding),
+) -> Option<Walk> {
+    let mut walk = Walk::default();
     let mut folders = vec![folder];
     while let Some(folder) = folders.pop() {
         let Ok(entries) = list(&folder, |_| ()) else {
-            unlisted.push(folder);
+            walk.unlisted.push(folder);
             continue;
         };
         for (path, is_folder, ()) in entries {
             scan_between(task, reader, tell);
             if task.stop.load(Ordering::Relaxed) {
-                return;
+                return None;
             }
             if is_folder {
                 if !task.others.contains(&path) {
                     folders.push(path);
                 }
             } else if let Some(finding) = check(&path, task, reader) {
-                seen.insert(path);
-                tell(finding);
+                walk.take(path, finding, task, reader, tell);
             }
         }
-        listed.push(folder);
+        walk.listed.push(folder);
     }
+    Some(walk)
+}
 
+/// Tells about the files that were there at the last scan and were not seen now.
+fn tell_missing(walk: Walk, task: &Task, tell: &mut dyn FnMut(Finding)) {
+    let Walk {
+        seen,
+        listed,
+        mut unlisted,
+        ..
+    } = walk;
     // A drive that went away meanwhile may have given a list that only looked complete.
     unlisted.extend(listed.into_iter().filter(|folder| !is_reachable(folder)));
     let unseen = task.known.keys().filter(|path| !seen.contains(*path));
@@ -241,7 +356,7 @@ fn check(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<Finding> {
         return no_song(path, task.known.get(path)?);
     };
     if task.is_unsettled(path, files.as_deref().unwrap_or_default()) {
-        return Some(Finding::Left);
+        return Some(Finding::Left(None));
     }
     if path.to_str().is_none() {
         let reason = UNREADABLE_NAME.to_owned();
@@ -262,7 +377,7 @@ fn found(path: PathBuf, result: Result<Option<Read>, ReadError>, task: &Task) ->
             is_song,
             was_available: known.is_some_and(|known| known.is_available),
         },
-        Err(ReadError::Cancelled) => Finding::Left,
+        Err(ReadError::Cancelled) => Finding::Left(None),
         Err(error) if is_away(&path, is_song, &error) => Finding::Unavailable(path, None),
         Ok(Some(read)) if is_song && read.fingerprint.ends_with(UNREAD) => {
             Finding::Unavailable(path, Some(read.fingerprint))
@@ -289,7 +404,7 @@ fn no_song(path: &Path, known: &Known) -> Option<Finding> {
     // Writing each of thousands of songs again and again would take long.
     had_helper(&known.fingerprint).then(|| match known.is_available {
         true => Finding::Unavailable(path.to_owned(), None),
-        false => Finding::Left,
+        false => Finding::Left(None),
     })
 }
 
@@ -323,7 +438,7 @@ fn read_if_changed(
     task: &Task,
     reader: &dyn SongReader,
 ) -> Result<Option<Read>, ReadError> {
-    let encoding = task.encodings.get(path).map(String::as_str);
+    let encoding = task.encoding(path);
     let unreadable = |error: io::Error| ReadError::Unreadable(error.to_string());
     let helper = reader.helper(path);
     let fingerprint = fingerprint(files, helper.as_deref(), encoding).map_err(unreadable)?;
@@ -369,6 +484,14 @@ fn changed(path: PathBuf, read: Read, task: &Task) -> Finding {
             content: read.content,
         },
     }
+}
+
+/// The fingerprint that a song would get now, or `None` when its files are out of reach. One that lacks a file has that
+/// of its first.
+fn fingerprint_now(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<String> {
+    let files = ask(|| reader.files(path).transpose()).transpose()?;
+    let files = files.unwrap_or_else(|_| vec![path.to_owned()]);
+    fingerprint(&files, reader.helper(path).as_deref(), task.encoding(path)).ok()
 }
 
 /// Differs when a song must be read again. It is taken before the song is read, so a change during the
@@ -477,7 +600,9 @@ mod tests {
             between: Between::default(),
         };
         let mut findings = Vec::new();
-        scan(&mut task, &Vanishing, &mut |finding| findings.push(finding));
+        scan(&mut task, &Vanishing, &|_| {}, &mut |finding| {
+            findings.push(finding)
+        });
         let is_it =
             |finding: &Finding| matches!(finding, Finding::Unavailable(one, None) if *one == path);
         assert!(is_it(&findings[0]), "{findings:?}");
@@ -500,7 +625,9 @@ mod tests {
             between: Between::default(),
         };
         let mut findings = Vec::new();
-        scan(&mut task, &AnyPath, &mut |finding| findings.push(finding));
+        scan(&mut task, &AnyPath, &|_| {}, &mut |finding| {
+            findings.push(finding)
+        });
         let [Finding::Changed { scanned, .. }, Finding::Done] = &findings[..] else {
             panic!("{findings:?}");
         };
@@ -539,7 +666,9 @@ mod tests {
             between: Between::default(),
         };
         let mut findings = Vec::new();
-        scan(&mut task, &LostFile, &mut |finding| findings.push(finding));
+        scan(&mut task, &LostFile, &|_| {}, &mut |finding| {
+            findings.push(finding)
+        });
         let [
             Finding::Changed {
                 scanned, digest, ..
@@ -605,7 +734,7 @@ mod tests {
 
         let mut unavailable = Vec::new();
         let mut gone = Vec::new();
-        scan(&mut task, &reader, &mut |finding| match finding {
+        scan(&mut task, &reader, &|_| {}, &mut |finding| match finding {
             Finding::Unavailable(path, _) => {
                 fs::rename(&away, &folder).unwrap();
                 unavailable.push(path);

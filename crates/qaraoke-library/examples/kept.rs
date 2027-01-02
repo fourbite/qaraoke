@@ -34,7 +34,8 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let songs = std::path::absolute(songs).expect("a folder for the songs");
-    let library = Library::open(Path::new(data), NoReader, || {}).expect("the library opens");
+    let library = Library::open(Path::new(data), NoReader, || {}, std::thread::sleep)
+        .expect("the library opens");
     if action == "fill" {
         fill(library, &songs);
         return ExitCode::SUCCESS;

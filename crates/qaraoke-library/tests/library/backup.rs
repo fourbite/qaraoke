@@ -567,7 +567,7 @@ fn kar(title: &str) -> Vec<u8> {
 }
 
 fn open_with_kar(folder: &TestFolder) -> Library {
-    Library::open(&folder.data(), KarReader, || {}).unwrap()
+    Library::open(&folder.data(), KarReader, || {}, |_| {}).unwrap()
 }
 
 /// A library with a song that was made in it, one from elsewhere, and one that was made and is gone.

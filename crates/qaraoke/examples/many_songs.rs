@@ -62,9 +62,14 @@ fn measure(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
     write_empty_files(&plain, count)?;
 
     let (signal, changed) = mpsc::channel();
-    let mut library = Library::open(&folder.join("data"), Reader::default(), move || {
-        let _ = signal.send(());
-    })?;
+    let mut library = Library::open(
+        &folder.join("data"),
+        Reader::default(),
+        move || {
+            let _ = signal.send(());
+        },
+        std::thread::sleep,
+    )?;
     for (name, folder) in [("songs", &songs), ("plain .mid files", &plain)] {
         library.add_folder(folder);
         let start = Instant::now();
@@ -86,9 +91,14 @@ fn measure(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
     println!("with {count} favourites and {count} entries in the history:");
     add_history(library);
     let (signal, changed) = mpsc::channel();
-    let mut library = Library::open(&folder.join("data"), Reader::default(), move || {
-        let _ = signal.send(());
-    })?;
+    let mut library = Library::open(
+        &folder.join("data"),
+        Reader::default(),
+        move || {
+            let _ = signal.send(());
+        },
+        std::thread::sleep,
+    )?;
     report_searches(&library);
     take_out(&mut library, &changed, &songs);
     Ok(())
@@ -105,9 +115,14 @@ fn measure_plugin(folder: &Path, count: usize) -> Result<(), Box<dyn Error>> {
     let plugins = Plugins::default();
     let (signal, changed) = mpsc::channel();
     let reader = Reader::new(plugins.clone());
-    let mut library = Library::open(&folder.join("data"), reader, move || {
-        let _ = signal.send(());
-    })?;
+    let mut library = Library::open(
+        &folder.join("data"),
+        reader,
+        move || {
+            let _ = signal.send(());
+        },
+        std::thread::sleep,
+    )?;
     library.add_folder(&songs);
     scan(&mut library, &changed);
     for (what, is_on) in [("on", true), ("off", false), ("on again", true)] {
@@ -175,7 +190,12 @@ fn take_out(library: &mut Library, changed: &Receiver<()>, folder: &Path) {
 /// What the start of the app waits for. It is shorter without the scan, which the app starts by itself.
 fn open_again(folder: &Path) -> Result<Library, Box<dyn Error>> {
     let start = Instant::now();
-    let library = Library::open(&folder.join("data"), Reader::default(), || {})?;
+    let library = Library::open(
+        &folder.join("data"),
+        Reader::default(),
+        || {},
+        std::thread::sleep,
+    )?;
     println!("the library opens in {:.2?}", start.elapsed());
     Ok(library)
 }
@@ -243,7 +263,7 @@ fn show(folder: &Path, count: usize, with_plugin: bool) -> Result<(), Box<dyn Er
     let (songs, data) = (folder.join("songs"), folder.join("data"));
     songs::write_songs(&songs, count)?;
     // Closed at once, so that the first scan is left for the window.
-    let mut library = Library::open(&data, Reader::default(), || {})?;
+    let mut library = Library::open(&data, Reader::default(), || {}, std::thread::sleep)?;
     library.add_folder(&songs);
     if with_plugin {
         give_to_plugin(&songs)?;

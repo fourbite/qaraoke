@@ -283,9 +283,14 @@ fn prepare(
     songs::write_songs(songs, count)?;
     let start = Instant::now();
     let (signal, changed) = mpsc::channel();
-    let mut library = Library::open(data_folder, Reader::default(), move || {
-        let _ = signal.send(());
-    })?;
+    let mut library = Library::open(
+        data_folder,
+        Reader::default(),
+        move || {
+            let _ = signal.send(());
+        },
+        std::thread::sleep,
+    )?;
     library.add_folder(songs);
     let is_over = |news: &News| matches!(news, News::ScanFinished(_));
     while !library.update().iter().any(is_over) {

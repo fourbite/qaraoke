@@ -46,7 +46,7 @@ people who want to mix: other players already serve musicians well.
 |---|---|
 | L-1 | Read `.kar` and NCN songs as described in `formats.md` |
 | L-2 | The user adds one or more folders. Scanning runs in the background and shows progress; songs found so far can be sung at once. A folder can be taken out again, and what was set for its songs is there when it comes back |
-| L-3 | A file that cannot be read is skipped and listed with a reason a person can understand. It never stops the scan |
+| L-3 | A file that cannot be read is skipped and listed with a reason a person can understand. It never stops the scan. One that is still being copied is not skipped |
 | L-4 | Search by title, artist, song code and words of the lyrics, in Thai and English, ignoring case. Songs that are found by their lyrics come last and show the line. Results follow each key press |
 | L-5 | New, changed and removed files are picked up without being asked: a song that is put into a folder can be found within 10 seconds, and one that is taken away is gone. One that is written again in its place is seen within about a minute. A file that is still being copied is read when it has stopped changing for 2 seconds. Only what changed is read |
 | L-6 | Text encoding is detected (UTF-8, otherwise Windows-874). The user can override it for one song, and the choice is kept |

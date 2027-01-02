@@ -18,7 +18,7 @@ use std::{
 use crate::scan::list;
 
 /// A file that did not change for this long is not being copied any more.
-const SETTLED: Duration = Duration::from_secs(2);
+pub(crate) const SETTLED: Duration = Duration::from_secs(2);
 
 /// The size and time of a file that was there before are read this often. They take several times as long as
 /// the names, and songs come and go more often than they change.
@@ -40,6 +40,8 @@ struct Watched {
     /// The next look is for a folder that rests too.
     ends_rest: bool,
     unsettled: HashSet<PathBuf>,
+    /// Files that a scan left since the last look began.
+    caught: HashSet<PathBuf>,
 }
 
 struct Look {
@@ -47,6 +49,8 @@ struct Look {
     ends_rest: bool,
     /// Every folder of the library. The ones inside this one are looked at by themselves.
     folders: Vec<PathBuf>,
+    /// Files that a scan left because they were still written to.
+    caught: HashSet<PathBuf>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -70,8 +74,7 @@ impl Watches {
     /// Starts a look at each folder, unless the one before still goes on.
     pub fn look(&mut self, folders: &[PathBuf], now: Instant, ends_rest: bool) {
         for folder in folders {
-            let watched = self.folders.entry(folder.clone());
-            let watched = watched.or_insert_with(|| Watched::new(folder, &self.tell));
+            let watched = self.watched(folder);
             watched.ends_rest |= ends_rest;
             if !watched.is_looking {
                 let ends_rest = std::mem::take(&mut watched.ends_rest);
@@ -80,6 +83,7 @@ impl Watches {
                     now,
                     ends_rest,
                     folders,
+                    caught: std::mem::take(&mut watched.caught),
                 };
                 watched.is_looking = watched.looks.send(look).is_ok();
             }
@@ -91,7 +95,23 @@ impl Watches {
         let watched = self.folders.get_mut(&looked.folder)?;
         watched.is_looking = false;
         watched.unsettled = std::mem::take(&mut looked.unsettled);
+        // This look began too early to know about them.
+        watched.unsettled.extend(watched.caught.iter().cloned());
         Some(looked)
+    }
+
+    /// A scan saw that this file is still written to, and left it. The next look reads all sizes, because the looks may
+    /// know the file only as it was before.
+    pub fn caught(&mut self, folder: &Path, file: PathBuf) {
+        let watched = self.watched(folder);
+        watched.ends_rest = true;
+        watched.unsettled.insert(file.clone());
+        watched.caught.insert(file);
+    }
+
+    fn watched(&mut self, folder: &Path) -> &mut Watched {
+        let watched = self.folders.entry(folder.to_owned());
+        watched.or_insert_with(|| Watched::new(folder, &self.tell))
     }
 
     /// Its thread ends after the look that it may be at.
@@ -125,6 +145,7 @@ impl Watched {
             is_looking: false,
             ends_rest: false,
             unsettled: HashSet::new(),
+            caught: HashSet::new(),
         }
     }
 }
@@ -176,9 +197,11 @@ impl Watch {
         if !unsettled.is_empty() {
             self.rests_until = None;
         }
+        // To the looks it may be whole since before it was caught, or a link that stays the same. Then nothing else asks.
+        let is_left = look.caught.iter().any(|file| !unsettled.contains(file));
         Looked {
             folder: self.folder.clone(),
-            needs_scan,
+            needs_scan: needs_scan || is_left,
             is_available: (self.is_available != was_available).then_some(self.is_available),
             unsettled,
         }
@@ -322,6 +345,7 @@ mod tests {
             now,
             ends_rest,
             folders: Vec::new(),
+            caught: HashSet::new(),
         }
     }
 
@@ -392,6 +416,7 @@ mod tests {
             is_looking: false,
             ends_rest: false,
             unsettled: HashSet::new(),
+            caught: HashSet::new(),
         };
         watches.folders.insert(folder.clone(), watched);
         let folders = [folder.clone()];
@@ -413,6 +438,21 @@ mod tests {
         assert!(!watches.is_looking());
         watches.look(&folders, now, false);
         assert!(looks.try_recv().unwrap().ends_rest);
+
+        // A scan catches another file before that look ends, which cannot know it.
+        let caught = PathBuf::from("/songs/2");
+        watches.caught(&folders[0], caught.clone());
+        let looked = Looked {
+            folder: folders[0].clone(),
+            needs_scan: false,
+            is_available: None,
+            unsettled: HashSet::new(),
+        };
+        assert!(watches.take(looked).is_some());
+        let caught = HashSet::from([caught]);
+        assert_eq!(watches.unsettled(&folders[0]), caught);
+        watches.look(&folders, now, false);
+        assert_eq!(looks.try_recv().unwrap().caught, caught);
 
         // It was removed from the library before the look ended.
         watches.forget(&folders[0]);
