@@ -2,7 +2,7 @@
 
 use std::{
     io::{Read, Write},
-    net::{TcpListener, TcpStream},
+    net::{Shutdown, TcpListener, TcpStream},
     sync::mpsc::{self, Receiver},
     thread,
 };
@@ -91,6 +91,13 @@ impl Program {
     fn is_out(&mut self) -> bool {
         self.listen();
         self.news.try_recv() == Err(mpsc::TryRecvError::Disconnected)
+    }
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        // The thread that reads has the connection too.
+        let _ = self.stream.shutdown(Shutdown::Both);
     }
 }
 
@@ -447,7 +454,9 @@ fn a_port_that_is_taken_is_said_and_can_be_tried_again() {
     let taken = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let room = Arc::new(Mutex::new(Room::default()));
     room.lock().unwrap().program_port = taken.local_addr().unwrap().port();
-    let mut party = Party::start(two_songs(), None, room);
+    let folder = two_songs();
+    let sound_font = folder.sound_font();
+    let mut party = Party::start(folder, Some(sound_font), room);
     party.select_programs(0);
     party.press("enter enter");
     party.wait_until(|party| party.programs_now() == ProgramsNow::Refused);

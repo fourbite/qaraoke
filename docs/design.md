@@ -595,7 +595,7 @@ speaker for 2 seconds.
 
 #### Programs
 
-`ให้โปรแกรมในเครื่องนี้ต่อได้` or `Programs on this computer` lets [a program outside](plugins.md#a-program-outside) hear the songs and act. It is off until somebody turns it on. The
+`ให้โปรแกรมในเครื่องนี้ต่อได้` or `Other programs` lets [a program outside](plugins.md#a-program-outside) hear the songs and act. It is off until somebody turns it on. The
 first time, Enter shows what such a program can do, and a second Enter turns it on. After that, one Enter does. It stays on at the next start, because nobody
 should have to look after a lamp, and the row says how many programs are in. Two rows are below it while it is on:
 

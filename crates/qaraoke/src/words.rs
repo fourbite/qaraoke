@@ -380,7 +380,7 @@ pub fn phones(count: Option<usize>) -> Text<String> {
 /// The name of every program, before what it says at the top of the stage.
 pub const PROGRAM: Text = text("โปรแกรม", "Program");
 /// The switch for programs on this computer, and what it asks the first time.
-pub const PROGRAMS: Text = text("ให้โปรแกรมในเครื่องนี้ต่อได้", "Programs on this computer");
+pub const PROGRAMS: Text = text("ให้โปรแกรมในเครื่องนี้ต่อได้", "Other programs");
 pub const PROGRAMS_QUESTION: Text = text(
     "โปรแกรมที่มีโค้ดจะรู้ชื่อคนร้องและสั่งเพลงได้",
     "One with the code hears who sings and can change the songs",

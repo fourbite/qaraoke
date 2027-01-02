@@ -440,7 +440,7 @@ before, the app asks again.
 ## A program outside
 
 A program on the same computer can hear the same and do the same as a script, as JSON over a WebSocket. It is off until
-somebody turns it on in the settings with `Programs on this computer`, listens to this computer only, and needs a code that the app
+somebody turns it on in the settings with `Other programs`, listens to this computer only, and needs a code that the app
 makes. Enter on the row below copies the code.
 
 ```javascript

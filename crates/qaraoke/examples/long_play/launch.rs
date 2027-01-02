@@ -172,6 +172,7 @@ pub fn run(data_folder: PathBuf, sound_font: PathBuf) {
         microphones: Arc::new(SystemMicrophones),
         updates: Err(NoUpdates::Built),
         network: Arc::new(HomeNetwork),
+        program_port: 0,
         system: System {
             log: Rc::new(move |event| {
                 if matches!(event, Event::SpeakerOpened(_)) && !hears.replace(true) {
