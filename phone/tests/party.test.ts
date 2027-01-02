@@ -208,9 +208,10 @@ describe("adding", () => {
     expect(adding(party)).toEqual([])
     expect(party.state.added).toEqual(new Map([[7, 107]]))
     expect(party.state.queue?.waiting).toHaveLength(3)
-    expect(it.asked.at(-1)).toBe("add 7 Aek")
-    await later(3000)
-    expect(it.asked.at(-1)).toBe("queue")
+    // That took longer than the pause, so the next look goes out at once.
+    expect(it.asked.slice(3)).toEqual(["queue"])
+    await later(2999)
+    expect(it.asked).toHaveLength(4)
   })
 
   test("a tap before the first look waits for it", async () => {
@@ -598,11 +599,27 @@ describe("what plugins have here", () => {
     // An answer that took too long is as old as its question.
     await later(3000)
     it.held.splice(0).forEach((go) => go())
+    // The next question goes out at once.
     await later(0)
     expect(party.state.panels).toEqual([])
-    it.isHeld = false
-    await later(3000)
+    it.held.splice(0).forEach((go) => go())
+    await later(0)
     expect(party.state.panels).toEqual([wall])
+  })
+
+  test("stays while each answer takes more than a second", async () => {
+    const { it, party } = open(withWall)
+    await later(0)
+    it.isHeld = true
+    await later(3000)
+    for (let look = 0; look < 4; look++) {
+      await later(1400)
+      expect(party.state.panels).toEqual([wall])
+      it.held.splice(0).forEach((go) => go())
+      // The next question is 3 seconds after this one.
+      await later(1600)
+      expect(party.state.panels).toEqual([wall])
+    }
   })
 
   test("is gone in time while a look is refused again and again", async () => {
@@ -695,6 +712,7 @@ describe("sending to a plugin", () => {
       expect(await party.send(message)).toBe(false)
       expect(party.state.notice).toBe(notice)
       expect(party.state.sent).toBeUndefined()
+      expect(party.state.sending).toBeUndefined()
     }
   })
 
@@ -704,12 +722,16 @@ describe("sending to a plugin", () => {
     it.isHeld = true
     party.add(1, "Aek")
     const sending = party.send(message)
-    expect(await party.send(message)).toBe(false)
+    const other = { ...message, button: "B" }
+    expect(await party.send(other)).toBe(false)
+    // The page shows which one is on its way.
+    expect(party.state.sending).toEqual(message)
     await later(0)
     const sent = () => it.asked.filter((what) => what.startsWith("send "))
     expect(sent()).toHaveLength(1)
     it.held.splice(0).forEach((go) => go())
     expect(await sending).toBe(true)
+    expect(party.state.sending).toBeUndefined()
     await later(10_000)
     expect(sent()).toHaveLength(1)
   })

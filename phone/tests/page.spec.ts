@@ -304,6 +304,45 @@ test("a guest presses a button and writes, as long as the plugin is on", async (
     await expect(page.getByRole("dialog")).toHaveCount(0)
   })
 
+  await test.step("while one is on its way, it shows which, and no other can go", async () => {
+    const sent: Array<unknown> = []
+    let arrive = () => {}
+    await page.route("**/api/messages", async (route) => {
+      sent.push(route.request().postDataJSON())
+      await new Promise<void>((done) => (arrive = done))
+      await route.fulfill({ json: {} })
+    })
+    const sending = page.getByRole("img", { name: "Sending" })
+    const [first, second] = ["ทีมส้ม", "ทีมฟ้า"].map((name) =>
+      teams.getByRole("button", { name })
+    )
+    await first.tap()
+    await expect(first.getByRole("img", { name: "Sending" })).toBeVisible()
+    await expect(sending).toHaveCount(1)
+    await expect(teams.getByRole("status")).toHaveText("")
+    await expect(second).toHaveAttribute("aria-disabled", "true")
+    // A tap by a person, who does not know that it cannot be used.
+    await second.dispatchEvent("click")
+    await field.fill("hello")
+    await field.press("Enter")
+    arrive()
+    await expect(teams.getByRole("status")).toHaveText("Sent")
+    await expect(sending).toHaveCount(0)
+    await expect(second).toHaveAttribute("aria-disabled", "false")
+    expect(sent).toEqual([expect.objectContaining({ button: "ทีมส้ม" })])
+
+    const send = wall.getByRole("button", { name: "Send" })
+    await send.tap()
+    await expect(send.getByRole("img", { name: "Sending" })).toBeVisible()
+    arrive()
+    await expect(wall.getByRole("status")).toHaveText("Sent")
+    // Its button cannot be used without a text, so the focus is not left there.
+    await expect(field).toHaveValue("")
+    await expect(field).toBeFocused()
+    expect(sent).toHaveLength(2)
+    await page.unroute("**/api/messages")
+  })
+
   await test.step("the field with the focus is above the line at the bottom", async () => {
     await page.evaluate(() => scrollTo(0, 0))
     await teams.getByRole("button").last().focus()

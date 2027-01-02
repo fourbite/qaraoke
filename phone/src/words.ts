@@ -41,6 +41,8 @@ export type Words = {
   message: {
     label: string
     send: string
+    /** It is on its way. */
+    sending: string
     sent: string
   }
   /** Nothing works, and why. */
@@ -105,6 +107,7 @@ const th: Words = {
   message: {
     label: "เขียนข้อความ",
     send: "ส่ง",
+    sending: "กำลังส่ง",
     sent: "ส่งแล้ว",
   },
   trouble: {
@@ -172,6 +175,7 @@ const en: Words = {
   message: {
     label: "Write a message",
     send: "Send",
+    sending: "Sending",
     sent: "Sent",
   },
   trouble: {

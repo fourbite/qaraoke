@@ -24,6 +24,8 @@ export type State = {
   seconds: number
   /** What plugins have here. Empty as soon as it may be old. */
   panels: ReadonlyArray<Panel>
+  /** The message that is on its way. There is only one at a time, for all panels. */
+  sending?: Message
   /** The panel that has just got a message. */
   sent?: number
   /** All that nobody knows the end of yet. Only the first one is ever on its way. */
@@ -61,7 +63,6 @@ export class Party {
   private text = ""
   private isShown = false
   private isChanging = false
-  private isSending = false
   /** How often in a row the code was not known. */
   private unknown = 0
   /** The first tap was sent, and these places were there before it. */
@@ -115,10 +116,9 @@ export class Party {
 
   /** Apart from the songs, so that it never waits for one. Gives whether it was sent. */
   async send(message: Message): Promise<boolean> {
-    if (this.isSending) return false
-    this.isSending = true
+    if (this.state.sending) return false
     this.say(undefined)
-    this.set({ sent: undefined })
+    this.set({ sending: message, sent: undefined })
     try {
       await this.server.send(message)
       this.set({ sent: message.to })
@@ -129,7 +129,7 @@ export class Party {
       this.sayNotSent(error)
       return false
     } finally {
-      this.isSending = false
+      this.set({ sending: undefined })
     }
   }
 
@@ -173,7 +173,7 @@ export class Party {
         : this.server.takeBack(tap.id))
       this.isChanging = false
       this.take(queue, asked)
-      this.goOn()
+      this.goOn(asked)
     } catch (error) {
       this.isChanging = false
       this.refuse(tap, reasonOf(error))
@@ -200,29 +200,33 @@ export class Party {
 
   private async lookNow() {
     const look = (this.look = new AbortController())
-    const asked = Date.now()
+    let since = Date.now()
     try {
       const queue = await this.server.queue(look.signal)
       if (look.signal.aborted) return
-      this.take(queue, asked)
+      this.take(queue, since)
       const isOld = this.state.searched !== this.text
       if (isOld && !this.search) void this.searchNow()
     } catch (error) {
       if (look.signal.aborted) return
       this.stumble(reasonOf(error))
+      // A computer that is busy or away gets the whole pause.
+      since = Date.now()
     }
-    this.goOn()
+    this.goOn(since)
   }
 
-  private goOn() {
+  private goOn(since: number) {
     if (this.isReady()) void this.change()
-    else this.lookLater()
+    else this.lookLater(since)
   }
 
-  private lookLater() {
+  /** The pause counts from the last question on. After a slow answer, what plugins have would be gone before the next one. */
+  private lookLater(since: number) {
     clearTimeout(this.nextLook)
     if (!this.isShown) return
-    this.nextLook = setTimeout(() => void this.lookNow(), lookPause)
+    const pause = Math.max(since + lookPause - Date.now(), 0)
+    this.nextLook = setTimeout(() => void this.lookNow(), pause)
   }
 
   private stopLooking() {

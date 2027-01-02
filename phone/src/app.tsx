@@ -85,6 +85,7 @@ export function App({ party, words }: { party: Party; words: Words }) {
           />
           <Panels
             panels={state.panels}
+            sending={state.sending}
             sent={state.sent}
             drafts={drafts}
             words={words}

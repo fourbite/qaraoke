@@ -1,7 +1,9 @@
+import { cn } from "cn"
 import { Alert, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import type { Panel } from "@/server"
+import { Spinner } from "@/components/ui/spinner"
+import type { Message, Panel } from "@/server"
 import type { Words } from "@/words"
 
 /** The longest text that the server takes. */
@@ -10,11 +12,16 @@ const longestText = 80
 /** What gets the focus comes to rest above the lines at the bottom, which would cover it. */
 const aboveFooter = "scroll-mb-40"
 
+/** With large text, a name can be wider than a small phone. */
+const wrapping = "h-auto min-h-10 max-w-full wrap-anywhere whitespace-normal"
+
 /** A message that has no name yet. */
 export type Draft = { to: number } & ({ button: string } | { text: string })
 
 type Props = {
   panels: ReadonlyArray<Panel>
+  /** Until it has arrived, no other one can go. */
+  sending?: Message
   /** The one that has just got a message. */
   sent?: number
   /** What somebody has written so far, by the number of the panel. */
@@ -34,8 +41,11 @@ export function Panels({ panels, ...rest }: Props) {
 
 type ViewProps = Omit<Props, "panels"> & { panel: Panel }
 
-function PanelView({ panel, sent, words, ...rest }: ViewProps) {
+function PanelView({ panel, sent, ...rest }: ViewProps) {
+  const { sending, words } = rest
   const name = panel.name[words.language]
+  const isOnItsWay = (button: string) =>
+    sending?.to === panel.id && "button" in sending && sending.button === button
   return (
     <section aria-label={name} className="flex flex-col gap-3 px-2 py-4">
       <h2 className="wrap-anywhere">{name}</h2>
@@ -46,17 +56,22 @@ function PanelView({ panel, sent, words, ...rest }: ViewProps) {
               key={button}
               variant="outline"
               size="lg"
-              className={aboveFooter}
-              onClick={(event) =>
+              className={cn(aboveFooter, wrapping)}
+              aria-disabled={sending !== undefined}
+              onClick={(event) => {
+                if (sending) return
                 rest.onSend({ to: panel.id, button }, event.currentTarget)
-              }
+              }}
             >
+              {isOnItsWay(button) && (
+                <Spinner role="img" aria-label={words.message.sending} />
+              )}
               {button}
             </Button>
           ))}
         </div>
       )}
-      {panel.write && <Writing panel={panel} words={words} {...rest} />}
+      {panel.write && <Writing panel={panel} {...rest} />}
       <div role="status">
         {sent === panel.id && (
           <Alert role="presentation">
@@ -70,15 +85,25 @@ function PanelView({ panel, sent, words, ...rest }: ViewProps) {
 
 type WritingProps = Omit<ViewProps, "sent">
 
-function Writing({ panel, drafts, words, onDraft, onSend }: WritingProps) {
+function Writing({
+  panel,
+  sending,
+  drafts,
+  words,
+  onDraft,
+  onSend,
+}: WritingProps) {
   const text = drafts[panel.id] ?? ""
+  const isOnItsWay = sending?.to === panel.id && "text" in sending
   return (
     <form
       className="flex flex-wrap gap-2"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!text.trim()) return
+        if (sending || !text.trim()) return
         const field = event.currentTarget.querySelector("input")!
+        // Once it was sent, the button cannot be used, and what cannot be used loses the focus.
+        field.focus()
         onSend({ to: panel.id, text }, field)
       }}
     >
@@ -101,7 +126,11 @@ function Writing({ panel, drafts, words, onDraft, onSend }: WritingProps) {
         size="lg"
         className={aboveFooter}
         disabled={!text.trim()}
+        aria-disabled={sending !== undefined}
       >
+        {isOnItsWay && (
+          <Spinner role="img" aria-label={words.message.sending} />
+        )}
         {words.message.send}
       </Button>
     </form>
