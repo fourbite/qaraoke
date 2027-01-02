@@ -14,6 +14,9 @@ const MOST_THINGS: usize = 8;
 const MOST_WAITING: usize = 32;
 /// As JSON, in bytes.
 const MOST_REMEMBERED: usize = 64 * 1024;
+/// In bytes.
+const MOST_IN_ADDRESS: usize = 2000;
+const MOST_SENT: usize = 64 * 1024;
 /// In milliseconds: ten times in a second at most, and up to a day.
 const WAKES: RangeInclusive<f64> = 100.0..=86_400_000.;
 /// In milliseconds. Longer than every song.
@@ -49,6 +52,23 @@ pub enum Act {
     Sound(usize),
     Queue(QueueAct),
     Song(SongAct),
+    /// To load something from the network, or to send it there.
+    Load(Load),
+}
+
+/// Whether the script may reach the address is decided in the app.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Load {
+    pub address: String,
+    /// What goes there, and how.
+    pub sends: Option<(Method, String)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Method {
+    Post,
+    /// Lamps take this one for what they should do.
+    Put,
 }
 
 /// For a song that waits.
@@ -94,6 +114,7 @@ impl Act {
             Self::Sound(_) => "sound",
             Self::Queue(act) => act.name(),
             Self::Song(act) => act.name(),
+            Self::Load(_) => "load",
         }
     }
 }
@@ -182,9 +203,9 @@ fn read_acts(from: &Value, sounds: &[String]) -> Result<Vec<Act>, String> {
 }
 
 fn read_act(from: &Map<String, Value>, sounds: &[String]) -> Result<Act, String> {
-    const KINDS: [&str; 12] = [
+    const KINDS: [&str; 13] = [
         "search", "add", "move", "remove", "pause", "next", "key", "speed", "place", "guide",
-        "say", "sound",
+        "say", "sound", "load",
     ];
     let mut kinds = KINDS
         .into_iter()
@@ -196,6 +217,7 @@ fn read_act(from: &Map<String, Value>, sounds: &[String]) -> Result<Act, String>
         "search" | "say" | "sound" => read_words(kind, value, sounds),
         "add" | "move" | "remove" => read_for_queue(kind, value, from).map(Act::Queue),
         "pause" | "next" | "place" => read_for_song(kind, value).map(Act::Song),
+        "load" => read_load(value, from).map(Act::Load),
         _ => read_tune(kind, value).map(|act| Act::Song(SongAct::Tune(act))),
     }
 }
@@ -210,6 +232,34 @@ fn read_words(kind: &str, value: &Value, sounds: &[String]) -> Result<Act, Strin
             let sound = sound.ok_or_else(|| format!("the package has no sound {text}"))?;
             Ok(Act::Sound(sound))
         }
+    }
+}
+
+fn read_load(address: &Value, from: &Map<String, Value>) -> Result<Load, String> {
+    let fits = |address: &&str| {
+        (1..=MOST_IN_ADDRESS).contains(&address.len())
+            && address.bytes().all(|byte| byte.is_ascii_graphic())
+    };
+    let address = address.as_str().filter(fits);
+    let address = address.ok_or("load is not an address in plain letters")?;
+    let sends = match (from.get("send"), from.get("method")) {
+        (None, None) => None,
+        (None, Some(_)) => return Err("a method needs something to send".to_owned()),
+        (Some(text), method) => {
+            let text = text.as_str().filter(|text| text.len() <= MOST_SENT);
+            let text = text.ok_or("send is not a text of up to 64 KB")?;
+            Some((read_method(method)?, text.to_owned()))
+        }
+    };
+    let address = address.to_owned();
+    Ok(Load { address, sends })
+}
+
+fn read_method(from: Option<&Value>) -> Result<Method, String> {
+    match from.map(Value::as_str) {
+        None | Some(Some("POST")) => Ok(Method::Post),
+        Some(Some("PUT")) => Ok(Method::Put),
+        Some(_) => Err("method is POST or PUT".to_owned()),
     }
 }
 
