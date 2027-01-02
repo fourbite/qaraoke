@@ -29,7 +29,7 @@ pub(super) fn package(fields: &Value) -> Vec<u8> {
     zip(&[
         ("plugin.json", manifest.to_string().as_bytes()),
         ("look.json", look.as_bytes()),
-        ("script.js", b"draw"),
+        ("script.js", b"function hear() {}"),
     ])
 }
 
