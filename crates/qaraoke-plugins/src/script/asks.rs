@@ -71,11 +71,17 @@ pub enum SongAct {
     Pause(bool),
     /// To leave it for the next one.
     Next,
+    Place(Duration),
+    Tune(TuneAct),
+}
+
+/// For the way in which that one is played.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TuneAct {
     /// In semitones.
     Key(i8),
     /// In percent.
     Speed(u8),
-    Place(Duration),
     Guide(bool),
 }
 
@@ -107,9 +113,17 @@ impl SongAct {
         match self {
             Self::Pause(_) => "pause",
             Self::Next => "next",
+            Self::Place(_) => "place",
+            Self::Tune(act) => act.name(),
+        }
+    }
+}
+
+impl TuneAct {
+    fn name(self) -> &'static str {
+        match self {
             Self::Key(_) => "key",
             Self::Speed(_) => "speed",
-            Self::Place(_) => "place",
             Self::Guide(_) => "guide",
         }
     }
@@ -181,7 +195,8 @@ fn read_act(from: &Map<String, Value>, sounds: &[String]) -> Result<Act, String>
     match kind {
         "search" | "say" | "sound" => read_words(kind, value, sounds),
         "add" | "move" | "remove" => read_for_queue(kind, value, from).map(Act::Queue),
-        _ => read_for_song(kind, value).map(Act::Song),
+        "pause" | "next" | "place" => read_for_song(kind, value).map(Act::Song),
+        _ => read_tune(kind, value).map(|act| Act::Song(SongAct::Tune(act))),
     }
 }
 
@@ -218,12 +233,17 @@ fn read_for_queue(
 fn read_for_song(kind: &str, value: &Value) -> Result<SongAct, String> {
     Ok(match kind {
         "pause" => SongAct::Pause(switch(value, kind)?),
-        "guide" => SongAct::Guide(switch(value, kind)?),
-        "key" => SongAct::Key(number(value, kind, -100.0..=100.)? as i8),
-        "speed" => SongAct::Speed(number(value, kind, 0.0..=255.)? as u8),
         "place" => SongAct::Place(milliseconds(value, kind, PLACES)?),
         _ if switch(value, kind)? => SongAct::Next,
         _ => return Err("next is only true".to_owned()),
+    })
+}
+
+fn read_tune(kind: &str, value: &Value) -> Result<TuneAct, String> {
+    Ok(match kind {
+        "key" => TuneAct::Key(number(value, kind, -100.0..=100.)? as i8),
+        "speed" => TuneAct::Speed(number(value, kind, 0.0..=255.)? as u8),
+        _ => TuneAct::Guide(switch(value, kind)?),
     })
 }
 

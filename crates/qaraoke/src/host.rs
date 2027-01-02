@@ -856,9 +856,7 @@ impl Host {
         if new != kept {
             library.set_song_settings(path, new);
         }
-        if let Some(passing) = self.passing.as_mut().filter(|_| is_on) {
-            passing.clone_from(&settings);
-        }
+        self.go_on_passing(is_on, &settings);
         self.player.update(cx, |player, cx| {
             if is_on {
                 player.tune(&settings, cx);
@@ -874,6 +872,13 @@ impl Host {
         }
         cx.notify();
         Some(settings)
+    }
+
+    /// What somebody changed also counts for a song that a script plays in its own way.
+    fn go_on_passing(&mut self, is_on: bool, settings: &SongSettings) {
+        if let Some(passing) = self.passing.as_mut().filter(|_| is_on) {
+            passing.clone_from(settings);
+        }
     }
 
     /// Reads the words of the song that is on in another encoding, or in the one that fits when it is

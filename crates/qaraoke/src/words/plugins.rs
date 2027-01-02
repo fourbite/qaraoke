@@ -160,10 +160,8 @@ pub fn line(line: &Line) -> Text<String> {
 
 /// What a script says at the top of the stage.
 pub fn script_says(name: &Line, text: &str) -> Text<String> {
-    Text {
-        thai: format!("{}: {text}", name.thai),
-        english: format!("{}: {text}", name.english),
-    }
+    let [thai, english] = [&name.thai, &name.english].map(|name| [name, text].join(": "));
+    Text { thai, english }
 }
 
 /// How many are on, in the row that leads to them.

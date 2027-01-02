@@ -45,7 +45,7 @@ use crate::{
     report_page::ReportPage,
     score::{Score, Sung},
     score_page::{self, ScorePage},
-    scripts::{self, Scripts, ScriptsEvent},
+    scripts::{self, Scripts},
     search_box::{Edited, Move, SearchBox, take_typing},
     settings_page::{
         AboutApp, BACKGROUND, COUNTDOWN, LANGUAGE, MOVING, OFF, Parts, ReportWanted, SettingsPage,
@@ -541,19 +541,7 @@ impl MainWindow {
             }),
             // The window of the lyrics has the same keys.
             cx.subscribe(&picker, |_, _, _: &NameFieldChanged, cx| cx.notify()),
-            cx.subscribe(&scripts, |this, _, event, cx| match event {
-                ScriptsEvent::Stopped { sentence, kind } => {
-                    (this.system.log)(Event::ScriptStopped(kind));
-                    on_open(
-                        &this.stage,
-                        |stage, cx| stage.show_sentence(sentence.clone(), cx),
-                        cx,
-                    );
-                }
-                ScriptsEvent::Wants { hash, acts } => this.act_for(hash, acts, cx),
-                // That is for the plugins.
-                ScriptsEvent::Remembers { .. } => {}
-            }),
+            cx.subscribe(&scripts, |this, _, event, cx| this.on_scripts(event, cx)),
             cx.subscribe(&score, |this, _, Sung(note), cx| this.tell_voice(*note, cx)),
             cx.observe(&host, |this, _, cx| this.follow_host(cx)),
             cx.observe(&displays, |this, _, cx| this.place_lyrics(cx)),
@@ -783,13 +771,7 @@ impl MainWindow {
             }
             HostEvent::Failed { trouble, .. } => self.on_failure(*trouble, cx),
             HostEvent::WordsChanged => self.change_stage(cx),
-            HostEvent::SingerForgotten(name) => {
-                // First, so that no script hears the name again when it begins anew.
-                self.change_stage(cx);
-                self.tell_queue(cx);
-                self.plugins
-                    .update(cx, |plugins, cx| plugins.forget_name(name, cx));
-            }
+            HostEvent::SingerForgotten(name) => self.forget_name(name, cx),
             // Nothing can be kept, and the line says what may have to do with it.
             HostEvent::LibraryNotOpened => self.offer_report(cx),
             HostEvent::SongsChanged
@@ -797,9 +779,8 @@ impl MainWindow {
             | HostEvent::SongSaved(_)
             | HostEvent::WordsNotRead => {}
         }
-        if self.host.read(cx).opening_title().is_none() {
-            self.awaits_stage = None;
-        }
+        let opens = self.host.read(cx).opening_title().is_some();
+        self.awaits_stage = self.awaits_stage.filter(|_| opens);
     }
 
     /// From now on, everything is as somebody chose it last time.
@@ -1309,10 +1290,7 @@ impl MainWindow {
 
     /// Keys that do nothing while they are held down.
     fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        let is_plain = !event.keystroke.modifiers.modified();
-        if is_plain && !self.held_key.is_repeat(event) {
-            self.press_free_key(&event.keystroke.key, cx);
-        }
+        self.press_free_key(event, cx);
         let Some(key) = OncePressed::new(event, cx) else {
             return;
         };

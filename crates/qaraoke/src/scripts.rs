@@ -602,14 +602,14 @@ impl Scripts {
 
     fn wake(&mut self, owner: usize, cx: &App) {
         let at = self.at(cx);
-        if let Some(on) = self.on.iter_mut().find(|on| on.owner == owner) {
+        for on in self.on.iter_mut().filter(|on| on.owner == owner) {
             on.waking = None;
             on.tell(at, What::Wake);
         }
     }
 
     fn keep(&mut self, owner: usize, cx: &mut Context<Self>) {
-        if let Some(on) = self.on.iter_mut().find(|on| on.owner == owner) {
+        for on in self.on.iter_mut().filter(|on| on.owner == owner) {
             on.keeping = None;
             cx.emit(on.remembers());
         }

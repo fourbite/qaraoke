@@ -8,16 +8,17 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{App, AppContext, Context, Task};
+use gpui::{App, AppContext, Context, KeyDownEvent, Keystroke, Task};
 use qaraoke_engine::{Key, Speed};
 use qaraoke_library::{QueueEntry, Song as KnownSong, SongSettings};
-use qaraoke_plugins::script::{Act, Found, FreeKey, QueueAct, SongAct, Tuning, Why};
+use qaraoke_plugins::script::{Act, Found, FreeKey, QueueAct, SongAct, TuneAct, Tuning, Why};
 
-use super::{Chooser, MainWindow, REST_AFTER};
+use super::{Chooser, MainWindow, REST_AFTER, on_open};
 use crate::{
     log::Event,
     player::Player,
-    scripts::{Queued, Song},
+    scripts::{Queued, ScriptsEvent, Song},
+    stage::Stage,
     words,
 };
 
@@ -67,10 +68,10 @@ impl Kind {
     fn of_song(act: SongAct) -> Self {
         match act {
             SongAct::Pause(_) | SongAct::Next => Self::Playing,
-            SongAct::Key(_) => Self::Key,
-            SongAct::Speed(_) => Self::Speed,
             SongAct::Place(_) => Self::Place,
-            SongAct::Guide(_) => Self::Guide,
+            SongAct::Tune(TuneAct::Key(_)) => Self::Key,
+            SongAct::Tune(TuneAct::Speed(_)) => Self::Speed,
+            SongAct::Tune(TuneAct::Guide(_)) => Self::Guide,
         }
     }
 }
@@ -143,6 +144,8 @@ pub(super) struct Acts {
     helpers: HashMap<String, Helper>,
     /// What the scripts look for, each with the hash of who does.
     searches: VecDeque<(String, String)>,
+    /// The entry of the last song whose start the scripts have heard.
+    told: Option<u64>,
     searching: Option<Task<()>>,
 }
 
@@ -179,7 +182,7 @@ impl MainWindow {
         self.acts.by_hand.extend(all);
     }
 
-    pub(super) fn begin_scripts(&self, cx: &mut Context<Self>) {
+    pub(super) fn begin_scripts(&mut self, cx: &mut Context<Self>) {
         let Some(on) = self.player.read(cx).song() else {
             // untested: a song that has started is there
             return;
@@ -196,8 +199,13 @@ impl MainWindow {
                 .to_owned(),
         };
         let tuning = self.tuning(cx);
+        self.acts.told = self.entry_on(cx);
         self.scripts
             .update(cx, |scripts, cx| scripts.begin_song(song, tuning, cx));
+    }
+
+    fn entry_on(&self, cx: &App) -> Option<u64> {
+        self.host.read(cx).entry_on().map(|entry| entry.id)
     }
 
     fn tuning(&self, cx: &App) -> Tuning {
@@ -216,8 +224,9 @@ impl MainWindow {
 
     /// Tells the scripts how the song is played now.
     pub(super) fn tell_playing(&self, cx: &mut Context<Self>) {
-        // The player may have that one already, and they have not heard that the one before is over.
-        if self.host.read(cx).opening_title().is_some() {
+        // The player, and then the host, may have the next one already. The scripts have not heard that the one before is over.
+        let is_next_there = self.host.read(cx).opening_title().is_some();
+        if is_next_there || self.entry_on(cx) != self.acts.told {
             return;
         }
         let (tuning, is_playing) = (self.tuning(cx), self.player.read(cx).wants_voice());
@@ -249,21 +258,47 @@ impl MainWindow {
     }
 
     /// Tells the scripts when the key is one of those that are free for them.
-    pub(super) fn press_free_key(&self, name: &str, cx: &App) {
-        // Nobody would see what it does.
-        if let Some(key) = FreeKey::named(name)
+    pub(super) fn press_free_key(&mut self, event: &KeyDownEvent, cx: &App) {
+        let Keystroke { key, modifiers, .. } = &event.keystroke;
+        let key = FreeKey::named(key).filter(|_| !modifiers.modified());
+        if let Some(key) = key
+            && !self.held_key.is_repeat(event)
+            // Nobody would see what it does.
             && !self.countdown.read(cx).holds_song()
         {
             self.scripts.read(cx).press(key, cx);
         }
     }
 
+    pub(super) fn on_scripts(&mut self, event: &ScriptsEvent, cx: &mut Context<Self>) {
+        match event {
+            ScriptsEvent::Stopped { sentence, kind } => {
+                (self.system.log)(Event::ScriptStopped(kind));
+                let says = |stage: &mut Stage, cx: &mut Context<Stage>| {
+                    stage.show_sentence(sentence.clone(), cx);
+                };
+                on_open(&self.stage, says, cx);
+            }
+            ScriptsEvent::Wants { hash, acts } => self.act_for(hash, acts, cx),
+            // That is for the plugins.
+            ScriptsEvent::Remembers { .. } => {}
+        }
+    }
+
+    /// The song and the queue are without the name first, so that no script hears it again when it begins anew.
+    pub(super) fn forget_name(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.change_stage(cx);
+        self.tell_queue(cx);
+        self.plugins
+            .update(cx, |plugins, cx| plugins.forget_name(name, cx));
+    }
+
     /// What the microphone hears now.
     pub(super) fn tell_voice(&self, note: Option<f32>, cx: &mut Context<Self>) {
-        if let Some(loud) = self.microphone.read(cx).level() {
-            self.scripts
-                .update(cx, |scripts, cx| scripts.hear_voice(loud, note, cx));
-        }
+        // The last notes may come when it has just closed.
+        let loud = self.microphone.read(cx).level().unwrap_or_default();
+        self.scripts
+            .update(cx, |scripts, cx| scripts.hear_voice(loud, note, cx));
     }
 }
 
@@ -426,21 +461,33 @@ impl MainWindow {
         let settings = self.host.read(cx).song_settings().ok_or(Why::Gone)?;
         match act {
             SongAct::Pause(true) => self.player.update(cx, Player::pause),
-            SongAct::Key(to) => {
+            SongAct::Place(to) => self.go(move |player, cx| player.go_to(to, cx), cx),
+            SongAct::Tune(act) => return self.tune_for_script(act, &settings, cx),
+            SongAct::Pause(false) | SongAct::Next => self.player.update(cx, Player::play),
+        }
+        Ok(())
+    }
+
+    fn tune_for_script(
+        &mut self,
+        act: TuneAct,
+        now: &SongSettings,
+        cx: &mut Context<Self>,
+    ) -> Done {
+        match act {
+            TuneAct::Key(to) => {
                 let key = Key::new(to).semitones();
                 self.change_song_once(|song| song.key = key, words::key(key), cx);
             }
-            SongAct::Speed(to) => {
+            TuneAct::Speed(to) => {
                 let speed = Speed::new(to).percent();
                 self.change_song_once(|song| song.speed = speed, words::speed(speed), cx);
             }
-            SongAct::Place(to) => self.go(move |player, cx| player.go_to(to, cx), cx),
-            SongAct::Guide(_) if !self.has_guide(&settings, cx) => return Err(Why::Gone),
-            SongAct::Guide(is_on) => {
+            TuneAct::Guide(_) if !self.has_guide(now, cx) => return Err(Why::Gone),
+            TuneAct::Guide(is_on) => {
                 let change = |song: &mut SongSettings| song.has_guide_melody = is_on;
                 self.change_song_once(change, words::guide(is_on), cx);
             }
-            SongAct::Pause(false) | SongAct::Next => self.player.update(cx, Player::play),
         }
         Ok(())
     }

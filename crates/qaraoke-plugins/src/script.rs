@@ -34,7 +34,7 @@ use std::{
 use qaraoke_song::{Catcher, catch};
 
 use crate::package::shown;
-pub use asks::{Act, Asks, FreeKey, QueueAct, SongAct};
+pub use asks::{Act, Asks, FreeKey, QueueAct, SongAct, TuneAct};
 use engine::{Allowance, ScriptBox};
 pub use event::{Event, Found, Piece, Tuning, Waiting, What, Why};
 pub use look::{Area, Layer, Look, Shown, Wanted, Words, colors};

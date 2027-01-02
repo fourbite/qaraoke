@@ -225,3 +225,12 @@ fn a_sound_that_is_taken_away_fades_without_a_jump() {
     assert_eq!(player.start(Some(clip(RATE, &[0.5]))), Some(long));
     assert_eq!(mixed(&mut player, 1), [0.5]);
 }
+
+#[test]
+fn the_size_is_in_frames_and_not_in_samples() {
+    for channels in [1, 2] {
+        let data = floats(vec![0.01; 300 * usize::from(channels)]);
+        let clip = Clip::read(&wav(FLOAT, channels, RATE, 32, &data)).unwrap();
+        assert_eq!(clip.size(), 300);
+    }
+}

@@ -399,6 +399,8 @@ mod tests {
         );
         let stopped = Event::ScriptStopped("late").to_string();
         assert_eq!(stopped, "a script was stopped: late");
+        let too_busy = Event::ScriptTooBusy("say").to_string();
+        assert_eq!(too_busy, "a script does too much in a minute: say");
         let opened = [None, Some(2048)].map(|frames| Event::SpeakerOpened(frames).to_string());
         assert_eq!(opened[0], "a speaker is open");
         assert_eq!(opened[1], "a speaker is open, 2048 frames in a buffer");

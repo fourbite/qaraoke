@@ -683,3 +683,68 @@ fn the_acts_of_one_answer_come_in_their_order() {
     });
     assert_eq!(party.value_there(), None);
 }
+
+#[test]
+fn searches_are_answered_one_after_the_other() {
+    let answers = "F1: {do: [{search: 'moon'}, {search: 'nobody has this'}, {search: 'sun'}]}";
+    let mut party = Party::with_helper(two_songs(), answers);
+    party.press_free("f8");
+    party.press_free("f1");
+    let found = |party: &mut Party| {
+        let mut told = party.told();
+        told.retain(|event| event["what"] == "found");
+        told
+    };
+    party.wait_until(|party| found(party).len() == 3);
+    let found: Vec<_> = found(&mut party)
+        .iter()
+        .map(|it| (it["search"].clone(), it["songs"].as_array().unwrap().len()))
+        .collect();
+    let expected = [("moon", 1), ("nobody has this", 0), ("sun", 1)];
+    assert_eq!(found, expected.map(|(text, count)| (json!(text), count)));
+}
+
+#[test]
+fn a_script_leaves_a_break_alone_that_waits_while_nobody_is_there() {
+    let answers = "F1: {wake: 1200000}, wake: {do: [{next: true}]}";
+    let mut party = Party::with_helper(four_songs(), answers);
+    party.sing("Moon");
+    party.press("escape");
+    party.add_to_queue(&["Star"]);
+    let player = party.player();
+    party
+        .cx
+        .update(|_, cx| player.update(cx, |player, cx| player.stop(cx)));
+    while !party.is_on_stage() {
+        party.press("escape");
+    }
+    assert!(party.sees_break());
+    party.press("space");
+    party.press_free("f1");
+    party.press_free("f8");
+    party.leave_alone(ms(1_200_000));
+    party.settle_scripts();
+    let refused = json!({"what": "refused", "do": "next", "why": "now"});
+    assert_eq!(party.last("refused"), Some(refused));
+    assert_eq!(
+        (party.song_on(), party.queue()),
+        (None, vec!["Star".to_owned()])
+    );
+}
+
+#[test]
+fn a_click_on_the_page_of_the_song_is_a_person_too() {
+    let mut party = Party::with_helper(tunes(), "F1: {do: [{guide: false}]}, F2: {do: [{key: 1}]}");
+    party.sing("Tune");
+    party.press(&command("i"));
+    party.leave_alone(ms(5000));
+    party.cx.run_until_parked_with_frame();
+    party
+        .cx
+        .simulate_click(gpui::point(px(5.), px(300.)), Modifiers::none());
+    party.press_free("f8");
+    party.press_free("f2");
+    assert_eq!(party.refusal(), None);
+    party.press_free("f1");
+    assert_eq!(party.refusal().as_deref(), Some("person"));
+}

@@ -35,13 +35,22 @@ fn each_thing_to_do_is_read_and_has_its_name() {
         (json!({"pause": true}), Act::Song(SongAct::Pause(true))),
         (json!({"pause": false}), Act::Song(SongAct::Pause(false))),
         (json!({"next": true}), Act::Song(SongAct::Next)),
-        (json!({"key": -2}), Act::Song(SongAct::Key(-2))),
-        (json!({"speed": 90.4}), Act::Song(SongAct::Speed(90))),
+        (
+            json!({"key": -2}),
+            Act::Song(SongAct::Tune(TuneAct::Key(-2))),
+        ),
+        (
+            json!({"speed": 90.4}),
+            Act::Song(SongAct::Tune(TuneAct::Speed(90))),
+        ),
         (
             json!({"place": 30500}),
             Act::Song(SongAct::Place(ms(30_500))),
         ),
-        (json!({"guide": false}), Act::Song(SongAct::Guide(false))),
+        (
+            json!({"guide": false}),
+            Act::Song(SongAct::Tune(TuneAct::Guide(false))),
+        ),
     ];
     for (from, expected) in all {
         let names: Vec<_> = from.as_object().unwrap().keys().cloned().collect();
@@ -83,10 +92,16 @@ fn a_number_that_goes_too_far_is_cut() {
         Ok(Act::Song(act)) => act,
         other => panic!("{other:?}"),
     };
-    assert_eq!(song(json!({"key": 1e9})), SongAct::Key(100));
-    assert_eq!(song(json!({"key": -1e9})), SongAct::Key(-100));
-    assert_eq!(song(json!({"speed": 1e9})), SongAct::Speed(255));
-    assert_eq!(song(json!({"speed": -5})), SongAct::Speed(0));
+    assert_eq!(song(json!({"key": 1e9})), SongAct::Tune(TuneAct::Key(100)));
+    assert_eq!(
+        song(json!({"key": -1e9})),
+        SongAct::Tune(TuneAct::Key(-100))
+    );
+    assert_eq!(
+        song(json!({"speed": 1e9})),
+        SongAct::Tune(TuneAct::Speed(255))
+    );
+    assert_eq!(song(json!({"speed": -5})), SongAct::Tune(TuneAct::Speed(0)));
     assert_eq!(song(json!({"place": -5})), SongAct::Place(ms(0)));
     assert_eq!(
         song(json!({"place": 1e99})),
