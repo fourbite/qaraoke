@@ -487,6 +487,8 @@ no. From then on the row has the folder, with `ใช้อยู่` or `In use
 
 ![The folder for other computers: the question before it begins, in Thai, and the folder in use, in English](images/settings-sharing.png)
 
+![What helps when this computer has too much to share, in Thai, and when the file of another one is too large, in English](images/settings-too-much.png)
+
 The row of the language is `ภาษา / Language` in both, for somebody who cannot read the one that is on. Until
 somebody chooses, the language is the one of the system: Thai on a Thai system, and English on every other. A
 change shows at once on every screen, and the song goes on.
