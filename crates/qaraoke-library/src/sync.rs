@@ -24,7 +24,7 @@ use std::{
 pub use file::SyncTrouble;
 use folder::{PATIENCE, in_time};
 pub use folder::{SyncFound, look};
-pub(crate) use local::Random;
+pub(crate) use local::{Moves, Random};
 pub(crate) use shared::Shared;
 
 use folder::MOST_FILES;

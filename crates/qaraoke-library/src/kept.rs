@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{digest::Digest, night::SungSong, singers::Spellings, song::SongSettings};
+use crate::{digest::Digest, night::SungSong, singers::Spellings, song::SongSettings, sync::Moves};
 
 /// The settings of a song, and where they are from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -209,7 +209,7 @@ impl Kept {
 
     /// Puts another one into this one. What is here already stays as it is, and doing it again changes nothing.
     pub fn put_together(self, other: Self, files: &Files) -> Self {
-        let (mut here, copies) = self.at_the_songs(files);
+        let (mut here, copies) = self.with_moved_settings(files).at_the_songs(files);
         copies.add(&mut here.favourites, &other.favourites);
         copies.add(&mut here.made_here, &other.made_here);
         for (path, settings) in other.song_settings {
@@ -223,6 +223,40 @@ impl Kept {
         let sung = here.take_names(other.singers, other.history);
         here.add_history(sung, files, &copies);
         here
+    }
+
+    /// The same with the settings of each song that only got another name at the song itself. Until the next look they are at the
+    /// old name, where another song may be by now. That one gets its own settings there, as at a look.
+    fn with_moved_settings(mut self, files: &Files) -> Self {
+        let moves = Moves::new(files);
+        // The ones that stay where they are go first.
+        let (mut stay, mut moved, mut left) = (BTreeMap::new(), Vec::new(), Vec::new());
+        for (path, tuned) in std::mem::take(&mut self.song_settings) {
+            if let Some(song) = moves.left_behind(&path, &tuned) {
+                moved.push((song.waiting_path(), tuned));
+                left.push(path);
+            } else {
+                stay.insert(path, tuned);
+            }
+        }
+        for (path, tuned) in moved {
+            stay.entry(path).or_insert(tuned);
+        }
+        let own = left.into_iter().filter_map(|path| {
+            let song = files.digest(&path)?;
+            let copies = stay
+                .iter()
+                .filter(|(copy, _)| files.digest(copy).as_ref() == Some(&song));
+            let (_, first) = copies.min_by_key(|(_, tuned)| &tuned.origin)?;
+            let settings = first.settings.clone();
+            // Nobody chose them for this file, so they never go to another song that comes back to it.
+            let origin = Origin::SharedFor(song);
+            Some((path, Tuned { settings, origin }))
+        });
+        let own: Vec<_> = own.collect();
+        stay.extend(own);
+        self.song_settings = stay;
+        self
     }
 
     /// Takes in the names, and gives the history with the names as they are written here.

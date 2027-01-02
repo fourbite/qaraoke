@@ -279,7 +279,12 @@ impl Backup {
         goes_along: impl Fn(&str) -> bool,
     ) -> Result<(), BackupError> {
         let mut store = Store::open_sound(data)?;
-        let (here, files) = (store.kept()?, store.files()?);
+        let here = store.kept()?;
+        // This cannot wait for a scan or a drive, as in a look for a backup.
+        let files = Files {
+            is_last: true,
+            ..store.files()?
+        };
         let known = files.here.iter().map(|path| files.identity(path));
         let known: HashSet<_> = known.collect();
         let is_new =
