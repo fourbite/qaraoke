@@ -760,11 +760,11 @@ fn a_changed_script_keeps_what_it_remembers_and_its_keys() {
 
 /// Nobody was asked, so nobody said yes.
 #[test]
-fn the_microphone_needs_a_yes_also_for_the_own_package() {
+fn what_it_may_use_needs_a_yes_also_for_the_own_package() {
     let mut party = Party::opens_to_try(Folder::new(), &said("one"));
     party.save(
         "plugin.json",
-        manifest(&json!({"uses": {"microphone": true}})),
+        manifest(&json!({"uses": {"microphone": true, "phones": true}})),
     );
     party.save("script.js", said("other"));
     party.wait_until(|party| party.scripts_on() == ["Mine"]);
@@ -773,20 +773,27 @@ fn the_microphone_needs_a_yes_also_for_the_own_package() {
     let allows = |party: &mut Party| {
         party.cx.read(|cx| {
             let plugins = plugins.read(cx);
-            plugins.allows(&plugins.added()[0], &Use::Microphone, cx)
+            let allows = |wanted| plugins.allows(&plugins.added()[0], &wanted, cx);
+            [Use::Microphone, Use::Phones].map(allows)
         })
     };
-    assert!(!allows(&mut party));
-    party.cx.update(|_, cx| {
-        plugins.update(cx, |plugins, cx| {
-            let added = plugins.added()[0].clone();
-            plugins.allow(&added, &Use::Microphone, true, cx);
+    assert_eq!(allows(&mut party), [false, false]);
+    for (wanted, expected) in [
+        (Use::Phones, [false, true]),
+        (Use::Microphone, [true, true]),
+    ] {
+        party.cx.update(|_, cx| {
+            plugins.update(cx, |plugins, cx| {
+                let added = plugins.added()[0].clone();
+                plugins.allow(&added, &wanted, true, cx);
+            });
         });
-    });
+        assert_eq!(allows(&mut party), expected);
+    }
     // That yes stays with the next change.
     let told = party.terminal().len();
     party.save("script.js", said("third"));
     party.wait_until(|party| party.terminal().len() > told);
     party.settle();
-    assert!(allows(&mut party));
+    assert_eq!(allows(&mut party), [true, true]);
 }

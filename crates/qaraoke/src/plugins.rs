@@ -314,7 +314,7 @@ impl Plugins {
         let old = self.hashes_before(&added, cx);
         // First, so that nothing is ever on that nobody said yes to, also when the app is ended in between.
         let gives = self.gives;
-        let was_asked = self.tried.as_deref() != Some(&added.hash);
+        let was_asked = !self.is_tried(&added);
         self.change_consent(&added, cx, |consent, about| {
             let new = consent.for_file(&added.hash, about, gives);
             *consent = if was_asked {
@@ -627,7 +627,14 @@ impl Plugins {
         let knows_script = added.place().is_none() || consent.is_about_scripts();
         // An earlier version of the app could not give it, so it did not count what was said then.
         let is_unasked = |wanted: &Use| self.gives(wanted) && consent.is_new(wanted);
-        consent.hash == added.hash && knows_script && !about.uses.iter().any(is_unasked)
+        // Nobody is asked about a package that they make. It gets nothing until they allow that on its page.
+        let is_answered = self.is_tried(added) || !about.uses.iter().any(is_unasked);
+        consent.hash == added.hash && knows_script && is_answered
+    }
+
+    /// Whether this is the one that somebody makes just now.
+    fn is_tried(&self, added: &Added) -> bool {
+        self.tried.as_deref() == Some(&added.hash)
     }
 
     /// Whether this version can give it at all.
