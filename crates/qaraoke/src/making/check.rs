@@ -139,8 +139,8 @@ impl Report {
         if !measured.held.is_empty() {
             let flashes = words::flashes(&measured.held);
             self.add_line(flashes.of(self.language));
+            self.fits = false;
         }
-        self.fits &= measured.fits();
     }
 
     fn end(mut self) -> Result<String, String> {
@@ -159,11 +159,10 @@ impl Report {
 }
 
 /// With a point only where it says something.
-fn short(number: f32) -> String {
-    if number < 10. && number.fract() > 0. {
-        format!("{number:.1}")
-    } else {
-        format!("{number:.0}")
+pub(super) fn short(number: f32) -> String {
+    match number {
+        0.0..10. if number.fract() > 0. => format!("{number:.1}"),
+        _ => format!("{number:.0}"),
     }
 }
 

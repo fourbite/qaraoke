@@ -11,7 +11,7 @@ use std::{
 };
 
 use qaraoke_plugins::{
-    Package, hash_of,
+    Package, Unfit, hash_of,
     script::{Clock, Miss, Song},
     words::{LOOK, MANIFEST},
 };
@@ -341,6 +341,23 @@ fn the_check_says_how_far_each_limit_is() {
     };
     assert_eq!(row("files in the package"), "3 / 200 2%");
     assert_eq!(row("images for the script"), "1 / 32 3%");
+    let pixels = |said: &str| {
+        let row = said
+            .lines()
+            .find(|row| row.ends_with("million pixels of all images"))
+            .unwrap();
+        row.split_whitespace().take(4).collect::<Vec<_>>().join(" ")
+    };
+    let mut large = Vec::new();
+    image::GrayImage::new(1500, 1000)
+        .write_to(
+            &mut std::io::Cursor::new(&mut large),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+    let with_large = Folder::with_script("function hear() {}");
+    with_large.save("large.png", &large);
+    assert_eq!(pixels(&with_large.check().unwrap()), "1.5 / 8 19%");
     assert_eq!(row("shapes in a picture"), "2 / 500 0%");
     assert_eq!(row(" parts"), "1 / 16 6%");
     assert_eq!(row("ms for the slowest answer to start"), "0 / 500 0%");
@@ -353,6 +370,13 @@ fn the_check_says_how_far_each_limit_is() {
     rows.sort_unstable();
     rows.dedup();
     assert_eq!(rows.len(), 15);
+}
+
+#[test]
+fn a_number_has_a_point_only_where_it_says_something() {
+    let numbers = [0., 0.25, 3., 9.5, 10., 12.4, 500.];
+    let all = ["0", "0.2", "3", "9.5", "10", "12", "500"];
+    assert_eq!(numbers.map(check::short), all);
 }
 
 #[test]
@@ -459,6 +483,12 @@ fn what_is_left_has_its_words_too() {
         assert_eq!(place, format!("plugin.json, line {line}"));
         assert!(found.help.unwrap().english.contains(help), "{help}");
     }
+    let wrong = Found::in_package(&Refusal::Package(Unfit::BadId), Path::new("nowhere"));
+    assert_eq!(wrong.what.english, "id is missing, or cannot be what it is");
+    // The script is not in the folder.
+    let folder = Folder::new(&[("plugin.json", text(json!({})).as_bytes())]);
+    let help = folder.refused().help.unwrap();
+    assert!(help.english.starts_with("Put the file into the folder"));
     let found = Found::in_package(&Refusal::NotSaved, Path::new("nowhere"));
     assert!(found.what.english.contains("Cannot keep the plugin"));
     assert_eq!((found.place, found.help), (None, None));
@@ -498,6 +528,12 @@ fn a_moment_of_the_song_names_what_happened() {
     }
     let once = words::flashes(&[Duration::from_secs(61)]).english;
     assert!(once.contains("back at 1:01. Let"), "{once}");
+    // All five are named, and a sixth one is only hinted at.
+    let many = |count| words::flashes(&vec![Duration::from_secs(61); count]).english;
+    assert!(many(5).contains("1:01, 1:01. Let"), "{}", many(5));
+    assert!(many(6).contains("1:01, …. Let"), "{}", many(6));
+    let dark = words::darkened(0.634).english;
+    assert!(dark.contains("puts 63% black there"), "{dark}");
     let unknown = Unknown {
         word: "opacity".to_owned(),
         near: None,

@@ -348,14 +348,11 @@ fn look_through(
     let mut look = Look::new(seed);
     let mut shade: f32 = 0.;
     // What was there the last time, when it can be the same again.
-    let mut still: Option<(Arc<Picture>, bool)> = None;
+    let mut still = None;
     let is_held = |(at, picture): &&(Duration, Arc<Picture>)| {
-        let has_title = *at < TITLE;
-        let is_same = |(last, had_title): &(Arc<Picture>, bool)| {
-            Arc::ptr_eq(last, picture) && *had_title == has_title
-        };
+        let now = Some((Arc::as_ptr(picture), has_title(*at)));
         // Nothing of it moves, so there is nothing new to see.
-        if still.as_ref().is_some_and(is_same) {
+        if still == now {
             return false;
         }
         let layer = Layer {
@@ -376,7 +373,7 @@ fn look_through(
         let shown = look.follow(wanted, words, checked.bearable, *at);
         shade = shade.max(shown.shaded[0].1);
         let is_held = shown.is_held;
-        still = (!is_held && !picture.moves()).then(|| (picture.clone(), has_title));
+        still = now.filter(|_| !is_held && !picture.moves());
         is_held
     };
     let held = shown.iter().filter(is_held).map(|(at, _)| *at).collect();
@@ -393,12 +390,16 @@ pub const WORDS: [f32; 2] = [15., 39.];
 /// How long the title shows.
 const TITLE: Duration = Duration::from_secs(5);
 
+fn has_title(at: Duration) -> bool {
+    (Duration::ZERO..TITLE).contains(&at)
+}
+
 /// About where the stage has the lyrics, and the title in the first seconds.
 fn words(lyrics: &Lyrics, width: f32, at: Duration) -> Words {
     let middle = |from: f32, to: f32| -> Area { [width * 0.1, from, width * 0.9, to] };
     let [up, down] = WORDS.map(|far| far * lyrics.size);
     Words {
         lyrics: Some(middle(lyrics.y - up, lyrics.y + down)),
-        top: (at < TITLE).then(|| middle(0., 21.)),
+        top: has_title(at).then(|| middle(0., 21.)),
     }
 }

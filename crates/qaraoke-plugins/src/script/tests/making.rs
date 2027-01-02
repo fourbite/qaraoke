@@ -145,19 +145,25 @@ fn a_script_can_be_tried_before_anybody_sees_it() {
 
 /// Four seconds with a beat each half a second, and two lines.
 fn short_song() -> Song {
+    song_of(4000, &[(1000, "la"), (2100, "lala")])
+}
+
+/// So many milliseconds with a beat each half a second, and these lines.
+fn song_of(length: u16, lines: &[(u64, &str)]) -> Song {
+    // A tick is a millisecond.
+    let [high, low] = [0x80 | (length >> 7) as u8, (length & 0x7F) as u8];
     let track = [
         &[0, 0x90, 60, 100][..],
-        // 4000 ticks.
-        &[0x9F, 0x20, 0x80, 60, 0],
+        &[high, low, 0x80, 60, 0],
         &[0, 0xFF, 0x2F, 0],
     ]
     .concat();
     let head = b"MThd\0\0\0\x06\0\0\0\x01\x01\xF4MTrk";
     let file = [&head[..], &(track.len() as u32).to_be_bytes(), &track].concat();
-    let line = |at, text| LyricLine::new([(ms(at), text)]).unwrap();
+    let line = |&(at, text): &(u64, &str)| LyricLine::new([(ms(at), text)]).unwrap();
     Song {
         title: "A song".to_owned(),
-        lyrics: vec![line(1000, "la"), line(2100, "lala")],
+        lyrics: lines.iter().map(line).collect(),
         music: Music::from_midi(&file).unwrap(),
     }
 }
@@ -201,6 +207,17 @@ fn the_check_plays_the_whole_song() {
         "160 0b0 500b1 1000l0 1000b2 1500b3 2000b0 2100l1 2500b1 3000"
     );
     assert_eq!(failed.at.unwrap().at, ms(4000));
+    // That was cut off. No beat begins when the song is over.
+    let last = text.replace("all.join", "all.slice(-3).join");
+    assert_eq!(
+        check_of(&last).unwrap_err().mistake.miss,
+        Miss::Threw("3000b2 3500b3 4000p100".into())
+    );
+    let every = "function hear(event) { if (event.bar === 1) throw event.every; }";
+    assert_eq!(
+        check_of(every).unwrap_err().mistake.miss,
+        Miss::Threw("500".into())
+    );
     let width = |width: u32| {
         let fails = format!(
             "function hear(event) {{ if (Math.round(event.width) === {width}) throw 'here'; }}"
@@ -208,6 +225,18 @@ fn the_check_plays_the_whole_song() {
         check_of(&fails).is_err()
     };
     assert_eq!([178, 160, 233, 150].map(width), [true, true, true, false]);
+}
+
+#[test]
+fn the_check_measures_the_screen_while_the_song_plays() {
+    let only_on_a_television = "let width;
+        function hear(event) {
+            width = event.width ?? width;
+            const shapes = Math.round(width) === 178 ? [{ rect: [0, 0, 1000, 100] }] : [];
+            return { parts: [{ name: 'a', shapes }] };
+        }";
+    let measured = check_of(only_on_a_television).unwrap();
+    assert!(used(&measured, Limit::Covered) >= 1.);
 }
 
 #[test]
@@ -252,7 +281,13 @@ fn the_check_sees_what_takes_too_much_time() {
     };
     let measured = slow("nothing").unwrap();
     assert!(used(&measured, Limit::Start) > 0. && used(&measured, Limit::Answer) > 0.);
-    assert!(slow("start").is_ok());
+    // Each has the time of its own kind, in milliseconds.
+    let measured = slow("start").unwrap();
+    let [start, answer] = [Limit::Start, Limit::Answer].map(|limit| used(&measured, limit));
+    assert!(
+        (50.0..500.).contains(&start) && answer < 50.,
+        "{start} {answer}"
+    );
     let failed = slow("beat").unwrap_err();
     assert_eq!(failed.mistake.miss, Miss::Late);
     assert!(matches!(failed.at.unwrap().what, What::Beat { .. }));
@@ -337,21 +372,74 @@ fn the_check_finds_a_flash() {
 
 #[test]
 fn the_check_says_how_dark_it_gets_behind_the_words() {
-    let shade = |y: u32, color: &str| {
+    let shade_of = |rect: [u32; 4], color: &str| {
         let text = format!(
             "function hear() {{ return {{ lyrics: {{ y: 42, size: 0.8 }}, parts: [{{ name: 'a',
-                shapes: [{{ rect: [0, {y}, 500, 5], color: '{color}' }}] }}] }}; }}"
+                shapes: [{{ rect: {rect:?}, color: '{color}' }}] }}] }}; }}"
         );
         let measured = check_of(&text).unwrap();
         assert!(measured.fits());
         measured.shade
     };
+    let shade = |y: u32, color: &str| shade_of([0, y, 500, 5], color);
     let bright = shade(60, "#e8dcb0");
     assert!((0.7..1.).contains(&bright), "{bright}");
     // The colour that the page for an AI helper gives for this place.
     assert_eq!(shade(60, "#2c3050"), 0.);
+    // The line that is sung, and the one before it.
+    assert_eq!([shade(34, "#e8dcb0"), shade(42, "#e8dcb0")], [bright; 2]);
     // Above and below the words.
     assert_eq!([shade(20, "#e8dcb0"), shade(76, "#e8dcb0")], [0., 0.]);
+    // At their left and right.
+    let beside = [[0, 60, 12, 5], [166, 60, 12, 5]];
+    assert_eq!(beside.map(|rect| shade_of(rect, "#e8dcb0")), [0., 0.]);
+}
+
+#[test]
+fn the_check_looks_at_each_picture_of_a_song() {
+    let colors = |lines: &[(u64, &str)]| {
+        let text = "function hear(event) {
+            if (event.what === 'line')
+                return { parts: [{ name: 'a', shapes: [{ rect: [0, 0, 500, 100], color: event.text }] }] };
+        }";
+        check(&checked(text), &song_of(4000, lines), &patient()).unwrap()
+    };
+    let only_gray = colors(&[(1000, "#808080")]);
+    assert!(only_gray.fits() && only_gray.shade > 0.5, "{only_gray:?}");
+    // The white one comes too soon after the gray one. It has to wait, and then it is there.
+    let quick = colors(&[(1000, "#808080"), (1100, "#000000"), (1200, "#ffffff")]);
+    assert_eq!(quick.held.len(), 1, "{quick:?}");
+    assert!(quick.shade > only_gray.shade + 0.1, "{quick:?}");
+}
+
+/// The app makes it dark behind the title. What flashes there is only seen when the title is gone.
+#[test]
+fn the_check_knows_when_the_title_is_there() {
+    let text = "function hear() { return { parts: [{ name: 'a', shapes: [{ rect: [20, 0, 138, 20],
+        move: { alpha: 0, over: 120, again: 'back' } }] }] }; }";
+    let held = |length| {
+        let measured = check(&checked(text), &song_of(length, &[]), &patient());
+        measured.unwrap().held
+    };
+    assert_eq!(held(4000), []);
+    let later = held(8000);
+    assert!(
+        later.first().is_some_and(|first| *first > ms(5000)),
+        "{later:?}"
+    );
+}
+
+#[test]
+fn a_picture_moves_when_one_of_its_shapes_does() {
+    let moves = |shape: Value| {
+        let picture = json!({"parts": [{"name": "a", "shapes": [{"circle": [1, 1, 1]}, shape]}]});
+        pictures::read(&picture).unwrap().moves()
+    };
+    let moving = json!({"circle": [1, 1, 1], "move": {"alpha": 0, "over": 120, "again": true}});
+    assert!(moves(moving.clone()));
+    assert!(moves(json!({"group": [moving]})));
+    assert!(!moves(json!({"circle": [1, 1, 1]})));
+    assert!(!moves(json!({"group": [{"circle": [1, 1, 1]}]})));
 }
 
 /// What an event says is on the list, and nothing else is.

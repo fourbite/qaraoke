@@ -68,8 +68,8 @@ fn unknown_in(files: &Files) -> Vec<Unknown> {
     .concat()
 }
 
-/// The first day that a zip can name.
-const DAY: u16 = (1 << 5) | 1;
+/// The first day that a zip can name: the month and the day, and no year after 1980.
+const DAY: u16 = 0b0010_0001;
 /// Version 2.0 of the format, which is the one with folders and deflated files.
 const VERSION: u16 = 20;
 
@@ -147,6 +147,18 @@ mod tests {
                 .collect()
         };
         assert_eq!(list(&out), list(&all));
+    }
+
+    #[test]
+    fn what_gets_no_smaller_stays_as_it_is() {
+        let as_large = |count: usize| {
+            let content = [&b"abcdefgh"[..], &b"a".repeat(count)].concat();
+            (deflate(&content).len() == content.len()).then_some(content)
+        };
+        let content = (0..99).find_map(as_large).unwrap();
+        let packed = pack(&files(&[("a", &content)]));
+        let method = u16::from_le_bytes([packed[8], packed[9]]);
+        assert_eq!(method, zip::STORED);
     }
 
     /// On every system, and with every version of what packs it. When another version of it gives other bytes, this number

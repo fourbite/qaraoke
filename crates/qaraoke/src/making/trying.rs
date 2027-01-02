@@ -103,7 +103,7 @@ impl Trying {
         }
     }
 
-    fn follow(&mut self, looked: Looked, cx: &mut Context<Self>) {
+    pub(crate) fn follow(&mut self, looked: Looked, cx: &mut Context<Self>) {
         let looked = Some(looked);
         let is_still = self.looked == looked;
         let is_new = self.taken != looked;
