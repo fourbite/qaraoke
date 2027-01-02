@@ -1,32 +1,41 @@
 //! A party without the app, to try a page or a phone with: `cargo run -p qaraoke-remote --example party`.
 //!
 //! The songs are made up. With `-- --alone` only this computer can join. Enter ends the song on the stage.
+//! With `-- --plugin`, guests have the buttons of a plugin, and `plugin` and Enter takes them away and brings them back.
 
 use std::{env, error::Error, io, path::Path, sync::mpsc, thread};
 
-use qaraoke_remote::{Ask, Party, Place, Queue, Remote, Song};
+use qaraoke_remote::{Ask, Message, Panel, Party, Place, Queue, Remote, Song};
 
 struct MadeUp {
     songs: Vec<Song>,
     queue: Queue,
     next_id: u64,
+    has_plugin: bool,
+}
+
+/// What happens next to the phones.
+enum Event {
+    Ask(Ask),
+    Line(String),
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
     let (sender, events) = mpsc::channel();
     let ask = {
         let sender = sender.clone();
-        move |ask| _ = sender.send(Some(ask))
+        move |ask| _ = sender.send(Event::Ask(ask))
     };
-    let remote = if env::args().any(|argument| argument == "--alone") {
+    let has = |wanted: &str| env::args().any(|argument| argument == wanted);
+    let remote = if has("--alone") {
         Remote::start_alone(ask)?
     } else {
         Remote::start(ask)?
     };
     println!("{}", remote.address());
     thread::spawn(move || {
-        for _ in io::stdin().lines() {
-            let _ = sender.send(None);
+        for line in io::stdin().lines().map_while(Result::ok) {
+            let _ = sender.send(Event::Line(line));
         }
     });
 
@@ -39,12 +48,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         songs: (1..=200).map(song).collect(),
         queue: Queue::default(),
         next_id: 0,
+        has_plugin: has("--plugin"),
     };
     for event in events {
         match event {
-            Some(Ask::Search(search)) => search.answer(|text, most| party.search(text, most)),
-            Some(Ask::Party(ask)) => ask.answer(&mut party),
-            None => party.end_song(),
+            Event::Ask(Ask::Search(search)) => search.answer(|text, most| party.search(text, most)),
+            Event::Ask(Ask::Party(ask)) => ask.answer(&mut party),
+            Event::Line(line) if line == "plugin" => party.has_plugin = !party.has_plugin,
+            Event::Line(_) => party.end_song(),
         }
         println!("{} phones, {:?}", remote.phones(), party.queue);
     }
@@ -89,5 +100,26 @@ impl Party for MadeUp {
 
     fn remove(&mut self, id: u64) {
         self.queue.waiting.retain(|place| place.id != id);
+    }
+
+    fn panels(&self) -> Vec<Panel> {
+        let panel = |id, [thai, english]: [&str; 2], buttons: &[&str], write| Panel {
+            id,
+            thai: thai.to_owned(),
+            english: english.to_owned(),
+            buttons: buttons.iter().map(|&name| name.to_owned()).collect(),
+            write,
+        };
+        let teams = ["ทีมส้ม", "ทีมฟ้า", "ปรบมือ", "อีกรอบ", "เต้น", "<b>12 ตัว</b>"];
+        let all = [
+            panel(1, ["สองทีม", "Two teams"], &teams, false),
+            panel(2, ["กำแพงข้อความ", "Message wall"], &[], true),
+        ];
+        all.into_iter().filter(|_| self.has_plugin).collect()
+    }
+
+    fn tell(&mut self, message: &Message) -> bool {
+        println!("{message:?}");
+        true
     }
 }

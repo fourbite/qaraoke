@@ -13,14 +13,13 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { longestName } from "@/kept"
-import type { Song } from "@/server"
 import type { Words } from "@/words"
 
 type Props = {
   isOpen: boolean
   name: string
-  /** The song that is added after the name is there. */
-  song?: Song
+  /** What happens once the name is there. */
+  next: "add" | "send" | "save"
   words: Words
   /** It has the focus again after the drawer. */
   opener: RefObject<HTMLElement | null>
@@ -29,7 +28,7 @@ type Props = {
 }
 
 export function NameDrawer(props: Props) {
-  const { isOpen, words, opener, onClose } = props
+  const { isOpen, next, words, opener, onClose } = props
   return (
     <Drawer open={isOpen} onOpenChange={(open) => !open && onClose()} autoFocus>
       <DrawerContent
@@ -42,7 +41,9 @@ export function NameDrawer(props: Props) {
         <div className="overflow-y-auto">
           <DrawerHeader>
             <DrawerTitle>{words.name.question}</DrawerTitle>
-            <DrawerDescription>{words.name.why}</DrawerDescription>
+            <DrawerDescription>
+              {next === "send" ? words.name.whyToSend : words.name.why}
+            </DrawerDescription>
           </DrawerHeader>
           <NameForm {...props} />
         </div>
@@ -51,7 +52,8 @@ export function NameDrawer(props: Props) {
   )
 }
 
-function NameForm({ name, song, words, onName }: Props) {
+function NameForm({ name, next, words, onName }: Props) {
+  const { addAndSing, send, save } = words.name
   const [text, setText] = useState(name)
   const newName = text.trim()
   return (
@@ -74,7 +76,7 @@ function NameForm({ name, song, words, onName }: Props) {
       </div>
       <DrawerFooter>
         <Button type="submit" size="lg" disabled={!newName}>
-          {song ? words.name.addAndSing : words.name.save}
+          {{ add: addAndSing, send, save }[next]}
         </Button>
         <DrawerClose asChild>
           <Button type="button" variant="outline" size="lg">

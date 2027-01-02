@@ -7,6 +7,7 @@
 mod added;
 mod chosen;
 mod consent;
+mod made;
 mod orders;
 mod script;
 #[cfg(test)]
@@ -39,7 +40,7 @@ use crate::{
     },
     player::{Player, PlayerEvent},
     saving,
-    scripts::{self, Scripts, ScriptsEvent},
+    scripts::{self, Allowed, Scripts, ScriptsEvent},
     theme::{self, OnTop},
     words::{self, Changed, Text},
 };
@@ -48,11 +49,12 @@ use added::copy_of_package;
 pub use added::{Added, What};
 use chosen::{ChosenScripts, NoRoom};
 use consent::{Consent, kept_for, memories_with, memory_of, setting_of};
+pub use made::Made;
 use orders::{Order, Work};
 use script::read_script;
-pub use script::script_in;
 #[cfg(test)]
 pub(crate) use script::with_copies;
+pub use script::{MOST_PICTURES, MOST_PIXELS, script_in};
 
 /// The setting with the SHA-256 of the package whose look is on, or nothing.
 const LOOK: &str = "look";
@@ -178,6 +180,8 @@ pub struct Plugins {
     added: Vec<Added>,
     list: List,
     offer: Option<Offer>,
+    /// The SHA-256 of the package that somebody makes and tries now, or an empty one before the first. `None` in the usual app.
+    tried: Option<String>,
     /// The versions of the plugin that came last: the one before, and its own.
     replaced: Option<[String; 2]>,
     on: Option<OnNow>,
@@ -241,6 +245,7 @@ impl Plugins {
             added: Vec::new(),
             list: List::Unknown,
             offer: None,
+            tried: None,
             replaced: None,
             on: None,
             refusal: None,
@@ -248,7 +253,7 @@ impl Plugins {
             work: None,
             gave_way: HashSet::new(),
             resting: None,
-            gives: |wanted| *wanted == Use::Microphone,
+            gives: |wanted| matches!(wanted, Use::Microphone | Use::Phones),
             reading: None,
             leaving: Vec::new(),
             tidying: None,
@@ -309,8 +314,14 @@ impl Plugins {
         let old = self.hashes_before(&added, cx);
         // First, so that nothing is ever on that nobody said yes to, also when the app is ended in between.
         let gives = self.gives;
+        let was_asked = !self.is_tried(&added);
         self.change_consent(&added, cx, |consent, about| {
-            *consent = consent.for_file(&added.hash, about, gives)
+            let new = consent.for_file(&added.hash, about, gives);
+            *consent = if was_asked {
+                new
+            } else {
+                new.with_yes_of(consent)
+            };
         });
         // This one reads it in a moment.
         for one in old.iter().chain([&added.hash]) {
@@ -413,7 +424,7 @@ impl Plugins {
 
     /// Shows what is on by the settings and does not show yet.
     fn show_chosen(&mut self, cx: &mut Context<Self>) {
-        if self.host.read(cx).are_plugins_off() {
+        if self.host.read(cx).are_plugins_off() || self.tried.as_deref() == Some("") {
             return;
         }
         for hash in self.chosen(cx) {
@@ -607,11 +618,23 @@ impl Plugins {
         }
     }
 
-    /// Whether somebody said yes to this very file. A reader may use nothing, so there is nothing to say.
+    /// Whether somebody said yes to this very file, and to or against each thing that it may use. A reader may use nothing, so there is nothing to say.
     fn is_accepted(&self, added: &Added, cx: &App) -> bool {
+        let Some(about) = added.package() else {
+            return true;
+        };
         let consent = self.consent(added, cx);
         let knows_script = added.place().is_none() || consent.is_about_scripts();
-        added.package().is_none() || (consent.hash == added.hash && knows_script)
+        // An earlier version of the app could not give it, so it did not count what was said then.
+        let is_unasked = |wanted: &Use| self.gives(wanted) && consent.is_new(wanted);
+        // Nobody is asked about a package that they make. It gets nothing until they allow that on its page.
+        let is_answered = self.is_tried(added) || !about.uses.iter().any(is_unasked);
+        consent.hash == added.hash && knows_script && is_answered
+    }
+
+    /// Whether this is the one that somebody makes just now.
+    fn is_tried(&self, added: &Added) -> bool {
+        self.tried.as_deref() == Some(&added.hash)
     }
 
     /// Whether this version can give it at all.
@@ -641,9 +664,18 @@ impl Plugins {
     pub fn allow(&self, added: &Added, wanted: &Use, is_allowed: bool, cx: &mut Context<Self>) {
         if self.gives(wanted) && self.is_accepted(added, cx) {
             self.change_consent(added, cx, |consent, _| consent.allow(wanted, is_allowed));
-            let hears_voice = self.allows(added, &Use::Microphone, cx);
+            let allowed = self.allowed(added, cx);
             self.scripts
-                .update(cx, |it, _| it.set_hears_voice(&added.hash, hears_voice));
+                .update(cx, |it, _| it.set_allowed(&added.hash, allowed));
+        }
+    }
+
+    /// What its script gets, now that it is there.
+    fn allowed(&self, added: &Added, cx: &App) -> Allowed {
+        let allows = |wanted| self.allows(added, &wanted, cx);
+        Allowed {
+            voice: allows(Use::Microphone),
+            phones: allows(Use::Phones),
         }
     }
 
@@ -775,7 +807,7 @@ impl Plugins {
         if let Some(mut script) = script.filter(|_| chosen.has(&added.hash)) {
             script.settings = self.settings_of(&added, cx);
             script.remembered = self.remembered(&added, cx);
-            script.hears_voice = self.allows(&added, &Use::Microphone, cx);
+            script.allowed = self.allowed(&added, cx);
             let order: Vec<_> = chosen.hashes().collect();
             self.scripts.update(cx, |scripts, cx| {
                 scripts.turn_on(script, cx);

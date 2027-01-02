@@ -272,6 +272,110 @@ test("the computer sleeps, wakes up and goes away", async ({ page, party }) => {
   await expect(page.getByRole("alert")).toHaveText(/Cannot reach/)
 })
 
+test("a guest presses a button and writes, as long as the plugin is on", async ({
+  page,
+  party,
+}) => {
+  await open(page, party.address)
+  await page.getByRole("tab", { name: "Queue" }).tap()
+  const teams = page.getByRole("region", { name: "Two teams" })
+  const wall = page.getByRole("region", { name: "Message wall" })
+  await expect(page.getByText("Nobody is waiting")).toBeVisible()
+  await expect(page.getByRole("region")).toHaveCount(0)
+  party.togglePlugin()
+  const field = wall.getByRole("textbox", { name: "Write a message" })
+
+  await test.step("they are under the queue, and a name is only a text", async () => {
+    await expect(teams.getByRole("button")).toHaveCount(6)
+    await expect(
+      teams.getByRole("button", { name: "<b>12 ตัว</b>" })
+    ).toBeVisible()
+    const queue = await page.getByText("Nobody is waiting").boundingBox()
+    const first = await teams.boundingBox()
+    expect(first!.y).toBeGreaterThan(queue!.y + queue!.height)
+  })
+
+  await test.step("the name is asked once, and goes along", async () => {
+    await teams.getByRole("button", { name: "ทีมส้ม" }).tap()
+    await expect(page.getByText("It goes along with")).toBeVisible()
+    await page.getByRole("textbox", { name: "Name" }).fill("Aek")
+    await page.getByRole("button", { name: "Send" }).tap()
+    await expect(teams.getByRole("status")).toHaveText("Sent")
+    await expect(page.getByRole("dialog")).toHaveCount(0)
+  })
+
+  await test.step("while one is on its way, it shows which, and no other can go", async () => {
+    const sent: Array<unknown> = []
+    let arrive = () => {}
+    await page.route("**/api/messages", async (route) => {
+      sent.push(route.request().postDataJSON())
+      await new Promise<void>((done) => (arrive = done))
+      await route.fulfill({ json: {} })
+    })
+    const sending = page.getByRole("img", { name: "Sending" })
+    const [first, second] = ["ทีมส้ม", "ทีมฟ้า"].map((name) =>
+      teams.getByRole("button", { name })
+    )
+    await first.tap()
+    await expect(first.getByRole("img", { name: "Sending" })).toBeVisible()
+    await expect(sending).toHaveCount(1)
+    await expect(teams.getByRole("status")).toHaveText("")
+    await expect(second).toHaveAttribute("aria-disabled", "true")
+    // A tap by a person, who does not know that it cannot be used.
+    await second.dispatchEvent("click")
+    await field.fill("hello")
+    await field.press("Enter")
+    arrive()
+    await expect(teams.getByRole("status")).toHaveText("Sent")
+    await expect(sending).toHaveCount(0)
+    await expect(second).toHaveAttribute("aria-disabled", "false")
+    expect(sent).toEqual([expect.objectContaining({ button: "ทีมส้ม" })])
+
+    const send = wall.getByRole("button", { name: "Send" })
+    await send.tap()
+    await expect(send.getByRole("img", { name: "Sending" })).toBeVisible()
+    arrive()
+    await expect(wall.getByRole("status")).toHaveText("Sent")
+    // Its button cannot be used without a text, so the focus is not left there.
+    await expect(field).toHaveValue("")
+    await expect(field).toBeFocused()
+    expect(sent).toHaveLength(2)
+    await page.unroute("**/api/messages")
+  })
+
+  await test.step("the field with the focus is above the line at the bottom", async () => {
+    await page.evaluate(() => scrollTo(0, 0))
+    await teams.getByRole("button").last().focus()
+    await page.keyboard.press("Tab")
+    await expect(field).toBeFocused()
+    const line = await page.locator("footer").boundingBox()
+    const box = await field.boundingBox()
+    expect(box!.y + box!.height).toBeLessThanOrEqual(line!.y)
+  })
+
+  await test.step("too soon, it says when, and the text stays", async () => {
+    await field.fill("สุขสันต์วันเกิด")
+    await wall.getByRole("button", { name: "Send" }).tap()
+    await expect(page.getByRole("alert")).toHaveText(
+      /^You can send again in [1-5] seconds?$/
+    )
+    await expect(field).toHaveValue("สุขสันต์วันเกิด")
+    await expect(page.getByRole("alert")).toHaveCount(0, { timeout: 7000 })
+    await field.press("Enter")
+    await expect(wall.getByRole("status")).toHaveText("Sent")
+    await expect(field).toHaveValue("")
+  })
+
+  await test.step("off at the computer, they are gone within 5 seconds", async () => {
+    await field.fill("half a")
+    party.togglePlugin()
+    await expect(page.getByRole("region")).toHaveCount(0, { timeout: 5000 })
+    // What somebody was writing is there again with it.
+    party.togglePlugin()
+    await expect(field).toHaveValue("half a")
+  })
+})
+
 for (const [locale, text] of [
   ["th-TH", 100],
   ["en-US", 200],
@@ -282,6 +386,7 @@ for (const [locale, text] of [
   }) => {
     const context = await browser.newContext({ locale })
     const page = await context.newPage()
+    party.togglePlugin()
     await open(page, party.address, longName)
     for (const number of [1, 2]) {
       await song(page, number).click()
@@ -294,6 +399,7 @@ for (const [locale, text] of [
     await search(page).focus()
     for (const tab of [0, 1]) {
       await page.getByRole("tab").nth(tab).click()
+      await expect(page.getByRole("region")).toHaveCount(tab * 2)
       const { violations } = await new AxeBuilder({ page }).analyze()
       expect.soft(violations.map(({ id }) => id)).toEqual([])
       const wider = await page.evaluate(
@@ -302,6 +408,7 @@ for (const [locale, text] of [
       expect.soft(wider).toBeLessThanOrEqual(0)
       await page.screenshot({
         path: `test-results/${locale}-${text}-${tab}.png`,
+        fullPage: true,
       })
     }
     await page.getByRole("button", { name: /Change|เปลี่ยน/ }).click()

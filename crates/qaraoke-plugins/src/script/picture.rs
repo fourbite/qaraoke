@@ -5,8 +5,10 @@
 
 use std::{sync::Arc, time::Duration};
 
+use super::words::{GROW, LYRICS_SIZE, LYRICS_Y};
+
 /// How many times as large a shape gets, with all groups around it. Larger numbers are too rough to say where it is.
-pub(super) const MOST_GROWN: f32 = 20.;
+pub(super) const MOST_GROWN: f32 = GROW.to;
 
 /// Red, green and blue, each from 0 to 1.
 pub type Rgb = [f32; 3];
@@ -33,8 +35,8 @@ pub struct Lyrics {
 impl Default for Lyrics {
     fn default() -> Self {
         Self {
-            y: 50.,
-            size: 1.,
+            y: LYRICS_Y.usual,
+            size: LYRICS_SIZE.usual,
             sung: None,
             rest: None,
         }
@@ -204,6 +206,11 @@ pub struct Drawn<'a> {
 }
 
 impl Picture {
+    /// Whether something of it is somewhere else at another moment.
+    pub(super) fn moves(&self) -> bool {
+        self.parts.iter().any(|part| any_moves(&part.shapes))
+    }
+
     /// From the lowest to the highest one. What cannot be seen is left out.
     pub fn at(&self, moment: Moment) -> Vec<Drawn<'_>> {
         let mut drawn = Vec::new();
@@ -218,6 +225,14 @@ impl Picture {
         }
         drawn
     }
+}
+
+fn any_moves(shapes: &[Shape]) -> bool {
+    shapes.iter().any(|shape| match &shape.form {
+        _ if shape.moves.is_some() => true,
+        Form::Group(shapes) => any_moves(shapes),
+        _ => false,
+    })
 }
 
 struct Placing<'a, 'b> {

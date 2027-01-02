@@ -5,17 +5,24 @@ use std::{ops::RangeInclusive, time::Duration};
 
 use serde_json::{Map, Value};
 
-use super::reading::{line, list, object};
-use crate::package::shown;
+use super::{
+    lines::Wrong,
+    reading::{line, list, object},
+    words::ACTS,
+};
+use crate::package::{line as plain, shown};
 
 /// In one answer.
-const MOST_THINGS: usize = 8;
+pub(super) const MOST_THINGS: usize = 8;
 /// What can wait for the app. It does far less than that in a minute, so nobody misses the rest.
 const MOST_WAITING: usize = 32;
+/// On the phones of guests, and the characters in each.
+pub(super) const MOST_BUTTONS: usize = 6;
+pub(super) const MOST_ON_BUTTON: usize = 12;
 /// As JSON, in bytes.
-const MOST_REMEMBERED: usize = 64 * 1024;
+pub(super) const MOST_REMEMBERED: usize = 64 * 1024;
 /// In milliseconds: ten times in a second at most, and up to a day.
-const WAKES: RangeInclusive<f64> = 100.0..=86_400_000.;
+pub(super) const WAKES: RangeInclusive<f64> = 100.0..=86_400_000.;
 /// In milliseconds. Longer than every song.
 const PLACES: RangeInclusive<f64> = 0.0..=1e8;
 
@@ -129,6 +136,21 @@ impl TuneAct {
     }
 }
 
+/// What guests have of it on their phones, when somebody said yes to that.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OnPhones {
+    /// The names of the buttons, each once.
+    pub buttons: Vec<String>,
+    /// Whether guests can write a text.
+    pub write: bool,
+}
+
+impl OnPhones {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// All that an answer asks for. What it leaves out stays as it was.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Asks {
@@ -137,19 +159,20 @@ pub struct Asks {
     pub wake: Option<Duration>,
     /// The only keys that it wants to hear from now on.
     pub keys: Option<Vec<FreeKey>>,
+    /// In the place of what guests have now.
+    pub phones: Option<OnPhones>,
     pub remember: Option<Value>,
 }
 
 impl Asks {
-    pub(super) fn read(answer: &Value, sounds: &[String]) -> Result<Self, String> {
-        let acts = answer.get("do").map(|acts| read_acts(acts, sounds));
-        let wake = answer.get("wake");
-        let wake = wake.map(|wake| milliseconds(wake, "wake", WAKES));
+    pub(super) fn read(answer: &Value, sounds: &[String]) -> Result<Self, Wrong> {
+        let wake = |wake: &Value| milliseconds(wake, "wake", WAKES);
         Ok(Self {
-            acts: acts.transpose()?.unwrap_or_default(),
-            wake: wake.transpose()?,
-            keys: answer.get("keys").map(read_keys).transpose()?,
-            remember: answer.get("remember").map(read_remembered).transpose()?,
+            acts: read_word(answer, "do", |acts| read_acts(acts, sounds))?.unwrap_or_default(),
+            wake: read_word(answer, "wake", wake)?,
+            keys: read_word(answer, "keys", read_keys)?,
+            phones: read_word(answer, "phones", read_phones)?,
+            remember: read_word(answer, "remember", read_remembered)?,
         })
     }
 
@@ -168,8 +191,20 @@ impl Asks {
         self.acts.truncate(MOST_WAITING);
         self.wake = later.wake.or(self.wake);
         self.keys = later.keys.or(self.keys.take());
+        self.phones = later.phones.or(self.phones.take());
         self.remember = later.remember.or(self.remember.take());
     }
+}
+
+/// What the answer has for this word. Something wrong there is likely on a line with it.
+fn read_word<T>(
+    answer: &Value,
+    word: &str,
+    read: impl Fn(&Value) -> Result<T, String>,
+) -> Result<Option<T>, Wrong> {
+    let value = answer.get(word);
+    let read = |value| read(value).map_err(|text| Wrong::from(text).near(word, value));
+    value.map(read).transpose()
 }
 
 fn read_acts(from: &Value, sounds: &[String]) -> Result<Vec<Act>, String> {
@@ -182,15 +217,11 @@ fn read_acts(from: &Value, sounds: &[String]) -> Result<Vec<Act>, String> {
 }
 
 fn read_act(from: &Map<String, Value>, sounds: &[String]) -> Result<Act, String> {
-    const KINDS: [&str; 12] = [
-        "search", "add", "move", "remove", "pause", "next", "key", "speed", "place", "guide",
-        "say", "sound",
-    ];
-    let mut kinds = KINDS
-        .into_iter()
-        .filter_map(|kind| Some((kind, from.get(kind)?)));
+    let names = || ACTS.iter().map(|act| act.name);
+    let mut kinds = names().filter_map(|kind| Some((kind, from.get(kind)?)));
     let (Some((kind, value)), None) = (kinds.next(), kinds.next()) else {
-        return Err(format!("a thing to do is one of {}", KINDS.join(", ")));
+        let names: Vec<_> = names().collect();
+        return Err(format!("a thing to do is one of {}", names.join(", ")));
     };
     match kind {
         "search" | "say" | "sound" => read_words(kind, value, sounds),
@@ -259,6 +290,29 @@ fn read_keys(from: &Value) -> Result<Vec<FreeKey>, String> {
         keys.push(key);
     }
     Ok(keys)
+}
+
+fn read_phones(from: &Value) -> Result<OnPhones, String> {
+    let from = object(from, "phones")?;
+    let wrong = || format!("a button has no plain name of up to {MOST_ON_BUTTON} characters");
+    let mut buttons = Vec::new();
+    for name in from
+        .get("buttons")
+        .map_or(Ok(&[][..]), |it| list(it, "buttons"))?
+    {
+        let name = name.as_str().and_then(|name| plain(name, MOST_ON_BUTTON));
+        let name = name.ok_or_else(wrong)?;
+        // The name is all that says which one somebody pressed.
+        if buttons.len() == MOST_BUTTONS || buttons.contains(&name) {
+            return Err(format!("buttons are up to {MOST_BUTTONS} different names"));
+        }
+        buttons.push(name);
+    }
+    let write = from.get("write").map(|it| switch(it, "write"));
+    Ok(OnPhones {
+        buttons,
+        write: write.transpose()?.unwrap_or_default(),
+    })
 }
 
 fn read_remembered(from: &Value) -> Result<Value, String> {

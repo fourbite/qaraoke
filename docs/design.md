@@ -568,6 +568,15 @@ seconds. After a run that did not end normally, the app starts like this once, a
 
 ![The question before a script is added, the list with one that was stopped and one whose stage is off, the question for a fifth on top, and that one in the list, in English and in Thai](images/settings-scripts.png)
 
+#### While somebody makes a plugin
+
+`qaraoke --try` is the usual app with [the package from a folder](plugins.md#make-a-stage-or-a-look) on. Only when something is wrong there is more
+to see: a band at the bottom of every screen, on `surface`. It says in up to three lines what is wrong, in `danger`, where that is,
+in `text`, and how to put it right, in `muted`. It goes when that is done. This is the one thing that may lie over the lower edge of
+the stage, because only the person who makes it sees it.
+
+![A mistake in a script, with its line and what to do, in English and in Thai](images/try-plugin.png)
+
 ### Report a problem
 
 Cmd + R opens it on every screen and closes it again, and so do its row in the settings and, on macOS, the menu.
@@ -608,6 +617,8 @@ made for one hand and for somebody who has never seen Qaraoke.
   that it waits, and it is added in its turn. When that does not work, the line above the last one says so.
 - **The line at the bottom** says what a guest wants to know most: `เพลงของคุณอยู่คิวที่ 3`, `ใกล้ถึงคิวคุณแล้ว` when one song is
   before theirs, `เพลงต่อไปเป็นของคุณ`, and `ถึงคิวคุณแล้ว`. A screen reader says it when it changes.
+- **What a plugin has here** is under the queue, from 0.5 on: its name, its buttons, and a line to write in with `ส่ง` or `Send`. They look like the rest of the page, and the name above
+  them says whose they are. `ส่งแล้ว` or `Sent` stands below them for 5 seconds. Who was too quick reads `ส่งได้อีกครั้งใน 4 วินาที`, and the text stays. The first time, the drawer asks for the name.
 - **When something is wrong,** a line above that says what to do, in `danger`. When the computer is away, the page goes on by
   itself once it is back. The line goes away when it is no longer true, such as `มีเพลงรอร้องเต็มแล้ว` once one of the songs
   that waited is on the stage.
@@ -616,6 +627,12 @@ made for one hand and for somebody who has never seen Qaraoke.
 ![The songs, the drawer for the name, and the queue](images/phone.png)
 
 ![The same in English, while the computer is away](images/phone-english.png)
+
+![The buttons and the line of two plugins, after a message and when the next one came too soon, in Thai and in English](images/phone-plugins.png)
+
+While a message is on its way, its button turns a circle, and the names of all others are dim: they have to wait for it.
+
+![A button whose message is on its way, and the others that wait, in Thai and in English](images/phone-plugins-sending.png)
 
 ## Web page
 

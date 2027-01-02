@@ -13,7 +13,8 @@ use std::{
 use serde_json::Value;
 
 use crate::{
-    Ask, Remote, StartError, ask::lock, home::Home, server::listen, test_party::TestParty,
+    Ask, Message, Panel, Remote, Sent, StartError, ask::lock, home::Home, server::listen,
+    test_party::TestParty,
 };
 
 /// Longer than any test should take, so that a broken server fails a test and does not stop it.
@@ -157,6 +158,32 @@ fn a_guest_hears_why_not() {
     // That was 4 + 1 + 1 + 3 * 10 of the 40.
     let often = refused(ask(&remote, 1, "POST queue", body));
     assert_eq!(often, expected("429", "often"));
+}
+
+#[test]
+fn a_guest_sends_a_message_and_hears_when_the_next_one_can_go() {
+    let (remote, party) = open(0);
+    let body = r#"{"to": 4, "name": "พี่เอ", "text": "สุขสันต์วันเกิด"}"#;
+    let (status, answer) = ask(&remote, 1, "POST messages", body);
+    assert_eq!((&*status, &answer["error"]), ("404", &"not found".into()));
+    lock(&party).panels = vec![Panel {
+        id: 4,
+        write: true,
+        ..Panel::default()
+    }];
+    let (_, queue) = ask(&remote, 1, "GET queue", "");
+    assert_eq!(queue["panels"][0]["id"], 4);
+    let (status, answer) = ask(&remote, 1, "POST messages", body);
+    assert_eq!((&*status, answer.to_string()), ("200", "{}".to_owned()));
+    let expected = Message {
+        to: 4,
+        name: "พี่เอ".to_owned(),
+        what: Sent::Text("สุขสันต์วันเกิด".to_owned()),
+    };
+    assert_eq!(lock(&party).told, [expected]);
+    let (status, answer) = ask(&remote, 1, "POST messages", body);
+    assert_eq!((&*status, &answer["error"]), ("429", &"wait".into()));
+    assert!((1..=5).contains(&answer["seconds"].as_u64().unwrap()));
 }
 
 #[test]

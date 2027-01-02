@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { Party } from "@/party"
 import { Refused } from "@/server"
-import type { Place, Queue, Reason, Server, Song } from "@/server"
+import type { Panel, Place, Queue, Reason, Server, Song } from "@/server"
 
 const song = (number: number): Song => ({
   song: number,
@@ -30,12 +30,17 @@ function makeServer() {
     /** Requests wait here while `isHeld`. */
     isHeld: false,
     held: [] as Array<() => void>,
+    /** So many milliseconds until each answer. */
+    takes: 0,
+    /** The answer to a message. */
+    unsent: undefined as Refused | undefined,
   }
   const answer = async <T>(what: string, body: () => T): Promise<T> => {
     it.asked.push(what)
     const { refusal } = it
     const made = refusal ? undefined : body()
     if (it.isHeld) await new Promise<void>((go) => it.held.push(go))
+    if (it.takes) await new Promise((go) => setTimeout(go, it.takes))
     if (refusal) throw new Refused(refusal)
     return made as T
   }
@@ -57,6 +62,10 @@ function makeServer() {
       })
       if (it.lost) throw new Refused(it.lost)
       return queue
+    },
+    send: async (message) => {
+      await answer(`send ${JSON.stringify(message)}`, () => {})
+      if (it.unsent) throw it.unsent
     },
   }
   return { it, server }
@@ -202,9 +211,10 @@ describe("adding", () => {
     expect(adding(party)).toEqual([])
     expect(party.state.added).toEqual(new Map([[7, 107]]))
     expect(party.state.queue?.waiting).toHaveLength(3)
-    expect(it.asked.at(-1)).toBe("add 7 Aek")
-    await later(3000)
-    expect(it.asked.at(-1)).toBe("queue")
+    // That took longer than the pause, so the next look goes out at once.
+    expect(it.asked.slice(3)).toEqual(["queue"])
+    await later(2999)
+    expect(it.asked).toHaveLength(4)
   })
 
   test("a tap before the first look waits for it", async () => {
@@ -557,5 +567,170 @@ describe("a red line goes away", () => {
     await later(0)
     party.rename()
     expect(party.state.notice).toBe("gone")
+  })
+})
+
+const wall: Panel = {
+  id: 4,
+  name: { th: "กำแพง", en: "Wall" },
+  buttons: ["A"],
+  write: true,
+}
+const withWall: Queue = { on: null, waiting: [], panels: [wall] }
+
+describe("what plugins have here", () => {
+  test("is there with the queue, and gone with the next look", async () => {
+    const { it, party } = open(withWall)
+    await later(0)
+    expect(party.state.panels).toEqual([wall])
+    await later(2999)
+    // Somebody ends all of them just after a look.
+    it.queue = { on: null, waiting: [] }
+    expect(party.state.panels).toEqual([wall])
+    await later(1)
+    expect(party.state.panels).toEqual([])
+  })
+
+  test("is gone in time when no answer comes", async () => {
+    const { it, party } = open(withWall)
+    await later(0)
+    it.isHeld = true
+    await later(4499)
+    expect(party.state.panels).toEqual([wall])
+    await later(1)
+    expect(party.state.panels).toEqual([])
+    // An answer that took too long is as old as its question.
+    await later(3000)
+    it.held.splice(0).forEach((go) => go())
+    // The next question goes out at once.
+    await later(0)
+    expect(party.state.panels).toEqual([])
+    it.held.splice(0).forEach((go) => go())
+    await later(0)
+    expect(party.state.panels).toEqual([wall])
+  })
+
+  test("stays while each answer takes a second", async () => {
+    const { it, party } = open(withWall)
+    await later(0)
+    it.takes = 1000
+    for (let time = 0; time < 20_000; time += 100) {
+      await later(100)
+      expect(party.state.panels, `after ${time}`).toEqual([wall])
+    }
+  })
+
+  test("is gone in time while a look is refused again and again", async () => {
+    const { it, party } = open(withWall)
+    await later(0)
+    it.refusal = "often"
+    await later(4500)
+    expect(party.state.trouble).toBeUndefined()
+    expect(party.state.panels).toEqual([])
+  })
+
+  test("is gone in time while a song is on its way", async () => {
+    const { it, party } = open(withWall)
+    await later(2900)
+    it.isHeld = true
+    party.add(1, "Aek")
+    await later(1600)
+    expect(party.state.panels).toEqual([])
+    it.held.splice(0).forEach((go) => go())
+    await later(0)
+    // The answer to the song has them, and its question is not old yet.
+    expect(party.state.panels).toEqual([wall])
+  })
+
+  test("is gone at once in trouble, and when nobody sees the page", async () => {
+    const { it, party } = open(withWall)
+    await later(0)
+    it.refusal = "away"
+    await later(3000)
+    expect(party.state.trouble).toBe("away")
+    expect(party.state.panels).toEqual([])
+    it.refusal = undefined
+    await later(3000)
+    expect(party.state.panels).toEqual([wall])
+    party.show(false)
+    expect(party.state.panels).toEqual([])
+    it.isHeld = true
+    party.show(true)
+    await later(0)
+    expect(party.state.panels).toEqual([])
+  })
+})
+
+describe("sending to a plugin", () => {
+  const message = { to: 4, name: "Aek", button: "A" }
+
+  test("says that it was sent, for a while", async () => {
+    const { it, party } = open(withWall)
+    await later(0)
+    expect(await party.send(message)).toBe(true)
+    expect(it.asked).toContain('send {"to":4,"name":"Aek","button":"A"}')
+    expect(party.state.sent).toBe(4)
+    await later(4000)
+    expect(await party.send(message)).toBe(true)
+    await later(4999)
+    expect(party.state.sent).toBe(4)
+    await later(1)
+    expect(party.state.sent).toBeUndefined()
+  })
+
+  test("says when to try again until then", async () => {
+    const { it, party } = open(withWall)
+    await later(0)
+    it.unsent = new Refused("wait", 4)
+    expect(await party.send(message)).toBe(false)
+    expect(party.state).toMatchObject({ notice: "wait", seconds: 4 })
+    await later(3999)
+    expect(party.state.notice).toBe("wait")
+    await later(1)
+    expect(party.state.notice).toBeUndefined()
+    // The end of an older one takes nothing else away.
+    expect(await party.send(message)).toBe(false)
+    it.unsent = new Refused("broken")
+    expect(await party.send(message)).toBe(false)
+    await later(4000)
+    expect(party.state.notice).toBe("unread")
+  })
+
+  test("says what became of it", async () => {
+    const { it, party } = open(withWall)
+    await later(0)
+    for (const [reason, notice] of [
+      ["not found", "closed"],
+      ["broken", "unread"],
+      ["busy", "notSent"],
+      ["away", "notSent"],
+      ["often", "notSent"],
+    ] as const) {
+      it.unsent = new Refused(reason)
+      expect(await party.send(message)).toBe(false)
+      expect(party.state.notice).toBe(notice)
+      expect(party.state.sent).toBeUndefined()
+      expect(party.state.sending).toBeUndefined()
+    }
+  })
+
+  test("goes once, and waits for no song", async () => {
+    const { it, party } = open(withWall)
+    await later(0)
+    it.isHeld = true
+    party.add(1, "Aek")
+    const sending = party.send(message)
+    const other = { ...message, button: "B" }
+    expect(await party.send(other)).toBe(false)
+    // The page shows which one is on its way.
+    expect(party.state.sending).toEqual(message)
+    await later(0)
+    const sent = () => it.asked.filter((what) => what.startsWith("send "))
+    expect(sent()).toHaveLength(1)
+    it.held.splice(0).forEach((go) => go())
+    expect(await sending).toBe(true)
+    expect(party.state.sending).toBeUndefined()
+    await later(10_000)
+    expect(sent()).toHaveLength(1)
   })
 })

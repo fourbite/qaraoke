@@ -3,6 +3,7 @@
 mod asks;
 mod bad;
 mod drawing;
+mod making;
 mod pictures;
 
 use std::{
@@ -554,12 +555,12 @@ fn a_miss_in_the_song_before_takes_nothing_from_the_new_one() {
     let hold = Hold::default();
     let script = start(&text, hold.clock());
     tell(&script, [begin(true), line(1)]);
-    hold.while_it_works_on(&script, key("bad"), || script.tell(begin(true)));
+    hold.while_it_works_on(&script, key("bad"), || _ = script.tell(begin(true)));
     // Nothing of the song before is told again.
     assert_eq!(texts(&script), ["start line1 keybad start"]);
     // The third in a row would have been the end of it.
     tell(&script, [key("bad"), key("bad")]);
-    hold.while_it_works_on(&script, key("bad"), || script.tell(begin(true)));
+    hold.while_it_works_on(&script, key("bad"), || _ = script.tell(begin(true)));
     assert_eq!(script.end(), None);
     assert_eq!(texts(&script), ["start"]);
     // It has all three again.
@@ -642,7 +643,7 @@ fn only_the_last_of_the_beats_and_the_lines_waits() {
         line(2),
         key("b"),
     ];
-    told.into_iter().for_each(|event| script.tell(event));
+    told.into_iter().for_each(|event| _ = script.tell(event));
     wait("all", || script.is_idle());
     assert_eq!(texts(&script), ["start keya beat1000 line2 keyb"]);
 }
@@ -664,7 +665,7 @@ fn what_waits_has_an_end() {
     let count = "let count = 0; function hear() {
         count++; return {parts: [{name: 'a', shapes: [{text: String(count), at: [0, 0]}]}]}; }";
     let script = start(count, clock);
-    (0..10_000).for_each(|_| script.tell(key("a")));
+    (0..10_000).for_each(|_| _ = script.tell(key("a")));
     // The shape of the screen is always heard.
     script.tell(begin(false));
     is_asked.store(true, Ordering::Relaxed);
@@ -696,7 +697,7 @@ fn an_answer_about_the_song_before_comes_too_late() {
     let count_up = move || _ = news.fetch_add(1, Ordering::Relaxed);
     let script = Script::start(source(LISTENS), hold.clock(), count_up);
     tell(&script, [begin(true)]);
-    hold.while_it_works_on(&script, key("a"), || script.tell(begin(true)));
+    hold.while_it_works_on(&script, key("a"), || _ = script.tell(begin(true)));
     assert_eq!(texts(&script), ["start keya start"]);
     assert_eq!(count.load(Ordering::Relaxed), 2, "one for each song");
 }
@@ -825,13 +826,16 @@ fn the_examples_on_the_page_work() {
     for example in page.split("```js\n").skip(1) {
         let (example, _) = example.split_once("```").unwrap();
         let script = start(example, patient());
-        tell(&script, [begin(true), line(0), beat(0), beat(500)]);
+        let [button, name] = ["", &"n".repeat(40)].map(str::to_owned);
+        let text = "t".repeat(80);
+        let written = happens(0, What::Phone { button, text, name });
+        tell(&script, [begin(true), line(0), beat(0), beat(500), written]);
         assert_eq!(script.end(), None, "{example}");
         let picture = script.picture().unwrap_or_else(|| panic!("{example}"));
         assert!(!picture.at(Moment::default()).is_empty(), "{example}");
         count += 1;
     }
-    assert_eq!(count, 8);
+    assert_eq!(count, 9);
 }
 
 /// The numbers of the limits are on the page too.

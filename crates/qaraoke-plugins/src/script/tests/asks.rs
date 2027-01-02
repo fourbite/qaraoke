@@ -3,7 +3,7 @@
 use super::*;
 
 fn asked(answer: &Value) -> Result<Asks, String> {
-    Asks::read(answer, &source("").sounds)
+    Asks::read(answer, &source("").sounds).map_err(|wrong| wrong.text)
 }
 
 /// The one thing that this wants to do.
@@ -175,6 +175,54 @@ fn only_the_eight_free_keys_can_be_asked_for() {
 }
 
 #[test]
+fn a_phone_gets_six_buttons_of_twelve_characters() {
+    let phones = |phones: Value| asked(&json!({"phones": phones})).map(|asks| asks.phones);
+    let wanted = |buttons: &[&str], write| {
+        let buttons = buttons.iter().map(|it| (*it).to_owned()).collect();
+        Ok(Some(OnPhones { buttons, write }))
+    };
+    let longest = "ส้มส้มส้มส้ม";
+    let six = [longest, "b", "c", "d", "e", "f"];
+    assert_eq!(
+        phones(json!({"buttons": six, "write": true})),
+        wanted(&six, true)
+    );
+    assert_eq!(
+        phones(json!({"buttons": [" a b "]})),
+        wanted(&["a b"], false)
+    );
+    assert_eq!(phones(json!({"write": true})), wanted(&[], true));
+    let nothing = phones(json!({})).unwrap();
+    assert!(nothing.is_some_and(|it| it.is_empty()));
+    assert_eq!(asked(&json!({})).unwrap().phones, None);
+    for filled in [json!({"write": true}), json!({"buttons": ["a"]})] {
+        assert!(!phones(filled).unwrap().unwrap().is_empty());
+    }
+
+    let seven = ["a", "b", "c", "d", "e", "f", "g"];
+    for buttons in [json!(seven), json!(["a", "a"]), json!(["a", " a"])] {
+        why(
+            phones(json!({"buttons": buttons})),
+            "up to 6 different names",
+        );
+    }
+    for name in [
+        "",
+        " ",
+        "a\nb",
+        "a\u{202e}b",
+        "a\u{200b}",
+        &format!("{longest}a"),
+    ] {
+        why(phones(json!({"buttons": [name]})), "up to 12 characters");
+    }
+    why(phones(json!({"buttons": [1]})), "up to 12 characters");
+    why(phones(json!({"buttons": "a"})), "buttons is not a list");
+    why(phones(json!({"write": 1})), "write is not true or false");
+    why(phones(Value::Null), "phones is not an object");
+}
+
+#[test]
 fn it_remembers_64_kb() {
     // With the two marks around the text.
     let of = |length: usize| json!({"remember": "x".repeat(length - 2)});
@@ -192,18 +240,19 @@ fn it_remembers_64_kb() {
 #[test]
 fn a_later_answer_keeps_what_it_does_not_say() {
     let mut asks = asked(&json!({
-        "do": [{"next": true}], "wake": 500, "keys": ["F1"], "remember": 1,
+        "do": [{"next": true}], "wake": 500, "keys": ["F1"], "remember": 1, "phones": {"write": true},
     }))
     .unwrap();
     let before = asks.clone();
     asks.add(Asks::default());
     assert_eq!(asks, before);
-    let later = json!({"do": [{"add": 1}], "wake": 900, "keys": [], "remember": 2});
+    let later = json!({"do": [{"add": 1}], "wake": 900, "keys": [], "remember": 2, "phones": {}});
     asks.add(asked(&later).unwrap());
     let names: Vec<_> = asks.acts.iter().map(Act::name).collect();
     assert_eq!(names, ["next", "add"]);
     assert_eq!(asks.wake, Some(ms(900)));
     assert_eq!(asks.keys, Some(Vec::new()));
+    assert_eq!(asks.phones, Some(OnPhones::default()));
     assert_eq!(asks.remember, Some(json!(2)));
     // Nobody takes them.
     (0..100).for_each(|_| asks.add(asked(&later).unwrap()));
@@ -297,7 +346,7 @@ fn nothing_is_done_to_the_song_after_the_one_it_was_for() {
     tell(&script, [begin(true), key("c")]);
     assert_eq!(wanted(&script), ["next", "key", "say", "add"]);
     // The next song begins while it still answers.
-    hold.while_it_works_on(&script, key("a"), || script.tell(begin(true)));
+    hold.while_it_works_on(&script, key("a"), || _ = script.tell(begin(true)));
     assert_eq!(wanted(&script), ["say", "add"]);
     // What is for the party is news also without a picture.
     assert_eq!(count.load(Ordering::Relaxed), 2);
@@ -343,7 +392,7 @@ fn the_next_song_has_what_it_has_just_remembered() {
         let hold = Hold::default();
         let script = start(text, hold.clock());
         tell(&script, [begin(true)]);
-        hold.while_it_works_on(&script, before, || script.tell(begin(true)));
+        hold.while_it_works_on(&script, before, || _ = script.tell(begin(true)));
         assert_eq!(texts(&script), ["has 1"]);
         assert_eq!(script.take_asks().remember, Some(json!(1.0)));
     }
@@ -364,7 +413,7 @@ fn only_the_last_of_these_waits_and_none_gets_lost() {
     };
     hold.while_it_works_on(&script, key("a"), || {
         // So many that there is no room for more.
-        (0..MOST_WAITING).for_each(|_| script.tell(key("")));
+        (0..MOST_WAITING).for_each(|_| _ = script.tell(key("")));
         let party = [queue(1), What::Wake, What::Pause, What::Play];
         let again = [What::Tune(Tuning::default()), queue(2), What::Wake];
         for what in party.into_iter().chain(again) {
@@ -384,6 +433,113 @@ fn only_the_last_of_these_waits_and_none_gets_lost() {
     });
     let heard = texts(&script).remove(0);
     assert!(heard.ends_with("end keyb pause voice"), "{heard}");
+}
+
+fn from_guest(text: &str) -> Event {
+    let [button, name] = ["", "Nok"].map(str::to_owned);
+    let text = text.to_owned();
+    happens(0, What::Phone { button, text, name })
+}
+
+#[test]
+fn guests_leave_room_for_the_song() {
+    let hold = Hold::default();
+    let script = start(LISTENS, hold.clock());
+    tell(&script, [begin(true)]);
+    hold.while_it_works_on(&script, key("a"), || {
+        let heard = (0..20).filter(|_| script.tell(from_guest("hello")));
+        assert_eq!(heard.count(), 16);
+        assert!(script.tell(key("")) && script.tell(line(1)) && script.tell(beat(0)));
+        // All together have no more room than before.
+        let heard = (0..20).filter(|_| script.tell(key("")));
+        assert_eq!(heard.count(), 13);
+    });
+    assert!(script.tell(from_guest("hello")));
+}
+
+/// A name and a text together can be longer than a text in a picture.
+#[test]
+fn a_guest_cannot_stop_a_script() {
+    let text = "let count = 0;
+        function hear(event) {
+            if (event.text === 'throw') throw new Error();
+            if (event.text === 'late') for (;;) {}
+            if (event.what === 'phone') count += 1;
+            const text = 'x'.repeat(event.text === 'long' ? 101 : 1) + count;
+            return {parts: [{name: 'a', shapes: [{text, at: [0, 0]}]}]};
+        }";
+    let script = start(text, quick());
+    tell(&script, [begin(true)]);
+    for text in ["throw", "late", "long"] {
+        tell(&script, (0..12).map(|_| from_guest(text)));
+        assert_eq!(script.end(), None, "{text}");
+    }
+    tell(&script, [from_guest("good")]);
+    assert_eq!(texts(&script), ["x13"]);
+    // Nobody tells one that was stopped.
+    let script = start("function hear() { throw new Error(); }", patient());
+    script.tell(begin(true));
+    wait("the end", || script.end().is_some());
+    assert!(!script.tell(from_guest("hello")));
+}
+
+/// Keeps what came without cutting it, and draws that in every answer.
+const KEEPS: &str = "let wall = '', heard = 0;
+    function hear(event) {
+        heard += 1;
+        if (event.what === 'phone') wall = event.text;
+        if (event.key === 'clear') wall = '';
+        return {parts: [{name: 'a', shapes: [{text: wall + heard, at: [0, 0]}]}]};
+    }";
+
+#[test]
+fn a_guest_cannot_stop_a_script_that_keeps_a_long_text() {
+    let long = || from_guest(&"x".repeat(100));
+    let count = Arc::new(AtomicUsize::new(0));
+    let news = count.clone();
+    let count_up = move || _ = news.fetch_add(1, Ordering::Relaxed);
+    let script = Script::start(source(KEEPS), patient(), count_up);
+    tell(&script, [begin(true), line(0)]);
+    let before = count.load(Ordering::Relaxed);
+    tell(&script, [long()]);
+    assert_eq!(script.end(), None);
+    assert!(script.mistake().is_some());
+    // The message, and then the start and the line that it hears again. That is all, however often it goes wrong.
+    assert_eq!(count.load(Ordering::Relaxed) - before, 3);
+    tell(&script, (0..12).map(|_| long()));
+    assert_eq!(script.end(), None);
+    tell(&script, [key("clear")]);
+    assert_eq!(texts(&script), ["42"]);
+    // What it draws for the song counts, also after a guest.
+    tell(&script, [long()]);
+    script.tell(beat(0));
+    wait("the end", || script.end().is_some());
+}
+
+#[test]
+fn guests_do_not_keep_a_script_alive_that_fails() {
+    let text = "function hear(event) { if (event.what === 'key') throw new Error(); }";
+    let script = start(text, patient());
+    tell(&script, [begin(true)]);
+    for _ in 0..2 {
+        tell(&script, [key("a"), from_guest("hello")]);
+        assert_eq!(script.end(), None);
+    }
+    tell(&script, [key("a")]);
+    assert!(script.end().is_some());
+}
+
+#[test]
+fn what_guests_have_sent_can_be_left_out() {
+    let hold = Hold::default();
+    let script = start(LISTENS, hold.clock());
+    tell(&script, [begin(true)]);
+    hold.while_it_works_on(&script, key("a"), || {
+        script.tell(from_guest("hello"));
+        script.tell(key("b"));
+        script.leave_guests_out();
+    });
+    assert_eq!(texts(&script), ["start keya keyb"]);
 }
 
 #[test]
@@ -441,6 +597,14 @@ fn the_party_is_told_in_plain_words() {
                 high: None,
             },
             json!({"what": "voice", "loud": 0.0, "high": null}),
+        ),
+        (
+            What::Phone {
+                button: "ส้ม".to_owned(),
+                text: String::new(),
+                name: "นก".to_owned(),
+            },
+            json!({"what": "phone", "button": "ส้ม", "text": "", "name": "นก"}),
         ),
     ] {
         let mut heard: Value = serde_json::from_str(&happens(1, what).to_json()).unwrap();

@@ -36,6 +36,7 @@ use crate::{
     idle::Idle,
     language::Language,
     log::{Event, Unfinished},
+    making::{Found, Try, Trying},
     microphone::Microphone,
     microphones::Microphones,
     phones::{Network, Phones},
@@ -408,6 +409,9 @@ pub struct MainWindow {
     phones: Entity<Phones>,
     plugins: Entity<Plugins>,
     scripts: Entity<Scripts>,
+    /// What somebody makes, until the library is open.
+    to_try: Option<Try>,
+    trying: Option<Entity<Trying>>,
     acts: Acts,
     /// What a key did that works on every screen, with the clock that ends it.
     notice: Option<(Text<String>, Task<()>)>,
@@ -448,6 +452,8 @@ pub struct Start {
     /// Where phones are.
     pub network: Arc<dyn Network>,
     pub system: System,
+    /// Somebody makes a package, which is shown instead of those in the library.
+    pub trying: Option<Try>,
 }
 
 impl MainWindow {
@@ -483,7 +489,6 @@ impl MainWindow {
         let background = cx.new(|cx| Background::new(&data_folder, cx));
         let microphone =
             cx.new(|cx| Microphone::new(start.microphones, host.clone(), player.clone(), cx));
-        let phones = cx.new(|cx| Phones::new(host.clone(), start.network, cx));
         let score = {
             let microphone = microphone.clone();
             cx.new(|cx| Score::new(host.clone(), player.clone(), microphone, cx))
@@ -495,10 +500,15 @@ impl MainWindow {
         let clock = system.clock.clone();
         let countdown = cx.new(|cx| Countdown::new(move || clock(), cx));
         let scripts = cx.new(|cx| Scripts::new(Clock::default(), scripts::seed(), cx));
+        let phones = cx.new(|cx| Phones::new(host.clone(), scripts.clone(), start.network, cx));
         let plugins = {
             let (host, player, scripts) = (host.clone(), player.clone(), scripts.clone());
             cx.new(|cx| Plugins::new(&data_folder, host, player, scripts, &countdown, cx))
         };
+        if start.trying.is_some() {
+            scripts.update(cx, |scripts, _| scripts.begin_trying());
+            plugins.update(cx, |plugins, _| plugins.begin_trying());
+        }
         let updater = cx.new(|cx| Updater::new(start.updates, system.log.clone(), cx));
 
         let (chosen, bundled) = (start.sound_font, start.bundled_sound_font);
@@ -626,6 +636,8 @@ impl MainWindow {
             phones,
             plugins,
             scripts,
+            to_try: start.trying,
+            trying: None,
             acts: Acts::default(),
             notice: None,
             system,
@@ -773,7 +785,7 @@ impl MainWindow {
             HostEvent::WordsChanged => self.change_stage(cx),
             HostEvent::SingerForgotten(name) => self.forget_name(name, cx),
             // Nothing can be kept, and the line says what may have to do with it.
-            HostEvent::LibraryNotOpened => self.offer_report(cx),
+            HostEvent::LibraryNotOpened => self.library_not_opened(cx),
             HostEvent::SongsChanged
             | HostEvent::News(_)
             | HostEvent::SongSaved(_)
@@ -781,6 +793,13 @@ impl MainWindow {
         }
         let opens = self.host.read(cx).opening_title().is_some();
         self.awaits_stage = self.awaits_stage.filter(|_| opens);
+    }
+
+    fn library_not_opened(&mut self, cx: &mut Context<Self>) {
+        self.offer_report(cx);
+        if let Some(to_try) = &self.to_try {
+            (to_try.tell)(words::TRY_IS_OPEN.get(cx));
+        }
     }
 
     /// From now on, everything is as somebody chose it last time.
@@ -792,11 +811,25 @@ impl MainWindow {
             self.picker.update(cx, Picker::tell_without_plugins);
         }
         self.place_lyrics(cx);
+        self.begin_trying(cx);
         self.use_settings(cx);
         let updates = self.host.read(cx).setting(UPDATES) != Some(OFF);
         self.updater
             .update(cx, |updater, cx| updater.set_on(updates, cx));
         self.tell_update(cx);
+    }
+
+    /// Shows the package that somebody makes, also when all plugins were off the last time.
+    fn begin_trying(&mut self, cx: &mut Context<Self>) {
+        let Some(to_try) = self.to_try.take() else {
+            return;
+        };
+        self.host
+            .update(cx, |host, cx| host.set_plugins_off(false, cx));
+        let (plugins, scripts) = (self.plugins.clone(), self.scripts.clone());
+        let trying = cx.new(|cx| Trying::new(to_try, plugins, scripts, cx));
+        cx.observe(&trying, |_, _, cx| cx.notify()).detach();
+        self.trying = Some(trying);
     }
 
     /// Shows what the settings say about the look of the app, after a start or when a backup brought something along.
@@ -1253,20 +1286,17 @@ impl MainWindow {
 
     fn render_notice(&self, window: &Window, cx: &App) -> Option<gpui::Div> {
         let said = self.notice_here(cx)?;
-        let text_size = theme::text_size(title_bar::room(window));
-        let line = div()
-            .debug_selector(|| "notice".to_owned())
-            .absolute()
-            .bottom_0()
-            .w_full()
-            .px(text_size)
-            .py(text_size / 2.)
-            .bg(theme::surface(cx))
-            .text_color(theme::text(cx))
-            .font(theme::text_font(cx))
-            .text_size(text_size)
-            .line_height(gpui::relative(theme::LINE_HEIGHT));
-        Some(line.child(said))
+        Some(band("notice", window, cx).child(said))
+    }
+
+    /// What is wrong with the package that somebody makes: what, where, and how to put it right.
+    fn render_found(&self, window: &Window, cx: &App) -> Option<gpui::Div> {
+        let Found { what, place, help } = self.trying.as_ref()?.read(cx).found()?;
+        let what = div().text_color(theme::danger(cx)).child(what.get(cx));
+        let place = place.as_ref().map(|place| div().child(place.get(cx)));
+        let help = help.map(|help| div().text_color(theme::muted(cx)).child(help.get(cx)));
+        let band = band("found", window, cx).child(what);
+        Some(band.children(place).children(help))
     }
 
     /// A file that is dropped on the window can only be a plugin. The songs have their folders.
@@ -2034,6 +2064,23 @@ fn is_turns_key(key: &Keystroke, cx: &App) -> bool {
     key.key == "n" && key.modifiers == modifiers
 }
 
+/// A place for text on the lower edge of the window, over whatever is there.
+fn band(name: &'static str, window: &Window, cx: &App) -> gpui::Div {
+    let text_size = theme::text_size(title_bar::room(window));
+    div()
+        .debug_selector(move || name.to_owned())
+        .absolute()
+        .bottom_0()
+        .w_full()
+        .px(text_size)
+        .py(text_size / 2.)
+        .bg(theme::surface(cx))
+        .text_color(theme::text(cx))
+        .font(theme::text_font(cx))
+        .text_size(text_size)
+        .line_height(gpui::relative(theme::LINE_HEIGHT))
+}
+
 /// Opens the app's window with `root` in it.
 pub fn open<V: Render>(
     cx: &mut App,
@@ -2279,6 +2326,7 @@ impl Render for MainWindow {
         let screen = self.render_screen(cx);
         let screen = screen.capture_any_mouse_down(cx.listener(|this, _, _, cx| this.clicked(cx)));
         let screen = self.with_window_keys(screen, window, cx);
+        let screen = screen.children(self.render_found(window, cx));
         let screen = screen.children(self.render_notice(window, cx));
         title_bar::above(screen, window, cx)
     }

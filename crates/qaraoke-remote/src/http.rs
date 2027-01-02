@@ -116,6 +116,8 @@ pub(crate) enum Refusal {
     Songs,
     /// Too many requests.
     Often,
+    /// Too many messages. So many seconds later there is room for one.
+    Wait(u64),
     /// Too many phones.
     Phones,
     /// The app has no time.
@@ -186,10 +188,15 @@ impl From<Refusal> for Response {
             Refusal::Broken => ("400 Bad Request", "broken"),
             Refusal::Songs => ("409 Conflict", "songs"),
             Refusal::Often => ("429 Too Many Requests", "often"),
+            Refusal::Wait(_) => ("429 Too Many Requests", "wait"),
             Refusal::Phones => ("503 Service Unavailable", "phones"),
             Refusal::Busy => ("503 Service Unavailable", "busy"),
         };
-        Self::json_with(status, &json!({ "error": reason }))
+        let mut body = json!({ "error": reason });
+        if let Refusal::Wait(seconds) = refusal {
+            body["seconds"] = seconds.into();
+        }
+        Self::json_with(status, &body)
     }
 }
 
@@ -287,6 +294,9 @@ mod tests {
             let body = format!(r#"{{"error":"{reason}"}}"#);
             assert_eq!(*response.body, *body.as_bytes());
         }
+        let response = Response::from(Refusal::Wait(4));
+        assert!(response.status.starts_with("429"));
+        assert_eq!(*response.body, *br#"{"error":"wait","seconds":4}"#);
     }
 
     #[test]

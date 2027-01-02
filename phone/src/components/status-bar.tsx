@@ -5,10 +5,12 @@ import type { Words } from "@/words"
 
 /** What a guest has to know now. A screen reader says it when it changes. */
 export function StatusBar({ state, words }: { state: State; words: Words }) {
-  const { queue, trouble, notice } = state
+  const { queue, trouble, notice, seconds } = state
   const problem = trouble
     ? words.trouble[trouble]
-    : notice && words.notice[notice]
+    : notice === "wait"
+      ? words.notice.wait(seconds)
+      : notice && words.notice[notice]
   // When the computer is away, nobody knows whose turn it is.
   const now = !trouble && queue ? turn(queue, words) : undefined
   return (

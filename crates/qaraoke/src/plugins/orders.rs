@@ -13,13 +13,15 @@ pub(super) enum Order {
     TurnOn(String),
     /// Somebody said yes to this.
     Add(Box<Offer>),
+    /// Somebody changed the package that they make.
+    Try(Box<Offer>),
 }
 
 impl Order {
     pub(super) fn hash(&self) -> &str {
         match self {
             Self::Show(hash) | Self::TurnOn(hash) => hash,
-            Self::Add(offer) => &offer.added.hash,
+            Self::Add(offer) | Self::Try(offer) => &offer.added.hash,
         }
     }
 
@@ -66,7 +68,7 @@ impl Plugins {
     pub(super) fn next_order(&mut self, cx: &mut Context<Self>) {
         // A copy that is going may be the same file. And only the folder says which versions have to go for a new one.
         let has_looked = self.list != List::Unknown && self.leaving.is_empty();
-        let adds = matches!(self.orders.front(), Some(Order::Add(_)));
+        let adds = matches!(self.orders.front(), Some(Order::Add(_) | Order::Try(_)));
         if self.work.is_some() || (adds && !has_looked) {
             return;
         }
@@ -87,18 +89,21 @@ impl Plugins {
             Order::Show(hash) => self.wait_for(self.open(hash, cx), Self::show_again, cx),
             Order::TurnOn(hash) => self.wait_for(self.open(hash, cx), Self::turn_on, cx),
             Order::Add(offer) if offer.added.reader().is_some() => self.add_reader(*offer, cx),
-            Order::Add(offer) => {
-                let file = offer.file;
-                let folder = self.folder.clone();
-                let keep = move || {
-                    let ready = Ready::new(&file)?;
-                    let copy = copy_of_package(&folder, &ready.added.hash);
-                    keep(&file, &copy).map_err(|_| Refusal::NotSaved)?;
-                    Ok(ready)
-                };
-                self.wait_for(read_in_background(keep, cx), Self::add, cx)
-            }
+            Order::Add(offer) => self.wait_for(self.keep_offer(*offer, cx), Self::add, cx),
+            Order::Try(offer) => self.wait_for(self.keep_offer(*offer, cx), Self::add_tried, cx),
         }
+    }
+
+    /// Reads what was offered once more, and writes our copy of it.
+    fn keep_offer(&self, offer: Offer, cx: &Context<Self>) -> Task<Result<Ready, Refusal>> {
+        let (file, folder) = (offer.file, self.folder.clone());
+        let keep = move || {
+            let ready = Ready::new(&file)?;
+            let copy = copy_of_package(&folder, &ready.added.hash);
+            keep(&file, &copy).map_err(|_| Refusal::NotSaved)?;
+            Ok(ready)
+        };
+        read_in_background(keep, cx)
     }
 
     /// Reads our copy of a package.

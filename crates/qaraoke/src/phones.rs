@@ -5,10 +5,13 @@ use std::{path::Path, sync::Arc, time::Duration};
 use async_channel::{Receiver, Sender};
 use gpui::{App, Context, Entity, Pixels, Subscription, Task, Window, div, prelude::*};
 use qaraoke_library::{QueueEntry, Song, Songs};
-use qaraoke_remote::{Ask, Home, Party, Place, Queue, Remote, Search, StartError};
+use qaraoke_plugins::script::What;
+use qaraoke_remote::{
+    Ask, Home, Message, Panel, Party, Place, Queue, Remote, Search, Sent, StartError,
+};
 use qrcodegen::QrCode;
 
-use crate::{host::Host, qr, theme, title_bar, words};
+use crate::{host::Host, qr, scripts::Scripts, theme, title_bar, words};
 
 /// Between two looks whether the network is still there and how many phones are.
 const LOOK: Duration = Duration::from_secs(3);
@@ -67,6 +70,7 @@ impl From<StartError> for NoPhones {
 /// Lets phones ask for songs while somebody wants that. It is off at every start.
 pub struct Phones {
     host: Entity<Host>,
+    scripts: Entity<Scripts>,
     network: Arc<dyn Network>,
     state: State,
     /// How many phones there are, when they can join now.
@@ -94,9 +98,15 @@ struct Open {
 }
 
 impl Phones {
-    pub fn new(host: Entity<Host>, network: Arc<dyn Network>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        host: Entity<Host>,
+        scripts: Entity<Scripts>,
+        network: Arc<dyn Network>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self {
             host,
+            scripts,
             network,
             state: State::Off(None),
             count: None,
@@ -269,9 +279,12 @@ impl Phones {
                 let songs = self.host.read(cx).songs();
                 let _ = searches.try_send((search, songs));
             }
-            Ask::Party(ask) => self
-                .host
-                .update(cx, |host, cx| ask.answer(&mut HostParty { host, cx })),
+            Ask::Party(ask) => {
+                let scripts = &self.scripts;
+                self.host.update(cx, |host, cx| {
+                    ask.answer(&mut HostParty { host, scripts, cx });
+                });
+            }
         }
         self.count_phones(cx);
     }
@@ -352,6 +365,7 @@ async fn search(searches: Receiver<(Search, Songs)>) {
 /// The party as phones see it.
 struct HostParty<'a, 'b> {
     host: &'a mut Host,
+    scripts: &'a Entity<Scripts>,
     cx: &'a mut Context<'b, Host>,
 }
 
@@ -382,5 +396,28 @@ impl Party for HostParty<'_, '_> {
 
     fn remove(&mut self, id: u64) {
         self.host.remove(id, self.cx);
+    }
+
+    fn panels(&self) -> Vec<Panel> {
+        let on_phones = self.scripts.read(self.cx).on_phones();
+        let panels = on_phones.map(|(number, name, it)| Panel {
+            id: number as u64,
+            thai: name.thai.clone(),
+            english: name.english.clone(),
+            buttons: it.buttons.clone(),
+            write: it.write,
+        });
+        panels.collect()
+    }
+
+    fn tell(&mut self, message: &Message) -> bool {
+        let (button, text) = match &message.what {
+            Sent::Button(button) => (button.clone(), String::new()),
+            Sent::Text(text) => (String::new(), text.clone()),
+        };
+        let name = message.name.clone();
+        let what = What::Phone { button, text, name };
+        let scripts = self.scripts.read(self.cx);
+        scripts.hear_guest(message.to as usize, what, self.cx)
     }
 }

@@ -5,19 +5,23 @@
 //! nobody needs it any more.
 
 mod asks;
+mod check;
 mod cut;
 mod engine;
 mod event;
 mod guard;
+mod lines;
 mod look;
 mod outline;
 mod pace;
 mod picture;
 mod reading;
+mod running;
 mod small;
 #[cfg(test)]
 mod tests;
 mod values;
+pub mod words;
 mod work_time;
 
 use std::{
@@ -35,12 +39,15 @@ use qaraoke_song::{Catcher, catch};
 use serde_json::Value;
 
 use crate::package::shown;
-pub use asks::{Act, Asks, FreeKey, QueueAct, SongAct, TuneAct};
-use engine::{Allowance, ScriptBox};
-pub use event::{Event, Found, Piece, Tuning, Waiting, What, Why};
+pub use asks::{Act, Asks, FreeKey, OnPhones, QueueAct, SongAct, TuneAct};
+pub use check::{Checked, Failed, KB, Limit, MB, Measured, Song, Used, WORDS, check};
+pub use event::{Event, Found, Piece, Tuning, Waiting, What, Why, pieces};
+pub use lines::Mistake;
 pub use look::{Area, Layer, Look, Shown, Wanted, Words, colors};
 pub use outline::{Outline, Screen, text_size};
 pub use picture::{Drawn, Form, Lyrics, Moment, Part, Picture, Place, Point, Rgb};
+pub use running::try_out;
+use running::{Heard, Missed, Running};
 pub use small::{Copies, ImagePixels};
 pub use work_time::Clock;
 
@@ -64,6 +71,9 @@ const GREEDY: usize = 1024 * 1024;
 
 /// What can wait to be heard. A script that is so far behind misses the rest.
 const MOST_WAITING: usize = 32;
+
+/// How many of these can be from guests. They press when they like, and the song needs the rest.
+const MOST_FROM_GUESTS: usize = 16;
 
 /// Why there is no answer, and in the end why a script was stopped.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,7 +123,7 @@ impl Miss {
 }
 
 /// What a script is made of.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Source {
     pub text: String,
     /// The names of the pictures in the package.
@@ -150,19 +160,40 @@ struct State {
     asks: Asks,
     is_busy: bool,
     end: Option<Miss>,
+    /// The last thing that went wrong, also when it goes on.
+    mistake: Option<Mistake>,
     /// How many songs have started. An answer to something in the song before comes too late.
     song: u32,
+}
+
+impl State {
+    fn has_room_for_guest(&self, event: &Event) -> bool {
+        let waiting = self.to_hear.iter().filter(|(it, _)| it.is_from_guest());
+        !event.is_from_guest() || waiting.count() < MOST_FROM_GUESTS
+    }
 }
 
 impl Script {
     /// `news` is called on another thread: after each picture, when the script asks for something, and when it is stopped.
     pub fn start(source: Source, clock: Clock, news: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::start_after(Vec::new(), source, clock, news)
+    }
+
+    /// The same for one that takes the place of another one. It hears first what that one heard, to remember the same. Nobody
+    /// sees what it answers to that.
+    pub fn start_after(
+        past: Vec<Event>,
+        source: Source,
+        clock: Clock,
+        news: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
         let news: Arc<dyn Fn() + Send + Sync> = Arc::new(news);
         let shared = Arc::new(Shared::default());
         shared.lock().is_busy = true;
         let worker = Worker {
             shared: shared.clone(),
-            source,
+            past,
+            source: Arc::new(source),
             clock,
             news: news.clone(),
             start: None,
@@ -194,11 +225,11 @@ impl Script {
         Self { shared }
     }
 
-    /// Never waits for the script.
-    pub fn tell(&self, event: Event) {
+    /// Never waits for the script. Gives `false` when it will not hear this.
+    pub fn tell(&self, event: Event) -> bool {
         let mut state = self.shared.lock();
         if state.end.is_some() {
-            return;
+            return false;
         }
         if event.begins_song() {
             // Its picture is about the song before, and so is what it did not hear yet of that.
@@ -210,11 +241,20 @@ impl Script {
         state
             .to_hear
             .retain(|(waiting, _)| !event.replaces(waiting));
-        if state.to_hear.len() < MOST_WAITING || event.is_needed() {
+        let has_room = state.to_hear.len() < MOST_WAITING && state.has_room_for_guest(&event);
+        let is_heard = has_room || event.is_needed();
+        if is_heard {
             let song = state.song;
             state.to_hear.push_back((event, song));
             self.shared.news.notify_one();
         }
+        is_heard
+    }
+
+    /// What guests have sent and it did not hear yet, it never will.
+    pub fn leave_guests_out(&self) {
+        let mut state = self.shared.lock();
+        state.to_hear.retain(|(event, _)| !event.is_from_guest());
     }
 
     /// The last whole picture. There is none any more after the end.
@@ -230,6 +270,11 @@ impl Script {
     /// Why the script was stopped.
     pub fn end(&self) -> Option<Miss> {
         self.shared.lock().end.clone()
+    }
+
+    /// The last thing that went wrong, for the one who makes the script.
+    pub fn mistake(&self) -> Option<Mistake> {
+        self.shared.lock().mistake.clone()
     }
 
     /// Whether everything that it was told is answered. For tests and measurements: nothing in the app waits for that.
@@ -289,9 +334,18 @@ struct Told {
     is_answered: bool,
 }
 
+/// What it hears once more after a miss.
+struct Again {
+    events: VecDeque<Event>,
+    /// A message of a guest was the miss.
+    is_for_guest: bool,
+}
+
 struct Worker {
     shared: Arc<Shared>,
-    source: Source,
+    /// What each box hears first.
+    past: Vec<Event>,
+    source: Arc<Source>,
     clock: Clock,
     news: Arc<dyn Fn() + Send + Sync>,
     /// The last ones that it heard, for a fresh box and after a miss.
@@ -352,52 +406,70 @@ impl Worker {
         if song != self.song {
             self.begin_song(song);
         }
-        let clock = self.clock.clone();
-        let first = Allowance::new(&clock, START);
-        let mut script = ScriptBox::new(&clock, &shared.is_over, &first)?;
-        let before = script.memory();
-        let loaded = script.load(&self.source.text, &first);
+        let (clock, source) = (self.clock.clone(), self.source.clone());
+        let script = Running::new(&source, &clock, &shared.is_over);
         // Without its function there is nothing to ask again.
-        loaded.map_err(|miss| self.named(miss, script.memory() - before))?;
-
-        let mut first = Some(first);
+        let mut script = script.map_err(|missed| self.tell_mistake(missed))?;
         self.last = Picture::default();
-        let mut again = self.to_tell_again();
-        while let Some((event, is_again)) = self.next(&mut again) {
-            let before = script.memory();
-            let allowed = first.take();
-            let allowed = allowed.unwrap_or_else(|| {
-                let draws_all = matches!(event.what, What::Start { .. });
-                Allowance::new(&clock, if draws_all { START } else { ANSWER })
-            });
-            let answer = script.hear(&event.to_json(), &allowed);
-            match answer.and_then(|answer| self.read(answer, &event)) {
-                Ok(answer) => self.take(answer, &event, is_again),
-                Err(miss) => {
-                    self.miss(miss, script.memory() - before)?;
-                    again = self.to_tell_again();
-                }
-            }
+        self.hear_past(&mut script)?;
+        let mut again = Again {
+            events: self.to_tell_again(),
+            is_for_guest: false,
+        };
+        while let Some((event, is_again)) = self.next(&mut again.events) {
+            self.hear(&mut script, &event, is_again, &mut again)?;
         }
         Ok(())
     }
 
-    fn read(&self, answer: Option<Value>, event: &Event) -> Result<Option<(Picture, Asks)>, Miss> {
-        // The words would jump with every beat.
-        let stay = !matches!(event.what, What::Start { .. } | What::Line { .. });
-        let read = |answer| {
-            let picture = Picture::read(&answer, &self.last, &self.source.images, stay)?;
-            Ok((picture, Asks::read(&answer, &self.source.sounds)?))
+    fn hear(
+        &mut self,
+        script: &mut Running,
+        event: &Event,
+        is_again: bool,
+        again: &mut Again,
+    ) -> Result<(), Miss> {
+        let missed = match script.hear(event, &self.last) {
+            Ok(Heard { taken, .. }) => {
+                self.take(taken, event, is_again);
+                return Ok(());
+            }
+            Err(missed) => missed,
         };
-        answer
-            .map(read)
-            .transpose()
-            .map_err(|text: String| Miss::Wrong(shown(&text)))
+        let was_told_for_guest = is_again && again.is_for_guest;
+        again.is_for_guest = was_told_for_guest || event.is_from_guest();
+        self.miss(missed, again.is_for_guest)?;
+        // Only once after a guest: nothing would end it when that goes wrong each time.
+        if !was_told_for_guest {
+            again.events = self.to_tell_again();
+        }
+        Ok(())
+    }
+
+    /// What is wrong in an answer to this shows again when it hears the song that is on. What it did then is done, but it still waits
+    /// for its keys, its guests and its time.
+    fn hear_past(&self, script: &mut Running) -> Result<(), Miss> {
+        let mut waits_for = Asks::default();
+        for event in &self.past {
+            match script.hear(event, &Picture::default()) {
+                Ok(heard) => waits_for.add(heard.taken.map(|(_, asks)| asks).unwrap_or_default()),
+                Err((Mistake { miss, .. }, _)) if miss.needs_fresh_box() => return Err(miss),
+                Err(_) => {}
+            }
+        }
+        waits_for.acts.clear();
+        waits_for.remember = None;
+        if !waits_for.is_empty() {
+            self.shared.lock().asks.add(waits_for);
+            (self.news)();
+        }
+        Ok(())
     }
 
     /// An answer without anything wrong. Those that it was asked for again do not make the misses before them forgotten.
     fn take(&mut self, answer: Option<(Picture, Asks)>, event: &Event, is_again: bool) {
-        if !is_again {
+        // Guests who write would keep one alive that fails with every line.
+        if !is_again && !event.is_from_guest() {
             self.misses = 0;
         }
         let told = match event.what {
@@ -496,7 +568,13 @@ impl Worker {
     }
 
     /// Gives the reason when this was one too many.
-    fn miss(&mut self, miss: Miss, grown: usize) -> Result<(), Miss> {
+    fn miss(&mut self, missed: Missed, is_for_guest: bool) -> Result<(), Miss> {
+        // Otherwise a guest could stop it, such as with a text that is too long for its picture.
+        if is_for_guest && !missed.0.miss.needs_fresh_box() {
+            self.shared.lock().mistake = Some(missed.0);
+            (self.news)();
+            return Ok(());
+        }
         self.misses += 1;
         let now = (self.clock.wall)();
         self.missed.push_back(now);
@@ -504,17 +582,24 @@ impl Worker {
             .retain(|missed| now.saturating_duration_since(*missed) < MINUTE);
         let is_last = self.misses >= MISSES
             || self.missed.len() >= MISSES_IN_A_MINUTE
-            || miss.needs_fresh_box();
-        let miss = self.named(miss, grown);
-        if is_last { Err(miss) } else { Ok(()) }
+            || missed.0.miss.needs_fresh_box();
+        let miss = self.tell_mistake(missed);
+        if is_last {
+            return Err(miss);
+        }
+        // Without an end and without a picture, nobody would look.
+        (self.news)();
+        Ok(())
     }
 
-    /// One that is late and has taken much more memory with each miss wants all of it.
-    fn named(&mut self, miss: Miss, grown: usize) -> Miss {
+    /// Writes down what went wrong. One that is late and has taken much more memory with each miss wants all of it.
+    fn tell_mistake(&mut self, (mut mistake, grown): Missed) -> Miss {
         self.is_greedy = grown >= GREEDY && (self.is_greedy || self.misses <= 1);
-        match miss {
-            Miss::Late | Miss::Stuck if self.is_greedy => Miss::TooMuchMemory,
-            miss => miss,
+        if self.is_greedy && matches!(mistake.miss, Miss::Late | Miss::Stuck) {
+            mistake.miss = Miss::TooMuchMemory;
         }
+        let miss = mistake.miss.clone();
+        self.shared.lock().mistake = Some(mistake);
+        miss
     }
 }

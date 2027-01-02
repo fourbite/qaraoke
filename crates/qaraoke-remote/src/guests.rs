@@ -1,16 +1,17 @@
-//! What the guests did: the songs they were shown, and whose the ones in the queue are.
+//! What the guests did: the songs they were shown, whose the ones in the queue are, and who sent a message a moment ago.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     net::Ipv4Addr,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 use serde_json::{Value, json};
 
 use crate::{
     http::{Refusal, Response},
-    party::{Party, Place, Queue, Song},
+    party::{Message, Panel, Party, Place, Queue, Song},
     wish::{Key, PartyWish},
 };
 
@@ -20,6 +21,11 @@ const PLACES: usize = 200;
 /// The songs of one phone that wait, and of all phones.
 const FOR_EACH: usize = 3;
 const FOR_ALL: usize = 60;
+/// The time between two messages of one phone.
+const MESSAGE_PAUSE: Duration = Duration::from_secs(5);
+/// The messages of all phones in any minute.
+const MESSAGES: usize = 60;
+const MINUTE: Duration = Duration::from_secs(60);
 /// The longest text in an answer, in characters. A file can have a title of any length.
 const TEXT: usize = 200;
 
@@ -27,6 +33,13 @@ const TEXT: usize = 200;
 pub(crate) struct Guest {
     pub key: Key,
     pub address: Ipv4Addr,
+}
+
+impl Guest {
+    /// A phone with a new address or a new key is still the same phone.
+    fn is_same(self, other: Self) -> bool {
+        self.key == other.key || self.address == other.address
+    }
 }
 
 struct Added {
@@ -42,6 +55,8 @@ pub(crate) struct Guests {
     shown: Vec<PathBuf>,
     numbers: HashMap<PathBuf, usize>,
     added: Vec<Added>,
+    /// The messages of the last minute, the first one first.
+    sent: VecDeque<(Guest, Instant)>,
 }
 
 impl Guests {
@@ -49,14 +64,19 @@ impl Guests {
         &mut self,
         wish: &PartyWish,
         guest: Guest,
+        now: Instant,
         party: &mut dyn Party,
     ) -> Result<Response, Refusal> {
         match wish {
             PartyWish::Queue => {}
             PartyWish::Add { song, singer } => self.add(*song, singer, guest, party)?,
             PartyWish::TakeBack(id) => self.take_back(*id, guest, party)?,
+            PartyWish::Tell(message) => {
+                self.tell(message, guest, now, party)?;
+                return Ok(Response::new(&json!({})));
+            }
         }
-        Ok(self.show_queue(&party.queue(), guest))
+        Ok(self.show_queue(&party.queue(), &party.panels(), guest))
     }
 
     /// The answer to a search that found these songs.
@@ -101,8 +121,7 @@ impl Guests {
         self.added
             .retain(|it| is_in(queue.on.iter().chain(&queue.waiting), it.id));
         let waiting = || self.added.iter().filter(|it| is_in(&queue.waiting, it.id));
-        // A phone with a new address or a new key is still the same phone.
-        let is_same = |it: &&Added| it.guest.key == guest.key || it.guest.address == guest.address;
+        let is_same = |it: &&Added| it.guest.is_same(guest);
         if waiting().filter(is_same).count() >= FOR_EACH || waiting().count() >= FOR_ALL {
             return Err(Refusal::Songs);
         }
@@ -121,12 +140,46 @@ impl Guests {
         Ok(())
     }
 
+    /// Only what was handed over counts for the limits.
+    fn tell(
+        &mut self,
+        message: &Message,
+        guest: Guest,
+        now: Instant,
+        party: &mut dyn Party,
+    ) -> Result<(), Refusal> {
+        if !party.panels().iter().any(|panel| panel.takes(message)) {
+            return Err(Refusal::NotFound);
+        }
+        let left = self.time_until_next(guest, now);
+        if !left.is_zero() {
+            return Err(Refusal::Wait(left.as_millis().div_ceil(1000) as u64));
+        }
+        if !party.tell(message) {
+            return Err(Refusal::Busy);
+        }
+        self.sent.push_back((guest, now));
+        Ok(())
+    }
+
+    /// How long this phone has to wait before it may send a message.
+    fn time_until_next(&mut self, guest: Guest, now: Instant) -> Duration {
+        self.sent.retain(|(_, sent)| *sent + MINUTE > now);
+        let mut latest = self.sent.iter().rev();
+        let own = latest.find(|(it, _)| it.is_same(guest));
+        let own = own.map(|(_, sent)| *sent + MESSAGE_PAUSE);
+        let first = self.sent.front().filter(|_| self.sent.len() >= MESSAGES);
+        let all = first.map(|(_, sent)| *sent + MINUTE);
+        let until = own.max(all);
+        until.map_or(Duration::ZERO, |until| until.saturating_duration_since(now))
+    }
+
     fn is_from(&self, id: u64, guest: Guest) -> bool {
         let mut added = self.added.iter();
         added.any(|it| it.id == id && it.guest.key == guest.key)
     }
 
-    fn show_queue(&self, queue: &Queue, guest: Guest) -> Response {
+    fn show_queue(&self, queue: &Queue, panels: &[Panel], guest: Guest) -> Response {
         let show = |place: &Place| {
             json!({
                 "id": place.id,
@@ -137,8 +190,22 @@ impl Guests {
             })
         };
         let waiting: Vec<_> = queue.waiting.iter().take(PLACES).map(show).collect();
-        Response::new(&json!({ "on": queue.on.as_ref().map(show), "waiting": waiting }))
+        let mut answer = json!({ "on": queue.on.as_ref().map(show), "waiting": waiting });
+        // Without any, the answer has nothing about them.
+        if !panels.is_empty() {
+            answer["panels"] = panels.iter().map(show_panel).collect();
+        }
+        Response::new(&answer)
     }
+}
+
+fn show_panel(panel: &Panel) -> Value {
+    json!({
+        "id": panel.id,
+        "name": { "th": panel.thai, "en": panel.english },
+        "buttons": panel.buttons,
+        "write": panel.write,
+    })
 }
 
 fn is_in<'a>(places: impl IntoIterator<Item = &'a Place>, id: u64) -> bool {
@@ -153,7 +220,7 @@ fn short(text: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{http::Request, test_party::TestParty};
+    use crate::{http::Request, party::Sent, test_party::TestParty};
 
     fn guest(number: u8) -> Guest {
         let key = format!("{number:032x}");
@@ -172,7 +239,10 @@ mod tests {
     }
 
     fn answer(guests: &mut Guests, wish: &PartyWish, guest: Guest, party: &mut TestParty) -> Value {
-        guests.grant(wish, guest, party).unwrap().json()
+        guests
+            .grant(wish, guest, Instant::now(), party)
+            .unwrap()
+            .json()
     }
 
     fn search(guests: &mut Guests, text: &str, party: &TestParty) -> Value {
@@ -210,7 +280,7 @@ mod tests {
         assert_eq!(queue["waiting"][0]["title"], "Song 1");
         // The first one is gone, and nobody saw a fourth one.
         for song in [0, 3, usize::MAX] {
-            let refused = guests.grant(&add(song), guest(1), &mut party);
+            let refused = guests.grant(&add(song), guest(1), Instant::now(), &mut party);
             assert_eq!(refused, Err(Refusal::NotFound));
         }
         assert_eq!(party.queue.waiting.len(), 1);
@@ -263,17 +333,32 @@ mod tests {
         let refused = Err(Refusal::NotFound);
         for id in [0, 1, 2, 9] {
             assert_eq!(
-                guests.grant(&PartyWish::TakeBack(id), neighbour, &mut party),
+                guests.grant(
+                    &PartyWish::TakeBack(id),
+                    neighbour,
+                    Instant::now(),
+                    &mut party
+                ),
                 refused
             );
         }
         assert_eq!(
-            guests.grant(&PartyWish::TakeBack(2), guest(1), &mut party),
+            guests.grant(
+                &PartyWish::TakeBack(2),
+                guest(1),
+                Instant::now(),
+                &mut party
+            ),
             refused
         );
         party.start_next();
         assert_eq!(
-            guests.grant(&PartyWish::TakeBack(0), guest(1), &mut party),
+            guests.grant(
+                &PartyWish::TakeBack(0),
+                guest(1),
+                Instant::now(),
+                &mut party
+            ),
             refused
         );
         assert_eq!(party.titles(), ["Song 0", "Song 1", "Song 2"]);
@@ -286,7 +371,7 @@ mod tests {
         assert_eq!(queue["waiting"].as_array().unwrap().len(), 1);
         assert_eq!(party.titles(), ["Song 0", "Song 2"]);
         assert_eq!(
-            guests.grant(&PartyWish::TakeBack(1), moved, &mut party),
+            guests.grant(&PartyWish::TakeBack(1), moved, Instant::now(), &mut party),
             refused
         );
     }
@@ -307,7 +392,7 @@ mod tests {
         };
         for phone in [guest(1), new_key, new_address] {
             assert_eq!(
-                guests.grant(&add(3), phone, &mut party),
+                guests.grant(&add(3), phone, Instant::now(), &mut party),
                 Err(Refusal::Songs)
             );
         }
@@ -316,7 +401,7 @@ mod tests {
         party.start_next();
         answer(&mut guests, &add(4), guest(1), &mut party);
         assert_eq!(
-            guests.grant(&add(4), guest(1), &mut party),
+            guests.grant(&add(4), guest(1), Instant::now(), &mut party),
             Err(Refusal::Songs)
         );
         answer(&mut guests, &PartyWish::TakeBack(1), guest(1), &mut party);
@@ -330,7 +415,7 @@ mod tests {
             answer(&mut guests, &add(0), guest(number), &mut party);
         }
         assert_eq!(
-            guests.grant(&add(0), guest(60), &mut party),
+            guests.grant(&add(0), guest(60), Instant::now(), &mut party),
             Err(Refusal::Songs)
         );
         party.start_next();
@@ -348,5 +433,144 @@ mod tests {
         }
         let queue = answer(&mut guests, &PartyWish::Queue, guest(1), &mut party);
         assert_eq!(queue["waiting"].as_array().unwrap().len(), PLACES);
+    }
+
+    const TEAMS: u64 = 7;
+
+    /// A party with two teams to press for, and a second panel to write to.
+    fn with_panels() -> (Guests, TestParty) {
+        let (guests, mut party) = shown(1);
+        let teams = Panel {
+            id: TEAMS,
+            thai: "สองทีม".to_owned(),
+            english: "Two teams".to_owned(),
+            buttons: vec!["ส้ม".to_owned(), "ฟ้า".to_owned()],
+            write: false,
+        };
+        let wall = Panel {
+            id: TEAMS + 1,
+            write: true,
+            ..Panel::default()
+        };
+        party.panels = vec![teams, wall];
+        (guests, party)
+    }
+
+    fn message(to: u64, what: Sent) -> PartyWish {
+        let name = "Aek".to_owned();
+        PartyWish::Tell(Message { to, name, what })
+    }
+
+    fn press(button: &str) -> PartyWish {
+        message(TEAMS, Sent::Button(button.to_owned()))
+    }
+
+    #[test]
+    fn the_queue_has_panels_only_when_there_are_some() {
+        let (mut guests, mut party) = with_panels();
+        let queue = answer(&mut guests, &PartyWish::Queue, guest(1), &mut party);
+        let expected = json!([
+            {"id": 7, "name": {"th": "สองทีม", "en": "Two teams"}, "buttons": ["ส้ม", "ฟ้า"], "write": false},
+            {"id": 8, "name": {"th": "", "en": ""}, "buttons": [], "write": true},
+        ]);
+        assert_eq!(queue["panels"], expected);
+        party.panels.clear();
+        let queue = answer(&mut guests, &PartyWish::Queue, guest(1), &mut party);
+        assert_eq!(queue, json!({"on": null, "waiting": []}));
+    }
+
+    #[test]
+    fn a_message_goes_to_a_panel_that_takes_it() {
+        let (mut guests, mut party) = with_panels();
+        let text = || Sent::Text("hello".to_owned());
+        for wrong in [
+            press("แดง"),
+            message(7, text()),
+            message(8, Sent::Button("ส้ม".to_owned())),
+            message(9, text()),
+        ] {
+            let refused = guests.grant(&wrong, guest(1), Instant::now(), &mut party);
+            assert_eq!(refused, Err(Refusal::NotFound), "{wrong:?}");
+        }
+        assert!(party.told.is_empty());
+        // Nothing of that counts, and the answer has no queue.
+        let sent = answer(&mut guests, &press("ส้ม"), guest(1), &mut party);
+        assert_eq!(sent, json!({}));
+        answer(&mut guests, &message(8, text()), guest(2), &mut party);
+        let told: Vec<_> = party.told.iter().map(|it| (it.to, &*it.name)).collect();
+        assert_eq!(told, [(7, "Aek"), (8, "Aek")]);
+        assert_eq!(party.told[1].what, text());
+        // It is off a moment later.
+        party.panels.clear();
+        let late = guests.grant(&press("ส้ม"), guest(3), Instant::now(), &mut party);
+        assert_eq!(late, Err(Refusal::NotFound));
+    }
+
+    #[test]
+    fn a_phone_sends_one_message_in_five_seconds() {
+        let (mut guests, mut party) = with_panels();
+        let start = Instant::now();
+        let mut send = |ms: u64, guest| {
+            let now = start + Duration::from_millis(ms);
+            guests.grant(&press("ส้ม"), guest, now, &mut party).err()
+        };
+        assert_eq!(send(0, guest(1)), None);
+        let new_key = Guest {
+            address: guest(1).address,
+            ..guest(2)
+        };
+        let new_address = Guest {
+            address: guest(2).address,
+            ..guest(1)
+        };
+        for (ms, seconds) in [(0, 5), (1, 5), (1000, 4), (4001, 1), (4999, 1)] {
+            for phone in [guest(1), new_key, new_address] {
+                assert_eq!(send(ms, phone), Some(Refusal::Wait(seconds)), "{ms}");
+            }
+        }
+        assert_eq!(send(4999, guest(3)), None);
+        // What was refused does not make it longer.
+        assert_eq!(send(5000, guest(1)), None);
+        assert_eq!(send(5001, guest(1)), Some(Refusal::Wait(5)));
+    }
+
+    #[test]
+    fn all_phones_send_sixty_messages_in_any_minute() {
+        let (mut guests, mut party) = with_panels();
+        let start = Instant::now();
+        let mut send = |ms: u64, number| {
+            let now = start + Duration::from_millis(ms);
+            let sent = guests.grant(&press("ส้ม"), guest(number), now, &mut party);
+            sent.err()
+        };
+        for number in 0..60 {
+            assert_eq!(send(u64::from(number) * 100, number), None);
+        }
+        assert_eq!(send(6000, 60), Some(Refusal::Wait(54)));
+        // Its own last one was a moment ago, and the minute is longer.
+        assert_eq!(send(6000, 59), Some(Refusal::Wait(54)));
+        assert_eq!(send(59_999, 60), Some(Refusal::Wait(1)));
+        assert_eq!(send(60_000, 60), None);
+        // The second one was a tenth of a second later.
+        assert_eq!(send(60_000, 61), Some(Refusal::Wait(1)));
+        assert_eq!(send(60_100, 61), None);
+    }
+
+    #[test]
+    fn a_message_that_nobody_had_time_for_does_not_count() {
+        let (mut guests, mut party) = with_panels();
+        party.is_busy = true;
+        let now = Instant::now();
+        for _ in 0..2 {
+            let refused = guests.grant(&press("ส้ม"), guest(1), now, &mut party);
+            assert_eq!(refused, Err(Refusal::Busy));
+        }
+        party.is_busy = false;
+        assert!(
+            guests
+                .grant(&press("ส้ม"), guest(1), now, &mut party)
+                .is_ok()
+        );
+        assert_eq!(party.told.len(), 1);
     }
 }

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { ReactNode } from "react"
 import { NameDrawer } from "@/components/name-drawer"
+import { Panels } from "@/components/panels"
+import type { Draft } from "@/components/panels"
 import { QueueList } from "@/components/queue-list"
 import { SongList } from "@/components/song-list"
 import { StatusBar } from "@/components/status-bar"
@@ -14,7 +16,21 @@ import type { Words } from "@/words"
 export function App({ party, words }: { party: Party; words: Words }) {
   const state = useSyncExternalStore(party.subscribe, () => party.state)
   const [view, setView] = useState("songs")
-  const { name, asking, opener, setAsking, add, takeName } = useGuest(party)
+  /** What somebody writes stays when a panel is away for a moment. */
+  const [drafts, setDrafts] = useState<Record<number, string>>({})
+  function setDraft(id: number, text: string) {
+    setDrafts((all) => ({ ...all, [id]: text }))
+  }
+  /** Unless somebody has gone on writing since then. */
+  function clearDraft(message: Draft) {
+    if (!("text" in message)) return
+    const { to, text } = message
+    setDrafts((all) => (all[to] === text ? { ...all, [to]: "" } : all))
+  }
+  const { name, asking, opener, setAsking, add, send, takeName } = useGuest(
+    party,
+    clearDraft
+  )
   const queueView = useRef<HTMLDivElement>(null)
 
   useShown(party)
@@ -58,12 +74,23 @@ export function App({ party, words }: { party: Party; words: Words }) {
             words={words}
             name={name}
             taps={state.taps}
-            onChangeName={(button) => setAsking({ opener: button })}
+            onChangeName={(button) =>
+              setAsking({ opener: button, next: "save" })
+            }
             onTakeBack={(id) => {
               // Its button goes away, and somebody who listens to the page would be lost.
               queueView.current?.focus()
               party.takeBack(id)
             }}
+          />
+          <Panels
+            panels={state.panels}
+            sending={state.sending}
+            sent={state.sent}
+            drafts={drafts}
+            words={words}
+            onDraft={setDraft}
+            onSend={send}
           />
         </TabsContent>
       </main>
@@ -71,7 +98,7 @@ export function App({ party, words }: { party: Party; words: Words }) {
       <NameDrawer
         isOpen={asking !== undefined}
         name={name}
-        song={asking?.song}
+        next={asking?.next ?? "save"}
         words={words}
         opener={opener}
         onClose={() => setAsking(undefined)}
@@ -81,13 +108,17 @@ export function App({ party, words }: { party: Party; words: Words }) {
   )
 }
 
-/** What has the focus again after the drawer, and the song that waits for the name. */
-type Asking = { opener: HTMLElement; song?: Song }
+/** What has the focus again after the drawer, and what waits for the name. */
+type Asking = {
+  opener: HTMLElement
+  next: "add" | "send" | "save"
+  act?: (name: string) => void
+}
 
-/** The name of the guest, and the songs they add with it. */
-function useGuest(party: Party) {
+/** The name of the guest, and what they add and send with it. */
+function useGuest(party: Party, onSent: (message: Draft) => void) {
   const [name, setName] = useState(keptName)
-  /** The drawer for the name, and the song that waits for it. */
+  /** The drawer for the name, and what waits for it. */
   const [asking, setAsking] = useState<Asking>()
   /** Still there while the drawer closes. */
   const opener = useRef<HTMLElement>(null)
@@ -98,8 +129,24 @@ function useGuest(party: Party) {
     if (document.activeElement instanceof HTMLInputElement) {
       document.activeElement.blur()
     }
-    if (name) party.add(song.song, name)
-    else setAsking({ song, opener: row })
+    withName("add", row, (it) => party.add(song.song, it))
+  }
+
+  function send(message: Draft, field: HTMLElement) {
+    withName("send", field, async (it) => {
+      const isSent = await party.send({ ...message, name: it })
+      if (isSent) onSent(message)
+    })
+  }
+
+  /** At once, or after the guest has said their name. */
+  function withName(
+    next: Asking["next"],
+    from: HTMLElement,
+    act: (name: string) => void
+  ) {
+    if (name) act(name)
+    else setAsking({ opener: from, next, act })
   }
 
   function takeName(newName: string) {
@@ -107,10 +154,10 @@ function useGuest(party: Party) {
     setName(newName)
     setAsking(undefined)
     party.rename()
-    if (asking?.song) party.add(asking.song.song, newName)
+    asking?.act?.(newName)
   }
 
-  return { name, asking, opener, setAsking, add, takeName }
+  return { name, asking, opener, setAsking, add, send, takeName }
 }
 
 /** Tells the party whether somebody sees the page. */

@@ -52,12 +52,12 @@ jobs:
       - run: pnpm playwright install --with-deps webkit
       - run: pnpm test:browser
       # The last image with browsers of 2020. It has no server of ours, so it uses the network of this machine.
-      - name: Add a song in the browsers of 2020
+      - name: Add a song and send a message in the browsers of 2020
         env:
           IMAGE: mcr.microsoft.com/playwright:v1.6.2-bionic
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
         run: |
-          ../target/debug/examples/party --alone </dev/null >"$RUNNER_TEMP/party.txt" &
+          ../target/debug/examples/party --alone --plugin </dev/null >"$RUNNER_TEMP/party.txt" &
           timeout 20 sh -c 'until grep -q http "$0"; do sleep 0.2; done' "$RUNNER_TEMP/party.txt"
           docker run --rm --network host --user pwuser -e PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD \
             -v "$PWD/tests/old.cjs:/old.cjs:ro" "$IMAGE" \

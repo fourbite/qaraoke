@@ -71,7 +71,7 @@ fn is_open(address: &str) -> bool {
     TcpStream::connect(host.split('/').next().unwrap()).is_ok()
 }
 
-fn new_code_key() -> String {
+pub(super) fn new_code_key() -> String {
     command("shift-p")
 }
 
@@ -81,7 +81,7 @@ impl Party {
         self.cx.read(|cx| read(window.read(cx).phones.read(cx)))
     }
 
-    fn address(&mut self) -> Option<String> {
+    pub(super) fn address(&mut self) -> Option<String> {
         self.phones(|phones| phones.address().map(str::to_owned))
     }
 
@@ -100,7 +100,7 @@ impl Party {
     }
 
     /// Turns phones on in the settings and leaves them. Gives the address.
-    fn let_phones_in(&mut self) -> String {
+    pub(super) fn let_phones_in(&mut self) -> String {
         self.select_phones();
         self.press("enter enter");
         self.wait_until(|party| party.address().is_some());
@@ -109,7 +109,7 @@ impl Party {
     }
 
     /// Asks as a phone with this key, while the app does what it does.
-    fn ask(&mut self, address: &str, key: u8, line: &str, body: &str) -> Answer {
+    pub(super) fn ask(&mut self, address: &str, key: u8, line: &str, body: &str) -> Answer {
         let [address, line, body] = [address, line, body].map(str::to_owned);
         let phone = thread::spawn(move || send(&address, key, &line, &body));
         self.wait_until(|_| phone.is_finished());

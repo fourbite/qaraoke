@@ -1,4 +1,4 @@
-// Adds a song in the browsers of 2020 against the real server. It runs with an old Playwright, which brings them:
+// Adds a song and sends a message in the browsers of 2020 against the real server. It runs with an old Playwright, which brings them:
 // node tests/old.cjs <address of the party> <folder for the pictures>
 const assert = require("assert")
 const { chromium, webkit } = require("playwright")
@@ -36,6 +36,24 @@ async function check(type, number) {
   await page.waitForSelector(`main >> text=${type.name()}`)
   await page.waitForTimeout(500)
   await page.screenshot({ path: `${folder}/${type.name()}-queue.png` })
+
+  // The plugins of the party are below it. Both browsers have one address, so the second one has to wait.
+  await page.waitForSelector("section button")
+  await page.fill("section input", type.name())
+  // The line at the bottom is over it until somebody scrolls.
+  const send = async () => {
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight))
+    await page.tap("section form button")
+  }
+  await send()
+  for (let tries = 0; tries < 10; tries++) {
+    await page.waitForTimeout(1000)
+    if (await page.$("section [data-slot=alert]")) break
+    if (!(await page.$("[role=alert]"))) await send()
+  }
+  assert(await page.$("section [data-slot=alert]"), "the message was sent")
+  assert.strictEqual(await page.$eval("section input", (it) => it.value), "")
+  await page.screenshot({ path: `${folder}/${type.name()}-sent.png` })
 
   // The styles are there, and nothing is wider than the phone.
   const look = await page.evaluate(() => {

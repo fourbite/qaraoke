@@ -8,8 +8,8 @@ app can do, a plugin can do too, as long as singing goes on, and only after a ye
 the microphone.
 
 **This is the plan for 0.5.** The app can read songs through [a reader](#a-reader), show [a look](#a-look) and
-run [a script](#a-script), and [the settings](#in-the-app) add them. [The kit for readers](#make-a-reader) works too, and tries a
-reader without the app.
+run [a script](#a-script), and [the settings](#in-the-app) add them. [The kit for packages](#make-a-stage-or-a-look) and
+[the one for readers](#make-a-reader) work too.
 Where the app turns out different, the same pull request changes this page.
 
 ## What it can be
@@ -26,7 +26,7 @@ A look and a script can come together. That makes a set for a party: one key cha
 ## A package
 
 A look, a script or both are a package: a file that ends in `.qaraoke`. It is a zip with a `plugin.json` and up to 200 files,
-16 MB as it is and 32 MB unpacked. While you make it, the folder works as well.
+16 MB as it is and 32 MB unpacked. While you make it, [the folder works as well](#make-a-stage-or-a-look).
 
 | Field of `plugin.json` | |
 |---|---|
@@ -164,6 +164,7 @@ from the sound that was played. No script can make them late.
 | `found` | `search`, `songs` | The answer to a [`search`](#what-it-does): up to 20 songs, each with `song`, its number for this script, `title` and `artist` |
 | `key` | `key` | Somebody pressed [a key](#what-it-asks-for) that the script wants, such as `"F1"` |
 | `wake` | | The time has come that the script [asked for](#what-it-asks-for) |
+| `phone` | `button`, `text`, `name` | Only [with the phones of guests](#what-it-may-use): somebody pressed the button with this name, and `text` is `""`, or wrote this text, and `button` is `""`. `name` is what the guest typed as a name, and nobody checks who it is. [On the phones of guests](#on-the-phones-of-guests) has the limits |
 | `voice` | `loud`, `high` | Only [with the microphone](#what-it-may-use), ten times in a second while it listens: how loud it is, from 0 to 1, and the note that somebody sings, as in MIDI, or `null`. 60 is the C in the middle, and 60.5 a quarter tone above |
 | `refused` | `do`, `why` | Something that the script wanted to [do](#what-it-does) was not done |
 
@@ -245,8 +246,9 @@ function hear(event) {
 | `wake: 5000` | To hear `wake` so many milliseconds later, on the clock of the app and not in the song. 100 at least, and a day at most. There is one such time: another `wake` takes its place |
 | `keys: ["F1", "F2"]` | To hear these keys, and no others from now on. `F1` to `F8` are free for plugins, and the app itself uses none of them. They are the same with a Thai and an English layout. When two scripts want the same key, both hear it. On a Mac they need Fn, unless the settings of the system say otherwise |
 | `remember: {red: 3}` | To keep this, as `remembered` in every `start` from now on, also when the next song follows at once. Any value of up to 64 KB as JSON, and `null` forgets it. It is on the disk two seconds later, stays for the next version by the same maker, and goes with the plugin. When somebody deletes the name of a singer, every script begins anew, and one with this name in what it remembers forgets all of that, also when it is off, damaged or was replaced by one of another maker |
+| `phones: {buttons: ["ส้ม", "ฟ้า"], write: true}` | What guests have [on their phones](#on-the-phones-of-guests) from now on, in the place of what was there. `{}` takes it away |
 
-What an answer leaves out stays as it was. One that begins anew, also with the next song after it was stopped, has no keys and no `wake` until it asks again.
+What an answer leaves out stays as it was. One that begins anew, also with the next song after it was stopped, has no keys, no `wake` and nothing on the phones until it asks again.
 
 ```js
 let points = { red: 0, blue: 0 };
@@ -256,6 +258,36 @@ function hear(event) {
     else if (event.what !== "start") return;
     const text = `${points.red} : ${points.blue}`;
     return { keys: ["F1", "F2"], remember: points, parts: [{ name: "points", shapes: [{ text, at: [80, 20] }] }] };
+}
+```
+
+#### On the phones of guests
+
+With a yes to `phones`, a script can put buttons and a line to write in on [the page that guests have open](remote.md), under the queue and
+below the name of the package. Guests see them while phones can join and the script is on and not stopped, and a few seconds after that at most.
+
+- **Up to 6 buttons,** each with a name of its own of up to 12 characters, by the rules for the texts of [a package](#a-package). `write: true` adds the line, for up to 80 characters.
+- **The page draws them** like its own. A name is only a text there. No HTML, style or script of a package reaches a phone.
+- **What comes is one line,** without the signs that nobody sees or that turn the direction of a text. The name of the guest has up to 40 characters.
+- **One message in 5 seconds** from each phone, and 60 in a minute from all. The page says when the next one can go. 16 of them wait for a script at most.
+- **Cut what you keep,** as below. A name and a text together can be longer than the 100 letters of a text in a picture. When the script draws such a text in its later
+  answers too, to a beat or a line, those are wrong, and they do count for [the end](#when-something-goes-wrong).
+- **No message stops a script by itself.** When its answer to `phone` is late or wrong, it is not taken, and that does not count for the end. Neither does what it then hears again.
+- **Nobody reads what guests write before you show it.** The person at the computer can end it with Cmd + Shift + X.
+
+```js
+let wall = [];
+function hear(event) {
+    if (event.what === "phone") {
+        const line = event.button || event.text;
+        wall = [...wall, `${event.name}: ${line}`.slice(0, 60)].slice(-3);
+    }
+    const shapes = wall.map((text, row) => ({ text, at: [60, 70 + row * 8], size: 4 }));
+    const title = { text: "เขียนถึงเวทีได้เลย", at: [60, 62], size: 4, color: "#ffb224" };
+    return {
+        parts: [{ name: "wall", shapes: [title, ...shapes] }],
+        phones: { buttons: ["ปรบมือ", "อีกเพลง"], write: true },
+    };
 }
 ```
 
@@ -379,6 +411,7 @@ function hear(event) {
 - a number that is none, such as `NaN`, `Infinity` or `null`, or a place without all of its numbers
 - a thing in `do` that is none of those [above](#what-it-does), or two of them at once, or a sound that the package does not have
 - a key that is none of `F1` to `F8`, or more than 64 KB to remember
+- more than 6 buttons, the same one twice, or a name that is empty, longer than 12 characters or not plain
 - a colour that is not like `#1a2b3c`, or `again` that is not `true`, `false` or `"back"`
 - a shape that is none of the six or two of them at once, or a text or an image without `at`
 - a path with fewer than 3 or more than 100 points, or whose sides cross
@@ -406,8 +439,9 @@ the app.
 An answer that is late, that throws, or that is not a picture is not taken. The last picture stays, and the script hears `start` and the
 `line` that is on, so that it can draw everything again. After three of those in a row, or 10 times in a minute, it is stopped until the next song. One line on
 the stage says which one it was, and that it was too slow or has a mistake. Its row in the settings has the text of the error too.
+A wrong or late answer to `phone` counts for none of that. The `start` and the `line` come again once after it, and what is wrong with those answers does not count either.
 
-A script that does not end 2 seconds after it was asked begins anew, once in a song. The second time it is stopped too.
+A script that does not end 2 seconds after it was asked begins anew, once in a song. The second time it is stopped too, also when that was with `phone`.
 One that begins anew, for this reason or with the next song after it was stopped, has forgotten everything but what it [keeps](#what-it-asks-for).
 
 ### What it may use
@@ -419,11 +453,11 @@ before the first use, for this plugin alone:
 |---|---|
 | `network`, with the name of each place | It can load from `example.com` and send there: which songs are sung, who sings, and what guests write |
 | `home` | It can talk to devices on the home network, such as lamps |
-| `phones` | Guests get up to 6 buttons and a line to write in on their [phones](remote.md) |
+| `phones` | Guests get up to 6 buttons and a line to write in on their [phones](remote.md), and it reads what they send, with their names |
 | `microphone` | It hears how loud and how high somebody sings, and never the sound |
 
-**Only the microphone is there so far.** The question and the page of the plugin mark each of the others as not in this version yet, and the plugin runs
-without them. A yes of today does not count for them: the version that has one asks. The microphone listens when somebody has chosen one in the settings and a song plays, never because a plugin wants that.
+**The microphone and the phones of guests are there so far.** The question and the page of the plugin mark each of the others as not in this version yet, and the plugin runs
+without them. A yes of today does not count for them: the version that has one turns the plugin off until somebody was asked again. The microphone listens when somebody has chosen one in the settings and a song plays, never because a plugin wants that.
 
 ```json
 "uses": {"network": ["api.example.com"], "home": true, "phones": true, "microphone": true}
@@ -554,6 +588,48 @@ Tried on 2026-12-29 with a small reader in each language:
 | **Rust** 1.100, `wasm32-unknown-unknown` | Fits, with and without `--release`: 163 and 91 KB with texts, lists and a `HashMap` |
 | **C**, clang 18, `--target=wasm32 -nostdlib` | Fits, from `-O0` to `-O2` and with `-Os` |
 | **AssemblyScript** 0.28 | Needs `--runtime minimal --exportStart start --use abort=`. By default it imports `abort` and has a start function, and both are refused |
+
+## Make a stage or a look
+
+**Start from [`plugins/start-here`](../plugins/start-here).** It is a stage that does a little of everything, with the types for an
+editor, a page that leads from there to a stage of your own, and [one page for an AI helper](../plugins/start-here/for-an-ai-helper.md),
+for somebody who writes no code.
+
+These three came from that page and one sentence in Thai each: a big wheel at a temple fair, the sea at sunset with long-tail boats, and a
+grill with a cat that waits for the pork.
+
+![Three stages that an AI helper made from the page: a fair, the sea and a grill](images/ai-helper.png)
+
+Qaraoke itself has all that you need, from the terminal:
+
+| | |
+|---|---|
+| `qaraoke --try <folder>` | Opens the app with the package on. It has a library of its own, with the song that comes with Qaraoke, so your songs and settings stay as they are. `--sound-font <file>` works with it |
+| `qaraoke --check <folder>` | Plays that song to the package without a window, says how far it is from each [limit](#limits-of-a-script), and ends with an error when something does not fit |
+| `qaraoke --pack <folder>` | Writes the `.qaraoke` file beside the folder, with the `id` as its name. The same folder gives the same bytes on every system |
+
+**While you try it,** each change shows within a second of saving. A changed script is tried first, with the evening so
+far, the line that is on and two beats, and with a mistake in that it never takes the place of the one that runs. One that fails later in the
+song is stopped as in every party. Either way, a band at the bottom of the window and the terminal say what is wrong, in which file and line, and how to put it right.
+One that changes is a new script, so it hears each `start` and `end` of the evening again, and then the song that is on. So the points of two
+teams are still there, and so is what it [keeps](#what-it-asks-for), its keys, its buttons on phones and its `wake`. What it did then is not done again. What it counted from beats, lines and keys
+begins anew, unless it keeps that. When only pictures or the look change, the script goes on.
+
+Nobody asks you about your own package, so it gets no microphone and no phones of guests until you allow that on its page in the settings. That yes stays while you change it.
+
+**What an answer does wrong has no line of its own.** So the app names the shape, such as `shapes[3]` of a part, and the lines that have
+its words and numbers, when there are three at most.
+
+**The check** plays the whole song on a screen of 1920 x 1080, and its first beats on a higher one and on a wider one. The song ends with 100 points. It presses each of the `keys` and each button
+of `phones` once, a second apart, sends one text when guests can write, with the longest name and the most characters, and tells each `wake`. Nobody sings or waits, and nothing of `do` happens, so look at the rest with `--try`. It looks for flashes at 30 pictures in a
+second. The time of an answer is the one of your computer. Names that nobody knows are said with the nearest one, and do not fail: a
+later version may have them.
+
+**Files that stay out of the package:** those that start with a dot or end in `.md` or `.d.ts`, `Thumbs.db` and `desktop.ini`. They are for you
+or for the system, in the folder only.
+
+**On Windows,** PowerShell does not wait for a program with a window. Write `| Out-Host` behind the command. For the way it ended, in a script,
+take `(Start-Process qaraoke.exe '--check my-stage' -Wait -PassThru).ExitCode`.
 
 ## Make a reader
 
@@ -748,8 +824,6 @@ A way out of the closed box, or around a question of the app, is a security prob
 
 ## For developers
 
-- **The kit for packages:** `qaraoke --try <folder>` opens the app with the package, shows every change at once, and says what
-  is wrong and in which line. `qaraoke --check <folder>` measures it against the limits. A folder to start from has an example,
-  the types for an editor, and a page for an AI helper, so that somebody who writes no code can say what they want.
+- **The kit for packages** is there: [Make a stage or a look](#make-a-stage-or-a-look).
 - **The kit for readers** is there: [Make a reader](#make-a-reader).
 - **API 1 stays.** A version of Qaraoke that can do more gets API 2, and goes on with plugins of API 1.

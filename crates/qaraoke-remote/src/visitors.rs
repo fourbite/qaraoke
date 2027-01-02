@@ -141,6 +141,18 @@ mod tests {
         assert_eq!(visitors.ask(phone(9), 1, start + ms(100)), OFTEN);
     }
 
+    /// When a plugin asks everybody something. Each page looks at the queue at the same time.
+    #[test]
+    fn all_phones_can_send_a_message_at_once() {
+        let start = Instant::now();
+        let mut visitors = Visitors::new(start);
+        for number in 1..=30 {
+            for cost in [1, 2] {
+                assert_eq!(visitors.ask(phone(number), cost, start), Ok(()));
+            }
+        }
+    }
+
     #[test]
     fn what_a_greedy_phone_does_not_get_is_left_for_others() {
         let start = Instant::now();

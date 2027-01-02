@@ -17,8 +17,8 @@ use crate::{background, scripts, shapes::Images};
 
 /// All pictures of a script together, as large as they are kept, and also one of them as it is in the file. They take four bytes for
 /// each.
-const MOST_PIXELS: u64 = 8_000_000;
-const MOST_PICTURES: usize = 32;
+pub const MOST_PIXELS: u64 = 8_000_000;
+pub const MOST_PICTURES: usize = 32;
 
 /// The frames of all its sounds together, which take eight bytes each: a minute and a half at the usual rate.
 const MOST_FRAMES: usize = 4_000_000;
@@ -65,7 +65,7 @@ pub(super) fn read_script(
         sounds: read_sounds(&drawing.sounds)?,
         settings: Map::new(),
         remembered: Value::Null,
-        hears_voice: false,
+        allowed: scripts::Allowed::default(),
     }))
 }
 

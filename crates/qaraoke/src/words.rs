@@ -2,6 +2,7 @@
 //!
 //! Titles, artists, lyrics and the names of speakers and files are not in here: they are shown as they are.
 
+mod making;
 mod plugins;
 mod reasons;
 
@@ -21,6 +22,7 @@ use crate::{
 };
 use reasons::REASONS;
 
+pub use making::*;
 pub use plugins::*;
 
 /// One text in every language. Leaving one out does not compile.

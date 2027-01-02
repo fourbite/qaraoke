@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
-import { connect } from "@/server"
+import { Refused, connect } from "@/server"
 
 const key = "0123456789abcdef0123456789abcdef"
 const answer = (status: number, body: unknown) =>
@@ -95,4 +95,29 @@ test("does not wait for a computer that sleeps, or for what nobody wants", async
   await later(60_000)
   await trying
   expect(ask).toHaveBeenCalledTimes(1)
+})
+
+test("a message goes once, and brings back when to try again", async () => {
+  const server = connect(key)
+  const message = { to: 4, name: "พี่เอ", text: "a" }
+  ask.mockResolvedValueOnce(answer(200, {}))
+  await server.send(message)
+  const [path, init] = ask.mock.calls[0]
+  expect([init?.method, path, init?.body]).toEqual([
+    "POST",
+    "api/messages",
+    '{"to":4,"name":"พี่เอ","text":"a"}',
+  ])
+  const refusals: Array<[object, Refused]> = [
+    [{ error: "wait", seconds: 4 }, new Refused("wait", 4)],
+    [{ error: "often" }, new Refused("often")],
+  ]
+  for (const [body, refused] of refusals) {
+    ask.mockReset().mockResolvedValueOnce(answer(429, body))
+    const error = await server.send(message).catch((it: unknown) => it)
+    expect(error).toEqual(refused)
+    expect((error as Refused).seconds).toBe(refused.seconds)
+    await later(60_000)
+    expect(ask).toHaveBeenCalledTimes(1)
+  }
 })

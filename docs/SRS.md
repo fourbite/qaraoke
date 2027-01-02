@@ -156,6 +156,7 @@ people who want to mix: other players already serve musicians well.
 | P-5 | It turns off when the network goes, and does not come back by itself. The settings say why, and what to check when a phone does not get through |
 | P-6 | No phone makes the lyrics wait. [Phones on the home network](remote.md) has the limits, and what stops somebody who wants to do harm |
 | P-7 | When nobody touched the computer and no song was on for 15 minutes, a song from a phone makes no sound. The idle screen says who wants to sing what, and Enter starts it |
+| P-8 | From 0.5 on, guests can press the buttons of a plugin and write to it. It has them only after a yes, and they are gone from every phone within 5 seconds after it was turned off |
 
 ### Plugins, from 0.5 on
 
@@ -248,6 +249,8 @@ with their songs in the queue. It is kept like one that is typed at the computer
 
 From 0.5 on, a plugin that may use the network can send what it knows to the places that it names: which songs are sung, who
 sings, and what guests write on their phones. The app says so before somebody allows it. We get none of it.
+
+A plugin that may use the phones of guests gets what they send to it, with the name that they typed. The app itself keeps none of that.
 
 A plugin that draws hears who sings and the names in the queue, and can remember up to 64 KB on this computer. The app says so before it is added. A name that is deleted takes all that a plugin
 remembers with that name in it along, and the rest goes with the plugin.

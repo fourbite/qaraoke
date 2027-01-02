@@ -16,7 +16,7 @@ use wasmi::{
 };
 
 use super::{
-    Miss, values,
+    Miss, lines, values,
     work_time::{Clock, ROUGHLY},
 };
 
@@ -53,6 +53,11 @@ pub const NO_MEMORY: &str = "out of memory";
 /// A little less than a script may have.
 const FULL: usize = 30 * 1024 * 1024;
 
+/// How many bytes of an answer `glue.c` takes.
+pub const LONGEST_ANSWER: usize = 256 * 1024;
+/// What the whole box can take, as `build.sh` says.
+pub const MOST_MEMORY: usize = 48 * 1024 * 1024;
+
 /// The first byte of an answer, as in `glue.c`.
 const PICTURE: u8 = 1;
 const THROWN: u8 = 2;
@@ -73,7 +78,7 @@ impl Allowance {
         }
     }
 
-    fn worked(&self, clock: &Clock) -> Duration {
+    pub fn worked(&self, clock: &Clock) -> Duration {
         (clock.worked)().saturating_sub(self.worked)
     }
 
@@ -96,6 +101,9 @@ pub struct ScriptBox<'a> {
     is_over: &'a AtomicBool,
     /// Where the engine looks whether it should end.
     late: u32,
+    /// Where the last answer threw something.
+    line: Option<u32>,
+    size_of_answer: usize,
 }
 
 impl<'a> ScriptBox<'a> {
@@ -118,6 +126,8 @@ impl<'a> ScriptBox<'a> {
             clock,
             is_over,
             late: 0,
+            line: None,
+            size_of_answer: 0,
         };
         this.call::<_, ()>("_initialize", (), allowed)?;
         this.late = this.call("late", (), allowed)?;
@@ -144,8 +154,19 @@ impl<'a> ScriptBox<'a> {
         self.memory.data_size(&self.store)
     }
 
+    /// The line in the script at which it threw something the last time it was asked.
+    pub fn line(&self) -> Option<u32> {
+        self.line
+    }
+
+    /// How many bytes the last answer had.
+    pub fn size_of_answer(&self) -> usize {
+        self.size_of_answer
+    }
+
     /// Hands a text over and gives back what comes out.
     fn ask(&mut self, name: &str, text: &str, allowed: &Allowance) -> Result<Option<Value>, Miss> {
+        (self.line, self.size_of_answer) = (None, 0);
         // The engine wants a zero behind the text, and its length without that.
         let bytes = [text.as_bytes(), &[0]].concat();
         let place: u32 = self.call("space", bytes.len() as u32, allowed)?;
@@ -158,18 +179,22 @@ impl<'a> ScriptBox<'a> {
     }
 
     /// The upper half of the number is the place of the answer, the lower half its length.
-    fn read_answer(&self, answer: u64, is_late: bool) -> Result<Option<Value>, Miss> {
+    fn read_answer(&mut self, answer: u64, is_late: bool) -> Result<Option<Value>, Miss> {
         let (place, length) = ((answer >> 32) as usize, answer as u32 as usize);
         let memory = self.memory.data(&self.store);
         let answer = memory.get(place..).and_then(|rest| rest.get(..length));
         let (kind, answer) = answer.and_then(<[u8]>::split_first).ok_or(Miss::Broken)?;
+        self.size_of_answer = answer.len();
         match *kind {
             THROWN => {
                 let text = String::from_utf8_lossy(answer);
+                // After a zero, it says where it was.
+                let (text, stack) = text.split_once('\0').unwrap_or((&text, ""));
+                self.line = lines::line_in(stack);
                 // Without memory for an error, the engine throws nothing.
                 let is_full = text == "null" && self.memory() >= FULL;
                 Err(Miss::thrown(
-                    if is_full { NO_MEMORY } else { &text },
+                    if is_full { NO_MEMORY } else { text },
                     is_late,
                 ))
             }
@@ -241,6 +266,21 @@ pub fn module() -> &'static Module {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_limits_are_those_of_the_engine() {
+        let (glue, build) = (
+            include_str!("engine/glue.c"),
+            include_str!("engine/build.sh"),
+        );
+        let longest = format!("#define LONGEST ({} * 1024)", LONGEST_ANSWER / 1024);
+        assert!(glue.contains(&longest));
+        let most = format!(
+            "--max-memory=$(({} * 1024 * 1024))",
+            MOST_MEMORY / 1024 / 1024
+        );
+        assert!(build.contains(&most));
+    }
 
     #[test]
     fn an_engine_that_cannot_go_on_says_so() {

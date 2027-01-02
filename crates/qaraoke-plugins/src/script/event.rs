@@ -2,6 +2,7 @@
 
 use std::{mem, time::Duration};
 
+use qaraoke_song::LyricLine;
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
@@ -138,6 +139,13 @@ pub enum What {
         /// As in [`FreeKey::name`](super::FreeKey::name).
         key: String,
     },
+    /// A guest pressed one of its buttons or wrote something. One of the two is empty.
+    Phone {
+        button: String,
+        text: String,
+        /// The one that the guest gave. Nobody checked who it is.
+        name: String,
+    },
     /// The time that it asked for has come.
     Wake,
     /// What a microphone hears.
@@ -162,6 +170,27 @@ pub struct Piece(
     #[serde(serialize_with = "milliseconds")] pub Duration,
     pub String,
 );
+
+/// The characters of a line that are sung at the same time, each with that.
+pub fn pieces(line: &LyricLine) -> Vec<Piece> {
+    let of_one_time = line
+        .characters()
+        .chunk_by(|one, next| one.start == next.start);
+    let pieces = of_one_time.filter_map(|piece| {
+        let (first, last) = (piece.first()?, piece.last()?);
+        let text = &line.text()[first.bytes.start..last.bytes.end];
+        Some(Piece(first.start, text.to_owned()))
+    });
+    pieces.collect()
+}
+
+impl What {
+    /// As a script sees it.
+    pub fn name(&self) -> String {
+        let name = json!(self)["what"].take();
+        name.as_str().unwrap_or_default().to_owned()
+    }
+}
 
 impl Event {
     pub fn to_json(&self) -> String {
@@ -188,6 +217,11 @@ impl Event {
             self.what,
             Start { .. } | Line { .. } | Beat { .. } | Tune(_) | Pause | Play | Voice { .. }
         )
+    }
+
+    /// Whether somebody sent it from a phone, at a time of their own.
+    pub(super) fn is_from_guest(&self) -> bool {
+        matches!(self.what, What::Phone { .. })
     }
 
     /// Whether a script that is far behind hears it too. It would know something wrong for good without it, or never wake again.
