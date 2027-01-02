@@ -28,7 +28,7 @@ pub const MOST_TEXTS: usize = 2;
 pub const WAYS: usize = 4;
 
 /// How often all scripts together can cover the screen. More takes the graphics card too long, above all in 4K.
-const MOST_COVERED: f32 = 10.;
+pub const MOST_COVERED: f32 = 10.;
 
 /// What is left to draw in a frame, in screens that are covered.
 #[derive(Clone, Copy, Debug, PartialEq)]
