@@ -538,6 +538,8 @@ flowchart LR
 - **What it remembers** is in the setting `plugin_memory:<id>`, with its maker. It is written two seconds after a change, or at once when the script is turned off or another version comes, and is not in a backup.
   The thread of a script has the last value too and puts it into each `start`, because the next song can be told before the app has taken what was asked at the end of the one before.
   A name that is deleted goes out of all these settings, whoever made the package and whether it is still there. What was said to a file names its package also when our copy is damaged.
+- **What guests send** comes through `Scripts::hear_guest`, by the number of a script (`owner`), which is never used again. So a page from before never reaches another script, or the same
+  one after it was off. A miss on it does not count in `Worker`, because a guest could stop a script with it, and only 16 wait.
 - **The voice** comes from `Score`, which is the one reader of the notes and passes the last one of each batch on. Only scripts with a yes hear it.
 - **Another answer to its questions** begins a script anew in the same place, with the same owner. Its last picture stays as a layer until the new one has
   answered, so neither the guard nor anybody else sees an empty stage in between. One that was turned off while the guard holds a picture of it is drawn until
@@ -662,7 +664,8 @@ because the library needs them before its first scan.
   and its maker (`plugins/consent.rs`). What was taken back stays there, also when a version does not ask for it. A package with the
   same `id` from another maker gets nothing of it. It is written before the look is on. Another file with the same `id` may use nothing and is offered again before it can be turned on. The setting
   is not in a backup. It has the number of the question too: a yes from before the question said what a script hears and does lets none run. What this
-  version cannot give (`Plugins::gives`) is not written down as a yes.
+  version cannot give (`Plugins::gives`) is not written down as a yes. A file that wants something which was never answered is not accepted, so the version that
+  can give it asks.
 - **All off** is the setting `plugins`. After an end that was not normal, `Host` starts as if it were set, for this run only. What is on is
   not touched by either.
 - **`Host::follow_readers`** is the one place that says which readers run: none while all are off, or those in the setting. What has to
@@ -997,7 +1000,7 @@ the form on GitHub with the system, and the mail program or the browser does the
 they can ask, the limits, and who could do harm.
 
 - **The threads of the server refuse, and the app grants.** What is allowed arrives as an `Ask`. The app takes it to the
-  thread that has the library and answers it there with its `Party`, which can do three things. So the library
+  thread that has the library and answers it there with its `Party`, which has the queue and what plugins want on phones. So the library
   keeps one owner, and no lock is held while a phone is slow.
 - **A search is an `Ask` of its own kind.** In a library of 10,000 songs it can take longer than a frame of the lyrics, so it
   runs in the background, one after the other, on the copy that `Library::songs` gives. That is a reference to the sorted
@@ -1024,6 +1027,11 @@ they can ask, the limits, and who could do harm.
   out by itself. Whoever has the code gets it, also when there are too many phones: the page can say so.
 - **The page follows the queue and never its own guess.** After each change the server sends the whole queue. When the answer to
   a new song is lost, the next look at the queue says whether it is there, so nobody adds it twice.
+- **Buttons and messages** of plugins are `Panel` and `Message` here, because the crate knows nothing of plugins. `Phones` asks `Scripts` for the panels at the
+  moment of each request and keeps no copy. So what is off is off for the next request, whatever a page still shows. `Guests` looks whether a panel takes
+  the message, and counts only what was handed over.
+- **The page drops panels by itself,** 4.5 seconds after it began to ask for the last queue that came, and at once in trouble. Looking every 3 seconds alone would not do: a look
+  can be slow or refused, and none goes out while a song is on its way. A message goes past the row of songs, and only once.
 - **`Library::add_for`** adds a song for a guest. The name of a guest must not become the one for the songs that somebody
   adds at the computer next.
 

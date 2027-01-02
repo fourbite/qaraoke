@@ -231,9 +231,11 @@ file that ends in `.qaraoke` or `.wasm`.
   Qaraoke does not check plugins, so add one only when you trust where it is from.
 - **What it may do:** one that draws hears the title, the words, who sings, the score and the queue. It can search your songs, have up to three in the queue, pause,
   skip, go to another place in the song, and change the key, the speed and the guide melody of this one song. It can also say a line at the top of the stage and play a sound. It cannot cover the lyrics, make them late, get your files, or change your favourites and settings.
-  When it asks for the microphone, it hears how loud and how high somebody sings, and never the sound. What is marked `Not in this version yet` it does not get, and it runs without that.
+  When it asks for the microphone, it hears how loud and how high somebody sings, and never the sound. When it asks for the phones of guests, they get its buttons or a line to write in under the queue, and it reads what they send, with their names. What is marked `Not in this version yet` it does not get, and it runs without that.
 - **You always win.** For five seconds after you press a key, no plugin changes the same. `F1` to `F8` are for plugins, and each says what it does with them.
   On a Mac, hold Fn with them.
+- **Guests write something you do not want?** Nobody checks what they send to a plugin. Cmd + Shift + X ends it at once, and the buttons are gone from every phone within 5 seconds. On the page of the plugin you can take
+  only the phones away from it.
 - **Turn it off or on:** press Left or Right on its row. Enter opens its page, with its own settings and a row that removes it.
   After a change there, the plugin begins anew when nothing was changed for 0.7 seconds.
 - **One has the stage, and one the background.** The last one that you turn on gets it, and the row of the other one says so. Up to four

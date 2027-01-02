@@ -164,6 +164,7 @@ from the sound that was played. No script can make them late.
 | `found` | `search`, `songs` | The answer to a [`search`](#what-it-does): up to 20 songs, each with `song`, its number for this script, `title` and `artist` |
 | `key` | `key` | Somebody pressed [a key](#what-it-asks-for) that the script wants, such as `"F1"` |
 | `wake` | | The time has come that the script [asked for](#what-it-asks-for) |
+| `phone` | `button`, `text`, `name` | Only [with the phones of guests](#what-it-may-use): somebody pressed the button with this name, and `text` is `""`, or wrote this text, and `button` is `""`. `name` is what the guest typed as a name, and nobody checks who it is. [On the phones of guests](#on-the-phones-of-guests) has the limits |
 | `voice` | `loud`, `high` | Only [with the microphone](#what-it-may-use), ten times in a second while it listens: how loud it is, from 0 to 1, and the note that somebody sings, as in MIDI, or `null`. 60 is the C in the middle, and 60.5 a quarter tone above |
 | `refused` | `do`, `why` | Something that the script wanted to [do](#what-it-does) was not done |
 
@@ -246,7 +247,9 @@ function hear(event) {
 | `keys: ["F1", "F2"]` | To hear these keys, and no others from now on. `F1` to `F8` are free for plugins, and the app itself uses none of them. They are the same with a Thai and an English layout. When two scripts want the same key, both hear it. On a Mac they need Fn, unless the settings of the system say otherwise |
 | `remember: {red: 3}` | To keep this, as `remembered` in every `start` from now on, also when the next song follows at once. Any value of up to 64 KB as JSON, and `null` forgets it. It is on the disk two seconds later, stays for the next version by the same maker, and goes with the plugin. When somebody deletes the name of a singer, every script begins anew, and one with this name in what it remembers forgets all of that, also when it is off, damaged or was replaced by one of another maker |
 
-What an answer leaves out stays as it was. One that begins anew, also with the next song after it was stopped, has no keys and no `wake` until it asks again.
+| `phones: {buttons: ["ส้ม", "ฟ้า"], write: true}` | What guests have [on their phones](#on-the-phones-of-guests) from now on, in the place of what was there. `{}` takes it away |
+
+What an answer leaves out stays as it was. One that begins anew, also with the next song after it was stopped, has no keys, no `wake` and nothing on the phones until it asks again.
 
 ```js
 let points = { red: 0, blue: 0 };
@@ -256,6 +259,35 @@ function hear(event) {
     else if (event.what !== "start") return;
     const text = `${points.red} : ${points.blue}`;
     return { keys: ["F1", "F2"], remember: points, parts: [{ name: "points", shapes: [{ text, at: [80, 20] }] }] };
+}
+```
+
+#### On the phones of guests
+
+With a yes to `phones`, a script can put buttons and a line to write in on [the page that guests have open](remote.md), under the queue and
+below the name of the package. Guests see them while phones can join and the script is on and not stopped, and a few seconds after that at most.
+
+- **Up to 6 buttons,** each with a name of its own of up to 12 characters, by the rules for the texts of [a package](#a-package). `write: true` adds the line, for up to 80 characters.
+- **The page draws them** like its own. A name is only a text there. No HTML, style or script of a package reaches a phone.
+- **What comes is one line,** without the signs that nobody sees or that turn the direction of a text. The name of the guest has up to 40 characters.
+- **One message in 5 seconds** from each phone, and 60 in a minute from all. The page says when the next one can go. 16 of them wait for a script at most.
+- **A name and a text together** can be longer than the 100 letters of a text in a picture. Cut what you draw, as below.
+- **No guest can stop a script.** When its answer to `phone` is late or wrong, it is not taken, and that does not count for [the end](#when-something-goes-wrong).
+- **Nobody reads what guests write before you show it.** The person at the computer can end it with Cmd + Shift + X.
+
+```js
+let wall = [];
+function hear(event) {
+    if (event.what === "phone") {
+        const line = event.button || event.text;
+        wall = [...wall, `${event.name}: ${line}`.slice(0, 60)].slice(-3);
+    }
+    const shapes = wall.map((text, row) => ({ text, at: [60, 70 + row * 8], size: 4 }));
+    const title = { text: "เขียนถึงเวทีได้เลย", at: [60, 62], size: 4, color: "#ffb224" };
+    return {
+        parts: [{ name: "wall", shapes: [title, ...shapes] }],
+        phones: { buttons: ["ปรบมือ", "อีกเพลง"], write: true },
+    };
 }
 ```
 
@@ -379,6 +411,7 @@ function hear(event) {
 - a number that is none, such as `NaN`, `Infinity` or `null`, or a place without all of its numbers
 - a thing in `do` that is none of those [above](#what-it-does), or two of them at once, or a sound that the package does not have
 - a key that is none of `F1` to `F8`, or more than 64 KB to remember
+- more than 6 buttons, the same one twice, or a name that is empty, longer than 12 characters or not plain
 - a colour that is not like `#1a2b3c`, or `again` that is not `true`, `false` or `"back"`
 - a shape that is none of the six or two of them at once, or a text or an image without `at`
 - a path with fewer than 3 or more than 100 points, or whose sides cross
@@ -403,7 +436,7 @@ the app.
 
 #### When something goes wrong
 
-An answer that is late, that throws, or that is not a picture is not taken. The last picture stays, and the script hears `start` and the
+An answer that is late, that throws, or that is not a picture is not taken. One to `phone` counts for none of what follows. The last picture stays, and the script hears `start` and the
 `line` that is on, so that it can draw everything again. After three of those in a row, or 10 times in a minute, it is stopped until the next song. One line on
 the stage says which one it was, and that it was too slow or has a mistake. Its row in the settings has the text of the error too.
 
@@ -419,11 +452,11 @@ before the first use, for this plugin alone:
 |---|---|
 | `network`, with the name of each place | It can load from `example.com` and send there: which songs are sung, who sings, and what guests write |
 | `home` | It can talk to devices on the home network, such as lamps |
-| `phones` | Guests get up to 6 buttons and a line to write in on their [phones](remote.md) |
+| `phones` | Guests get up to 6 buttons and a line to write in on their [phones](remote.md), and it reads what they send, with their names |
 | `microphone` | It hears how loud and how high somebody sings, and never the sound |
 
-**Only the microphone is there so far.** The question and the page of the plugin mark each of the others as not in this version yet, and the plugin runs
-without them. A yes of today does not count for them: the version that has one asks. The microphone listens when somebody has chosen one in the settings and a song plays, never because a plugin wants that.
+**The microphone and the phones of guests are there so far.** The question and the page of the plugin mark each of the others as not in this version yet, and the plugin runs
+without them. A yes of today does not count for them: the version that has one turns the plugin off until somebody was asked again. The microphone listens when somebody has chosen one in the settings and a song plays, never because a plugin wants that.
 
 ```json
 "uses": {"network": ["api.example.com"], "home": true, "phones": true, "microphone": true}

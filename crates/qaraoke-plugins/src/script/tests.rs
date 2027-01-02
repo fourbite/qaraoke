@@ -825,13 +825,19 @@ fn the_examples_on_the_page_work() {
     for example in page.split("```js\n").skip(1) {
         let (example, _) = example.split_once("```").unwrap();
         let script = start(example, patient());
-        tell(&script, [begin(true), line(0), beat(0), beat(500)]);
+        let [button, name] = ["", &"n".repeat(40)].map(str::to_owned);
+        let text = "t".repeat(80);
+        let written = happens(0, What::Phone { button, text, name });
+        tell(
+            &script,
+            [begin(true), line(0), beat(0), beat(500), written],
+        );
         assert_eq!(script.end(), None, "{example}");
         let picture = script.picture().unwrap_or_else(|| panic!("{example}"));
         assert!(!picture.at(Moment::default()).is_empty(), "{example}");
         count += 1;
     }
-    assert_eq!(count, 8);
+    assert_eq!(count, 9);
 }
 
 /// The numbers of the limits are on the page too.

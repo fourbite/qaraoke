@@ -608,6 +608,8 @@ made for one hand and for somebody who has never seen Qaraoke.
   that it waits, and it is added in its turn. When that does not work, the line above the last one says so.
 - **The line at the bottom** says what a guest wants to know most: `เพลงของคุณอยู่คิวที่ 3`, `ใกล้ถึงคิวคุณแล้ว` when one song is
   before theirs, `เพลงต่อไปเป็นของคุณ`, and `ถึงคิวคุณแล้ว`. A screen reader says it when it changes.
+- **What a plugin has here** is under the queue, from 0.5 on: its name, its buttons, and a line to write in with `ส่ง` or `Send`. They look like the rest of the page, and the name above
+  them says whose they are. `ส่งแล้ว` or `Sent` stands below them for 5 seconds. Who was too quick reads `ส่งได้อีกครั้งใน 4 วินาที`, and the text stays. The first time, the drawer asks for the name.
 - **When something is wrong,** a line above that says what to do, in `danger`. When the computer is away, the page goes on by
   itself once it is back. The line goes away when it is no longer true, such as `มีเพลงรอร้องเต็มแล้ว` once one of the songs
   that waited is on the stage.
@@ -616,6 +618,8 @@ made for one hand and for somebody who has never seen Qaraoke.
 ![The songs, the drawer for the name, and the queue](images/phone.png)
 
 ![The same in English, while the computer is away](images/phone-english.png)
+
+![The buttons and the line of two plugins, after a message and when the next one came too soon, in Thai and in English](images/phone-plugins.png)
 
 ## Web page
 
