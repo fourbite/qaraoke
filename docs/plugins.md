@@ -479,6 +479,11 @@ Tried on 2026-12-29 with a small reader in each language:
 editor, a page that leads from there to a stage of your own, and [one page for an AI helper](../plugins/start-here/for-an-ai-helper.md),
 for somebody who writes no code.
 
+These three came from that page and one sentence in Thai each: a big wheel at a temple fair, the sea at sunset with long-tail boats, and a
+grill with a cat that waits for the pork.
+
+![Three stages that an AI helper made from the page: a fair, the sea and a grill](images/ai-helper.png)
+
 Qaraoke itself has all that you need, from the terminal:
 
 | | |

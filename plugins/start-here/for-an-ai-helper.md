@@ -284,7 +284,8 @@ and `--check` fails then.
   something that stands below. What counts is the colour that is left after all shapes lie on each other, and green counts more than
   red, and red more than blue, as for the eye. Otherwise the app lays a black box over your stage, behind the words. Keep the place calm, with no
   text and nothing that moves fast. What is bright and interesting is above it, below it, or within the outer tenth at the left and
-  the right. The title of the song is at the top in the middle in the first 5 seconds, from 4 to 14 high
+  the right. The title of the song is at the top in the middle in the first 5 seconds, down to 21 high, and something bright
+  behind it is darkened as well. A sign for that place can come down after that, with `from: 5500`
 - **Always dark.** The ground is a deep colour, such as `#0e1430`, `#1c1030` or `#0f2018`. Bright colours are for small things
 - **Flat shapes with sharp edges.** No glow, no gradients, no glass, no shadows that fade. Two or three shades of one colour
   make depth: what is far is nearer to the colour of the sky
