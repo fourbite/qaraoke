@@ -329,6 +329,10 @@ fn the_check_finds_a_flash() {
         .all(|two| two[1] - two[0] > ms(1000));
     assert!(apart && flashes.held[0] < ms(1000), "{:?}", flashes.held);
     assert!(pulse(10).fits());
+    // The same inside of a group, and one that only changes with the events.
+    let hidden = "function hear() { return { parts: [{ name: 'a', shapes: [{ group: [{ rect: [0, 0, 200, 200],
+        move: { alpha: 0, over: 120, again: 'back' } }] }] }] }; }";
+    assert!(!check_of(hidden).unwrap().fits());
 }
 
 #[test]

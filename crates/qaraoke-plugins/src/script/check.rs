@@ -198,7 +198,7 @@ fn beats(music: &Music) -> Vec<Event> {
 struct Check<'a> {
     checked: &'a Checked,
     running: Running<'a>,
-    picture: Picture,
+    picture: Arc<Picture>,
     width: f32,
     /// What was there, from when on.
     shown: Vec<(Duration, Arc<Picture>)>,
@@ -223,7 +223,7 @@ impl<'a> Check<'a> {
         Self {
             checked,
             running,
-            picture: Picture::default(),
+            picture: Arc::default(),
             width: WIDTHS[0],
             shown: Vec::new(),
             used: used.into(),
@@ -239,7 +239,7 @@ impl<'a> Check<'a> {
 
     fn hear(&mut self, event: Event) -> Result<(), Failed> {
         if let What::Start { width, .. } = event.what {
-            (self.picture, self.width) = (Picture::default(), width);
+            (self.picture, self.width) = (Arc::default(), width);
         }
         let heard = self.running.hear(&event, &self.picture);
         let heard = heard.map_err(|(mistake, _): Missed| Failed {
@@ -275,7 +275,7 @@ impl<'a> Check<'a> {
             self.note(Limit::Shapes, shapes as f32);
             self.note(Limit::Points, points as f32);
             self.note(Limit::Letters, letters as f32);
-            self.picture = picture;
+            self.picture = picture.into();
         }
     }
 
@@ -286,7 +286,7 @@ impl<'a> Check<'a> {
             while let Some(event) = events.next_if(|event| event.at <= at) {
                 self.hear(event)?;
             }
-            self.shown.push((at, self.picture.clone().into()));
+            self.shown.push((at, self.picture.clone()));
             self.measure_screen(at);
         }
         // The points come when the song is over.
@@ -348,7 +348,17 @@ fn look_through(
 ) -> (Vec<Duration>, f32) {
     let mut look = Look::new(seed);
     let mut shade: f32 = 0.;
+    // What was there the last time, when it can be the same again.
+    let mut still: Option<(Arc<Picture>, bool)> = None;
     let is_held = |(at, picture): &&(Duration, Arc<Picture>)| {
+        let has_title = *at < TITLE;
+        let is_same = |(last, had_title): &(Arc<Picture>, bool)| {
+            Arc::ptr_eq(last, picture) && *had_title == has_title
+        };
+        // Nothing of it moves, so there is nothing new to see.
+        if still.as_ref().is_some_and(is_same) {
+            return false;
+        }
         let layer = Layer {
             owner: 0,
             picture: picture.clone(),
@@ -358,14 +368,17 @@ fn look_through(
         let wanted = Wanted {
             layers: vec![layer],
             moment: moment(*at),
-            is_moving: true,
+            // Nobody is slow here, however far apart two looks are.
+            is_moving: false,
             screen: screen(width),
             below: checked.below,
         };
         let words = |lyrics: &Lyrics| words(lyrics, width, *at);
         let shown = look.follow(wanted, words, checked.bearable, *at);
         shade = shade.max(shown.shaded[0].1);
-        shown.is_held
+        let is_held = shown.is_held;
+        still = (!is_held && !picture.moves()).then(|| (picture.clone(), has_title));
+        is_held
     };
     let held = shown.iter().filter(is_held).map(|(at, _)| *at).collect();
     (held, shade)
@@ -378,12 +391,15 @@ const HELD: Duration = Duration::from_secs(1);
 /// short ones, which the stage shows as large as it can.
 pub const WORDS: [f32; 2] = [15., 39.];
 
+/// How long the title shows.
+const TITLE: Duration = Duration::from_secs(5);
+
 /// About where the stage has the lyrics, and the title in the first seconds.
 fn words(lyrics: &Lyrics, width: f32, at: Duration) -> Words {
     let middle = |from: f32, to: f32| -> Area { [width * 0.1, from, width * 0.9, to] };
     let [up, down] = WORDS.map(|far| far * lyrics.size);
     Words {
         lyrics: Some(middle(lyrics.y - up, lyrics.y + down)),
-        top: (at < Duration::from_secs(5)).then(|| middle(0., 21.)),
+        top: (at < TITLE).then(|| middle(0., 21.)),
     }
 }
