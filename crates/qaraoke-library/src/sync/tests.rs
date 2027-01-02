@@ -12,7 +12,7 @@ use fastrand::Rng;
 
 use super::{
     Member, SyncFound,
-    local::{Random, put_between},
+    local::{Random, SMALLEST_STEP, STEP, put_between},
     shared::{Entry, Name, Shared, Write, short},
 };
 use crate::{
@@ -590,11 +590,51 @@ fn entries_fit_between_others_until_there_is_no_room() {
         (ROOM, 100),
         (2 * ROOM, 50),
         (2 * ROOM + 1, 300),
-        (2 * ROOM + ROOM / 2, 200),
-        (3 * ROOM + ROOM / 2, 400),
-        (4 * ROOM + ROOM / 2, 500),
+        (2 * ROOM + 1 + STEP, 200),
+        (2 * ROOM + 1 + 2 * STEP, 400),
+        (2 * ROOM + 1 + 3 * STEP, 500),
     ];
     assert_eq!(all, expected);
+}
+
+/// The song that is being saved has the next whole multiple of the room.
+#[test]
+fn entries_at_the_end_stay_below_the_next_song_until_its_room_is_used_up() {
+    let ids = |last: i64, new: i64| -> Vec<i64> {
+        let here = vec![sung(last, 1, 100, "Ann")];
+        let new = (1..=new).map(|at| sung(0, 1, 100 + at, "Ann")).collect();
+        let all = put_between(here, new);
+        all.iter().skip(1).map(|sung| sung.id).collect()
+    };
+    assert_eq!(ids(ROOM, 2), [ROOM + STEP, ROOM + 2 * STEP]);
+    // Very many, or the last ones that fit, lie closer together.
+    let many = ids(ROOM, 100_000);
+    assert!(many.is_sorted_by(|one, next| next - one >= SMALLEST_STEP));
+    assert!(many[0] > ROOM && many[99_999] < 2 * ROOM);
+    let end = 2 * ROOM;
+    assert_eq!(
+        ids(end - 3 * SMALLEST_STEP, 2),
+        [end - 2 * SMALLEST_STEP, end - SMALLEST_STEP]
+    );
+    // One more does not fit.
+    assert_eq!(
+        ids(end - 3 * SMALLEST_STEP, 3),
+        [end + STEP, end + 2 * STEP, end + 3 * STEP]
+    );
+}
+
+/// As on a computer where nobody sings.
+#[test]
+fn entries_that_come_one_by_one_keep_their_order_and_leave_room() {
+    let mut all = Vec::new();
+    for at in 1..=3000 {
+        all = put_between(all, vec![sung(0, 1, at * 10, "Ann")]);
+    }
+    let late = (1..3000).map(|at| sung(0, 1, at * 10 + 5, "Bo")).collect();
+    let all = put_between(all, late);
+    assert_eq!(all.len(), 5999);
+    assert!(all.is_sorted_by(|one, next| one.at < next.at && one.id < next.id));
+    assert!(all.iter().all(|sung| sung.id % ROOM != 0));
 }
 
 #[test]

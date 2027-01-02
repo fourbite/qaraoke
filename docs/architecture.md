@@ -734,7 +734,8 @@ it opens in any editor, with some lines for people first and a format number.
   front, and `Library::good_files` gives them to the next look. A small file can always be read, and only larger ones share the room.
 - **Names** are texts in the database and ids in `Shared`. Two ids whose names differ only in case, spaces or signs that nobody can see
   are one name here. A name that is deleted elsewhere leaves the queue too, or the next song would bring it back. For the
-  same reason the queue takes the way to write a name that stays. One from an older version in which nobody sees anything stays
+  same reason the queue takes the way to write a name that stays. Both happen to the saved queue in the same transaction,
+  because the app may end before the interface knows. One from an older version in which nobody sees anything stays
   on its computer and is not shared, and it is left out of a file that has it.
 - **An entry of the history keeps its song** in the column `song` once it was shared, and from the moment when a scan finds another
   file at its path, whether a folder is shared or not. By the digest of the file alone the entry would be a new one, and the

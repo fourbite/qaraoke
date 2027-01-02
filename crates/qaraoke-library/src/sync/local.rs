@@ -553,6 +553,13 @@ impl Names {
     }
 }
 
+/// How far apart new entries lie at the end. About a thousand of them fit below the next song that is sung here, and
+/// others still fit between two of them.
+pub(super) const STEP: i64 = ROOM >> 10;
+
+/// Closer together than this, they would leave too little between them.
+pub(super) const SMALLEST_STEP: i64 = 1 << 12;
+
 /// Puts the new entries where their time is, and gives them ids that fit there. The ones that are here keep theirs, and
 /// their order, because somebody may have put the clock back.
 pub(super) fn put_between(here: Vec<SungSong>, new: Vec<SungSong>) -> Vec<SungSong> {
@@ -577,9 +584,25 @@ pub(super) fn put_between(here: Vec<SungSong>, new: Vec<SungSong>) -> Vec<SungSo
         all.push(sung);
     }
     let last = all.last().map_or(0, |last| last.id);
-    // An entry that is being saved in this moment has a whole multiple of the room.
-    let ends = ((last + ROOM / 2) / ROOM..).map(|place| place * ROOM + ROOM / 2);
-    let rest = late.into_iter().chain(new).zip(ends);
-    all.extend(rest.map(|(sung, id)| SungSong { id, ..sung }));
+    let rest: Vec<_> = late.into_iter().chain(new).collect();
+    let (start, step) = place_at_end(last, rest.len() as i64);
+    let rest = (1..).zip(rest);
+    all.extend(rest.map(|(place, sung)| SungSong {
+        id: start + place * step,
+        ..sung
+    }));
     all
+}
+
+/// After which id so many new entries go at the end, and how far apart. A song that was sung here may be on its way to
+/// the disk in this moment. It has the next whole multiple of the room, and they go before it as long as they fit there.
+fn place_at_end(last: i64, entries: i64) -> (i64, i64) {
+    let next = (last / ROOM + 1) * ROOM;
+    let step = |room: i64| (room / (entries + 1)).min(STEP);
+    let here = step(next - last);
+    if here < SMALLEST_STEP {
+        (next, step(ROOM))
+    } else {
+        (last, here)
+    }
 }

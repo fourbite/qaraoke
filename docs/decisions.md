@@ -373,5 +373,6 @@ nothing, we never hold the names of people or what they sang, and nothing breaks
 - **Taking away is written down when it happens,** and not found by comparing. A song that was edited or a drive that is gone
   looks like something that was taken away.
 - **The ids of the history lie 2^32 apart.** So an entry from another computer fits between two others while the library is open,
-  and no part of the app has to learn new ids. They are put apart again each time the library opens.
+  and no part of the app has to learn new ids. They are put apart again each time the library opens. What comes in at the end goes
+  in small steps below the next whole multiple, because a song that is sung in that moment gets that one.
 - **The settings of the app stay out for now.** They matter less, and a theme that changes by itself has to be thought about.

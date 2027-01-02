@@ -83,6 +83,13 @@ impl Computer {
         self.write(together)
     }
 
+    /// Saves what comes in, and the window does not know of it yet.
+    fn take_in_unseen(&mut self, shared: &Path) {
+        let found = look(shared, self.library.library.good_files()).unwrap();
+        let together = self.library.library.share(found).wait();
+        assert!(matches!(together, Ok(Synced::Together(_))));
+    }
+
     fn write(&mut self, together: Result<Synced, SyncFailure>) -> Vec<SyncTrouble> {
         let Ok(Synced::Together(file)) = together else {
             panic!("{together:?}");
@@ -111,6 +118,12 @@ impl Computer {
 
     fn key(&self, title: &str) -> i8 {
         self.library.library.song_settings(&self.song(title)).key
+    }
+
+    /// Who sings each song that waits.
+    fn queue_singers(&self) -> Vec<Option<&str>> {
+        let entries = self.library.library.queue().entries().iter();
+        entries.map(|entry| entry.singer.as_deref()).collect()
     }
 
     /// Takes in all that is on its way.
@@ -571,6 +584,101 @@ fn what_the_user_does_while_something_comes_in_stays() {
     assert_eq!(two.list(SongList::Lately), ["Moon", "Rain", "Sun"]);
     assert_eq!(two.list(SongList::Favourites), ["Rain"]);
     assert!(two.history().contains(&(600, Some("Bo".into()), 42, None)));
+}
+
+#[test]
+fn a_name_that_is_deleted_elsewhere_leaves_the_saved_queue_in_the_same_step() {
+    // Who was named last also sings the songs that are added next.
+    for (names, queue, next) in [
+        (["Bo", "Ann"], [Some("Bo"), None], None),
+        (["Ann", "Bo"], [None, Some("Bo")], Some("Bo")),
+    ] {
+        let shared = Shared::new();
+        let mut one = Computer::sharing(&shared.path());
+        let mut two = Computer::sharing(&shared.path());
+        for (title, name) in ["Moon", "Sun"].into_iter().zip(names) {
+            let song = two.song(title);
+            let id = two.library.library.edit_queue(|queue| queue.add(&song));
+            two.library.library.name_singer(id, name, 300);
+        }
+        two.look(&shared.path());
+        one.look(&shared.path());
+        one.library.library.forget_singer("Ann");
+        one.look(&shared.path());
+        // The app ends before its window hears of anything.
+        two.take_in_unseen(&shared.path());
+        let two = two.reopen();
+        assert_eq!(two.names(), ["Bo"]);
+        assert_eq!(two.queue_singers(), queue);
+        assert_eq!(two.library.library.queue().singer(), next);
+    }
+}
+
+/// Two computers wrote it in two ways. The app ends before its window hears that they are one name.
+#[test]
+fn the_saved_queue_takes_the_way_to_write_a_name_that_stays() {
+    let shared = Shared::new();
+    let one = Computer::sharing(&shared.path());
+    let mut one = one.reopen_with(
+        "INSERT INTO singers VALUES ('Ann', 100), ('ann', 200);
+         INSERT INTO queue (path, singer, is_placed) VALUES ('/a', 'ann', 0), ('/b', 'Ann', 0);
+         INSERT INTO settings VALUES ('queue_singer', 'ann');",
+    );
+    one.take_in_unseen(&shared.path());
+    let one = one.reopen();
+    assert_eq!(one.names(), ["Ann"]);
+    assert_eq!(one.queue_singers(), [Some("Ann"), Some("Ann")]);
+    assert_eq!(one.library.library.queue().singer(), Some("Ann"));
+}
+
+/// The app ends before its window hears that the name is deleted.
+#[test]
+fn a_deleted_name_leaves_the_saved_queue_in_every_way_to_write_it() {
+    let shared = Shared::new();
+    let mut one = Computer::sharing(&shared.path());
+    one.sing("Moon", "Ann", 100);
+    one.look(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    // Nobody sees anything in the last two, so they are not shared and nobody else can delete them.
+    let mut one = one.reopen_with(
+        "INSERT INTO singers VALUES ('\u{2800}', 100);
+         INSERT INTO queue (path, singer, is_placed) VALUES ('/a', 'ann', 0), ('/b', ' ANN', 0),
+             ('/c', 'Cat', 0), ('/d', '\u{2800}', 0), ('/e', '\u{3164}', 0);
+         INSERT INTO settings VALUES ('queue_singer', 'ann');",
+    );
+    two.library.library.forget_singer("Ann");
+    two.look(&shared.path());
+    one.take_in_unseen(&shared.path());
+    let one = one.reopen();
+    assert_eq!(one.names(), ["\u{2800}"]);
+    let others = [Some("Cat"), Some("\u{2800}"), Some("\u{3164}")];
+    assert_eq!(
+        one.queue_singers(),
+        [[None; 2].as_slice(), &others].concat()
+    );
+    assert_eq!(one.library.library.queue().singer(), None);
+}
+
+#[test]
+fn what_comes_in_while_a_song_starts_goes_before_it() {
+    let shared = Shared::new();
+    let mut one = Computer::sharing(&shared.path());
+    let mut two = Computer::sharing(&shared.path());
+    two.sing("Moon", "Bo", 500);
+    for at in [900, 910, 920] {
+        one.sing("Sun", "Ann", at);
+    }
+    one.look(&shared.path());
+    two.take_in_unseen(&shared.path());
+    two.sing("Rain", "Bo", 1000);
+    two.settle();
+    assert_eq!(two.times(), [500, 900, 910, 920, 1000]);
+    // The next ones go behind it.
+    one.sing("Sun", "Ann", 1100);
+    one.look(&shared.path());
+    two.look(&shared.path());
+    two.sing("Rain", "Bo", 1200);
+    assert_eq!(two.times(), [500, 900, 910, 920, 1000, 1100, 1200]);
 }
 
 #[test]
