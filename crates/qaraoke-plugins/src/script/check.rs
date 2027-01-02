@@ -101,6 +101,8 @@ pub struct Measured {
     pub used: Vec<Used>,
     /// When the app would hold a picture back, because it would flash, each with a second between them at least.
     pub held: Vec<Duration>,
+    /// How dark the app has to make the place behind the words, from 0 to 1. That is allowed, and seldom looks good.
+    pub shade: f32,
     pub unknown: Vec<Unknown>,
 }
 
@@ -302,16 +304,20 @@ impl<'a> Check<'a> {
     /// Looks at the whole song with other points at the same time, because that takes longer than all the rest.
     fn end(self) -> Measured {
         let look = |seed| look_through(self.checked, self.width, &self.shown, seed);
-        let mut held: Vec<Duration> = thread::scope(|scope| {
+        let seen: Vec<_> = thread::scope(|scope| {
             let looks = SEEDS.map(|seed| scope.spawn(move || look(seed)));
-            let held = looks.into_iter().filter_map(|look| look.join().ok());
-            held.flatten().collect()
+            let seen = looks.into_iter().filter_map(|look| look.join().ok());
+            seen.collect()
         });
+        let shade = seen.iter().map(|(_, shade)| *shade).fold(0., f32::max);
+        let held = seen.into_iter().flat_map(|(held, _)| held);
+        let mut held: Vec<_> = held.collect();
         held.sort_unstable();
         held.dedup_by(|next, last| *next - *last <= HELD);
         Measured {
             used: self.used,
             held,
+            shade,
             unknown: self.unknown,
         }
     }
@@ -333,14 +339,15 @@ fn screen(width: f32) -> Screen {
     Screen::new(width * LINES / 100., LINES)
 }
 
-/// When something would be held back, for a guard that looks at these points.
+/// When something would be held back, for a guard that looks at these points, and how dark it gets behind the words.
 fn look_through(
     checked: &Checked,
     width: f32,
     shown: &[(Duration, Arc<Picture>)],
     seed: u64,
-) -> Vec<Duration> {
+) -> (Vec<Duration>, f32) {
     let mut look = Look::new(seed);
+    let mut shade: f32 = 0.;
     let is_held = |(at, picture): &&(Duration, Arc<Picture>)| {
         let layer = Layer {
             owner: 0,
@@ -356,22 +363,27 @@ fn look_through(
             below: checked.below,
         };
         let words = |lyrics: &Lyrics| words(lyrics, width, *at);
-        look.follow(wanted, words, checked.bearable, *at).is_held
+        let shown = look.follow(wanted, words, checked.bearable, *at);
+        shade = shade.max(shown.shaded[0].1);
+        shown.is_held
     };
-    shown.iter().filter(is_held).map(|(at, _)| *at).collect()
+    let held = shown.iter().filter(is_held).map(|(at, _)| *at).collect();
+    (held, shade)
 }
 
 /// What is held back within this time after another one is the same flash for a person.
 const HELD: Duration = Duration::from_secs(1);
 
-/// About where the stage has two lines of the usual size, and the title in the first seconds.
+/// How far the words go up and down from the middle of the current line, for one unit of their size: two lines of a song with
+/// short ones, which the stage shows as large as it can.
+pub const WORDS: [f32; 2] = [15., 39.];
+
+/// About where the stage has the lyrics, and the title in the first seconds.
 fn words(lyrics: &Lyrics, width: f32, at: Duration) -> Words {
     let middle = |from: f32, to: f32| -> Area { [width * 0.1, from, width * 0.9, to] };
+    let [up, down] = WORDS.map(|far| far * lyrics.size);
     Words {
-        lyrics: Some(middle(
-            lyrics.y - 7. * lyrics.size,
-            lyrics.y + 18. * lyrics.size,
-        )),
+        lyrics: Some(middle(lyrics.y - up, lyrics.y + down)),
         top: (at < Duration::from_secs(5)).then(|| middle(4., 14.)),
     }
 }

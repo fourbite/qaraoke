@@ -19,7 +19,8 @@ Draw all with shapes. Use an `image` only when the person gave you a picture fil
 Then say how to look at it, with the folder in the place of `my-stage`:
 
 - `qaraoke --try my-stage` opens the app with it. Each change shows when the file is saved
-- `qaraoke --check my-stage` plays a song to it without a window and says what does not fit. Ask for what it prints, and put it right
+- `qaraoke --check my-stage` plays a song to it without a window and says what does not fit. Ask for what it prints, and put it right, the
+  notes too
 
 ## plugin.json
 
@@ -278,11 +279,12 @@ and `--check` fails then.
 
 ## What looks right in Qaraoke
 
-- **The words win.** With `y: 42` and `size: 0.8` they take from 30 to 65 high and nearly the whole width. With others, that is from
-  `y - 15 * size` to `y + 29 * size`. Keep that place calm and dark, with nothing that moves fast and no text. What is interesting is at the top, at the bottom and at the
-  sides. The title of the song is at the top in the first 5 seconds
-- **Always dark.** The ground is a deep colour, such as `#0e1430`, `#1c1030` or `#0f2018`. Bright colours are for small things. Where a stage is too bright
-  behind the words, the app puts something black there, and that is ugly
+- **The words win.** With `y: 42` and `size: 0.8` they take from 30 to 73 high and nearly the whole width. With others, that is from
+  `y - 15 * size` to `y + 39 * size`. **In this place, use nothing brighter than `#2c3050`,** also not the edge of something large or the top of
+  something that stands below. Otherwise the app lays a black box over your stage, behind the words. Keep the place calm, with no
+  text and nothing that moves fast. What is bright and interesting is above it, below it, or within the outer tenth at the left and
+  the right. The title of the song is at the top in the first 5 seconds
+- **Always dark.** The ground is a deep colour, such as `#0e1430`, `#1c1030` or `#0f2018`. Bright colours are for small things
 - **Flat shapes with sharp edges.** No glow, no gradients, no glass, no shadows that fade. Two or three shades of one colour
   make depth: what is far is nearer to the colour of the sky
 - **Things from a Thai home, a street or a fair:** a truck with speakers, strings of lamps, a temple at night, floats on a river, a plastic stool, a cat.
@@ -326,5 +328,5 @@ is a third file, `look.json`, named by `"look": "look.json"`. Make one only when
 2. All numbers are numbers: nothing is `NaN` when `beat` comes before a `line`
 3. No path crosses itself, and no colour has a name
 4. Nothing large changes with the beat
-5. The place of the words is dark and calm
+5. Work out the place of the words, and go through your shapes: none that reaches into it is brighter than `#2c3050`, at any time of its `move`
 6. Nothing is used that is not on this page

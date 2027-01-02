@@ -350,6 +350,18 @@ fn the_check_says_how_far_each_limit_is() {
 }
 
 #[test]
+fn a_bright_place_behind_the_words_is_a_note() {
+    let bright =
+        "function hear() { return { lyrics: { y: 42, size: 0.8 }, parts: [{ name: 'a', shapes: [
+        { rect: [0, 50, 500, 10], color: '#ffffff' }] }] }; }";
+    let said = Folder::with_script(bright).check().unwrap();
+    assert!(
+        said.contains("% black there. From lyrics.y - 15 * size to lyrics.y + 39 * size"),
+        "{said}"
+    );
+}
+
+#[test]
 fn the_check_fails_when_something_does_not_fit() {
     let covers =
         "function hear() { return { parts: [{ name: 'a', shapes: Array.from({ length: 11 },
