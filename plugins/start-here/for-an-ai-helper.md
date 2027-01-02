@@ -281,9 +281,10 @@ and `--check` fails then.
 
 - **The words win.** With `y: 42` and `size: 0.8` they take from 30 to 73 high and nearly the whole width. With others, that is from
   `y - 15 * size` to `y + 39 * size`. **In this place, use nothing brighter than `#2c3050`,** also not the edge of something large or the top of
-  something that stands below. Otherwise the app lays a black box over your stage, behind the words. Keep the place calm, with no
+  something that stands below. What counts is the colour that is left after all shapes lie on each other, and green counts more than
+  red, and red more than blue, as for the eye. Otherwise the app lays a black box over your stage, behind the words. Keep the place calm, with no
   text and nothing that moves fast. What is bright and interesting is above it, below it, or within the outer tenth at the left and
-  the right. The title of the song is at the top in the first 5 seconds
+  the right. The title of the song is at the top in the middle in the first 5 seconds, from 4 to 14 high
 - **Always dark.** The ground is a deep colour, such as `#0e1430`, `#1c1030` or `#0f2018`. Bright colours are for small things
 - **Flat shapes with sharp edges.** No glow, no gradients, no glass, no shadows that fade. Two or three shades of one colour
   make depth: what is far is nearer to the colour of the sky
