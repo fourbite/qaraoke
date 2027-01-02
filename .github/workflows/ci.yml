@@ -3,11 +3,12 @@ name: CI
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    # The web page and the page on the phone have workflows of their own.
-    paths-ignore: &documents ["**/*.md", "docs/**", "LICENSE", ".github/ISSUE_TEMPLATE/**", ".github/DISCUSSION_TEMPLATE/**", "site/**", ".github/workflows/site.yml", "phone/**", ".github/workflows/phone.yml"]
+    # The web page and the page on the phone have workflows of their own. The pages in the folder to start a stage from are
+    # a part of what is tested.
+    paths: &code ["**", "!**/*.md", "!docs/**", "!LICENSE", "!.github/ISSUE_TEMPLATE/**", "!.github/DISCUSSION_TEMPLATE/**", "!site/**", "!.github/workflows/site.yml", "!phone/**", "!.github/workflows/phone.yml", "plugins/start-here/**"]
   push:
     branches: [main]
-    paths-ignore: *documents
+    paths: *code
   # Every system on main, for example before a release.
   workflow_dispatch:
 
@@ -95,3 +96,9 @@ jobs:
       - run: cargo test --locked --workspace --no-fail-fast
       # The tests turn on GPUI's test code. This builds the app as people get it.
       - run: cargo build --locked -p qaraoke
+      # With the app from the step before. It takes a few seconds.
+      - name: Do what the page for a stage says
+        shell: bash
+        run: python3 .github/run_stage_page.py target/debug
+        env:
+          PYTHONUTF8: "1"

@@ -5,8 +5,10 @@ use std::{
     env,
     ffi::OsString,
     fs,
+    io::Write,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, ExitCode},
+    rc::Rc,
     sync::Arc,
 };
 
@@ -14,30 +16,40 @@ use gpui::{AppContext, QuitMode};
 use qaraoke::{
     log,
     main_window::{self, MainWindow, Start},
+    making::{self, Try},
     microphones::SystemMicrophones,
     phones::HomeNetwork,
     speakers::SystemSpeakers,
     system::{System, xdg_folder},
     updates::{Found, Installed, NoUpdates, Source, Updates},
 };
+use qaraoke_plugins::script::Clock;
 
-const USAGE: &str = "usage: qaraoke [--sound-font FILE] [--updates FOLDER]";
+const USAGE: &str = "usage: qaraoke [--sound-font FILE] [--updates FOLDER]
+       qaraoke --try FOLDER [--sound-font FILE]
+       qaraoke --check FOLDER
+       qaraoke --pack FOLDER";
 
-fn main() -> Result<(), &'static str> {
+fn main() -> Result<ExitCode, &'static str> {
     if let Some(call) = call_of_setup(env::args_os()) {
         if cfg!(windows) && call == REMOVED {
             remove_logs();
         }
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
+    #[cfg(windows)]
+    use_terminal();
     let options = Options::new(env::args_os()).ok_or(USAGE)?;
+    if let Some(package) = options.package {
+        return work_on(package, options.sound_font);
+    }
     // untested: only an installed app is found, and `packaging/try-update.sh` runs that
     let app = env::current_exe()
         .ok()
         .and_then(|program| Found::new(&program, |name| env::var_os(name)));
     // untested: `packaging/try-update.sh` opens an app again while it is replaced
     if let Some(app) = app.as_ref().filter(|app| app.wait_for_updater()) {
-        return start_again(app.program());
+        return start_again(app.program()).map(|()| ExitCode::SUCCESS);
     }
     // untested: only the whole app gets here, and `packaging/try-update.sh` runs that
     let updates = app
@@ -49,7 +61,61 @@ fn main() -> Result<(), &'static str> {
         start.logs = Some(folder);
     }
     run(start);
-    Ok(())
+    Ok(ExitCode::SUCCESS)
+}
+
+fn work_on(package: Package, sound_font: Option<PathBuf>) -> Result<ExitCode, &'static str> {
+    let language = System::default().language;
+    match package {
+        // untested: it opens a window, and the tests of the window start it with the same
+        Package::Try(folder) => try_package(folder, sound_font),
+        Package::Check(folder) => Ok(say(making::check(&folder, &Clock::default(), language))),
+        Package::Pack(folder) => Ok(say(making::pack(&folder, language))),
+    }
+}
+
+/// A program with a window has no terminal on Windows. This takes the one that it was started from, unless what it says goes into
+/// a file or another program.
+#[cfg(windows)]
+fn use_terminal() {
+    use windows::Win32::System::Console::{
+        ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
+    };
+    // SAFETY: it asks for a handle that is not closed here.
+    let output = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+    if output.is_ok_and(|output| output.is_invalid() || output.0.is_null()) {
+        // SAFETY: it needs nothing. Without a terminal there it fails, and then nobody reads anything.
+        let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+    }
+}
+
+/// Writes what came out, and gives how the program ends. Nobody may read it any more.
+fn say(said: Result<String, String>) -> ExitCode {
+    let (said, code) = match said {
+        Ok(said) => (said, ExitCode::SUCCESS),
+        Err(said) => (said, ExitCode::FAILURE),
+    };
+    let _ = writeln!(std::io::stdout(), "{said}");
+    code
+}
+
+/// The usual app with a library of its own, so that it changes nothing for the other one, which may be open. It has no log and
+/// looks for no update.
+// untested: it opens a window, and the tests of the window start it with the same
+fn try_package(folder: PathBuf, sound_font: Option<PathBuf>) -> Result<ExitCode, &'static str> {
+    let options = Options {
+        sound_font,
+        ..Options::default()
+    };
+    let mut start = start(options, Err(NoUpdates::Built))?;
+    start.data_folder.push("try");
+    let tell = |line: &str| _ = writeln!(std::io::stdout(), "{line}");
+    start.trying = Some(Try {
+        folder,
+        tell: Rc::new(tell),
+    });
+    run(start);
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Ends this program for the one that has its place now.
@@ -84,6 +150,7 @@ fn start(
         updates,
         network: Arc::new(HomeNetwork),
         system: System::default(),
+        trying: None,
     })
 }
 
@@ -147,9 +214,29 @@ fn is_only_about_us(log: &str) -> bool {
     packages.peek().is_some() && packages.all(|id| id == "dev.fourbite.qaraoke")
 }
 
+/// What to do with the folder in which somebody makes a package.
+#[derive(Debug, PartialEq, Eq)]
+enum Package {
+    Try(PathBuf),
+    Check(PathBuf),
+    Pack(PathBuf),
+}
+
+impl Package {
+    fn new(name: &str, folder: PathBuf) -> Option<Self> {
+        match name {
+            "--try" => Some(Self::Try(folder)),
+            "--check" => Some(Self::Check(folder)),
+            "--pack" => Some(Self::Pack(folder)),
+            _ => None,
+        }
+    }
+}
+
 /// What the command line says.
 #[derive(Default)]
 struct Options {
+    package: Option<Package>,
     sound_font: Option<PathBuf>,
     /// A folder in the place of GitHub, to try an update. What is in it goes through the same checks.
     updates: Source,
@@ -166,6 +253,10 @@ impl Options {
             match name.to_str()? {
                 "--sound-font" => options.sound_font = Some(path),
                 "--updates" => options.updates = Source::Folder(path),
+                // One at a time.
+                name if options.package.is_none() => {
+                    options.package = Some(Package::new(name, path)?);
+                }
                 _ => return None,
             }
         }
@@ -349,8 +440,30 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_of_a_package_is_tried_checked_or_packed() {
+        let package = |args: &[&str]| {
+            let args = std::iter::once(&"qaraoke").chain(args);
+            Options::new(args.map(OsString::from)).unwrap().package
+        };
+        let folder = env::current_dir().unwrap().join("stage");
+        let wanted = package(&["--sound-font", "a.sf2", "--try", "stage"]);
+        assert_eq!(wanted, Some(Package::Try(folder.clone())));
+        let wanted = package(&["--check", "stage"]);
+        assert_eq!(wanted, Some(Package::Check(folder.clone())));
+        assert_eq!(package(&["--pack", "stage"]), Some(Package::Pack(folder)));
+        assert_eq!(package(&[]), None);
+    }
+
+    #[test]
     fn a_wrong_command_line_is_refused() {
-        for args in [&["--help"][..], &["--updates"], &["--help", "me"]] {
+        let two = ["--check", "a", "--pack", "a"];
+        for args in [
+            &["--help"][..],
+            &["--updates"],
+            &["--help", "me"],
+            &["--try"],
+            &two,
+        ] {
             assert_eq!(parse(args), None);
         }
     }

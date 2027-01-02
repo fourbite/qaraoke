@@ -1,0 +1,334 @@
+//! `qaraoke --try`: a package in the whole app while somebody makes it.
+
+use serde_json::{Value, json};
+
+use super::{
+    plugins_page::{again, english},
+    *,
+};
+use crate::plugins::tests::{COLORS, colors_json, png};
+
+/// Says what it remembers, and the word that the test changes.
+const REMEMBERS: &str = "const heard = [];
+function hear(event) {
+    if (event.what === 'start') heard.push('s' + event.number);
+    if (event.what === 'points') heard.push('p' + event.points);
+    if (event.what === 'line') heard.push('l');
+    if (event.what === 'beat') return;
+    return { parts: [{ name: 'a', shapes: [{ text: 'WORD ' + heard.join(' '), at: [50, 20] }] }] };
+}";
+
+fn said(word: &str) -> String {
+    REMEMBERS.replace("WORD", word)
+}
+
+fn manifest(more: &Value) -> String {
+    let mut manifest = json!({
+        "api": 1, "id": "made", "name": {"th": "ของฉัน", "en": "Mine"}, "about": "Draws", "version": "1",
+        "by": "Me", "license": "CC0-1.0", "script": "script.js", "place": "stage",
+    });
+    for (field, value) in more.as_object().unwrap() {
+        manifest[field] = value.clone();
+    }
+    manifest.to_string()
+}
+
+impl Party {
+    /// The app as `--try` opens it, for a folder with this script.
+    fn trying(script: &str) -> Self {
+        let party = Self::opens_to_try(two_songs(), script);
+        party.with_songs()
+    }
+
+    fn opens_to_try(folder: Folder, script: &str) -> Self {
+        let (made, sound_font) = (folder.0.join("made"), folder.sound_font());
+        fs::create_dir_all(&made).unwrap();
+        fs::write(made.join("plugin.json"), manifest(&json!({}))).unwrap();
+        fs::write(made.join("script.js"), script).unwrap();
+        let room = english();
+        room.lock().unwrap().to_try = Some(made);
+        Self::start(folder, Some(sound_font), room)
+    }
+
+    fn with_songs(mut self) -> Self {
+        self.add_folder();
+        self
+    }
+
+    fn save(&self, name: &str, content: impl AsRef<[u8]>) {
+        fs::write(self.folder.0.join("made").join(name), content).unwrap();
+    }
+
+    fn told(&self) -> Vec<String> {
+        self.room.lock().unwrap().told.clone()
+    }
+
+    fn found(&mut self) -> Option<Found> {
+        let window = self.window.clone();
+        self.cx.read(|cx| {
+            let trying = window.read(cx).trying.as_ref()?;
+            trying.read(cx).found(cx)
+        })
+    }
+
+    /// The lines on the screen about what is wrong.
+    fn wrong(&mut self) -> Vec<String> {
+        self.wait_until(|party| party.found().is_some());
+        let found = self.found().unwrap();
+        let lines = found.lines(Language::English);
+        lines.lines().map(|line| line.trim().to_owned()).collect()
+    }
+
+    /// What the tried script says on the stage, once that begins with this word.
+    #[track_caller]
+    fn says(&mut self, word: &str) -> String {
+        let scripts = self.scripts();
+        self.wait_until(|party| {
+            party.cx.run_until_parked_with_frame();
+            let is_there = party
+                .cx
+                .read(|cx| scripts.read(cx).picture_of("Mine").is_some());
+            is_there && party.heard("Mine").starts_with(word)
+        });
+        self.heard("Mine")
+    }
+
+    /// Ends the song that is on with a score.
+    fn end_with(&mut self, points: u8) {
+        let scripts = self.scripts();
+        self.cx
+            .update(|_, cx| scripts.update(cx, |scripts, _| scripts.tell_points(points)));
+    }
+}
+
+#[test]
+fn the_package_is_on_without_a_question_and_one_key_sings_the_demo_song() {
+    let mut party = Party::opens_to_try(Folder::new(), &said("one"));
+    party.wait_until(|party| party.scripts_on() == ["Mine"]);
+    assert_eq!(
+        party.told(),
+        ["Mine is on. Change a file and save, and it shows at once"]
+    );
+    assert_eq!(party.found(), None);
+    party.press("enter");
+    party.wait_for("Auld Lang Syne");
+    assert!(party.is_on_stage());
+    assert!(party.says("one").starts_with("one s0"));
+}
+
+#[test]
+fn a_changed_file_shows_within_a_second() {
+    let mut party = Party::trying(&said("one"));
+    party.sing("Moon");
+    party.says("one");
+    party.save("script.js", said("other"));
+    // The clock of the app is the one of the test, and the threads get the time that they need.
+    let step = ms(50);
+    let mut waited = Duration::ZERO;
+    while !party.heard("Mine").starts_with("other") {
+        party.cx.advance_clock(step);
+        waited += step;
+        std::thread::sleep(ms(20));
+        assert!(waited < ms(30_000), "it does not come");
+    }
+    assert!(party.told().len() == 2, "{:?}", party.told());
+    // Two looks at the folder are all that it waits for on purpose.
+    let window = party.window.clone();
+    let pause = party.cx.read(|cx| window.read(cx).trying.is_some());
+    assert!(pause && crate::making::LONGEST_WAIT <= ms(600));
+}
+
+#[test]
+fn a_changed_script_remembers_the_evening() {
+    let mut party = Party::trying(&said("one"));
+    party.sing("Moon");
+    assert_eq!(party.says("one"), "one s0 l");
+    party.end_with(70);
+    party.sing("Sun");
+    assert!(party.says("one").starts_with("one s0 l p70 s1"));
+    party.save("script.js", said("other"));
+    let heard = party.says("other");
+    // The lines of the songs before are not among it.
+    assert!(heard.starts_with("other s0 p70 s1"), "{heard}");
+    // And once more, also with a name of its own for computers.
+    party.save("plugin.json", manifest(&json!({"id": "mine"})));
+    party.save("script.js", said("third"));
+    assert!(party.says("third").starts_with("third s0 p70 s1"));
+    assert_eq!(party.scripts_on(), ["Mine"]);
+}
+
+#[test]
+fn a_script_goes_on_when_only_its_pictures_change() {
+    let draws = "let count = 0;
+        function hear(event) {
+            if (event.what !== 'beat') count++;
+            return { parts: [{ name: 'a', shapes: [{ text: 'n' + count, at: [0, 0] }, { image: 'b.png', at: [0, 0, 9, 9] }] }] };
+        }";
+    let mut party = Party::opens_to_try(two_songs(), draws);
+    // It is refused without its picture, also before any song.
+    assert!(
+        party.wrong()[0].contains("has no picture"),
+        "{:?}",
+        party.wrong()
+    );
+    party.save("b.png", png([255, 0, 0]));
+    party.wait_until(|party| party.scripts_on() == ["Mine"]);
+    let mut party = party.with_songs();
+    party.sing("Moon");
+    let before = party.says("n");
+    party.save("b.png", png([0, 255, 0]));
+    party.wait_until(|party| party.told().len() == 3);
+    party.settle();
+    assert_eq!(party.heard("Mine"), before);
+    // One that comes before the other in the package does not change which one is drawn.
+    party.save("a.png", png([0, 0, 255]));
+    party.wait_until(|party| party.told().len() == 4);
+    party.settle();
+    assert_eq!(party.says("n"), "n2");
+}
+
+#[test]
+fn a_mistake_says_where_and_how_and_the_last_good_one_goes_on() {
+    let mut party = Party::trying(&said("one"));
+    party.sing("Moon");
+    party.says("one");
+    party.save("script.js", said("other").replace("'start'", "start"));
+    let wrong = party.wrong();
+    let expected = [
+        "ReferenceError: start is not defined",
+        "script.js, line 3",
+        "See whether this name is spelled right. A script has no Date, setTimeout, console or fetch",
+    ];
+    assert_eq!(wrong, expected);
+    assert_eq!(party.told().last().unwrap(), &expected.join("\n  "));
+    party.cx.run_until_parked_with_frame();
+    assert!(party.cx.debug_bounds("found").is_some());
+    assert!(party.heard("Mine").starts_with("one"));
+    // It is told once.
+    let told = party.told().len();
+    party.play(ms(1000));
+    assert_eq!(party.told().len(), told);
+
+    party.save("script.js", said("other").replace("[50, 20]", "[50]"));
+    party.wait_until(|party| party.told().len() > told);
+    let wrong = party.wrong();
+    assert_eq!(wrong[0], "a place has 2 numbers");
+    assert_eq!(wrong[1], "script.js, line 7, shapes[0] of the part “a”");
+    assert!(party.heard("Mine").starts_with("one"));
+
+    party.save("plugin.json", "{\n\"api\": 1\n\"id\": 2}");
+    party.wait_until(|party| {
+        party
+            .found()
+            .is_some_and(|found| found.what.english.contains("JSON"))
+    });
+    assert_eq!(party.wrong()[1], "plugin.json, line 3");
+
+    party.save("plugin.json", manifest(&json!({})));
+    party.save("script.js", said("good"));
+    party.says("good");
+    assert_eq!(party.found(), None);
+    party.cx.run_until_parked_with_frame();
+    assert!(party.cx.debug_bounds("found").is_none());
+}
+
+#[test]
+fn a_mistake_that_comes_later_in_the_song_is_told() {
+    let mut party = Party::trying(&said("one"));
+    party.sing("Moon");
+    party.says("one");
+    let breaks = "function hear(event) {
+        if (event.bar === 1) lamps.push(1);
+        return { parts: [{ name: 'a', shapes: [{ text: 'later', at: [50, 20] }] }] };
+    }";
+    party.save("script.js", breaks);
+    party.says("later");
+    assert_eq!(party.found(), None);
+    for _ in 0..6 {
+        party.play(ms(500));
+        party.settle_scripts();
+    }
+    assert_eq!(
+        party.wrong()[..2],
+        ["ReferenceError: lamps is not defined", "script.js, line 2"]
+    );
+}
+
+#[test]
+fn a_look_changes_with_its_file_and_keeps_its_rules() {
+    let mut party = Party::opens_to_try(Folder::new(), &said("one"));
+    party.wait_until(|party| party.scripts_on() == ["Mine"]);
+    party.save(
+        "look.json",
+        json!({"colors": colors_json(COLORS)}).to_string(),
+    );
+    party.save("plugin.json", manifest(&json!({"look": "look.json"})));
+    let accent = |party: &mut Party| party.cx.read(theme::accent);
+    let usual = accent(&mut party);
+    party.wait_until(|party| accent(party) != usual);
+    let mine = accent(&mut party);
+    let mut close = COLORS;
+    close[3] = "#606060";
+    let look = json!({"colors": colors_json(close)});
+    party.save("look.json", serde_json::to_string_pretty(&look).unwrap());
+    let wrong = party.wrong();
+    assert!(
+        wrong[0].contains("muted is too close to background"),
+        "{wrong:?}"
+    );
+    assert!(wrong[1].starts_with("look.json, line "), "{wrong:?}");
+    assert_eq!(accent(&mut party), mine);
+    party.save("plugin.json", manifest(&json!({})));
+    party.wait_until(|party| accent(party) == usual);
+}
+
+#[test]
+fn what_was_tried_before_is_gone_with_the_next_start() {
+    let mut party = Party::opens_to_try(two_songs(), &said("one"));
+    party.wait_until(|party| party.scripts_on() == ["Mine"]);
+    // All off is only for this time.
+    party.press(&format!("shift-{}", command("x")));
+    assert_eq!(party.scripts_on(), [""; 0]);
+    let other = party.folder.0.join("other");
+    fs::create_dir_all(&other).unwrap();
+    let top = json!({"id": "other", "name": "Other", "place": "top"});
+    fs::write(other.join("plugin.json"), manifest(&top)).unwrap();
+    fs::write(other.join("script.js"), said("two")).unwrap();
+    let room = english();
+    room.lock().unwrap().to_try = Some(other);
+    let mut party = again(party, room);
+    party.wait_until(|party| party.scripts_on() == ["Other"]);
+    party.settle();
+    let plugins = party.plugins();
+    let names = party.cx.read(|cx| {
+        let added = plugins.read(cx).added().iter();
+        added.map(|one| one.name().english).collect::<Vec<_>>()
+    });
+    assert_eq!(names, ["Other"]);
+    // The same one again stays.
+    let room = english();
+    room.lock().unwrap().to_try = Some(party.folder.0.join("other"));
+    let mut party = again(party, room);
+    party.wait_until(|party| party.scripts_on() == ["Other"]);
+}
+
+#[test]
+fn a_file_from_somebody_else_still_asks() {
+    let mut party = Party::opens_to_try(two_songs(), &said("one"));
+    party.wait_until(|party| party.scripts_on() == ["Mine"]);
+    let file = crate::plugins::tests::scripted("dropped", "top", "function hear() {}", &[]);
+    let offer = party.offer(&file);
+    assert!(!offer.is_empty());
+    assert_eq!(party.scripts_on(), ["Mine"]);
+}
+
+#[test]
+fn without_its_library_the_terminal_hears_why_nothing_shows() {
+    let folder = two_songs();
+    fs::write(folder.0.join("data"), "no folder").unwrap();
+    let room = english();
+    room.lock().unwrap().to_try = Some(folder.0.join("made"));
+    let mut party = Party::open(folder, None, room);
+    party.wait_until(|party| !party.told().is_empty());
+    assert_eq!(party.told(), [words::TRY_IS_OPEN.english]);
+}

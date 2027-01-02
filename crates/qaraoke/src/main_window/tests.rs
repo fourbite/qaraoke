@@ -37,6 +37,7 @@ mod summary;
 mod taps;
 mod taste;
 mod title_bar;
+mod trying;
 mod updates;
 mod watch;
 mod window_size;
@@ -175,6 +176,9 @@ struct Room {
     is_log_free: bool,
     /// How many times it was.
     log_deletions: usize,
+    /// The folder of a package that somebody makes, and what the terminal got.
+    to_try: Option<PathBuf>,
+    told: Vec<String>,
 }
 
 impl Default for Room {
@@ -200,6 +204,8 @@ impl Default for Room {
             report: Report::default(),
             is_log_free: true,
             log_deletions: 0,
+            to_try: None,
+            told: Vec::new(),
         }
     }
 }
@@ -239,6 +245,16 @@ fn system(room: &Arc<Mutex<Room>>) -> System {
             is_done
         }),
     }
+}
+
+fn to_try(room: &Arc<Mutex<Room>>) -> Option<Try> {
+    let folder = room.lock().unwrap().to_try.clone()?;
+    let terminal = room.clone();
+    let tell = move |line: &str| terminal.lock().unwrap().told.push(line.to_owned());
+    Some(Try {
+        folder,
+        tell: Rc::new(tell),
+    })
 }
 
 impl Drop for TestSpeaker {
@@ -378,6 +394,7 @@ impl Party {
             updates,
             network: Arc::new(network),
             system: system(&room),
+            trying: to_try(&room),
         };
         let opening = cx.update(|cx| {
             open(cx, |window, cx| {

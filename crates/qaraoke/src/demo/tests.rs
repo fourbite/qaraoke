@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 
-use qaraoke_song::{Channel, Encoding, Message, Song};
+use qaraoke_song::{Channel, Encoding, Message};
 
 use super::*;
 use crate::{
@@ -353,4 +353,13 @@ fn the_words_have_their_track() {
     let bytes = song::file().unwrap();
     let name = b"\xFF\x03\x05Words";
     assert!(bytes.windows(name.len()).any(|part| part == name));
+}
+
+#[test]
+fn the_song_without_a_file_is_the_same() {
+    let (from_file, _) = read("same");
+    let song = super::song();
+    assert_eq!(song.title, from_file.title);
+    assert_eq!(song.lyrics, from_file.lyrics);
+    assert_eq!(song.music, from_file.music);
 }
