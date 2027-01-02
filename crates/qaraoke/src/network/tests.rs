@@ -128,7 +128,7 @@ pub(crate) fn ok(body: &str) -> String {
     format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{body}")
 }
 
-fn sent_on(status: u16, to: &str) -> String {
+pub(crate) fn sent_on(status: u16, to: &str) -> String {
     format!("HTTP/1.1 {status} Away\r\nLocation: {to}\r\nContent-Length: 0\r\n\r\n")
 }
 

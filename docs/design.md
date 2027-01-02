@@ -568,6 +568,8 @@ seconds. After a run that did not end normally, the app starts like this once, a
 
 ![The question before a script is added, the list with one that was stopped and one whose stage is off, the question for a fifth on top, and that one in the list, in English and in Thai](images/settings-scripts.png)
 
+![The question before a plugin with the network is added, and the page of one, in English and in Thai](images/settings-network.png)
+
 ### Report a problem
 
 Cmd + R opens it on every screen and closes it again, and so do its row in the settings and, on macOS, the menu.

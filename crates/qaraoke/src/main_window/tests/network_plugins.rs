@@ -6,7 +6,7 @@ use qaraoke_plugins::{Use, hash_of};
 use serde_json::{Value, json};
 
 use super::{script_plugins::only_script, *};
-use crate::network::tests::{API, LAMP, Server, Stream, World, ok};
+use crate::network::tests::{API, LAMP, Server, Stream, World, ok, sent_on};
 
 /// Loads with `F1`, and says what it heard, without the start, the queue and the beats.
 fn loads(address: &str, count: usize) -> String {
@@ -216,6 +216,22 @@ fn sixty_requests_go_out_in_a_minute() {
     party.press_for_scripts("f1");
     party.wait_to_hear("Sky", "F1 200 200 200 200 200");
     assert_eq!(server.heard.lock().unwrap().len(), 65);
+}
+
+#[test]
+fn each_time_that_a_server_sends_on_is_one_of_the_sixty() {
+    let server = Server::with(true, &[sent_on(302, "/again")]);
+    let file = only_script("Sky", "top", &uses(), &loads(PLACE, 1));
+    let mut party = Party::on_network(&file, &server);
+    // Four for each.
+    for round in 1..=15 {
+        party.press_for_scripts("f1");
+        party.wait_for_requests(&server, 4 * round);
+        party.wait_to_hear("Sky", "F1 failed");
+    }
+    party.press_for_scripts("f1");
+    party.wait_to_hear("Sky", "F1 many");
+    assert_eq!(server.heard.lock().unwrap().len(), 60);
 }
 
 #[test]

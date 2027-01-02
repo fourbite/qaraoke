@@ -5,6 +5,7 @@
 
 use std::{
     error, fmt, io,
+    net::IpAddr,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -82,20 +83,41 @@ impl Reach {
 
     /// Where this address would lead, when it may be asked.
     fn way_to(&self, address: &Url) -> Option<Way> {
-        if !address.username().is_empty() || address.password().is_some() {
-            return None;
-        }
-        let is_at_home = match address.host()? {
+        let has_name_of_somebody = !address.username().is_empty() || address.password().is_some();
+        let way = self.way_of(address.host()?);
+        way.filter(|way| !has_name_of_somebody && way.takes(address))
+    }
+
+    /// The same by the name of the computer alone.
+    fn way_of(&self, host: Host<&str>) -> Option<Way> {
+        let is_at_home = match host {
             Host::Domain(name) if self.places.iter().any(|place| place == name) => {
-                let is_safe = address.scheme() == "https" && address.port().is_none();
-                return is_safe.then_some(Way::Internet);
+                return Some(Way::Internet);
             }
             Host::Domain(name) => ENDS_AT_HOME.iter().any(|end| name.ends_with(end)),
             Host::Ipv4(_) => true,
             Host::Ipv6(_) => false,
         };
-        let is_web = matches!(address.scheme(), "http" | "https");
-        (self.has_home && is_at_home && is_web).then_some(Way::Home)
+        (self.has_home && is_at_home).then_some(Way::Home)
+    }
+}
+
+impl Way {
+    /// Whether the kind and the port of this address are good enough.
+    fn takes(self, address: &Url) -> bool {
+        match self {
+            Self::Internet => address.scheme() == "https" && address.port().is_none(),
+            Self::Home => matches!(address.scheme(), "http" | "https"),
+        }
+    }
+
+    /// Whether the connection may go to this. Nothing when it says nothing: a device often has an address of IPv6 too.
+    fn may_lead_to(self, address: IpAddr, nearby: &Nearby) -> Option<bool> {
+        match self {
+            Self::Internet => Some(nearby.is_on_internet(address)),
+            Self::Home if address.is_ipv6() => None,
+            Self::Home => Some(nearby.is_device(address)),
+        }
     }
 }
 
@@ -285,16 +307,11 @@ impl Resolver for Trip {
         let nearby = (self.network.look_nearby)()?;
         let mut good = self.empty();
         for one in found.iter() {
-            let is_good = match self.way {
-                Way::Internet => nearby.is_on_internet(one.ip()),
-                // A device often has an address of IPv6 too, which says nothing about where it is.
-                Way::Home if one.is_ipv6() => continue,
-                Way::Home => nearby.is_device(one.ip()),
-            };
-            if !is_good {
-                return Err(Error::Other(Box::new(Astray)));
+            match self.way.may_lead_to(one.ip(), &nearby) {
+                Some(true) => good.push(*one),
+                Some(false) => return Err(Error::Other(Box::new(Astray))),
+                None => {}
             }
-            good.push(*one);
         }
         if good.is_empty() {
             return Err(Error::HostNotFound);
