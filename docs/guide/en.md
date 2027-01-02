@@ -174,6 +174,8 @@ The app remembers the key, the speed and the guide melody of each song.
 
   Songs do not go along: copy them yourself. To end it, press Enter on the folder twice. `Delete everything in the folder` deletes the files of all your computers there, and what is on each computer stays. The service may keep deleted files for some weeks. When a file could not be deleted, for example because its drive is away, Qaraoke tries again at each start. `Stop trying to delete the old files` ends that, and the file may still be there. If you deleted the file yourself, press it too.
 
+  After very many songs, the history is too much for one file, and the settings say so. At home that takes about 50 years, in a bar with 100 songs a day about five. Make a backup on each computer with `Keep everything in one file`, then choose `Clear the history`. This clears it on your other computers too. When the settings say that the file of another computer is too large, clear it on each of them. Close Qaraoke and open it again, one computer after the other, and sharing goes on. Keep the backup, but do not bring it back: all of it would be there again.
+
 ![The summary of a night](../images/released/summary.png)
 
 ![The countdown and the greeting](../images/released/new-year.png)

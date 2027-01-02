@@ -995,8 +995,8 @@ pub fn not_shared(why: NotShared) -> Text {
             "Another computer has a newer Qaraoke. Update this one",
         ),
         NotShared::File(SyncTrouble::TooLarge) => text(
-            "ไฟล์ของเครื่องอื่นใหญ่เกินไป เลยไม่ได้อ่าน",
-            "A file of another computer is too large, so it was not read",
+            "ไฟล์ของเครื่องอื่นใหญ่เกินไป เลยไม่ได้อ่าน ถ้าร้องมาเยอะแล้ว สำรองข้อมูลแล้วล้างประวัติในทุกเครื่อง",
+            "A file of another computer is too large to read. If much was sung, make a backup on each computer and clear the history there",
         ),
         NotShared::File(SyncTrouble::Away) => text(
             "ไฟล์ของเครื่องอื่นยังมาไม่ถึง ดูว่าแอปที่ซิงก์ทำงานอยู่ แล้วเปิด Qaraoke ใหม่",
@@ -1027,8 +1027,8 @@ const NOT_ON_THE_DISK: Text = text(
     "Not now, the last changes are not on the disk. See if it still has room",
 );
 const TOO_MUCH_TO_SHARE: Text = text(
-    "มากเกินกว่าที่ไฟล์เดียวจะเก็บได้ ไม่มีอะไรเปลี่ยน",
-    "This is more than one file can hold. Nothing changed",
+    "มากเกินกว่าที่ไฟล์เดียวจะเก็บได้ เลยยังไม่ได้แชร์ สำรองข้อมูลก่อน แล้วล้างประวัติ ซึ่งจะล้างในเครื่องอื่นด้วย",
+    "Nothing was shared: too much for one file. Make a backup, then clear the history, which clears it on the other computers too",
 );
 
 fn sharing_failed(failure: SyncFailure) -> Text {

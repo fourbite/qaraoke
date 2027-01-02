@@ -194,6 +194,18 @@ so half of one would do harm.
 | What comes in from other computers | Five sixths of the limits for one file, so that there is room for what happens here. One file may take three quarters of what is left of that. One that is more is left alone, and the others come in. New `edits` come in only while the file is at most half full with them, and the rest of a file comes in without them |
 | One line | 120 characters. A longer one is split at a space, or between two characters without one |
 
+The file for other computers has 86 to 109 bytes for an entry of the history, more with names and scores. So its 20 MB are full
+before its 300,000 entries:
+
+| Songs a day | Full after | Files of others stop coming in after |
+|---|---|---|
+| 10, at home | 50 years | 42 years |
+| 100, in a bar | 5 to 6 years | 4 to 5 years |
+
+A computer that is new in the folder takes at most 12.5 MB from one file, which a bar has after 3 to 4 years. Clearing the history
+makes room again. An entry from before the folder leaves a number, which takes about a fifth of the bytes and still counts as an
+entry. We measured this with made-up data: 3,000 songs in the bar, 50 new names a year, and up to two names for each song.
+
 ## Not supported
 
 Encrypted or proprietary containers, such as EMK.
