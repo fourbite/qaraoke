@@ -1,0 +1,35 @@
+name: trial-win
+on: {push: {branches: [try/187-win]}}
+permissions: {contents: read}
+concurrency: {group: trial-win, cancel-in-progress: true}
+env: {CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0"}
+jobs:
+  trial:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with: {shared-key: trial-win, cache-on-failure: true}
+      - if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cargo build --locked -p qaraoke && python3 .github/run_stage_page.py target/debug
+      - if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cargo test --locked -p qaraoke-plugins --no-fail-fast
+      - if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cargo test --locked -p qaraoke --no-fail-fast -- making trying command_line terminal tests::a_ words
+      - if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() }}
+        with: {name: out, path: out, if-no-files-found: ignore, retention-days: 3}
