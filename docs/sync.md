@@ -150,6 +150,10 @@ file that is broken, half there or too large is left alone and tried again later
 and the settings say to update. The files come in one after the other, and [none may fill all the
 room](formats.md#limits), so one of them stops neither the others nor this computer.
 
+**When a file is full,** nothing is shared any more, and all stays on each computer. At home that takes 50 years, in a bar with 100
+songs a day [5 to 6](formats.md#limits). The settings say what helps: a backup, and then clearing the history. That clears what the
+other computers have shared too, at their next look.
+
 ## A folder
 
 In the settings, under the backup, a person chooses a folder. On the other computer they choose the same one. That is all.

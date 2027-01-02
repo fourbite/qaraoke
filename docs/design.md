@@ -487,6 +487,8 @@ no. From then on the row has the folder, with `ใช้อยู่` or `In use
 
 ![The folder for other computers: the question before it begins, in Thai, and the folder in use, in English](images/settings-sharing.png)
 
+![What helps when this computer has too much to share, in Thai, and when the file of another one is too large, in English](images/settings-too-much.png)
+
 The row of the language is `ภาษา / Language` in both, for somebody who cannot read the one that is on. Until
 somebody chooses, the language is the one of the system: Thai on a Thai system, and English on every other. A
 change shows at once on every screen, and the song goes on.
@@ -744,11 +746,11 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | With both questions | `บริการที่ซิงก์อาจเก็บไฟล์ที่ลบไว้อีกหลายสัปดาห์` | `The service that syncs it may keep deleted files for some weeks` |
 | A file of another computer is broken or half there | `ไฟล์ของเครื่องอื่นไม่ครบหรือเสียหาย ไม่มีอะไรหาย จะลองใหม่เมื่อเปิดแอปครั้งหน้า` | `A file of another computer is not whole. Nothing is lost, and the next start tries again` |
 | It is from a newer version | `เครื่องอื่นใช้ Qaraoke รุ่นใหม่กว่า อัปเดตเครื่องนี้ก่อน` | `Another computer has a newer Qaraoke. Update this one` |
-| It is too large | `ไฟล์ของเครื่องอื่นใหญ่เกินไป เลยไม่ได้อ่าน` | `A file of another computer is too large, so it was not read` |
+| It is too large | `ไฟล์ของเครื่องอื่นใหญ่เกินไป เลยไม่ได้อ่าน ถ้าร้องมาเยอะแล้ว สำรองข้อมูลแล้วล้างประวัติในทุกเครื่อง` | `Another computer's file is too large. If much was sung, make a backup and clear the history on each` |
 | It is only in the cloud | `ไฟล์ของเครื่องอื่นยังมาไม่ถึง ดูว่าแอปที่ซิงก์ทำงานอยู่ แล้วเปิด Qaraoke ใหม่` | `A file of another computer is not here yet. See if the app that syncs it runs, then open Qaraoke again` |
 | The folder is gone, or takes no file | `ใช้โฟลเดอร์นี้ไม่ได้ ดูว่ายังอยู่และเขียนได้ จะลองใหม่เมื่อเปิดแอปครั้งหน้า` | `Cannot use the folder. See if it is there and takes files. The next start tries again` |
 | The disk is full | `ยังทำไม่ได้ เพราะบันทึกล่าสุดลงดิสก์ไม่ได้ ดูว่าดิสก์ยังมีที่ว่าง` | `Not now, the last changes are not on the disk. See if it still has room` |
-| More than one file can hold | `มากเกินกว่าที่ไฟล์เดียวจะเก็บได้ ไม่มีอะไรเปลี่ยน` | `This is more than one file can hold. Nothing changed` |
+| More than one file can hold | `มากเกินกว่าที่ไฟล์เดียวจะเก็บได้ เลยยังไม่ได้แชร์ สำรองข้อมูลก่อน แล้วล้างประวัติ ซึ่งจะล้างในเครื่องอื่นด้วย` | `Too much to share. Make a backup, then clear the history. This clears it on other computers too` |
 | Somebody sings | `มีคนร้องอยู่ จบเพลงก่อนแล้วค่อยเริ่ม` | `Somebody sings. Begin after the song` |
 | Everything was deleted on another computer | `เครื่องอื่นลบทุกอย่างในโฟลเดอร์แล้ว ในเครื่องนี้ยังอยู่ครบ ถ้าจะใช้ต่อ เลือกโฟลเดอร์อีกครั้ง` | `Another computer deleted all in the folder. All is still here. Choose the folder again to go on` |
 | Not all could be deleted | `ลบไฟล์ในโฟลเดอร์ได้ไม่หมด ลองอีกครั้ง หรือลบไฟล์ที่ชื่อขึ้นต้นด้วย Qaraoke เอง` | `Not all files in the folder could be deleted. Try again, or delete those that begin with Qaraoke` |

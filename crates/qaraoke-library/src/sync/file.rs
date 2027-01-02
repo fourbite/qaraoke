@@ -21,10 +21,12 @@ use crate::{
 const FORMAT: u32 = 1;
 
 /// The most bytes in a file after it is unpacked, so that a small one cannot ask for all memory. This is enough for 40
-/// years with 10 songs each day.
+/// years with 10 songs each day, and for 5 in a bar with 100. Clearing the history makes room again. More would also take
+/// longer each time somebody marks a favourite, because all of it is packed again.
 pub(super) const LONGEST: u64 = 20_000_000;
 
 /// The most entries in one of its lists. An entry of the history takes more memory than it takes in the file.
+/// The bytes run out before that, unless very much was cleared.
 const MOST: usize = 300_000;
 
 /// How much of both limits other computers can fill. The rest is for what happens on this one.
