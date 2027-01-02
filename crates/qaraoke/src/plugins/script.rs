@@ -16,8 +16,8 @@ use crate::{background, scripts, shapes::Images};
 
 /// All pictures of a script together, as large as they are kept, and also one of them as it is in the file. They take four bytes for
 /// each.
-const MOST_PIXELS: u64 = 8_000_000;
-const MOST_PICTURES: usize = 32;
+pub const MOST_PIXELS: u64 = 8_000_000;
+pub const MOST_PICTURES: usize = 32;
 
 /// Gives `None` for a package without a script.
 pub(super) fn read_script(

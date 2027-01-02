@@ -16,8 +16,8 @@ use gpui::{
 use qaraoke_plugins::{
     DrawsOn, Line, gray_of,
     script::{
-        self, Area, Clock, Copies, Event, Layer, Look, Lyrics, Miss, Moment, Picture, Rgb, Script,
-        Source, Wanted, What, Words,
+        self, Area, Clock, Copies, Event, Layer, Look, Lyrics, Miss, Mistake, Moment, Picture, Rgb,
+        Script, Source, Wanted, What, Words,
     },
 };
 use qaraoke_song::Beat;
@@ -84,6 +84,24 @@ struct Song {
     number: u32,
 }
 
+impl Song {
+    fn start(&self, width: f32, settings: Map<String, Value>, is_new_song: bool) -> What {
+        What::Start {
+            width,
+            title: self.title.clone(),
+            number: self.number,
+            singer: self.singer.clone(),
+            settings,
+            is_new_song,
+        }
+    }
+}
+
+/// A television.
+const USUAL_WIDTH: f32 = 1600. / 9.;
+/// So many starts and scores of the evening are told again to a script that was changed.
+const MOST_PAST: usize = 400;
+
 struct On {
     /// Never the same for two of them.
     owner: usize,
@@ -94,6 +112,8 @@ struct On {
     /// The last picture of the one before, when it began anew in the middle of a song. It stays until there is another one, or
     /// the stage would be empty for a moment.
     before: Option<Arc<Picture>>,
+    /// The one that was there before somebody changed the package. It is seen until this one has answered, with its own images.
+    old: Option<Box<Self>>,
     /// The number of the song that it knows, with what it knows of that.
     song: Option<u32>,
     width: f32,
@@ -117,6 +137,8 @@ pub struct Scripts {
     songs: u32,
     /// The last place in it that was seen.
     position: Duration,
+    /// The starts and the scores of the evening, for a script that is changed while somebody makes it. `None` when nobody does.
+    past: Option<Vec<Event>>,
     look: Look,
     letters: Letters,
     /// The start of the real time that the guard against flashes has.
@@ -144,6 +166,7 @@ impl Scripts {
             song: None,
             songs: 0,
             position: Duration::ZERO,
+            past: None,
             look: Look::new(seed),
             letters: Letters::default(),
             began: cx.background_executor().now(),
@@ -169,24 +192,88 @@ impl Scripts {
 
     /// Who has to go for another one is not decided here.
     pub fn turn_on(&mut self, ready: Ready, cx: &mut Context<Self>) {
-        self.let_go(|on| on.ready.hash == ready.hash);
+        let hash = ready.hash.clone();
         self.last_owner += 1;
-        let looked_at = ready.images.iter().map(|image| image.looked_at.clone());
-        self.on.push(On {
-            owner: self.last_owner,
-            looked_at: looked_at.collect(),
-            ready,
-            script: None,
-            before: None,
-            song: None,
-            width: 0.,
-            singer: String::new(),
-            line: None,
-            beat: None,
-            is_end_told: false,
-            shapes: Shapes::default(),
-        });
+        let mut new = On::new(self.last_owner, ready);
+        if self.past.is_some() {
+            let same = self.on.iter().position(|on| on.ready.hash == hash);
+            if let Some(same) = same {
+                new = self.on.remove(same).changed_to(new);
+            }
+        }
+        self.let_go(|on| on.ready.hash == hash);
+        self.on.push(new);
         cx.notify();
+    }
+
+    /// Somebody makes a package. From now on, one that comes with the hash of one that is on is a change of it: it remembers the
+    /// evening, and the picture stays until it has answered.
+    pub fn begin_trying(&mut self) {
+        self.past = Some(Vec::new());
+    }
+
+    /// The package of this one was changed, and has another hash now.
+    pub fn rename(&mut self, old: &str, new: &str) {
+        let on = self.on.iter_mut().find(|on| on.ready.hash == old);
+        if let Some(on) = on {
+            new.clone_into(&mut on.ready.hash);
+        }
+    }
+
+    /// The last thing that went wrong in a script that is on.
+    pub fn mistake(&self) -> Option<Mistake> {
+        let mut scripts = self.on.iter().filter_map(|on| on.script.as_ref());
+        scripts.find_map(Script::mistake)
+    }
+
+    /// What a script would hear if it were turned on now with these answers: the evening so far, and the song that is on. Without a
+    /// song, it is one that nobody sings.
+    pub fn told_to_new(&self, settings: &Map<String, Value>) -> Vec<Event> {
+        let mut events = self.past_before(settings);
+        let on = self.on.first();
+        let width = on.map_or(0., |on| on.width);
+        let width = if width > 0. { width } else { USUAL_WIDTH };
+        let nobody = Song {
+            title: String::new(),
+            singer: String::new(),
+            number: self.songs,
+        };
+        let song = self.song.as_ref().unwrap_or(&nobody);
+        let at = self.position;
+        events.push(Event {
+            at,
+            what: song.start(width, settings.clone(), true),
+        });
+        if let Some((line, text)) = on.and_then(|on| on.line.clone()) {
+            events.push(Event {
+                at,
+                what: What::Line { line, text },
+            });
+        }
+        events
+    }
+
+    /// The evening without the song that is on, which a script hears when the stage shows it.
+    fn past_before(&self, settings: &Map<String, Value>) -> Vec<Event> {
+        let now = self.song.as_ref().map(|song| song.number);
+        let mut past = self.past.clone().unwrap_or_default();
+        let is_now = |event: &mut Event| matches!(event.what, What::Start { number, .. } if Some(number) == now);
+        past.pop_if(is_now);
+        for event in &mut past {
+            if let What::Start { settings: old, .. } = &mut event.what {
+                old.clone_from(settings);
+            }
+        }
+        past
+    }
+
+    fn keep_past(&mut self, what: What) {
+        let at = self.position;
+        if let Some(past) = &mut self.past {
+            past.push(Event { at, what });
+            let more = past.len().saturating_sub(MOST_PAST);
+            past.drain(..more);
+        }
     }
 
     pub fn turn_off(&mut self, hash: &str, cx: &mut Context<Self>) {
@@ -204,9 +291,10 @@ impl Scripts {
     fn let_go(&mut self, is_one: impl Fn(&On) -> bool) {
         for mut on in self.on.extract_if(.., |on| is_one(on)) {
             on.script = None;
-            if on.is_in(&self.look.shown().layers) {
-                self.leaving.push(on);
-            }
+            let old = on.old.take().map(|old| *old);
+            let all = old.into_iter().chain([on]);
+            let shown = &self.look.shown().layers;
+            self.leaving.extend(all.filter(|on| on.is_in(shown)));
         }
         // Without any, the stage draws nothing of them.
         if self.on.is_empty() {
@@ -319,6 +407,9 @@ impl Scripts {
         self.songs += 1;
         // Until the stage shows it, nobody has seen another place in it.
         self.position = Duration::ZERO;
+        let start = self.song.as_ref();
+        let start = start.map(|song| song.start(USUAL_WIDTH, Map::new(), true));
+        start.into_iter().for_each(|start| self.keep_past(start));
         self.forget_pictures_before();
         self.look.begin_song();
         cx.notify();
@@ -329,19 +420,35 @@ impl Scripts {
         for on in &mut self.on {
             on.before = None;
         }
+        self.let_old_go(|_| true);
+    }
+
+    /// Lets go of the ones that were changed. What the guard shows of one is still drawn.
+    fn let_old_go(&mut self, may_go: impl Fn(&On) -> bool) {
+        let all = self.on.iter_mut().filter(|on| may_go(on));
+        let old = all.filter_map(|on| on.old.take());
+        let shown = &self.look.shown().layers;
+        self.leaving
+            .extend(old.map(|old| *old).filter(|old| old.is_in(shown)));
     }
 
     /// Somebody deleted the name of who sings.
     pub fn forget_singer(&mut self, cx: &mut Context<Self>) {
         if let Some(song) = self.song.as_mut().filter(|song| !song.singer.is_empty()) {
             song.singer.clear();
+            // Nobody says which name it was, so all of them go.
+            for event in self.past.iter_mut().flatten() {
+                if let What::Start { singer, .. } = &mut event.what {
+                    singer.clear();
+                }
+            }
             self.forget_pictures_before();
             cx.notify();
         }
     }
 
     /// The song has ended with this score.
-    pub fn tell_points(&self, points: u8) {
+    pub fn tell_points(&mut self, points: u8) {
         let Some(song) = &self.song else {
             // untested: a song that has ended has begun
             return;
@@ -354,6 +461,7 @@ impl Scripts {
                 what: what.clone(),
             });
         }
+        self.keep_past(what);
     }
 
     /// Tells the scripts what is new, and takes their pictures. `words` says where the lyrics and what is at the top are when a script puts
@@ -364,16 +472,21 @@ impl Scripts {
         mut words: impl FnMut(&Lyrics) -> [Option<Bounds<Pixels>>; 2],
         cx: &mut App,
     ) -> Option<Frame> {
-        let song = self.song.as_ref()?;
         self.position = seen.position;
         let unit = seen.room.height / 100.;
         let width = seen.room.width / unit;
-        for on in &mut self.on {
-            on.tell(seen, song, width, &self.clock, &self.news);
+        let song = self.song.as_ref()?;
+        for at in 0..self.on.len() {
+            let past = || self.past_before(&self.on[at].ready.settings);
+            let past = self.on[at].begins(song).then(past).unwrap_or_default();
+            self.on[at].make_ready(past, song, &self.clock, &self.news);
+            self.on[at].tell(seen, song, width);
         }
+        self.let_old_go(On::has_answered);
         let layers: Vec<_> = self.in_order().filter_map(On::layer).collect();
         let has_background = |layers: &[Layer]| {
-            let mut all = self.on.iter().chain(&self.leaving);
+            let old = self.on.iter().filter_map(|on| on.old.as_deref());
+            let mut all = self.on.iter().chain(old).chain(&self.leaving);
             all.any(|on| on.ready.on == DrawsOn::Background && on.is_in(layers))
         };
         let bearable = theme::brightest_behind(cx);
@@ -418,7 +531,7 @@ impl Scripts {
         let mut steps = Vec::new();
         for (layer, drawn) in shown.layers.iter().zip(&shown.drawn) {
             let mut all = self.on.iter_mut().chain(&mut self.leaving);
-            let Some(on) = all.find(|on| on.owner == layer.owner) else {
+            let Some(on) = all.find_map(|on| on.with_owner(layer.owner)) else {
                 // untested: only when all were off and are on again, before the guard lets the last picture go
                 continue;
             };
@@ -517,42 +630,85 @@ impl On {
         self.song = None;
     }
 
+    fn new(owner: usize, ready: Ready) -> Self {
+        let looked_at = ready.images.iter().map(|image| image.looked_at.clone());
+        Self {
+            owner,
+            looked_at: looked_at.collect(),
+            ready,
+            script: None,
+            before: None,
+            old: None,
+            song: None,
+            width: 0.,
+            singer: String::new(),
+            line: None,
+            beat: None,
+            is_end_told: false,
+            shapes: Shapes::default(),
+        }
+    }
+
+    /// The same one after somebody changed its package. With the same script it only gets its images, and goes on.
+    fn changed_to(mut self, mut new: Self) -> Self {
+        let what = |on: &Self| (on.ready.on, on.ready.settings.clone());
+        if self.ready.source == new.ready.source && what(&self) == what(&new) {
+            (self.ready, self.looked_at) = (new.ready, new.looked_at);
+            self.shapes = Shapes::default();
+            return self;
+        }
+        new.old = self.old.take();
+        if let Some(picture) = self.picture() {
+            (self.before, self.script) = (Some(picture), None);
+            new.old = Some(Box::new(self));
+        }
+        new
+    }
+
+    fn with_owner(&mut self, owner: usize) -> Option<&mut Self> {
+        if self.owner == owner {
+            return Some(self);
+        }
+        self.old.as_deref_mut()?.with_owner(owner)
+    }
+
+    fn begins(&self, song: &Song) -> bool {
+        self.song != Some(song.number)
+    }
+
+    /// Also without a picture, or when it was stopped.
+    fn has_answered(&self) -> bool {
+        self.script.as_ref().is_some_and(Script::is_idle) || self.own_picture().is_some()
+    }
+
     /// Starts its script for a new song, when there is none that goes on.
-    fn make_ready(&mut self, is_new_song: bool, clock: &Clock, news: &Sender<()>) {
+    fn make_ready(&mut self, past: Vec<Event>, song: &Song, clock: &Clock, news: &Sender<()>) {
         // Also when it has answered without a picture, or was stopped.
         if self.script.as_ref().is_some_and(Script::is_idle) {
             self.before = None;
         }
         let has_ended = |script: &Script| script.end().is_some();
-        if is_new_song && self.script.as_ref().is_none_or(has_ended) {
+        if self.begins(song) && self.script.as_ref().is_none_or(has_ended) {
             let news = news.clone();
             // When one is on its way already, that one is enough.
             let tell = move || _ = news.try_send(());
             let source = self.ready.source.clone();
-            self.script = Some(Script::start(source, clock.clone(), tell));
+            self.script = Some(Script::start_after(past, source, clock.clone(), tell));
             self.is_end_told = false;
         }
     }
 
-    fn tell(&mut self, seen: &Seen, song: &Song, width: f32, clock: &Clock, news: &Sender<()>) {
+    fn tell(&mut self, seen: &Seen, song: &Song, width: f32) {
         let at = seen.position;
-        let is_new_song = self.song != Some(song.number);
-        self.make_ready(is_new_song, clock, news);
+        let is_new_song = self.begins(song);
         let Some(script) = &self.script else {
             // untested: there is one since its first song
             return;
         };
         let tell = |at, what| script.tell(Event { at, what });
         if is_new_song || self.width != width || self.singer != song.singer {
-            let what = What::Start {
-                width,
-                title: song.title.clone(),
-                number: song.number,
-                singer: song.singer.clone(),
-                settings: self.ready.settings.clone(),
-                is_new_song,
-            };
-            tell(at, what);
+            let settings = self.ready.settings.clone();
+            tell(at, song.start(width, settings, is_new_song));
             self.width = width;
             self.singer.clone_from(&song.singer);
         }
@@ -582,11 +738,21 @@ impl On {
         }
     }
 
+    fn own_picture(&self) -> Option<Arc<Picture>> {
+        self.script.as_ref().and_then(Script::picture)
+    }
+
+    fn picture(&self) -> Option<Arc<Picture>> {
+        self.own_picture().or_else(|| self.before.clone())
+    }
+
     fn layer(&self) -> Option<Layer> {
-        let picture = self.script.as_ref().and_then(Script::picture);
+        let Some(picture) = self.picture() else {
+            return self.old.as_ref()?.layer();
+        };
         Some(Layer {
             owner: self.owner,
-            picture: picture.or_else(|| self.before.clone())?,
+            picture,
             images: self.looked_at.clone(),
             has_lyrics: self.ready.on == DrawsOn::Stage,
         })

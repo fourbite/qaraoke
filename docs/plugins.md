@@ -8,8 +8,8 @@ app can do, a plugin can do too, as long as singing goes on, and only after a ye
 the microphone.
 
 **This is the plan for 0.5.** The app can read songs through [a reader](#a-reader), show [a look](#a-look) and
-run [a script](#a-script), and [the settings](#in-the-app) add them. [The kit for readers](#make-a-reader) works too, and tries a
-reader without the app.
+run [a script](#a-script), and [the settings](#in-the-app) add them. [The kit for packages](#make-a-stage-or-a-look) and
+[the one for readers](#make-a-reader) work too.
 Where the app turns out different, the same pull request changes this page.
 
 ## What it can be
@@ -26,7 +26,7 @@ A look and a script can come together. That makes a set for a party: one key cha
 ## A package
 
 A look, a script or both are a package: a file that ends in `.qaraoke`. It is a zip with a `plugin.json` and up to 200 files,
-16 MB as it is and 32 MB unpacked. While you make it, the folder works as well.
+16 MB as it is and 32 MB unpacked. While you make it, [the folder works as well](#make-a-stage-or-a-look).
 
 | Field of `plugin.json` | |
 |---|---|
@@ -473,6 +473,38 @@ Tried on 2026-12-29 with a small reader in each language:
 | **C**, clang 18, `--target=wasm32 -nostdlib` | Fits, from `-O0` to `-O2` and with `-Os` |
 | **AssemblyScript** 0.28 | Needs `--runtime minimal --exportStart start --use abort=`. By default it imports `abort` and has a start function, and both are refused |
 
+## Make a stage or a look
+
+**Start from [`plugins/start-here`](../plugins/start-here).** It is a stage that does a little of everything, with the types for an
+editor, a page that leads from there to a stage of your own, and [one page for an AI helper](../plugins/start-here/for-an-ai-helper.md),
+for somebody who writes no code.
+
+Qaraoke itself has all that you need, from the terminal:
+
+| | |
+|---|---|
+| `qaraoke --try <folder>` | Opens the app with the package on. It has a library of its own, with the song that comes with Qaraoke, so your songs and settings stay as they are. `--sound-font <file>` works with it |
+| `qaraoke --check <folder>` | Plays that song to the package without a window, says how far it is from each [limit](#limits-of-a-script), and ends with an error when something does not fit |
+| `qaraoke --pack <folder>` | Writes the `.qaraoke` file beside the folder, with the `id` as its name. The same folder gives the same bytes on every system |
+
+**While you try it,** each change shows within a second of saving. A script that has a mistake never takes the place of the one
+that runs: a line at the bottom of the window and the terminal say what is wrong, in which file and line, and how to put it right.
+One that changes is a new script, so it hears the starts and the scores of the evening again, and then the song that is on. So the points of two
+teams are still there. What it counted from beats and lines begins anew. When only pictures or the look change, the script goes on.
+
+**What an answer does wrong has no line of its own.** So the app names the shape, such as `shapes[3]` of a part, and the lines that have
+its words and numbers, when there are three at most.
+
+**The check** plays the whole song on a screen of 1920 x 1080, and its first beats on a higher one and on a wider one. It looks for flashes at 30 pictures in a
+second. The time of an answer is the one of your computer. Names that nobody knows are said with the nearest one, and do not fail: a
+later version may have them.
+
+**Files that stay out of the package:** those that start with a dot or end in `.md` or `.d.ts`, `Thumbs.db` and `desktop.ini`. They are for you
+or for the system, in the folder only.
+
+**On Windows,** PowerShell does not wait for a program with a window. Write `| Out-Host` behind the command. For the way it ended, in a script,
+take `(Start-Process qaraoke.exe '--check my-stage' -Wait -PassThru).ExitCode`.
+
 ## Make a reader
 
 `qaraoke-plugin` is a kit for Rust. It has the two calls, the list of parts, the section with the name, and a writer that makes a
@@ -666,8 +698,6 @@ A way out of the closed box, or around a question of the app, is a security prob
 
 ## For developers
 
-- **The kit for packages:** `qaraoke --try <folder>` opens the app with the package, shows every change at once, and says what
-  is wrong and in which line. `qaraoke --check <folder>` measures it against the limits. A folder to start from has an example,
-  the types for an editor, and a page for an AI helper, so that somebody who writes no code can say what they want.
+- **The kit for packages** is there: [Make a stage or a look](#make-a-stage-or-a-look).
 - **The kit for readers** is there: [Make a reader](#make-a-reader).
 - **API 1 stays.** A version of Qaraoke that can do more gets API 2, and goes on with plugins of API 1.
