@@ -809,7 +809,7 @@ fn next_job(jobs: &Receiver<Job>, found: &mut VecDeque<Finding>) -> Option<Job> 
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, sync::mpsc};
+    use std::{fs, sync::mpsc, time::Duration};
 
     use super::*;
     use crate::{kept::Origin, night::SungSong, song::SongSettings};
@@ -976,6 +976,48 @@ mod tests {
         assert!(!keeper.is_partial());
         drop(keeper);
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// The copy ends while the scan waits, and a look comes before the scan says that it caught the file. To the looks it
+    /// is whole from then on.
+    #[test]
+    fn a_file_that_a_look_saw_whole_before_it_was_caught_is_scanned_again() {
+        let data = data_folder("caught");
+        let (mut keeper, tasks, _updates) = keeper_in(&data);
+        let (sender, looks) = mpsc::channel();
+        keeper.watches = Watches::new(move |looked| _ = sender.send(looked));
+        let songs = data.join("songs");
+        fs::create_dir_all(&songs).unwrap();
+        let song = songs.join("1.song");
+        fs::write(&song, "One").unwrap();
+        let start = Instant::now();
+        let look = |keeper: &mut Keeper, seconds| {
+            let now = start + Duration::from_secs(seconds);
+            let ends_rest = false;
+            keeper.handle(Job::Watch(WatchJob::Look { now, ends_rest }));
+            let looked = looks.recv_timeout(Duration::from_secs(60)).unwrap();
+            keeper.handle(Job::Watch(WatchJob::Looked(looked)));
+        };
+
+        keeper.handle(Job::Folder(songs, true));
+        assert!(tasks.try_recv().is_ok());
+        look(&mut keeper, 0);
+        keeper.handle(Job::Found(Finding::Left(Some(song))));
+        keeper.handle(Job::Found(Finding::Done));
+        // The scan that the look asked for.
+        assert!(tasks.try_recv().is_ok());
+        keeper.handle(Job::Found(Finding::Done));
+        assert!(keeper.is_partial());
+
+        look(&mut keeper, 3);
+        let task = tasks.try_recv().expect("nobody reads the file again");
+        assert!(task.unsettled.is_empty());
+        keeper.handle(Job::Found(Finding::Done));
+        assert!(!keeper.is_partial());
+        look(&mut keeper, 6);
+        assert!(tasks.try_recv().is_err());
+        drop(keeper);
+        fs::remove_dir_all(data).unwrap();
     }
 
     #[test]

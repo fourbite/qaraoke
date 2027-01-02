@@ -848,12 +848,16 @@ The app calls `Library::look` every 3 seconds. The timer is in the app, because 
   was. It knows these files from the looks.
 - **The scan at the start,** the first one of a folder and `Look again` can meet files that no look has seen yet. They do not
   wait for one, so that the songs can be sung at once: each is told as soon as it is read. Only the files that cannot
-  be read are kept back. When all others are done, the scan waits 2 seconds and takes their fingerprints once more. One
-  that is the same is damaged, and is counted and listed with its reason. Another one is still written to, so the scan
-  says nothing about it, and the next look reads every size. While a scan waits, single songs are still read, and it
-  ends when its folder is taken out. In the tests that time passes at once.
-- **The first look at a folder** asks for a scan too, and a file that was caught half copied is read again when it
-  settles.
+  be read are kept back, also those of known songs. When all others are done, the scan waits 2 seconds and takes their
+  fingerprints once more. When one is the same, the scan tells what it found: a damaged file is counted and listed with its
+  reason. Another one is still written to, so the scan says nothing about it. While a scan waits, single songs are still
+  read, and it ends when its folder is taken out. In the tests that time passes at once.
+- **The next look gets the files that a scan left** and reads every size. It asks for a scan when one of them looks settled,
+  even if nothing changed since the look before: the copy may have ended while the scan waited, and of a link a look
+  sees only the link. The first look at a folder asks for a scan in any case.
+- **A copy can look finished when it is not:** one that stands still for more than 2 seconds, or one on Windows, which can give
+  a file its full size at once and the final time at the end, and may lock it until then. Such a file is listed as
+  damaged until a look sees that it changed.
 - **A look also says when a folder went away or came back**, and the settings show it.
 - **Each folder has a thread that looks**, with one look at a time, because a network drive can hold it for
   minutes.

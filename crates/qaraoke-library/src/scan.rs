@@ -223,13 +223,14 @@ impl Walk {
         tell: &mut dyn FnMut(Finding),
     ) {
         self.seen.insert(path.clone());
-        let Finding::Changed { scanned, .. } = &finding else {
-            return tell(finding);
+        let text = match &finding {
+            Finding::Changed { scanned, .. } if matches!(scanned.content, Content::Skipped(_)) => {
+                &scanned.fingerprint
+            }
+            // A known song. To those who share, this says that another one may be there by now.
+            Finding::Unavailable(_, Some(unread)) => unread,
+            _ => return tell(finding),
         };
-        if matches!(scanned.content, Content::Song(_)) {
-            return tell(finding);
-        }
-        let text = &scanned.fingerprint;
         let text = text.strip_suffix(UNREAD).unwrap_or(text);
         let before = Some(text.to_owned()).filter(|text| !text.is_empty());
         self.failed.push(Failed {

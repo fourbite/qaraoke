@@ -3,11 +3,11 @@
 use std::{
     fs,
     path::PathBuf,
-    sync::mpsc,
+    sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 
-use qaraoke_library::{Folder, ScanProgress};
+use qaraoke_library::{Folder, ScanProgress, SongSettings};
 
 use crate::common::{TestFolder, TestLibrary, TestReader, wait_for_signal};
 
@@ -237,6 +237,67 @@ fn a_song_that_is_written_again_stays_and_is_read_soon() {
     assert_eq!(party.titles(), ["Another"]);
 }
 
+/// On Windows, the one that copies can lock the file meanwhile, so that it cannot even be opened.
+#[test]
+fn a_song_that_is_copied_over_again_keeps_its_key() {
+    for is_locked in [false, true] {
+        let folder = TestFolder::new();
+        let song = folder.write_song("1", "One");
+        let mut party = Party::new(&folder);
+        let settings = SongSettings {
+            key: 3,
+            ..SongSettings::default()
+        };
+        party
+            .library
+            .library
+            .set_song_settings(&song, settings.clone());
+
+        fs::write(&song, "").unwrap();
+        let locked = party.reader.in_the_cloud.clone();
+        locked
+            .lock()
+            .unwrap()
+            .extend(is_locked.then(|| song.clone()));
+        let copied = song.clone();
+        party.reader.in_next_pause(move || {
+            fs::write(copied, "Another").unwrap();
+            locked.lock().unwrap().clear();
+        });
+        party.library.scan();
+        assert_eq!(party.titles(), ["One"], "{is_locked}");
+        assert_eq!(party.library.skipped(), [], "{is_locked}");
+        assert_eq!(party.library.unavailable(), [""; 0], "{is_locked}");
+
+        party.look();
+        party.look();
+        assert_eq!(party.titles(), ["Another"], "{is_locked}");
+        assert_eq!(party.library.library.song_settings(&song), settings);
+    }
+}
+
+/// A look sees the size of the link, which stays the same.
+#[cfg(unix)]
+#[test]
+fn a_song_behind_a_link_is_read_when_it_is_whole() {
+    let folder = TestFolder::new();
+    folder.write_song("1", "One");
+    let mut party = Party::new(&folder);
+    let link = folder.write_song("2", "");
+    let song = folder.path().join("behind.song");
+    fs::rename(&link, &song).unwrap();
+    std::os::unix::fs::symlink(&song, link).unwrap();
+    party
+        .reader
+        .in_next_pause(move || fs::write(song, "Two").unwrap());
+    party.look();
+    party.look();
+    assert_eq!(party.titles(), ["One"]);
+    assert_eq!(party.library.skipped(), []);
+    party.look();
+    assert_eq!(party.titles(), ["One", "Two"]);
+}
+
 #[test]
 fn a_song_whose_second_file_is_still_to_come_is_not_skipped() {
     let folder = TestFolder::new();
@@ -327,6 +388,31 @@ fn a_folder_that_is_removed_while_its_scan_waits_leaves_nothing() {
     assert_eq!(library.wait_for_scan(), ScanProgress::default());
     assert_eq!(library.skipped(), []);
     // It does not wait to the end for nothing.
+    assert!(reader.take_paused() < Duration::from_secs(1));
+}
+
+#[test]
+fn a_library_closes_while_a_scan_waits() {
+    let folder = TestFolder::new();
+    folder.write_song("1", "");
+    let reader = TestReader::default();
+    let (is_waiting, waits) = mpsc::channel();
+    let (go_on, turn) = mpsc::channel::<()>();
+    reader.in_next_pause(move || {
+        is_waiting.send(()).unwrap();
+        _ = turn.recv();
+    });
+    let library = TestLibrary::open(&folder, &reader);
+    library.library.add_folder(&folder.songs());
+    wait_for_signal(&waits);
+    drop(library);
+    go_on.send(()).unwrap();
+    // The scan has the other readers, until it ends.
+    let end = Instant::now() + Duration::from_secs(60);
+    while Arc::strong_count(&reader.cancels) > 1 {
+        assert!(Instant::now() < end, "the scan goes on");
+        std::thread::yield_now();
+    }
     assert!(reader.take_paused() < Duration::from_secs(1));
 }
 
