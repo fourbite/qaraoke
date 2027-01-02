@@ -83,13 +83,17 @@ function Writing({ panel, drafts, words, onDraft, onSend }: WritingProps) {
       }}
     >
       <Input
-        className={`min-w-0 flex-1 basis-40 ${aboveFooter}`}
+        className="min-w-0 flex-1 basis-40"
         aria-label={words.message.label}
         placeholder={words.message.label}
         autoComplete="off"
         enterKeyHint="send"
         maxLength={longestText}
         value={text}
+        // WebKit leaves it below the line at the bottom.
+        onFocus={(event) =>
+          event.currentTarget.scrollIntoView({ block: "center" })
+        }
         onChange={(event) => onDraft(panel.id, event.target.value)}
       />
       <Button

@@ -707,7 +707,7 @@ fn what_no_version_can_give_yet_is_said_and_never_allowed() {
     let kept: Value = serde_json::from_str(&party.setting("plugin:truck").unwrap()).unwrap();
     assert_eq!(
         (&kept["yes"], &kept["no"]),
-        (&json!(["microphone", "phones"]), &json!([]))
+        (&json!(["phones", "microphone"]), &json!([]))
     );
 }
 
@@ -1187,6 +1187,12 @@ fn wall(uses: &Value) -> Vec<u8> {
 }
 
 impl Party {
+    /// Leaves the page of the plugins, and lets phones in. Gives the address.
+    fn open_for_guests(&mut self) -> String {
+        self.press("escape escape escape");
+        self.let_phones_in()
+    }
+
     /// What a phone has besides the songs.
     fn panels(&mut self, address: &str) -> Value {
         let (status, queue) = self.ask(address, 1, "GET queue", "");
@@ -1210,7 +1216,7 @@ impl Party {
 #[test]
 fn a_script_hears_what_guests_send_from_their_phones() {
     let mut party = Party::with_plugins(&[wall(&json!({"phones": true}))]);
-    let address = party.let_phones_in();
+    let address = party.open_for_guests();
     party.settle_scripts();
     let panels = party.panels(&address);
     let to = panels[0]["id"].clone();
@@ -1236,7 +1242,7 @@ fn a_script_hears_what_guests_send_from_their_phones() {
 #[test]
 fn guests_have_nothing_of_a_script_without_a_yes_or_after_it_was_taken_back() {
     let mut party = Party::with_plugins(&[wall(&json!({}))]);
-    let address = party.let_phones_in();
+    let address = party.open_for_guests();
     party.settle_scripts();
     assert_eq!(party.panels(&address), Value::Null);
     party.add_plugin(&wall(&json!({"phones": true})));
@@ -1258,7 +1264,7 @@ fn guests_have_nothing_of_a_script_without_a_yes_or_after_it_was_taken_back() {
 #[test]
 fn one_key_takes_the_buttons_away_from_every_phone() {
     let mut party = Party::with_plugins(&[wall(&json!({"phones": true}))]);
-    let address = party.let_phones_in();
+    let address = party.open_for_guests();
     party.settle_scripts();
     let to = party.panels(&address)[0]["id"].clone();
     let body = json!({"to": to, "name": "Nok", "text": "hello"});
@@ -1277,7 +1283,7 @@ fn one_key_takes_the_buttons_away_from_every_phone() {
 #[test]
 fn a_guest_stops_no_script_and_sends_nothing_to_one_that_was_stopped() {
     let mut party = Party::with_plugins(&[wall(&json!({"phones": true}))]);
-    let mut address = party.let_phones_in();
+    let mut address = party.open_for_guests();
     party.settle_scripts();
     let to = party.panels(&address)[0]["id"].clone();
     let stop = json!({"to": to, "name": "Nok", "button": "Stop"});
