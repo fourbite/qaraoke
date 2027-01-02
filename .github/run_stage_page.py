@@ -8,12 +8,15 @@ Git takes the last commit of this checkout for https://github.com/fourbite/qarao
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# By its whole path: Windows would take the one of its Linux before the one of Git.
+BASH = shutil.which("bash") or "bash"
 ADDRESS = "https://github.com/fourbite/qaraoke"
 # What each command of the page has to say, in this order.
 SAYS = {"git clone": "", "--try": None, "--check": "All of it fits", "--pack": "my-stage.qaraoke"}
@@ -34,7 +37,7 @@ def main(programs: Path) -> None:
         for step, said in zip(steps, SAYS.values()):
             if said is None:
                 continue
-            command = ["bash", "-euxc", step]
+            command = [BASH, "-euxc", step]
             done = subprocess.run(command, cwd=start, env=environment, stdout=subprocess.PIPE, text=True, encoding="utf-8")
             print(done.stdout)
             if done.returncode or said not in done.stdout:
@@ -44,7 +47,7 @@ def main(programs: Path) -> None:
         # A mistake has to end as one, or nobody can trust a check that passes.
         script = Path(start) / "my-stage/script.js"
         script.write_text(script.read_text(encoding="utf-8").replace('"#e8dcb0"', '"moon"'), encoding="utf-8")
-        command = ["bash", "-euxc", "qaraoke --check my-stage"]
+        command = [BASH, "-euxc", "qaraoke --check my-stage"]
         done = subprocess.run(command, cwd=start, env=environment, stdout=subprocess.PIPE, text=True, encoding="utf-8")
         if done.returncode == 0 or "script.js" not in done.stdout:
             sys.exit(f"A colour that is none passes the check:\n{done.stdout}")

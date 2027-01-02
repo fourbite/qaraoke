@@ -61,8 +61,14 @@ impl Plugins {
         self.add_font_of(&ready, cx)?;
         let hash = ready.added.hash.clone();
         let before = self.tried.replace(hash.clone()).unwrap_or_default();
-        self.scripts
-            .update(cx, |scripts, _| scripts.rename(&before, &hash));
+        let has_script = ready.script.is_some();
+        self.scripts.update(cx, |scripts, cx| {
+            if has_script {
+                scripts.rename(&before, &hash);
+            } else {
+                scripts.turn_off(&before, cx);
+            }
+        });
         if before.is_empty() {
             let old = self.added.iter().map(|one| one.hash.clone());
             let old: Vec<_> = old.filter(|old| *old != hash).collect();

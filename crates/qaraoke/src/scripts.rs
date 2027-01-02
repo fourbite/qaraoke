@@ -291,9 +291,8 @@ impl Scripts {
     fn let_go(&mut self, is_one: impl Fn(&On) -> bool) {
         for mut on in self.on.extract_if(.., |on| is_one(on)) {
             on.script = None;
-            let old = on.old.take().map(|old| *old);
-            let all = old.into_iter().chain([on]);
             let shown = &self.look.shown().layers;
+            let all = on.with_old().into_iter();
             self.leaving.extend(all.filter(|on| on.is_in(shown)));
         }
         // Without any, the stage draws nothing of them.
@@ -428,8 +427,8 @@ impl Scripts {
         let all = self.on.iter_mut().filter(|on| may_go(on));
         let old = all.filter_map(|on| on.old.take());
         let shown = &self.look.shown().layers;
-        self.leaving
-            .extend(old.map(|old| *old).filter(|old| old.is_in(shown)));
+        let old = old.flat_map(|old| old.with_old());
+        self.leaving.extend(old.filter(|old| old.is_in(shown)));
     }
 
     /// Somebody deleted the name of who sings.
@@ -649,20 +648,34 @@ impl On {
         }
     }
 
-    /// The same one after somebody changed its package. With the same script it only gets its images, and goes on.
+    /// The same one after somebody changed its package. With the same script, that goes on and only the images are others. What was
+    /// seen stays as it was, with its own images: the guard against flashes may still hold it.
     fn changed_to(mut self, mut new: Self) -> Self {
-        let what = |on: &Self| (on.ready.on, on.ready.settings.clone());
-        if self.ready.source == new.ready.source && what(&self) == what(&new) {
-            (self.ready, self.looked_at) = (new.ready, new.looked_at);
-            self.shapes = Shapes::default();
-            return self;
+        let picture = self.picture();
+        let (old, now) = (&self.ready, &new.ready);
+        if old.source == now.source && old.on == now.on && old.settings == now.settings {
+            new.script = self.script.take();
+            new.before.clone_from(&self.before);
+            (new.song, new.width, new.beat) = (self.song, self.width, self.beat);
+            new.singer.clone_from(&self.singer);
+            new.line.clone_from(&self.line);
+            new.is_end_told = self.is_end_told;
         }
-        new.old = self.old.take();
-        if let Some(picture) = self.picture() {
-            (self.before, self.script) = (Some(picture), None);
-            new.old = Some(Box::new(self));
+        if picture.is_none() {
+            new.old = self.old;
+            return new;
         }
+        (self.before, self.script) = (picture, None);
+        new.old = Some(Box::new(self));
         new
+    }
+
+    /// This one and all that were there before it.
+    fn with_old(mut self) -> Vec<Self> {
+        let old = self.old.take().map(|old| old.with_old());
+        let mut all = old.unwrap_or_default();
+        all.push(self);
+        all
     }
 
     fn with_owner(&mut self, owner: usize) -> Option<&mut Self> {

@@ -426,3 +426,14 @@ fn the_folder_to_start_from_is_the_same_on_every_system() {
         }
     }
 }
+
+#[test]
+fn a_path_reads_as_people_write_it() {
+    for (path, usual) in [
+        (r"\\?\C:\made", r"C:\made"),
+        (r"\\?\UNC\server\share\made", r"\\server\share\made"),
+        ("/home/me/made", "/home/me/made"),
+    ] {
+        assert_eq!(usual_path(path), usual);
+    }
+}

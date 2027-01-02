@@ -45,7 +45,8 @@ qaraoke --try my-stage
 ```
 
 Open `script.js`, change `MOON` to another colour, and save. The stage has it within a second. When something is wrong, the
-window and the terminal say what it is, in which file and line, and how to put it right. The stage from before goes on until then.
+window and the terminal say what it is, in which file and line, and how to put it right. The stage from
+before goes on until then, unless the mistake only comes later in the song.
 
 This has a library of its own. Your songs, your settings and a party that is going on stay as they are.
 
