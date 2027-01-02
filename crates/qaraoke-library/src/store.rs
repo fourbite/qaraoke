@@ -497,8 +497,7 @@ impl Store {
         save_marked(&transaction, files.is_partial)?;
         save_member(&transaction, member, shared)?;
         if !files.is_partial {
-            save_last_look(&transaction, &files.unread)?;
-            save_last_unread(&transaction, &files.awaited)?;
+            save_last_look(&transaction, files)?;
         }
         Ok(transaction.commit()?)
     }
@@ -648,7 +647,7 @@ fn songs_at(db: &Connection, sql: &str) -> rusqlite::Result<HashMap<PathBuf, Dig
 /// Writes down which song is where, for the next look. About a file out of reach, the last one still counts. A song that seems
 /// to be in a file which cannot be read is at no path, and stays known by itself until somebody can read that, or finds the song
 /// elsewhere.
-fn save_last_look(db: &Connection, unread: &HashMap<Digest, String>) -> rusqlite::Result<()> {
+fn save_last_look(db: &Connection, files: &Files) -> rusqlite::Result<()> {
     let gone = "DELETE FROM last_look WHERE path NOT IN (SELECT path FROM scanned)";
     run(db, gone, params![])?;
     let new = "INSERT OR REPLACE INTO last_look (path, song, fingerprint)
@@ -656,14 +655,15 @@ fn save_last_look(db: &Connection, unread: &HashMap<Digest, String>) -> rusqlite
         WHERE is_available
             AND (path, digest, fingerprint) NOT IN (SELECT path, song, fingerprint FROM last_look)";
     run(db, new, params![])?;
-    for (song, fingerprint) in unread {
+    for (song, fingerprint) in &files.unread {
         let sql = "INSERT INTO last_look (path, song, fingerprint) VALUES (?, ?, ?)";
         let path = song.waiting_path();
         run(db, sql, params![text(&path), song.as_str(), fingerprint])?;
     }
     let found = "DELETE FROM last_look WHERE path LIKE 'digest:%'
         AND song IN (SELECT digest FROM digests JOIN scanned USING (path) WHERE is_available)";
-    run(db, found, params![])
+    run(db, found, params![])?;
+    save_last_unread(db, &files.awaited)
 }
 
 /// Writes down which files could not be read at this look, and in which of them a song may be.
