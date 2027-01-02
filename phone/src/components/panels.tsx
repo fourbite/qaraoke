@@ -63,10 +63,13 @@ function PanelView({ panel, sent, ...rest }: ViewProps) {
                 rest.onSend({ to: panel.id, button }, event.currentTarget)
               }}
             >
-              {isOnItsWay(button) && (
-                <Spinner role="img" aria-label={words.message.sending} />
-              )}
-              {button}
+              <Label
+                sending={sending}
+                isOnItsWay={isOnItsWay(button)}
+                words={words}
+              >
+                {button}
+              </Label>
             </Button>
           ))}
         </div>
@@ -81,6 +84,26 @@ function PanelView({ panel, sent, ...rest }: ViewProps) {
       </div>
     </section>
   )
+}
+
+type LabelProps = {
+  sending?: Message
+  isOnItsWay: boolean
+  words: Words
+  children: string
+}
+
+/** Shows which one is on its way, and that the others have to wait for it. */
+function Label({ sending, isOnItsWay, words, children }: LabelProps) {
+  if (isOnItsWay) {
+    return (
+      <>
+        <Spinner role="img" aria-label={words.message.sending} />
+        {children}
+      </>
+    )
+  }
+  return <span className={cn(sending && "opacity-50")}>{children}</span>
 }
 
 type WritingProps = Omit<ViewProps, "sent">
@@ -128,10 +151,9 @@ function Writing({
         disabled={!text.trim()}
         aria-disabled={sending !== undefined}
       >
-        {isOnItsWay && (
-          <Spinner role="img" aria-label={words.message.sending} />
-        )}
-        {words.message.send}
+        <Label sending={sending} isOnItsWay={isOnItsWay} words={words}>
+          {words.message.send}
+        </Label>
       </Button>
     </form>
   )

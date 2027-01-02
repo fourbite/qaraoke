@@ -630,6 +630,10 @@ made for one hand and for somebody who has never seen Qaraoke.
 
 ![The buttons and the line of two plugins, after a message and when the next one came too soon, in Thai and in English](images/phone-plugins.png)
 
+While a message is on its way, its button turns a circle, and the names of all others are dim: they have to wait for it.
+
+![A button whose message is on its way, and the others that wait, in Thai and in English](images/phone-plugins-sending.png)
+
 ## Web page
 
 [qaraoke.fourbite.dev](https://qaraoke.fourbite.dev), on parts of shadcn/ui. [`site`](../site/README.md) says how it is made.
