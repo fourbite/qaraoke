@@ -796,7 +796,8 @@ the end of the history is read for it.
   crash. A song that cannot be reached keeps its place until another one starts, and is no turn for its singer.
 - **Names** are kept with the time of their last use. The one that is typed takes the spelling that is there already.
 - **Every name goes through `tidy`** in `singers.rs`, whether it is typed or comes from a phone, a backup or another computer. Signs
-  that nobody can see go first, then every line break and space becomes one space, and then it is cut at 100 letters, where a
+  that nobody can see go first, and so does the one for the colour of a picture when a word starts with it. Then every line
+  break and space becomes one space, and then it is cut at 100 letters, where a
   letter goes with all of its marks. In another order, hidden signs alone could fill the 100. `known_as` is the form in which two names are compared. The phones have
   the same list of signs in `wish.rs`, because that crate shares nothing with the library.
 - **A deleted name is gone from the file**, because SQLite overwrites what is deleted. A damaged database that was moved
