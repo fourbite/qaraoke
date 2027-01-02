@@ -932,3 +932,37 @@ fn what_nobody_reads_in_a_package_is_named() {
         (crate::script::Limit::Script, 2., 512.)
     );
 }
+
+/// Somebody can check a folder that they got from somebody else.
+#[test]
+fn a_reason_opens_nothing_outside_of_the_folder_and_says_nothing_hidden() {
+    let folder = Folder::new(&[]);
+    let inside = folder.0.join("inside");
+    fs::create_dir_all(&inside).unwrap();
+    fs::write(folder.0.join("secret.json"), "\n{\"text\": 1}").unwrap();
+    let place = |look: &str| {
+        let manifest = json!({"look": look}).to_string();
+        fs::write(inside.join("plugin.json"), manifest).unwrap();
+        crate::Place::in_file_of(&inside, "look", "text")
+    };
+    let outside = folder.0.join("secret.json");
+    for look in ["../secret.json", outside.to_str().unwrap(), "a\u{1b}[2J"] {
+        let place = place(look);
+        assert_eq!((&*place.file, place.line), ("plugin.json", None), "{look}");
+    }
+    let hidden = crate::Place::in_file_of(&inside, "look", "look");
+    assert_eq!(hidden.file, "plugin.json");
+    assert_eq!(place("a\u{202e}.json").file, "a.json");
+    // One that is too large for a look is not read.
+    fs::write(
+        inside.join("l.json"),
+        format!("{{\"text\": 1}}{}", " ".repeat(64 * 1024)),
+    )
+    .unwrap();
+    assert_eq!(place("l.json").line, None);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&outside, inside.join("link.json")).unwrap();
+        assert_eq!(place("link.json").line, None);
+    }
+}

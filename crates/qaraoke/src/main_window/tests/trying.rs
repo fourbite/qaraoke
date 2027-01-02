@@ -81,7 +81,7 @@ impl Party {
 
     /// What the tried script says on the stage, once that begins with this word.
     #[track_caller]
-    fn says(&mut self, word: &str) -> String {
+    fn stage_says(&mut self, word: &str) -> String {
         let scripts = self.scripts();
         self.wait_until(|party| {
             party.cx.run_until_parked_with_frame();
@@ -113,14 +113,14 @@ fn the_package_is_on_without_a_question_and_one_key_sings_the_demo_song() {
     party.press("enter");
     party.wait_for("Auld Lang Syne");
     assert!(party.is_on_stage());
-    assert!(party.says("one").starts_with("one s0"));
+    assert!(party.stage_says("one").starts_with("one s0"));
 }
 
 #[test]
 fn a_changed_file_shows_within_a_second() {
     let mut party = Party::trying(&said("one"));
     party.sing("Moon");
-    party.says("one");
+    party.stage_says("one");
     party.save("script.js", said("other"));
     // The clock of the app is the one of the test, and the threads get the time that they need.
     let step = ms(50);
@@ -142,18 +142,18 @@ fn a_changed_file_shows_within_a_second() {
 fn a_changed_script_remembers_the_evening() {
     let mut party = Party::trying(&said("one"));
     party.sing("Moon");
-    assert_eq!(party.says("one"), "one s0 l");
+    assert_eq!(party.stage_says("one"), "one s0 l");
     party.end_with(70);
     party.sing("Sun");
-    assert!(party.says("one").starts_with("one s0 l p70 s1"));
+    assert!(party.stage_says("one").starts_with("one s0 l p70 s1"));
     party.save("script.js", said("other"));
-    let heard = party.says("other");
+    let heard = party.stage_says("other");
     // The lines of the songs before are not among it.
     assert!(heard.starts_with("other s0 p70 s1"), "{heard}");
     // And once more, also with a name of its own for computers.
     party.save("plugin.json", manifest(&json!({"id": "mine"})));
     party.save("script.js", said("third"));
-    assert!(party.says("third").starts_with("third s0 p70 s1"));
+    assert!(party.stage_says("third").starts_with("third s0 p70 s1"));
     assert_eq!(party.scripts_on(), ["Mine"]);
 }
 
@@ -175,7 +175,7 @@ fn a_script_goes_on_when_only_its_pictures_change() {
     party.wait_until(|party| party.scripts_on() == ["Mine"]);
     let mut party = party.with_songs();
     party.sing("Moon");
-    let before = party.says("n");
+    let before = party.stage_says("n");
     party.save("b.png", png([0, 255, 0]));
     party.wait_until(|party| party.told().len() == 3);
     party.settle();
@@ -184,14 +184,14 @@ fn a_script_goes_on_when_only_its_pictures_change() {
     party.save("a.png", png([0, 0, 255]));
     party.wait_until(|party| party.told().len() == 4);
     party.settle();
-    assert_eq!(party.says("n"), "n2");
+    assert_eq!(party.stage_says("n"), "n2");
 }
 
 #[test]
 fn a_mistake_says_where_and_how_and_the_last_good_one_goes_on() {
     let mut party = Party::trying(&said("one"));
     party.sing("Moon");
-    party.says("one");
+    party.stage_says("one");
     party.save("script.js", said("other").replace("'start'", "start"));
     let wrong = party.wrong();
     let expected = [
@@ -226,7 +226,7 @@ fn a_mistake_says_where_and_how_and_the_last_good_one_goes_on() {
 
     party.save("plugin.json", manifest(&json!({})));
     party.save("script.js", said("good"));
-    party.says("good");
+    party.stage_says("good");
     assert_eq!(party.found(), None);
     party.cx.run_until_parked_with_frame();
     assert!(party.cx.debug_bounds("found").is_none());
@@ -236,13 +236,13 @@ fn a_mistake_says_where_and_how_and_the_last_good_one_goes_on() {
 fn a_mistake_that_comes_later_in_the_song_is_told() {
     let mut party = Party::trying(&said("one"));
     party.sing("Moon");
-    party.says("one");
+    party.stage_says("one");
     let breaks = "function hear(event) {
         if (event.bar === 1) lamps.push(1);
         return { parts: [{ name: 'a', shapes: [{ text: 'later', at: [50, 20] }] }] };
     }";
     party.save("script.js", breaks);
-    party.says("later");
+    party.stage_says("later");
     assert_eq!(party.found(), None);
     for _ in 0..6 {
         party.play(ms(500));

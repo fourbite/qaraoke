@@ -1,0 +1,24 @@
+name: trial-app
+on: {push: {branches: [try/187-app]}}
+permissions: {contents: read}
+concurrency: {group: trial-app, cancel-in-progress: true}
+env: {CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0"}
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - run: rustup toolchain install
+      - uses: ./.github/actions/linux-packages
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with: {shared-key: trial-app, cache-on-failure: true}
+      - if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cargo test --locked -p qaraoke --no-fail-fast -- making trying plugins scripts demo command_line terminal setup words tests::
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() }}
+        with: {name: out, path: out, if-no-files-found: ignore, retention-days: 3}

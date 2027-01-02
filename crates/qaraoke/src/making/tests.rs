@@ -15,7 +15,7 @@ use qaraoke_plugins::{
     script::{Clock, Miss},
     words::{LOOK, MANIFEST},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::plugins::tests::{COLORS, colors_json, png};
