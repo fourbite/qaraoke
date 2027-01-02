@@ -443,6 +443,46 @@ mod tests {
         assert!(sizes_and_times("").is_empty());
     }
 
+    /// A reader that finds the file gone in the middle of it.
+    struct Vanishing;
+
+    impl SongReader for Vanishing {
+        fn files(&self, path: &Path) -> Option<Result<Vec<PathBuf>, ReadError>> {
+            Some(Ok(vec![path.to_owned()]))
+        }
+
+        fn read(
+            &self,
+            path: &Path,
+            _: Option<&str>,
+            _: Option<&str>,
+        ) -> Result<SongDetails, ReadError> {
+            fs::remove_file(path).unwrap();
+            Err(ReadError::Unreadable("gone".to_owned()))
+        }
+    }
+
+    #[test]
+    fn a_file_that_goes_away_while_it_is_read_is_no_file_that_cannot_be_read() {
+        let name = format!("qaraoke-vanishing-{}.kar", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        fs::write(&path, "a song").unwrap();
+        let mut task = Task {
+            target: Target::Song(path.clone()),
+            others: Vec::new(),
+            known: HashMap::new(),
+            encodings: HashMap::new(),
+            unsettled: HashSet::new(),
+            stop: Arc::default(),
+            between: Between::default(),
+        };
+        let mut findings = Vec::new();
+        scan(&mut task, &Vanishing, &mut |finding| findings.push(finding));
+        let is_it =
+            |finding: &Finding| matches!(finding, Finding::Unavailable(one, None) if *one == path);
+        assert!(is_it(&findings[0]), "{findings:?}");
+    }
+
     #[test]
     fn a_name_that_is_not_unicode_is_skipped() {
         use std::{ffi::OsStr, os::unix::ffi::OsStrExt};

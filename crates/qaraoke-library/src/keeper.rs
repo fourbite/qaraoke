@@ -683,7 +683,7 @@ impl Keeper {
     fn stop_sharing(&mut self, jobs: Sender<Job>) -> rusqlite::Result<Option<SyncLeft>> {
         self.save_again();
         let member = self.store.member()?;
-        if member.is_none() || !self.unsaved.is_empty() {
+        if !self.unsaved.is_empty() {
             return Ok(None);
         }
         let (before, after, _) = self.look_alone()?;

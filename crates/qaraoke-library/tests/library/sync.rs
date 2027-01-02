@@ -2249,6 +2249,20 @@ fn a_backup_before_the_next_look_has_everything_at_its_song() {
     assert_eq!(two.list(SongList::Lately), ["Moon"]);
 }
 
+/// The names changed just before the drive went away.
+#[test]
+fn a_backup_and_the_end_of_the_sharing_do_not_wait_for_a_drive() {
+    let shared = Shared::new();
+    let [mut one, _] = with_moon(&shared.path());
+    one.rename(&[("Moon", "Sun"), ("Sun", "Moon")]);
+    one.without_drive(|one| {
+        one.backup_elsewhere()
+            .assert_moon_has_its_own(["Moon", "Sun"]);
+        one.stop().remove().unwrap();
+    });
+    one.assert_moon_has_its_own(["Sun", "Moon"]);
+}
+
 #[test]
 fn whoever_stops_to_share_before_the_next_look_keeps_everything_at_its_song() {
     let shared = Shared::new();
