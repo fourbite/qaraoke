@@ -644,17 +644,20 @@ fn songs_at(db: &Connection, sql: &str) -> rusqlite::Result<HashMap<PathBuf, Dig
     Ok(songs.collect())
 }
 
+/// It finds each row by its path. All files can have a new time at once, as on a copy of a drive.
+const LOOK_AT_SONGS: &str = "INSERT OR REPLACE INTO last_look (path, song, fingerprint)
+    SELECT path, digest, scanned.fingerprint FROM digests JOIN scanned USING (path)
+    WHERE is_available
+        AND NOT EXISTS (SELECT 1 FROM last_look AS last WHERE last.path = scanned.path
+            AND last.song = digest AND last.fingerprint = scanned.fingerprint)";
+
 /// Writes down which song is where, for the next look. About a file out of reach, the last one still counts. A song that seems
 /// to be in a file which cannot be read is at no path, and stays known by itself until somebody can read that, or finds the song
 /// elsewhere.
 fn save_last_look(db: &Connection, files: &Files) -> rusqlite::Result<()> {
     let gone = "DELETE FROM last_look WHERE path NOT IN (SELECT path FROM scanned)";
     run(db, gone, params![])?;
-    let new = "INSERT OR REPLACE INTO last_look (path, song, fingerprint)
-        SELECT path, digest, fingerprint FROM digests JOIN scanned USING (path)
-        WHERE is_available
-            AND (path, digest, fingerprint) NOT IN (SELECT path, song, fingerprint FROM last_look)";
-    run(db, new, params![])?;
+    run(db, LOOK_AT_SONGS, params![])?;
     for (song, fingerprint) in &files.unread {
         let sql = "INSERT INTO last_look (path, song, fingerprint) VALUES (?, ?, ?)";
         let path = song.waiting_path();
@@ -900,9 +903,11 @@ fn save_in_files(
 /// favourite which got this name since the last look, its mark is still at the old name. It comes here, so that the next look
 /// finds it where the edit is. It stays where it is when a file of the song is marked itself.
 fn bring_mark(db: &Connection, path: &Path, now: &Digest) -> rusqlite::Result<()> {
-    let sql = "SELECT digest FROM digests AS old WHERE path = ?1 AND digest <> ?2
+    // The cross join reads the one row about the sharing first, so without a folder this ends there.
+    let sql = "SELECT digest FROM sharing CROSS JOIN digests AS old
+        WHERE shared IS NOT NULL AND old.path = ?1 AND digest <> ?2
         AND digest IN (SELECT song FROM favourites)
-        AND (path, digest) NOT IN (SELECT path, song FROM last_look)
+        AND NOT EXISTS (SELECT 1 FROM last_look AS last WHERE last.path = old.path AND last.song = digest)
         AND NOT EXISTS (SELECT 1 FROM favourites JOIN scanned USING (path) JOIN digests USING (path)
             WHERE digests.digest = old.digest)";
     let values = params![text(path), now.as_str()];
@@ -1446,4 +1451,36 @@ fn move_aside(folder: &Path, database: &Path) -> io::Result<PathBuf> {
         _ => fs::rename(database, &moved)?,
     }
     Ok(moved)
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::StatementStatus;
+
+    use super::*;
+
+    /// So much work SQLite has with a look at so many songs whose files all got another time.
+    fn work_for(songs: u32) -> i32 {
+        let db = Connection::open_in_memory().unwrap();
+        STEPS
+            .iter()
+            .for_each(|step| db.execute_batch(step).unwrap());
+        let sql = "WITH RECURSIVE song (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM song WHERE n < ?)
+            INSERT INTO scanned (path, fingerprint, is_available, title) SELECT n, 'new', 1, n FROM song";
+        run(&db, sql, params![songs]).unwrap();
+        db.execute_batch(
+            "INSERT INTO digests SELECT path, path FROM scanned;
+             INSERT INTO last_look SELECT path, path, 'old' FROM scanned;",
+        )
+        .unwrap();
+        let mut look = db.prepare(LOOK_AT_SONGS).unwrap();
+        assert_eq!(look.execute([]).unwrap(), songs as usize);
+        look.get_status(StatementStatus::VmStep)
+    }
+
+    #[test]
+    fn a_look_at_twice_as_many_songs_with_new_times_is_twice_the_work() {
+        let [few, many] = [500, 1000].map(work_for);
+        assert!(many < few * 5 / 2, "{few} {many}");
+    }
 }

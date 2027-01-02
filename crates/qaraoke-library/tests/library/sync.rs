@@ -2488,6 +2488,36 @@ fn an_edited_favourite_that_was_taken_away_stays_away() {
     }
 }
 
+/// The end of the sharing asks nobody, so this computer has to know it by itself.
+#[test]
+fn an_edited_favourite_that_was_taken_away_stays_away_without_the_others() {
+    let shared = Shared::new();
+    let [mut one, mut two] = with_favourites(&shared.path(), &["Moon"]);
+    one.edit("Moon", "better");
+    one.look(&shared.path());
+    one.like("Moon");
+    one.look(&shared.path());
+    two.look(&shared.path());
+    two.edit("Moon", "better");
+    two.stop().remove().unwrap();
+    assert!(!two.library.library.is_favourite(&two.song("Moon")));
+}
+
+/// Moon was there at the last look and nobody marked it. Only a name that is new since then brings a mark along.
+#[test]
+fn a_mark_of_a_copy_goes_to_no_other_file_when_both_are_edited() {
+    let shared = Shared::new();
+    let [mut one, _] = with_favourites(&shared.path(), &[]);
+    one.folder.write_song("Tree", "Moon");
+    one.library.scan();
+    one.like("Tree");
+    one.edit("Tree", "other");
+    one.edit("Moon", "better");
+    one.look(&shared.path());
+    let marked = ["Moon", "Tree"].map(|title| one.library.library.is_favourite(&one.song(title)));
+    assert_eq!(marked, [false, true]);
+}
+
 #[test]
 fn a_favourite_from_a_backup_goes_with_its_song_before_the_next_look() {
     let shared = Shared::new();

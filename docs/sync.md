@@ -96,13 +96,13 @@ the other computer. The files need a little more than a backup for that:
 - **A favourite** goes with its song when files only get other names, and an edited song stays one, by the same rules as a setting. But
   the edited one gets another write: a computer that knew the old write, and not the edited song, would count as having taken it
   away. That write is made from the old one and the edited song, so it is the same on every computer. Who takes the mark away from the
-  edited song takes it away for everybody who makes the same edit later. A mark is written down for the others at the moment when somebody makes it, and the library remembers for which song it
+  edited song takes it away for everybody who makes the same edit later, but not for somebody with a mark of their own that was not seen yet. A mark is written down for the others at the moment when somebody makes it, and the library remembers for which song it
   was. So a name that changes before the next look does no harm, also for songs that came since the last one. The
   favourites of a backup are written down when it is brought back. Three things between two looks still end in another way:
   - A marked song is deleted, and one that came since the last look gets its name. That looks like an edit, so it becomes a favourite.
   - Files get other names, a favourite is taken away, and its file gets the old name back. Then it is a favourite again.
   - An edited song that has a copy of the old file beside it, which was not there at the last look, is no favourite any more. The
-    copy is.
+    copy is. So is the old file when somebody makes a copy of it, marks the copy and edits that.
 
   And one that takes longer: a favourite is edited twice on one computer, with a look in between, and is taken away. Another
   computer that gets only the last file makes it a favourite again.
