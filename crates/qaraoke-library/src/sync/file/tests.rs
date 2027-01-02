@@ -1,6 +1,9 @@
 //! Files of other computers, also ones that are damaged or made up.
 
-use std::time::{Duration, Instant};
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
 
 use fastrand::Rng;
 use serde_json::{Value, json};
@@ -316,4 +319,65 @@ fn a_made_up_file_never_ends_in_a_panic() {
         }
     }
     assert!(read > 0);
+}
+
+/// A year in a bar with 100 songs a day, of 3,000 that it has. Two people with a name sing each of them.
+fn a_year_in_a_bar(is_old: bool) -> Shared {
+    let songs: Vec<_> = (0..3_000_u32)
+        .map(|song| Digest::of_bytes(&song.to_le_bytes()))
+        .collect();
+    let writes: Vec<_> = (1..=2 * 365)
+        .map(|number| write((number, 3_123_456_789, 2_654_435_761)))
+        .collect();
+    let name = |id: u64| {
+        let text = format!("Name {id}");
+        (
+            u64::MAX - id,
+            Name {
+                text,
+                at: 1_800_000_000,
+            },
+        )
+    };
+    let names: BTreeMap<_, _> = (0..50).map(name).collect();
+    let ids: Vec<_> = names.keys().copied().collect();
+    let entry = |sung: usize| {
+        let (day, at) = (sung / 100, 1_800_000_000 + sung as i64 * 860);
+        let singers = [sung % 50, (sung + 1) % 50].map(|who| (ids[who], Some(85)));
+        let entry = Entry {
+            is_old,
+            writes: (!is_old).then_some(writes[2 * day]).into_iter().collect(),
+            seconds: 200,
+            singers: singers.into(),
+            edits: BTreeMap::new(),
+        };
+        ((songs[sung * 31 % songs.len()].clone(), at), entry)
+    };
+    Shared {
+        history: (0..36_500).map(entry).collect(),
+        seen: writes.iter().copied().collect(),
+        names,
+        ..Shared::default()
+    }
+}
+
+/// These numbers are in docs/formats.md.
+#[test]
+fn a_bar_fills_a_file_in_more_than_five_years_and_clearing_makes_room() {
+    let mut bar = a_year_in_a_bar(false);
+    let [list, bytes] = bar.size();
+    assert!(
+        list < bytes && (5.0..6.0).contains(&(1.0 / bytes)),
+        "{bytes}"
+    );
+    bar.clear_history();
+    assert!(bar.size().iter().all(|full| *full < 0.01));
+
+    // Entries from before the folder leave a number each, which counts like an entry but is much shorter.
+    let mut before = a_year_in_a_bar(true);
+    let [list, bytes] = before.size();
+    before.clear_history();
+    let [list_after, bytes_after] = before.size();
+    assert_eq!(list_after, list);
+    assert!(bytes_after < bytes / 4.0, "{bytes_after} of {bytes}");
 }

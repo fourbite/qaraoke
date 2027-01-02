@@ -1501,6 +1501,22 @@ mod tests {
         assert!(made(2).unwrap().english.ends_with(": 2"));
     }
 
+    /// Somebody who has too much to share finds the two rows in the settings by these words.
+    #[test]
+    fn too_much_to_share_says_what_helps() {
+        let of_this_one = NotShared::Failed(SyncFailure::TooLarge);
+        for why in [of_this_one, NotShared::File(SyncTrouble::TooLarge)] {
+            let Text { thai, english } = not_shared(why);
+            let backup = thai.find(BACKUP.thai).expect(thai);
+            assert!(backup < thai.find(CLEAR_HISTORY.thai).expect(thai));
+            let backup = english.find("backup").expect(english);
+            assert!(backup < english.find("clear the history").expect(english));
+        }
+        // Clearing goes along, which nobody would expect.
+        let Text { thai, english } = not_shared(of_this_one);
+        assert!(thai.contains("เครื่องอื่น") && english.contains("other computers"));
+    }
+
     /// The table of texts in the design has what the app says, in both languages.
     #[test]
     fn the_design_page_has_these_texts() {
