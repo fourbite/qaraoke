@@ -30,6 +30,8 @@ function makeServer() {
     /** Requests wait here while `isHeld`. */
     isHeld: false,
     held: [] as Array<() => void>,
+    /** So many milliseconds until each answer. */
+    takes: 0,
     /** The answer to a message. */
     unsent: undefined as Refused | undefined,
   }
@@ -38,6 +40,7 @@ function makeServer() {
     const { refusal } = it
     const made = refusal ? undefined : body()
     if (it.isHeld) await new Promise<void>((go) => it.held.push(go))
+    if (it.takes) await new Promise((go) => setTimeout(go, it.takes))
     if (refusal) throw new Refused(refusal)
     return made as T
   }
@@ -610,15 +613,10 @@ describe("what plugins have here", () => {
   test("stays while each answer takes a second", async () => {
     const { it, party } = open(withWall)
     await later(0)
-    it.isHeld = true
-    await later(3000)
-    for (let look = 0; look < 4; look++) {
-      await later(1000)
-      expect(party.state.panels).toEqual([wall])
-      it.held.splice(0).forEach((go) => go())
-      // The next question is 3 seconds after this one.
-      await later(2000)
-      expect(party.state.panels).toEqual([wall])
+    it.takes = 1000
+    for (let time = 0; time < 20_000; time += 100) {
+      await later(100)
+      expect(party.state.panels, `after ${time}`).toEqual([wall])
     }
   })
 
