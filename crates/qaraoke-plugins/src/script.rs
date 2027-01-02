@@ -334,6 +334,13 @@ struct Told {
     is_answered: bool,
 }
 
+/// What it hears once more after a miss.
+struct Again {
+    events: VecDeque<Event>,
+    /// A message of a guest was the miss.
+    is_for_guest: bool,
+}
+
 struct Worker {
     shared: Arc<Shared>,
     /// What each box hears first.
@@ -405,22 +412,36 @@ impl Worker {
         let mut script = script.map_err(|missed| self.tell_mistake(missed))?;
         self.last = Picture::default();
         self.hear_past(&mut script)?;
-        let mut again = self.to_tell_again();
-        // Whether a guest is why it hears something again.
-        let mut is_for_guest = false;
-        while let Some((event, is_again)) = self.next(&mut again) {
-            match script.hear(&event, &self.last) {
-                Ok(Heard { taken, .. }) => self.take(taken, &event, is_again),
-                Err(missed) => {
-                    let was_told_for_guest = is_again && is_for_guest;
-                    is_for_guest = was_told_for_guest || event.is_from_guest();
-                    self.miss(missed, is_for_guest)?;
-                    // Only once after a guest: nothing would end it when that goes wrong each time.
-                    if !was_told_for_guest {
-                        again = self.to_tell_again();
-                    }
-                }
+        let mut again = Again {
+            events: self.to_tell_again(),
+            is_for_guest: false,
+        };
+        while let Some((event, is_again)) = self.next(&mut again.events) {
+            self.hear(&mut script, &event, is_again, &mut again)?;
+        }
+        Ok(())
+    }
+
+    fn hear(
+        &mut self,
+        script: &mut Running,
+        event: &Event,
+        is_again: bool,
+        again: &mut Again,
+    ) -> Result<(), Miss> {
+        let missed = match script.hear(event, &self.last) {
+            Ok(Heard { taken, .. }) => {
+                self.take(taken, event, is_again);
+                return Ok(());
             }
+            Err(missed) => missed,
+        };
+        let was_told_for_guest = is_again && again.is_for_guest;
+        again.is_for_guest = was_told_for_guest || event.is_from_guest();
+        self.miss(missed, again.is_for_guest)?;
+        // Only once after a guest: nothing would end it when that goes wrong each time.
+        if !was_told_for_guest {
+            again.events = self.to_tell_again();
         }
         Ok(())
     }
