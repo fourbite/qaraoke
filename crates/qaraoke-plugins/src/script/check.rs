@@ -384,6 +384,6 @@ fn words(lyrics: &Lyrics, width: f32, at: Duration) -> Words {
     let [up, down] = WORDS.map(|far| far * lyrics.size);
     Words {
         lyrics: Some(middle(lyrics.y - up, lyrics.y + down)),
-        top: (at < Duration::from_secs(5)).then(|| middle(4., 14.)),
+        top: (at < Duration::from_secs(5)).then(|| middle(0., 21.)),
     }
 }
