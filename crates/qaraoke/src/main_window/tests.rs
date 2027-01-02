@@ -1177,6 +1177,8 @@ fn four_songs() -> Folder {
 }
 
 /// Makes the file of a song useless.
+/// A scan that is late finds it, and takes the song out of the list. So a test that searches for the song breaks it
+/// after that, and lets the app do nothing before the key that chooses it.
 fn break_song(folder: &Folder, title: &str) {
     fs::write(folder.songs().join(title).with_extension("kar"), "broken").unwrap();
 }
@@ -1411,8 +1413,8 @@ fn a_song_that_ends_while_another_opens_leaves_the_queue_to_that_one() {
     assert_eq!(party.queue(), ["Moon"]);
 
     // When it does not open, the queue goes on.
-    break_song(&party.folder, "Star");
     party.cx.simulate_input("star");
+    break_song(&party.folder, "Star");
     party.cx.dispatch_keystroke(window, key(&command("enter")));
     end(&mut party);
     party.wait_for("Moon");
@@ -1676,8 +1678,8 @@ fn a_chosen_song_that_does_not_open_leaves_the_others_waiting() {
         party.wait_until(|party| {
             party.picker(|picker| picker.scans_finished) == 1 && !party.foot().is_trouble
         });
-        break_song(&party.folder, "Sun");
         party.cx.simulate_input("sun");
+        break_song(&party.folder, "Sun");
         party.press(&command("enter"));
         party.wait_until(|party| party.foot().is_trouble);
         assert_eq!(party.foot().busy, None);

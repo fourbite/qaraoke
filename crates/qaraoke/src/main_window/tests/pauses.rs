@@ -249,8 +249,8 @@ fn a_break_follows_the_queue_and_ends_with_it() {
 fn a_song_chosen_in_a_break_goes_first_and_the_break_goes_on_when_it_does_not_open() {
     let mut party = Party::new(four_songs());
     party.end_song_before(&["Star"]);
-    break_song(&party.folder, "Rain");
     party.cx.simulate_input("rain");
+    break_song(&party.folder, "Rain");
     let window = party.cx.windows()[0];
     let counting = party.bar();
     assert_eq!(counting.as_ref().unwrap().0, "Star");
@@ -275,10 +275,10 @@ fn a_song_chosen_in_a_break_goes_first_and_the_break_goes_on_when_it_does_not_op
 fn a_song_chosen_at_the_very_end_of_a_break_leaves_no_silence_when_it_does_not_open() {
     let mut party = Party::new(four_songs());
     party.end_song_before(&["Star"]);
-    break_song(&party.folder, "Rain");
     // Nobody waits any longer after the first key.
     party.press("space escape");
     party.cx.simulate_input("rain");
+    break_song(&party.folder, "Rain");
     let window = party.cx.windows()[0];
     for name in ["right", "enter"] {
         party.cx.dispatch_keystroke(window, key(&command(name)));
