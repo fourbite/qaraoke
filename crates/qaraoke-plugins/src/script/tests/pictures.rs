@@ -6,7 +6,8 @@ use super::*;
 use crate::random_tests::run;
 
 pub fn read(answer: &Value) -> Result<Picture, String> {
-    Picture::read(answer, &Picture::default(), &["cat.png".to_owned()], false)
+    let read = Picture::read(answer, &Picture::default(), &["cat.png".to_owned()], false);
+    read.map_err(|wrong| wrong.text)
 }
 
 /// A picture with these shapes in one part.

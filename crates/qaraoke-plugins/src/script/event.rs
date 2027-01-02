@@ -2,6 +2,7 @@
 
 use std::{mem, time::Duration};
 
+use qaraoke_song::LyricLine;
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
@@ -162,6 +163,27 @@ pub struct Piece(
     #[serde(serialize_with = "milliseconds")] pub Duration,
     pub String,
 );
+
+/// The characters of a line that are sung at the same time, each with that.
+pub fn pieces(line: &LyricLine) -> Vec<Piece> {
+    let of_one_time = line
+        .characters()
+        .chunk_by(|one, next| one.start == next.start);
+    let pieces = of_one_time.filter_map(|piece| {
+        let (first, last) = (piece.first()?, piece.last()?);
+        let text = &line.text()[first.bytes.start..last.bytes.end];
+        Some(Piece(first.start, text.to_owned()))
+    });
+    pieces.collect()
+}
+
+impl What {
+    /// As a script sees it.
+    pub fn name(&self) -> String {
+        let name = json!(self)["what"].take();
+        name.as_str().unwrap_or_default().to_owned()
+    }
+}
 
 impl Event {
     pub fn to_json(&self) -> String {

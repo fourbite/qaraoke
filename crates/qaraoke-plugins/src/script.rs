@@ -5,19 +5,23 @@
 //! nobody needs it any more.
 
 mod asks;
+mod check;
 mod cut;
 mod engine;
 mod event;
 mod guard;
+mod lines;
 mod look;
 mod outline;
 mod pace;
 mod picture;
 mod reading;
+mod running;
 mod small;
 #[cfg(test)]
 mod tests;
 mod values;
+pub mod words;
 mod work_time;
 
 use std::{
@@ -36,11 +40,14 @@ use serde_json::Value;
 
 use crate::package::shown;
 pub use asks::{Act, Asks, FreeKey, QueueAct, SongAct, TuneAct};
-use engine::{Allowance, ScriptBox};
-pub use event::{Event, Found, Piece, Tuning, Waiting, What, Why};
+pub use check::{Checked, Failed, KB, Limit, MB, Measured, Song, Used, WORDS, check};
+pub use event::{Event, Found, Piece, Tuning, Waiting, What, Why, pieces};
+pub use lines::Mistake;
 pub use look::{Area, Layer, Look, Shown, Wanted, Words, colors};
 pub use outline::{Outline, Screen, text_size};
 pub use picture::{Drawn, Form, Lyrics, Moment, Part, Picture, Place, Point, Rgb};
+pub use running::try_out;
+use running::{Heard, Missed, Running};
 pub use small::{Copies, ImagePixels};
 pub use work_time::Clock;
 
@@ -113,7 +120,7 @@ impl Miss {
 }
 
 /// What a script is made of.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Source {
     pub text: String,
     /// The names of the pictures in the package.
@@ -150,6 +157,8 @@ struct State {
     asks: Asks,
     is_busy: bool,
     end: Option<Miss>,
+    /// The last thing that went wrong, also when it goes on.
+    mistake: Option<Mistake>,
     /// How many songs have started. An answer to something in the song before comes too late.
     song: u32,
 }
@@ -157,12 +166,24 @@ struct State {
 impl Script {
     /// `news` is called on another thread: after each picture, when the script asks for something, and when it is stopped.
     pub fn start(source: Source, clock: Clock, news: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::start_after(Vec::new(), source, clock, news)
+    }
+
+    /// The same for one that takes the place of another one. It hears first what that one heard, to remember the same. Nobody
+    /// sees what it answers to that.
+    pub fn start_after(
+        past: Vec<Event>,
+        source: Source,
+        clock: Clock,
+        news: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
         let news: Arc<dyn Fn() + Send + Sync> = Arc::new(news);
         let shared = Arc::new(Shared::default());
         shared.lock().is_busy = true;
         let worker = Worker {
             shared: shared.clone(),
-            source,
+            past,
+            source: Arc::new(source),
             clock,
             news: news.clone(),
             start: None,
@@ -232,6 +253,11 @@ impl Script {
         self.shared.lock().end.clone()
     }
 
+    /// The last thing that went wrong, for the one who makes the script.
+    pub fn mistake(&self) -> Option<Mistake> {
+        self.shared.lock().mistake.clone()
+    }
+
     /// Whether everything that it was told is answered. For tests and measurements: nothing in the app waits for that.
     pub fn is_idle(&self) -> bool {
         let state = self.shared.lock();
@@ -291,7 +317,9 @@ struct Told {
 
 struct Worker {
     shared: Arc<Shared>,
-    source: Source,
+    /// What each box hears first.
+    past: Vec<Event>,
+    source: Arc<Source>,
     clock: Clock,
     news: Arc<dyn Fn() + Send + Sync>,
     /// The last ones that it heard, for a fresh box and after a miss.
@@ -352,29 +380,18 @@ impl Worker {
         if song != self.song {
             self.begin_song(song);
         }
-        let clock = self.clock.clone();
-        let first = Allowance::new(&clock, START);
-        let mut script = ScriptBox::new(&clock, &shared.is_over, &first)?;
-        let before = script.memory();
-        let loaded = script.load(&self.source.text, &first);
+        let (clock, source) = (self.clock.clone(), self.source.clone());
+        let script = Running::new(&source, &clock, &shared.is_over);
         // Without its function there is nothing to ask again.
-        loaded.map_err(|miss| self.named(miss, script.memory() - before))?;
-
-        let mut first = Some(first);
+        let mut script = script.map_err(|missed| self.tell_mistake(missed))?;
         self.last = Picture::default();
+        self.hear_past(&mut script)?;
         let mut again = self.to_tell_again();
         while let Some((event, is_again)) = self.next(&mut again) {
-            let before = script.memory();
-            let allowed = first.take();
-            let allowed = allowed.unwrap_or_else(|| {
-                let draws_all = matches!(event.what, What::Start { .. });
-                Allowance::new(&clock, if draws_all { START } else { ANSWER })
-            });
-            let answer = script.hear(&event.to_json(), &allowed);
-            match answer.and_then(|answer| self.read(answer, &event)) {
-                Ok(answer) => self.take(answer, &event, is_again),
-                Err(miss) => {
-                    self.miss(miss, script.memory() - before)?;
+            match script.hear(&event, &self.last) {
+                Ok(Heard { taken, .. }) => self.take(taken, &event, is_again),
+                Err(missed) => {
+                    self.miss(missed)?;
                     again = self.to_tell_again();
                 }
             }
@@ -382,17 +399,24 @@ impl Worker {
         Ok(())
     }
 
-    fn read(&self, answer: Option<Value>, event: &Event) -> Result<Option<(Picture, Asks)>, Miss> {
-        // The words would jump with every beat.
-        let stay = !matches!(event.what, What::Start { .. } | What::Line { .. });
-        let read = |answer| {
-            let picture = Picture::read(&answer, &self.last, &self.source.images, stay)?;
-            Ok((picture, Asks::read(&answer, &self.source.sounds)?))
-        };
-        answer
-            .map(read)
-            .transpose()
-            .map_err(|text: String| Miss::Wrong(shown(&text)))
+    /// What is wrong in an answer to this shows again when it hears the song that is on. What it did then is done, but it still waits
+    /// for its keys and its time.
+    fn hear_past(&self, script: &mut Running) -> Result<(), Miss> {
+        let mut waits_for = Asks::default();
+        for event in &self.past {
+            match script.hear(event, &Picture::default()) {
+                Ok(heard) => waits_for.add(heard.taken.map(|(_, asks)| asks).unwrap_or_default()),
+                Err((Mistake { miss, .. }, _)) if miss.needs_fresh_box() => return Err(miss),
+                Err(_) => {}
+            }
+        }
+        waits_for.acts.clear();
+        waits_for.remember = None;
+        if !waits_for.is_empty() {
+            self.shared.lock().asks.add(waits_for);
+            (self.news)();
+        }
+        Ok(())
     }
 
     /// An answer without anything wrong. Those that it was asked for again do not make the misses before them forgotten.
@@ -496,7 +520,7 @@ impl Worker {
     }
 
     /// Gives the reason when this was one too many.
-    fn miss(&mut self, miss: Miss, grown: usize) -> Result<(), Miss> {
+    fn miss(&mut self, missed: Missed) -> Result<(), Miss> {
         self.misses += 1;
         let now = (self.clock.wall)();
         self.missed.push_back(now);
@@ -504,17 +528,24 @@ impl Worker {
             .retain(|missed| now.saturating_duration_since(*missed) < MINUTE);
         let is_last = self.misses >= MISSES
             || self.missed.len() >= MISSES_IN_A_MINUTE
-            || miss.needs_fresh_box();
-        let miss = self.named(miss, grown);
-        if is_last { Err(miss) } else { Ok(()) }
+            || missed.0.miss.needs_fresh_box();
+        let miss = self.tell_mistake(missed);
+        if is_last {
+            return Err(miss);
+        }
+        // Without an end and without a picture, nobody would look.
+        (self.news)();
+        Ok(())
     }
 
-    /// One that is late and has taken much more memory with each miss wants all of it.
-    fn named(&mut self, miss: Miss, grown: usize) -> Miss {
+    /// Writes down what went wrong. One that is late and has taken much more memory with each miss wants all of it.
+    fn tell_mistake(&mut self, (mut mistake, grown): Missed) -> Miss {
         self.is_greedy = grown >= GREEDY && (self.is_greedy || self.misses <= 1);
-        match miss {
-            Miss::Late | Miss::Stuck if self.is_greedy => Miss::TooMuchMemory,
-            miss => miss,
+        if self.is_greedy && matches!(mistake.miss, Miss::Late | Miss::Stuck) {
+            mistake.miss = Miss::TooMuchMemory;
         }
+        let miss = mistake.miss.clone();
+        self.shared.lock().mistake = Some(mistake);
+        miss
     }
 }

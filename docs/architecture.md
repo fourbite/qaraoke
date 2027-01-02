@@ -546,6 +546,12 @@ flowchart LR
   in four sizes between one and twice as large, and no new letter is drawn once they take 64 MB. A path is cut at the edge of the screen,
   because GPUI divides all of it into tiles.
 
+- **One list of words:** `script/words.rs` has every word that a script hears and says, with its limits, and `package/words.rs` the fields of
+  `plugin.json` and of a look. The readers take their limits from there. `cargo run -p qaraoke-plugins --example words` writes the types and the tables of the page in
+  `plugins/start-here` from it, and tests compare all of them. A new word goes into the list first.
+- **Where a mistake is:** the engine gives the stack of an error behind its text, which has the line. An answer that is not taken has none, so
+  `lines.rs` looks for the lines with the word and the values of the shape that is wrong, and says nothing when there are more than three.
+
 `cargo run --release -p qaraoke --example scripts` measures the frames of the stage with none, one, three and six scripts.
 
 ## Library
@@ -672,6 +678,23 @@ because the library needs them before its first scan.
   fingerprint, so the next look after it was turned on again reads them.
 - **Without free memory on the computer** a plugin only hears that it got none. `Limits` remembers why, and the file is tried again at
   the next scan.
+
+### While somebody makes a package
+
+`making.rs` has what `--try`, `--check` and `--pack` do. All three read the folder with `Made`, which packs it in memory and reads that like a
+file from somebody else, so nothing fits here that does not fit there.
+
+- **`Trying`** looks at the names, sizes and times in the folder five times a second and takes a change when two looks see the same.
+  `try_out` runs the new script in the background with all that the one before has heard, and only what passes that goes on, through
+  `Order::Try`. It is the way of every package, without the question. What was tried before goes, also with another `id`.
+- **The library** of `--try` is the folder `try` beside the usual one. There is no log, so neither of the two takes an end of the other one
+  for a crash, and no update.
+- **`Scripts::past`** has the starts and the scores of the evening, only while somebody makes a package. `Script::start_after` lets a new script hear them
+  before anything else, and nobody sees what it answers. A name that somebody deletes goes out of them too.
+- **The old script stays as a picture** (`On::old`) until the new one has answered, with its own images, because a picture names them by
+  their number. The guard against flashes sees both like any two pictures.
+- **`script::check`** runs a script with `Running`, the same step that its thread in the app takes, and the pictures go through three `Look`s with other
+  points, because the app takes other ones at each start.
 
 ### Favourites and history
 

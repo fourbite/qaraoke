@@ -7,6 +7,7 @@
 mod added;
 mod chosen;
 mod consent;
+mod made;
 mod orders;
 mod script;
 #[cfg(test)]
@@ -48,11 +49,12 @@ use added::copy_of_package;
 pub use added::{Added, What};
 use chosen::{ChosenScripts, NoRoom};
 use consent::{Consent, kept_for, memories_with, memory_of, setting_of};
+pub use made::Made;
 use orders::{Order, Work};
 use script::read_script;
-pub use script::script_in;
 #[cfg(test)]
 pub(crate) use script::with_copies;
+pub use script::{MOST_PICTURES, MOST_PIXELS, script_in};
 
 /// The setting with the SHA-256 of the package whose look is on, or nothing.
 const LOOK: &str = "look";
@@ -178,6 +180,8 @@ pub struct Plugins {
     added: Vec<Added>,
     list: List,
     offer: Option<Offer>,
+    /// The SHA-256 of the package that somebody makes and tries now, or an empty one before the first. `None` in the usual app.
+    tried: Option<String>,
     /// The versions of the plugin that came last: the one before, and its own.
     replaced: Option<[String; 2]>,
     on: Option<OnNow>,
@@ -241,6 +245,7 @@ impl Plugins {
             added: Vec::new(),
             list: List::Unknown,
             offer: None,
+            tried: None,
             replaced: None,
             on: None,
             refusal: None,
@@ -309,8 +314,14 @@ impl Plugins {
         let old = self.hashes_before(&added, cx);
         // First, so that nothing is ever on that nobody said yes to, also when the app is ended in between.
         let gives = self.gives;
+        let was_asked = self.tried.as_deref() != Some(&added.hash);
         self.change_consent(&added, cx, |consent, about| {
-            *consent = consent.for_file(&added.hash, about, gives)
+            let new = consent.for_file(&added.hash, about, gives);
+            *consent = if was_asked {
+                new
+            } else {
+                new.with_yes_of(consent)
+            };
         });
         // This one reads it in a moment.
         for one in old.iter().chain([&added.hash]) {
@@ -413,7 +424,7 @@ impl Plugins {
 
     /// Shows what is on by the settings and does not show yet.
     fn show_chosen(&mut self, cx: &mut Context<Self>) {
-        if self.host.read(cx).are_plugins_off() {
+        if self.host.read(cx).are_plugins_off() || self.tried.as_deref() == Some("") {
             return;
         }
         for hash in self.chosen(cx) {

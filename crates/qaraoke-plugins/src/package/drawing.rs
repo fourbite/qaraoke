@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::{Unfit, files::Files};
 
-const MAX_SCRIPT: usize = 512 * 1024;
+pub const MAX_SCRIPT: usize = 512 * 1024;
 
 /// Where a script draws. docs/plugins.md calls it `place`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

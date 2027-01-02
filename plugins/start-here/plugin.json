@@ -1,0 +1,16 @@
+{
+    "api": 1,
+    "id": "my-stage",
+    "name": {"th": "เวทีของฉัน", "en": "My stage"},
+    "about": {"th": "คืนลอยกระทงริมน้ำ ไว้เริ่มทำเวทีของตัวเอง", "en": "A night of floats on the river, to start a stage of your own from"},
+    "version": "1",
+    "by": "Somebody",
+    "license": "CC0-1.0",
+    "script": "script.js",
+    "place": "stage",
+    "settings": [
+        {"id": "sign", "name": {"th": "ข้อความบนป้าย", "en": "Text on the sign"}, "kind": "text", "start": "งานวัด"},
+        {"id": "lamps", "name": {"th": "จำนวนหลอดไฟ", "en": "Lamps"}, "kind": "number", "from": 4, "to": 20, "start": 12},
+        {"id": "floats", "name": {"th": "กระทง", "en": "Floats on the river"}, "kind": "switch", "start": true}
+    ]
+}

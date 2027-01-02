@@ -3,3 +3,5 @@
 crates/qaraoke-plugins/src/script/engine/quickjs.wasm -text
 # The music of a test. Without this, Git can take it for text.
 *.mid binary
+# What a package is made of has to be the same on every system.
+plugins/** text=auto eol=lf

@@ -242,6 +242,7 @@ file that ends in `.qaraoke` or `.wasm`.
   start is without plugins, and the same keys bring them back.
 - **It says `Stopped`?** The plugin was too slow or has a mistake. Qaraoke stopped it so that the song goes on, and tries again with the next song.
   The row says why. When it happens often, turn it off and tell the person who made it.
+- **Make your own, from 0.5 on:** [a stage to start from](../../plugins/start-here/README.md) needs nothing but an editor. An AI helper can write it for you.
 
 ### Lyrics on the television, songs on the laptop
 
