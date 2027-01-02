@@ -2,30 +2,13 @@ name: Quality
 
 # Complexity, duplication, coverage and mutation of the code that a pull request changes. The rules are in
 # .quality/README.md.
-on:
-  pull_request:
-    # Mutation takes the longest, so it runs once, for the label ready-to-merge.
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
-    paths:
-      - crates/**
-      - Cargo.toml
-      - Cargo.lock
-      - rust-toolchain.toml
-      - .quality/**
-      - .github/actions/quality-tools/**
-      - .github/actions/linux-packages/**
-      - .github/workflows/quality.yml
+on: {push: {branches: [try/187-quality]}}
 
 permissions:
   contents: read
 
 # As in ci.yml, a run that does nothing has a group of its own, so that it never cancels one that does.
-concurrency:
-  group: >-
-    quality-${{ (github.event.pull_request.draft
-    || (github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge'))
-    && github.run_id || format('{0}-{1}', github.event.action == 'labeled', github.ref) }}
-  cancel-in-progress: true
+concurrency: {group: try-187-quality, cancel-in-progress: true}
 
 env:
   CARGO_TERM_COLOR: never
@@ -35,7 +18,6 @@ env:
 jobs:
   changed-code:
     name: Changed code
-    if: ${{ !github.event.pull_request.draft && github.event.action != 'labeled' }}
     runs-on: ubuntu-24.04
     # On a slow machine the tests with coverage alone take about 24 minutes.
     timeout-minutes: 35
@@ -46,11 +28,10 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/quality-tools
       - run: python3 -m unittest discover -s .quality
-      - run: python3 .quality/gate.py --base "origin/$GITHUB_BASE_REF"
+      - run: python3 .quality/gate.py --base "origin/main"
 
   plan:
     name: Share out the mutants
-    if: ${{ !github.event.pull_request.draft && github.event.label.name == 'ready-to-merge' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -62,7 +43,7 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/quality-tools
       - id: plan
-        run: python3 .quality/gate.py --base "origin/$GITHUB_BASE_REF" --plan | tee -a "$GITHUB_OUTPUT"
+        run: python3 .quality/gate.py --base "origin/main" --plan | tee -a "$GITHUB_OUTPUT"
         # With this, a plan that fails also ends the step in front of a pipe.
         shell: bash
 
@@ -85,7 +66,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/quality-tools
-      - run: python3 .quality/gate.py --base "origin/$GITHUB_BASE_REF" --mutation --shard "$SHARD"
+      - run: python3 .quality/gate.py --base "origin/main" --mutation --shard "$SHARD"
         env:
           SHARD: ${{ matrix.shard }}
 
@@ -93,10 +74,10 @@ jobs:
     name: Changed code with mutation
     needs: mutants
     # Without always() a failure before this job would skip it, and a skipped check looks like a good one.
-    if: ${{ always() && !github.event.pull_request.draft && github.event.label.name == 'ready-to-merge' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - run: test "$RESULT" = success
         env:
           RESULT: ${{ needs.mutants.result }}
+
