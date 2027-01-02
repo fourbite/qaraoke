@@ -65,7 +65,7 @@ struct Names {
 }
 
 /// Tells a file that only got another name from one that somebody edited. Both look the same at their path.
-struct Moves<'a> {
+pub(crate) struct Moves<'a> {
     files: &'a Files,
     /// The songs that were here at the last look.
     had: HashSet<&'a Digest>,
@@ -75,7 +75,7 @@ struct Moves<'a> {
 }
 
 impl<'a> Moves<'a> {
-    fn new(files: &'a Files) -> Self {
+    pub fn new(files: &'a Files) -> Self {
         let here = files.here.iter();
         let here = here.filter_map(|path| files.digests.get_key_value(path));
         let came = here
@@ -103,6 +103,16 @@ impl<'a> Moves<'a> {
     /// only moved. A copy of the song of before that was there already says nothing.
     fn is_edit(&self, path: &Path, before: &Digest, now: &Digest) -> bool {
         self.files.is_settled(path) && !self.came.contains(before) && !self.is_move(path, now)
+    }
+
+    /// Whether these settings are at a name that their song does not have any more, without an edit. As long as nobody can say
+    /// that, they are not.
+    pub fn is_left_behind(&self, path: &Path, tuned: &Tuned) -> bool {
+        let Origin::SharedFor(before) = &tuned.origin else {
+            return false;
+        };
+        let now = self.files.digest(path).filter(|now| now != before);
+        now.is_some_and(|now| self.files.is_settled(path) && !self.is_edit(path, before, &now))
     }
 
     /// Whether the mark of the song of before belongs to the one that is at its path now. A mark that came to this path since the

@@ -388,7 +388,12 @@ impl World {
                         shared.bring_favourites(songs, id, random);
                     }
                     let kept = std::mem::take(&mut computer.kept);
-                    computer.kept = kept.put_together(backup, &computer.files());
+                    // The same as in `Backup::bring_back`.
+                    let files = Files {
+                        is_last: true,
+                        ..computer.files()
+                    };
+                    computer.kept = kept.put_together(backup, &files);
                     computer.note_marks();
                     for (place, sung) in (1..).zip(&mut computer.kept.history) {
                         sung.id = place * ROOM;

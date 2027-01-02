@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{digest::Digest, night::SungSong, singers::Spellings, song::SongSettings};
+use crate::{digest::Digest, night::SungSong, singers::Spellings, song::SongSettings, sync::Moves};
 
 /// The settings of a song, and where they are from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -208,23 +208,13 @@ impl Kept {
     }
 
     /// Puts another one into this one. What is here already stays as it is, and doing it again changes nothing.
-    ///
-    /// Settings that were shared for another song than the one at their path may belong to either, and only the next look can
-    /// tell. So they count for none, and what the song there gets waits beside them.
-    pub fn put_together(mut self, other: Self, files: &Files) -> Self {
-        let undecided = self.take_undecided(files);
-        let (mut here, copies) = self.at_the_songs(files);
+    pub fn put_together(self, other: Self, files: &Files) -> Self {
+        let (mut here, copies) = self.with_moved_settings(files).at_the_songs(files);
         copies.add(&mut here.favourites, &other.favourites);
         copies.add(&mut here.made_here, &other.made_here);
         for (path, settings) in other.song_settings {
             if !copies.is_any(&path, |path| here.song_settings.contains_key(path)) {
                 here.song_settings.insert(copies.place(&path), settings);
-            }
-        }
-        for (path, settings) in undecided {
-            let waiting = files.identity(&path);
-            if let Some(of_the_song) = here.song_settings.insert(path, settings) {
-                here.song_settings.entry(waiting).or_insert(of_the_song);
             }
         }
         for (name, value) in other.settings {
@@ -235,15 +225,20 @@ impl Kept {
         here
     }
 
-    /// Takes out the settings that were shared for another song than the one at their path now.
-    fn take_undecided(&mut self, files: &Files) -> BTreeMap<PathBuf, Tuned> {
+    /// The same with the settings of each song that only got another name at the song itself. Until the next look they are at the
+    /// old name, where another song may be by now.
+    fn with_moved_settings(mut self, files: &Files) -> Self {
+        let moves = Moves::new(files);
         let settings = std::mem::take(&mut self.song_settings).into_iter();
-        let (undecided, own) = settings.partition(|(path, tuned)| {
-            let song = files.digest(path);
-            song.is_some_and(|song| tuned.is_of_another(&song))
-        });
-        self.song_settings = own;
-        undecided
+        let (moved, mut stay): (BTreeMap<_, _>, BTreeMap<_, _>) =
+            settings.partition(|(path, tuned)| moves.is_left_behind(path, tuned));
+        for tuned in moved.into_values() {
+            if let Origin::SharedFor(song) = &tuned.origin {
+                stay.entry(song.waiting_path()).or_insert(tuned);
+            }
+        }
+        self.song_settings = stay;
+        self
     }
 
     /// Takes in the names, and gives the history with the names as they are written here.
