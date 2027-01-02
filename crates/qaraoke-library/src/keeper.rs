@@ -433,6 +433,7 @@ impl Keeper {
             }
             Finding::Left => {}
             Finding::Unavailable(path) => self.set_available(path, false),
+            Finding::Unread { path, fingerprint } => self.take_unread(path, fingerprint),
             Finding::Gone(paths) => {
                 self.save_found(&[Change::Gone(paths.clone())]);
                 self.tell(Update::Gone(paths));
@@ -446,6 +447,7 @@ impl Keeper {
                 scanned, digest, ..
             } => _ = self.save_scanned(scanned, digest),
             Finding::Unavailable(path) => self.set_available(path, false),
+            Finding::Unread { path, fingerprint } => self.take_unread(path, fingerprint),
             Finding::Same {
                 path,
                 was_available,
@@ -516,13 +518,25 @@ impl Keeper {
 
     fn back_up(&mut self, answer: &Sender<(Kept, Files)>) {
         self.save_again();
-        let kept = self.store.kept();
-        let kept = kept.and_then(|kept| Ok((kept, self.store.files()?)));
-        if let Ok(kept) = kept
+        if let Ok((_, kept, files)) = self.look_alone()
             && self.unsaved.is_empty()
         {
-            let _ = answer.send(kept);
+            let _ = answer.send((kept, files));
         }
+    }
+
+    /// Everything that is kept: as it is, and as it belongs to the songs that are in the files now.
+    fn look_alone(&self) -> rusqlite::Result<(Kept, Kept, Files)> {
+        let before = self.store.kept()?;
+        let files = Files {
+            is_last: true,
+            ..self.store.files()?
+        };
+        let after = match self.store.member()? {
+            Some(member) => member.look_alone(before.clone(), &files),
+            None => before.clone(),
+        };
+        Ok((before, after, files))
     }
 
     fn save_change(&mut self, change: Change) {
@@ -612,8 +626,7 @@ impl Keeper {
             ..self.store.files()?
         };
         let Together { kept, file } = member.come_together(before.clone(), &files, found, random);
-        self.store
-            .save_together(&before, &kept, &member, files.is_partial)?;
+        self.store.save_together(&before, &kept, &member, &files)?;
         if kept != before {
             self.take_in(&before, &kept)?;
         }
@@ -668,11 +681,27 @@ impl Keeper {
         }
     }
 
+    /// Gives nothing when nobody shares a folder, or when something that the user did is not saved yet.
     fn stop_sharing(&mut self, jobs: Sender<Job>) -> rusqlite::Result<Option<SyncLeft>> {
+        self.save_again();
         let member = self.store.member()?;
-        self.store.stop_sharing()?;
+        if member.is_none() || !self.unsaved.is_empty() {
+            return Ok(None);
+        }
+        let (before, after, _) = self.look_alone()?;
+        self.store.stop_sharing(&before, &after)?;
+        if after != before {
+            // The sharing has ended by now, whatever comes of this.
+            let told = self.take_in(&before, &after);
+            self.or_report(told);
+        }
         self.tell(Update::Share(ShareUpdate::Folder(None)));
         Ok(member.map(|Member { folder, id, .. }| SyncLeft { folder, id, jobs }))
+    }
+
+    fn take_unread(&mut self, path: PathBuf, fingerprint: String) {
+        self.save_found(&[Change::Unread(path.clone(), fingerprint)]);
+        self.tell(Update::Available(path, false));
     }
 
     fn set_available(&mut self, path: PathBuf, is_available: bool) {
@@ -1093,7 +1122,10 @@ mod tests {
             history: (0..200_000).map(sung).collect(),
             ..Kept::default()
         };
-        keeper.store.replace_kept(&kept, None).unwrap();
+        keeper
+            .store
+            .replace_kept(&kept, &BTreeSet::new(), None)
+            .unwrap();
         keeper.waiting = digests.iter().cloned().collect();
         let begin = Instant::now();
         for (number, digest) in digests.iter().enumerate() {
@@ -1268,7 +1300,10 @@ mod tests {
             song_settings: [(song.clone(), old), (digest.waiting_path(), waiting)].into(),
             ..Kept::default()
         };
-        keeper.store.replace_kept(&kept, None).unwrap();
+        keeper
+            .store
+            .replace_kept(&kept, &BTreeSet::new(), None)
+            .unwrap();
         keeper.waiting = [digest.clone()].into();
         keeper.store.refuse_changes(true);
         let chosen = tuned(3, Origin::Chosen);

@@ -157,6 +157,18 @@ impl Member {
         Together { kept, file }
     }
 
+    /// What a look would make of this without anything from the others. It is for the last moment in which somebody knows which
+    /// files only got other names: for a backup, or when the sharing ends. Nothing of it is shared.
+    pub fn look_alone(mut self, kept: Kept, files: &Files) -> Kept {
+        if self.shared.is_none() {
+            return kept;
+        }
+        // Nobody sees these numbers.
+        let mut random = Random::new([0; 32]);
+        let together = self.come_together(kept, files, SyncFound::default(), &mut random);
+        together.kept
+    }
+
     /// Keeps as many numbers as files are read. No number goes for a newer one, also when its file is not there: it can be
     /// away for one look only, and whoever can write in the folder could take its place for good by then.
     fn remember(&mut self, id: u32) {

@@ -28,6 +28,9 @@ const PANIC: &str = "panic";
 /// How the fingerprint of a file starts that a helper read, or could not. No encoding starts like this, so a fingerprint
 /// without one is as it always was.
 const BY: &str = "by ";
+/// How the fingerprint of a file ends that is there but could not be read. It is never the one of a file that was read, so
+/// the next scan tries again.
+pub(crate) const UNREAD: &str = "\nunread";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
@@ -113,6 +116,9 @@ pub(crate) enum Finding {
     Left,
     /// Out of reach for now.
     Unavailable(PathBuf),
+    /// There was a song, and now there is a file that cannot be read, such as one that is only in the cloud. It can have
+    /// another song by now.
+    Unread { path: PathBuf, fingerprint: String },
     /// No longer there.
     Gone(Vec<PathBuf>),
     /// About a single song that went between the files of a folder.
@@ -256,6 +262,10 @@ fn check(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<Finding> {
         },
         Err(ReadError::Cancelled) => Finding::Left,
         Err(error) if is_away(&path, is_song, &error) => Finding::Unavailable(path),
+        Ok(Some(read)) if is_song && read.fingerprint.ends_with(UNREAD) => Finding::Unread {
+            path,
+            fingerprint: read.fingerprint,
+        },
         Ok(Some(read)) => changed(path, read, task),
         Err(ReadError::Unreadable(reason) | ReadError::Broken(reason)) => {
             changed(path, Read::skipped(reason), task)
@@ -320,10 +330,17 @@ fn read_if_changed(
     if known.is_some_and(|known| known.fingerprint == fingerprint) {
         return Ok(None);
     }
-    let (content, digest) = match ask(|| reader.read(path, helper.as_deref(), encoding)) {
-        Ok(details) => {
-            let digest = Digest::of_files(files).map_err(unreadable)?;
-            (Content::Song(details), Some(digest))
+    let read = ask(|| reader.read(path, helper.as_deref(), encoding)).and_then(|details| {
+        let digest = Digest::of_files(files).map_err(unreadable)?;
+        Ok((Content::Song(details), Some(digest)))
+    });
+    let (content, digest) = match read {
+        Ok(read) => read,
+        Err(ReadError::Unreadable(reason)) if is_reachable(path) => {
+            return Ok(Some(Read {
+                fingerprint: fingerprint + UNREAD,
+                ..Read::skipped(reason)
+            }));
         }
         // With a file out of reach, the reader could not know. The next scan tries again.
         Err(ReadError::Broken(reason)) if files.iter().all(|file| is_reachable(file)) => {
@@ -373,6 +390,17 @@ fn fingerprint(
         let _ = write!(text, "\n{path}\t{size}\t{sign}{time}");
     }
     Ok(text)
+}
+
+/// The size and the time of each file in a fingerprint. They stay when a file only gets another name.
+pub(crate) fn sizes_and_times(fingerprint: &str) -> Vec<(&str, &str)> {
+    let files = fingerprint.lines().skip(1);
+    let parts = files.filter_map(|file| {
+        let mut parts = file.rsplitn(3, '\t');
+        let (time, size) = (parts.next()?, parts.next()?);
+        parts.next().map(|_| (size, time))
+    });
+    parts.collect()
 }
 
 // Only Unix lets a test make a name that is not Unicode from bytes, or move a folder that is being

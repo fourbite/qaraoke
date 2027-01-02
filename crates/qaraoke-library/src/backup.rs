@@ -287,10 +287,11 @@ impl Backup {
         let new: Vec<_> = self.made.into_iter().filter(is_new).collect();
         let folder = (!new.is_empty()).then(|| crate::library::tidy(songs));
 
+        let favourites = self.kept.favourites.clone();
         let kept = here.put_together(self.kept, &files);
         let new = Self::new(kept.clone(), files, goes_along).takes_in(new)?;
         let written = NewFiles::write(&new, songs)?;
-        store.replace_kept(&kept, folder.as_deref())?;
+        store.replace_kept(&kept, &favourites, folder.as_deref())?;
         written.stay();
         Ok(())
     }

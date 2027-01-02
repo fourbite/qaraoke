@@ -18,6 +18,27 @@ pub(crate) struct Write {
     pub mark: u32,
 }
 
+/// The most writes of a favourite that go along when its song is edited. A real one has about one for each computer, and a
+/// made-up file must not fill the list of all writes.
+const MOST_ALONG: usize = 50;
+
+impl Write {
+    /// The one with which the mark of a song goes along to the edited song. It is the same on every computer that sees the
+    /// edit, so that a mark that was taken away from the edited song stays away. No computer has the number 0.
+    fn along_to(self, edited: &Digest) -> Self {
+        let sum = Sha256::new()
+            .chain_update(self.computer.to_le_bytes())
+            .chain_update(self.mark.to_le_bytes())
+            .chain_update(edited.as_str())
+            .finalize();
+        Self {
+            number: self.number,
+            computer: 0,
+            mark: (number(&sum) >> 32) as u32,
+        }
+    }
+}
+
 pub(crate) type Writes = BTreeSet<Write>;
 
 /// Random, so that a name that is typed again after it was deleted is another one.
@@ -143,8 +164,17 @@ impl Shared {
         (self.settings.get(now) < Some(settings)).then_some(settings)
     }
 
-    /// Somebody took a favourite away here.
-    pub fn take_favourite(&mut self, song: &Digest) {
+    /// The writes with which a favourite goes along when somebody edits its song. `None` when it is none that is shared.
+    pub fn along(&self, before: &Digest, edited: &Digest) -> Option<Writes> {
+        let writes = self.favourites.get(before)?.iter().take(MOST_ALONG);
+        Some(writes.map(|write| write.along_to(edited)).collect())
+    }
+
+    /// Somebody took a favourite away here. When the mark was made for the song before, it does not go along from there
+    /// either, here or on another computer.
+    pub fn take_favourite(&mut self, song: &Digest, before: Option<&Digest>) {
+        let along = before.and_then(|before| self.along(before, song));
+        self.seen.extend(along.unwrap_or_default());
         self.favourites.remove(song);
     }
 

@@ -1960,7 +1960,8 @@ fn a_look_without_the_drive_gives_no_mark_to_another_song() {
 /// Before this, a favourite was only the name of its file. One is from before the last look, one is new, and one waits.
 #[test]
 fn favourites_from_an_older_version_go_with_their_songs_too() {
-    const OLDER: &str = "ALTER TABLE favourites DROP COLUMN song; PRAGMA user_version = 14;";
+    const OLDER: &str = "ALTER TABLE last_look DROP COLUMN fingerprint;
+        ALTER TABLE favourites DROP COLUMN song; PRAGMA user_version = 14;";
     let shared = Shared::new();
     let [mut one, _] = with_favourites(&shared.path(), &["Moon"]);
     one.folder.write_song("Tree", "Tree");
@@ -2087,6 +2088,7 @@ fn a_library_from_before_the_good_files_were_remembered_still_shares() {
     two.like("Sun");
     two.look(&shared.path());
     let sql = "
+        ALTER TABLE last_look DROP COLUMN fingerprint;
         ALTER TABLE favourites DROP COLUMN song;
         ALTER TABLE sharing DROP COLUMN good;
         PRAGMA user_version = 13;";
