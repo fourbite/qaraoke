@@ -705,6 +705,10 @@ impl On {
         }
         let has_ended = |script: &Script| script.end().is_some();
         if self.begins(song) && self.script.as_ref().is_none_or(has_ended) {
+            if self.script.is_some() {
+                // What was wrong with the one before is over, also when this one has nothing to say.
+                let _ = news.try_send(());
+            }
             let news = news.clone();
             // When one is on its way already, that one is enough.
             let tell = move || _ = news.try_send(());

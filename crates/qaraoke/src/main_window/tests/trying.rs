@@ -461,7 +461,10 @@ fn a_script_that_was_stopped_is_well_with_the_next_song() {
     }
     assert!(party.wrong()[0].contains("lamps is not defined"));
     party.sing("Sun");
-    party.wait_until(|party| party.found().is_none());
+    party.wait_until(|party| {
+        party.cx.run_until_parked_with_frame();
+        party.found().is_none()
+    });
 }
 
 #[test]
