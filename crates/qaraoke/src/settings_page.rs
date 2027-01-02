@@ -29,6 +29,7 @@ use crate::{
     player::{Player, PlayerEvent, Trouble},
     plugins::Plugins,
     plugins_page::PluginsPage,
+    programs::{Programs, ProgramsNow},
     score::{SCORE, Score},
     search_box::SearchBox,
     system::{self, DeleteLog},
@@ -92,6 +93,7 @@ pub struct Parts {
     pub displays: Entity<Displays>,
     pub background: Entity<Background>,
     pub phones: Entity<Phones>,
+    pub programs: Entity<Programs>,
     pub plugins: Entity<Plugins>,
     /// For the fields in the settings, which write like it.
     pub search: Entity<SearchBox>,
@@ -111,6 +113,7 @@ pub struct SettingsPage {
     displays: Entity<Displays>,
     background: Entity<Background>,
     phones: Entity<Phones>,
+    programs: Entity<Programs>,
     plugins: Entity<Plugins>,
     search: Entity<SearchBox>,
     /// In the place of the rows while it is open.
@@ -131,15 +134,19 @@ pub struct SettingsPage {
     asks: Option<Choice>,
     /// The code for phones is above the rows.
     has_code: bool,
+    /// Programs can come in, so there are rows for their code.
+    has_program_code: bool,
     /// How many sentences are under the rows.
     sentences: usize,
     /// The version is on the clipboard.
     has_copied: bool,
+    /// Programs have just got a new code.
+    is_code_new: bool,
     /// Whether the log is gone, after somebody deleted it.
     is_log_gone: Option<bool>,
     _looks: Task<()>,
     _levels: Task<()>,
-    _subscriptions: [Subscription; 12],
+    _subscriptions: [Subscription; 13],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -161,6 +168,9 @@ enum Choice {
     Guess,
     Phones,
     Plugins,
+    Programs,
+    CopyProgramCode,
+    ChangeProgramCode,
     ClearHistory,
     SaveBackup,
     BringBack,
@@ -215,6 +225,7 @@ impl SettingsPage {
             displays,
             background,
             phones,
+            programs,
             plugins,
             search,
         } = parts;
@@ -230,6 +241,7 @@ impl SettingsPage {
             cx.observe(&displays, |_, _, cx| cx.notify()),
             cx.observe(&background, |_, _, cx| cx.notify()),
             cx.observe(&phones, |this, _, cx| this.follow_phones(cx)),
+            cx.observe(&programs, |this, _, cx| this.follow_programs(cx)),
             cx.observe(&plugins, |_, _, cx| cx.notify()),
             cx.observe(&about.updater, |_, _, cx| cx.notify()),
             cx.subscribe(&player, |this, _, event, cx| {
@@ -241,6 +253,7 @@ impl SettingsPage {
             cx.subscribe(&host, |this, _, event, cx| this.on_host(event, cx)),
         ];
         let has_code = phones.read(cx).address().is_some();
+        let has_program_code = programs.read(cx).address().is_some();
         let speakers = player.read(cx).speakers();
         let microphones = microphone.read(cx).microphones();
         let looks = cx.spawn(async move |this, cx| {
@@ -275,6 +288,7 @@ impl SettingsPage {
             displays,
             background,
             phones,
+            programs,
             plugins,
             search,
             plugins_page: None,
@@ -288,8 +302,10 @@ impl SettingsPage {
             has_failed: false,
             asks: None,
             has_code,
+            has_program_code,
             sentences: 0,
             has_copied: false,
+            is_code_new: false,
             is_log_gone: None,
             _looks: looks,
             _levels: levels,
@@ -344,6 +360,12 @@ impl SettingsPage {
         cx.notify();
     }
 
+    /// The rows for the code of programs come and go with the switch.
+    fn follow_programs(&mut self, cx: &mut Context<Self>) {
+        let has_code = self.programs.read(cx).address().is_some();
+        self.change_rows(|this| this.has_program_code = has_code, cx);
+    }
+
     /// Each sentence takes its place from the rows too, and may be about the one that is selected. When none came or went,
     /// somebody may be looking around.
     fn follow_sentences(&mut self, cx: &App) {
@@ -382,6 +404,11 @@ impl SettingsPage {
             Choice::Guess,
             Choice::Phones,
             Choice::Plugins,
+            Choice::Programs,
+        ];
+        let of_programs = [Choice::CopyProgramCode, Choice::ChangeProgramCode];
+        let of_programs = of_programs.into_iter().filter(|_| self.has_program_code);
+        let files = [
             Choice::ClearHistory,
             Choice::SaveBackup,
             Choice::BringBack,
@@ -404,6 +431,7 @@ impl SettingsPage {
         let log = log.into_iter().filter(|_| self.about.logs.is_some());
         let licenses = self.about.licenses.is_some().then_some(Choice::Licenses);
         let rows = folders.chain(speakers).chain(microphones).chain(others);
+        let rows = rows.chain(of_programs).chain(files);
         let rows = rows.chain(delete).chain(left).chain(about);
         let rows = rows.chain(log).chain(licenses);
         rows.collect()
@@ -439,6 +467,7 @@ impl SettingsPage {
         self.asks = None;
         self.found = None;
         self.has_copied = false;
+        self.is_code_new = false;
         self.is_log_gone = None;
     }
 
@@ -468,7 +497,12 @@ impl SettingsPage {
             Some(Choice::Countdown | Choice::Guess | Choice::Score | Choice::Updates) => {
                 self.toggle(choice.as_ref(), cx);
             }
-            Some(Choice::Phones) => self.toggle_phones(was_asked, cx),
+            Some(
+                who @ (Choice::Phones
+                | Choice::Programs
+                | Choice::CopyProgramCode
+                | Choice::ChangeProgramCode),
+            ) => self.let_in(&who, was_asked, cx),
             Some(Choice::TryCountdown) => self.countdown.update(cx, Countdown::toggle_try),
             Some(Choice::Plugins) => self.open_plugins(cx),
             Some(
@@ -685,7 +719,11 @@ impl SettingsPage {
             system::VERSION,
             system::name()
         );
-        cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string(about));
+        self.copy(about, cx);
+    }
+
+    fn copy(&mut self, text: String, cx: &mut Context<Self>) {
+        cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string(text));
         self.has_copied = true;
     }
 
@@ -755,6 +793,39 @@ impl SettingsPage {
             phones.keep_told(cx);
             phones.toggle(cx);
         });
+    }
+
+    /// Whoever may come in from outside of the app.
+    fn let_in(&mut self, who: &Choice, was_asked: bool, cx: &mut Context<Self>) {
+        match who {
+            Choice::Phones => self.toggle_phones(was_asked, cx),
+            Choice::Programs => self.toggle_programs(was_asked, cx),
+            Choice::ChangeProgramCode => self.change_program_code(was_asked, cx),
+            _ => {
+                if let Some(code) = self.programs.read(cx).code(cx) {
+                    self.copy(code.to_string(), cx);
+                }
+            }
+        }
+    }
+
+    /// The first time, it says what they can do before anybody can.
+    fn toggle_programs(&mut self, was_asked: bool, cx: &mut Context<Self>) {
+        if was_asked || self.programs.read(cx).is_told(cx) {
+            self.programs.update(cx, Programs::toggle);
+        } else {
+            self.asks = Some(Choice::Programs);
+        }
+    }
+
+    /// Somebody has to write the new one into every program.
+    fn change_program_code(&mut self, was_asked: bool, cx: &mut Context<Self>) {
+        if was_asked {
+            self.programs.update(cx, Programs::change_code);
+            self.is_code_new = true;
+        } else {
+            self.asks = Some(Choice::ChangeProgramCode);
+        }
     }
 
     fn ask_for_sound_font(&mut self, cx: &mut Context<Self>) {
@@ -835,7 +906,10 @@ impl SettingsPage {
             | Choice::DeleteShared
             | Choice::ForgetLeft => self.describe_files(choice, cx),
             Choice::Countdown | Choice::Guess | Choice::Score => self.describe_switch(choice, cx),
-            Choice::Phones => self.describe_phones(cx),
+            Choice::Phones
+            | Choice::Programs
+            | Choice::CopyProgramCode
+            | Choice::ChangeProgramCode => self.describe_way_in(choice, cx),
             Choice::Plugins => {
                 let plugins = self.plugins.read(cx);
                 let text = words::plugins(plugins.count(cx), plugins.added().len());
@@ -951,6 +1025,55 @@ impl SettingsPage {
         }
     }
 
+    fn describe_way_in(&self, choice: &Choice, cx: &App) -> Line {
+        match choice {
+            Choice::Phones => self.describe_phones(cx),
+            Choice::Programs => self.describe_programs(cx),
+            Choice::ChangeProgramCode => self.describe_new_code(cx),
+            _ => {
+                let address = self.programs.read(cx).address();
+                let copy = self.copy_text(choice, cx, words::COPY_CODE);
+                Line::new("", address.unwrap_or_default(), copy.get(cx))
+            }
+        }
+    }
+
+    fn describe_programs(&self, cx: &App) -> Line {
+        let heading = words::PROGRAMS.get(cx);
+        if self.asks == Some(Choice::Programs) {
+            let question = words::PROGRAMS_QUESTION.get(cx);
+            return Line::new(heading, question, words::TURN_ON.get(cx));
+        }
+        let now = self.programs.read(cx).now(cx);
+        // That key brings them back with the plugins.
+        let key = if now == ProgramsNow::OffWithPlugins {
+            words::PLUGINS_KEY
+        } else {
+            ""
+        };
+        Line::new(heading, words::programs(now).get(cx), key)
+    }
+
+    fn describe_new_code(&self, cx: &App) -> Line {
+        let (text, status) = if self.asks == Some(Choice::ChangeProgramCode) {
+            (words::NEW_CODE_QUESTION, words::USE_NEW_CODE)
+        } else if self.is_code_new {
+            (words::CODE_IS_NEW, words::NO_STATUS)
+        } else {
+            (words::CHANGE_PROGRAM_CODE, words::NO_STATUS)
+        };
+        Line::new("", text.get(cx), status.get(cx))
+    }
+
+    /// What Enter does on a row that copies something, or that it was just done.
+    fn copy_text(&self, choice: &Choice, cx: &App, copies: Text) -> Text {
+        if self.has_copied && self.selected_choice(cx).as_ref() == Some(choice) {
+            words::COPIED
+        } else {
+            copies
+        }
+    }
+
     fn background_text(&self, cx: &App) -> Text {
         if self.background.read(cx).is_busy() {
             words::OPENING
@@ -999,11 +1122,7 @@ impl SettingsPage {
     }
 
     fn describe_about(&self, choice: &Choice, cx: &App) -> Line {
-        let copy = if self.has_copied && self.selected_choice(cx).as_ref() == Some(choice) {
-            words::COPIED.get(cx)
-        } else {
-            words::COPY.get(cx)
-        };
+        let copy = self.copy_text(choice, cx, words::COPY).get(cx);
         match choice {
             Choice::Version => {
                 let version = words::version(system::VERSION).get(cx);
@@ -1265,7 +1384,9 @@ impl SettingsPage {
         let backup = backup.map(|backup| backup.get(cx));
         let not_shared = self.host.read(cx).not_shared().map(words::not_shared);
         let not_shared = not_shared.map(|why| why.get(cx).to_owned());
-        let of_devices = no_phones.or(deaf);
+        let no_programs = self.programs.read(cx).now(cx) == ProgramsNow::Refused;
+        let no_programs = no_programs.then(|| words::NO_PROGRAMS.get(cx).to_owned());
+        let of_devices = no_phones.or(no_programs).or(deaf);
         let of_files = backup.or(not_shared);
         trouble.or(refused).or(refusal).or(of_devices).or(of_files)
     }
@@ -1319,6 +1440,7 @@ impl SettingsPage {
                 let [experimental, depends] = [words::EXPERIMENTAL, words::SCORE_DEPENDS];
                 Some(format!("{}  {}", experimental.get(cx), depends.get(cx)))
             }
+            Choice::CopyProgramCode => Some(words::CODE_IS_A_KEY.get(cx).to_owned()),
             choice => self
                 .about_shared(&choice, cx)
                 .map(|about| about.get(cx).to_owned()),
@@ -1392,6 +1514,11 @@ impl SettingsPage {
         let rows = rows.map(|choice| self.describe(&choice, cx));
         rows.map(|line| [line.heading.to_owned(), line.status])
             .collect()
+    }
+
+    pub fn selected_end(&self, cx: &App) -> Option<String> {
+        let choice = self.selected_choice(cx)?;
+        Some(self.describe(&choice, cx).status)
     }
 
     pub fn selected_row(&self, cx: &App) -> Option<String> {

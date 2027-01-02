@@ -290,6 +290,7 @@ fn show(folder: &Path, count: usize, with_plugin: bool) -> Result<(), Box<dyn Er
         microphones: Arc::new(SystemMicrophones),
         updates: Err(NoUpdates::Built),
         network: Arc::new(HomeNetwork),
+        program_port: 0,
         system: System::default(),
     };
     let (frames, folder) = (Rc::default(), folder.to_owned());

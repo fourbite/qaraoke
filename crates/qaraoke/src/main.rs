@@ -83,6 +83,7 @@ fn start(
         microphones: Arc::new(SystemMicrophones),
         updates,
         network: Arc::new(HomeNetwork),
+        program_port: qaraoke_remote::Programs::PORT,
         system: System::default(),
     })
 }

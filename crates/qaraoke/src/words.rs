@@ -17,7 +17,8 @@ use qaraoke_song::Channel;
 
 use crate::{
     background::Refusal, backups::Failure, host::NotShared, language::Language, microphone::Deaf,
-    phones::NoPhones, player::Trouble, reader, theme::Theme, updates::NoUpdates,
+    phones::NoPhones, player::Trouble, programs::ProgramsNow, reader, theme::Theme,
+    updates::NoUpdates,
 };
 use reasons::REASONS;
 
@@ -376,6 +377,47 @@ pub fn phones(count: Option<usize>) -> Text<String> {
         },
     }
 }
+/// The name of every program, before what it says at the top of the stage.
+pub const PROGRAM: Text = text("โปรแกรม", "Program");
+/// The switch for programs on this computer, and what it asks the first time.
+pub const PROGRAMS: Text = text("ให้โปรแกรมในเครื่องนี้ต่อได้", "Programs on this computer");
+pub const PROGRAMS_QUESTION: Text = text(
+    "โปรแกรมที่มีโค้ดจะรู้ชื่อคนร้องและสั่งเพลงได้",
+    "One with the code hears who sings and can change the songs",
+);
+/// Whether they can come in, and how many are in.
+pub fn programs(now: ProgramsNow) -> Text<String> {
+    match now {
+        ProgramsNow::Off => on_or_off(false).into(),
+        ProgramsNow::OffWithPlugins => text("ปิดไว้พร้อมปลั๊กอินทั้งหมด", "Off, like all plugins").into(),
+        ProgramsNow::Refused => text("เปิดไม่ได้", "Cannot open").into(),
+        ProgramsNow::Starting => OPENING.into(),
+        ProgramsNow::On(0) => text("เปิด ยังไม่มีโปรแกรม", "On, no programs yet").into(),
+        ProgramsNow::On(count) => Text {
+            thai: format!("เปิด มี {count} โปรแกรม"),
+            english: format!("On, {}", self::count(count, "program", "programs")),
+        },
+    }
+}
+pub const NO_PROGRAMS: Text = text(
+    "โปรแกรมต่อไม่ได้ เพราะพอร์ต 5273 ไม่ว่าง ปิดโปรแกรมที่ใช้พอร์ตนี้ แล้วปิดและเปิดสวิตช์อีกครั้ง",
+    "Programs cannot connect, because port 5273 is taken. Close what uses it, then turn this off and on again",
+);
+pub const COPY_CODE: Text = text("Enter คัดลอกโค้ด", "Enter to copy the code");
+pub const CODE_IS_A_KEY: Text = text(
+    "ใครมีโค้ดนี้ก็สั่งเพลงได้ ใส่เฉพาะในโปรแกรมของคุณ",
+    "Whoever has this code can change the songs. Put it only into your own programs",
+);
+pub const CHANGE_PROGRAM_CODE: Text = text(
+    "ให้ทุกโปรแกรมออก แล้วใช้โค้ดใหม่",
+    "Send all programs away and make a new code",
+);
+pub const NEW_CODE_QUESTION: Text = text(
+    "ต้องใส่โค้ดใหม่ในทุกโปรแกรม",
+    "Every program will need the new code",
+);
+pub const USE_NEW_CODE: Text = text("Enter ใช้โค้ดใหม่", "Enter for a new code");
+pub const CODE_IS_NEW: Text = text("มีโค้ดใหม่แล้ว", "There is a new code");
 const NO_NETWORK: Text = text(
     "คอมพิวเตอร์ยังไม่ได้ต่อ Wi-Fi หรือเน็ตบ้าน ต่อแล้วเปิดให้มือถือจองอีกครั้ง",
     "This computer is in no home network. Connect it to your Wi-Fi, then turn phones on again",
@@ -1617,6 +1659,11 @@ mod tests {
             no_phones(NoPhones::Unknown).into(),
             no_phones(NoPhones::Refused).into(),
             no_phones(NoPhones::Lost).into(),
+            PROGRAMS_QUESTION.into(),
+            programs(ProgramsNow::On(2)),
+            NO_PROGRAMS.into(),
+            CODE_IS_A_KEY.into(),
+            NEW_CODE_QUESTION.into(),
             TEST_HINT.into(),
             ONLY_DISPLAY.into(),
             starts_in(8),

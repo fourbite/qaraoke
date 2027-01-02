@@ -27,6 +27,7 @@ pub mod picker;
 pub mod player;
 pub mod plugins;
 pub mod plugins_page;
+pub mod programs;
 mod qr;
 pub mod reader;
 pub mod report;

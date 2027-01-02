@@ -425,3 +425,18 @@ fn random_programs_leave_the_server_running() {
     wait(|| all.iter().all(Script::is_gone));
     app.join();
 }
+
+#[test]
+fn the_two_examples_are_short_and_speak_to_this_server() {
+    for example in [
+        include_str!("../../../plugins/outside/lines.mjs"),
+        include_str!("../../../plugins/outside/live.html"),
+    ] {
+        assert!(example.lines().count() < 60);
+        let connects = format!(
+            "new WebSocket(\"ws://127.0.0.1:{}\", [\"qaraoke.v1\", ",
+            Programs::PORT
+        );
+        assert!(example.contains(&connects));
+    }
+}

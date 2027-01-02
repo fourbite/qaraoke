@@ -38,6 +38,19 @@ const VOICE_PAUSE: Duration = Duration::from_millis(100);
 /// How long it takes until something to remember is kept, so that a script that changes it all the time keeps no disk busy.
 const KEEP_AFTER: Duration = Duration::from_secs(2);
 
+/// What the name of a program begins with, in the place of the SHA-256 of a package.
+const PROGRAM: &str = "program ";
+
+/// Whose limits count for the script or the program with this hash. All programs have the same code, so nobody can tell them
+/// apart. One that comes back, or comes twice, gets nothing new.
+pub fn account(hash: &str) -> &str {
+    if hash.starts_with(PROGRAM) {
+        PROGRAM
+    } else {
+        hash
+    }
+}
+
 /// The shape of a television, until somebody has seen a window.
 const USUAL_WIDTH: f32 = 178.;
 
@@ -57,6 +70,26 @@ pub struct Ready {
     pub remembered: Value,
     /// Somebody said yes to the microphone.
     pub hears_voice: bool,
+}
+
+impl Ready {
+    /// One that runs outside. It brings nothing along, and nobody can tell it apart from the others but by its number.
+    fn program(number: usize) -> Self {
+        Self {
+            hash: format!("{PROGRAM}{number}"),
+            name: Line {
+                thai: words::PROGRAM.thai.to_owned(),
+                english: words::PROGRAM.english.to_owned(),
+            },
+            on: DrawsOn::Top,
+            source: Source::default(),
+            images: Vec::new(),
+            sounds: Vec::new(),
+            settings: Map::new(),
+            remembered: Value::Null,
+            hears_voice: false,
+        }
+    }
 }
 
 pub enum ScriptsEvent {
@@ -116,7 +149,7 @@ pub struct Queued {
     pub title: String,
     pub artist: String,
     pub singer: String,
-    /// The hash of the script that put it there.
+    /// The [`account`] of the script that put it there.
     pub by: Option<String>,
 }
 
@@ -181,6 +214,8 @@ pub struct Scripts {
     on: Vec<On>,
     /// Those that were turned off while the guard against flashes still holds a picture of them. They hear nothing any more.
     leaving: Vec<On>,
+    /// Programs outside. They hear and ask like a script, and draw nothing.
+    programs: Vec<On>,
     last_owner: usize,
     /// The one that is on.
     song: Option<Song>,
@@ -215,6 +250,7 @@ impl Scripts {
             clock,
             on: Vec::new(),
             leaving: Vec::new(),
+            programs: Vec::new(),
             last_owner: 0,
             song: None,
             songs: 0,
@@ -232,6 +268,11 @@ impl Scripts {
 
     /// A new picture is seen also while the song stands still.
     fn hear_news(&mut self, cx: &mut Context<Self>) {
+        for on in &mut self.programs {
+            on.take_asks(cx);
+        }
+        let is_there = |on: &On| on.script.as_ref().is_some_and(|script| !script.is_gone());
+        self.programs.retain(is_there);
         for on in &mut self.on {
             on.take_asks(cx);
             let end = on.script.as_ref().and_then(Script::end);
@@ -250,27 +291,44 @@ impl Scripts {
     pub fn turn_on(&mut self, ready: Ready, cx: &mut Context<Self>) {
         self.let_go(|on| on.ready.hash == ready.hash, cx);
         self.last_owner += 1;
-        let looked_at = ready.images.iter().map(|image| image.looked_at.clone());
-        let mut on = On {
-            owner: self.last_owner,
-            looked_at: looked_at.collect(),
-            ready,
-            script: None,
-            knows: Party::default(),
-            knows_queue: false,
-            keys: Vec::new(),
-            waking: None,
-            keeping: None,
-            before: None,
-            width: 0.,
-            line: None,
-            beat: None,
-            is_end_told: false,
-            shapes: Shapes::default(),
-        };
+        let mut on = On::new(self.last_owner, ready);
         self.begin_script(&mut on, cx);
         self.on.push(on);
         cx.notify();
+    }
+
+    /// Calls for somebody to look at what the scripts have said. For a program, which is started elsewhere.
+    pub fn news(&self) -> impl Fn() + Clone + Send + Sync + 'static {
+        let news = self.news.clone();
+        // When one is on its way already, that one is enough.
+        move || _ = news.try_send(())
+    }
+
+    /// A program has come in. This is the end of it that the app has.
+    pub fn let_program_in(&mut self, program: Script, cx: &mut Context<Self>) {
+        self.last_owner += 1;
+        let mut on = On::new(self.last_owner, Ready::program(self.last_owner));
+        on.script = Some(program);
+        self.tell_all_to(&mut on, cx);
+        self.programs.push(on);
+        cx.notify();
+    }
+
+    /// Ends the connection of every program.
+    pub fn send_programs_away(&mut self, cx: &mut Context<Self>) {
+        self.programs.clear();
+        cx.notify();
+    }
+
+    pub fn programs(&self) -> usize {
+        self.programs.len()
+    }
+
+    /// Does this with every script and every program, which cannot be in the lists meanwhile.
+    fn with_all(&mut self, mut act: impl FnMut(&Self, &mut On)) {
+        let mut lists = [&mut self.on, &mut self.programs].map(std::mem::take);
+        lists.iter_mut().flatten().for_each(|on| act(self, on));
+        [self.on, self.programs] = lists;
     }
 
     pub fn turn_off(&mut self, hash: &str, cx: &mut Context<Self>) {
@@ -348,21 +406,29 @@ impl Scripts {
             self.begin_script(on, cx);
         }
         self.on = all;
+        // Nobody can make a program forget, but it hears that the name is gone, and never the one that still waits to be heard.
+        let mut programs = std::mem::take(&mut self.programs);
+        for on in &mut programs {
+            self.tell_song(on, false, cx);
+        }
+        self.programs = programs;
         cx.notify();
     }
 
     /// Starts its script, which knows nothing yet, and tells it where the party is.
     fn begin_script(&self, on: &mut On, cx: &App) {
-        let news = self.news.clone();
-        // When one is on its way already, that one is enough.
-        let tell = move || _ = news.try_send(());
         on.stop();
         on.script = Some(Script::start(
             on.ready.source.clone(),
             self.clock.clone(),
-            tell,
+            self.news(),
         ));
         (on.knows, on.knows_queue, on.is_end_told) = (Party::default(), false, false);
+        self.tell_all_to(on, cx);
+    }
+
+    /// Tells one that knows nothing yet where the party is.
+    fn tell_all_to(&self, on: &mut On, cx: &App) {
         self.tell_song(on, true, cx);
         on.catch_up(&self.party, self.at(cx));
     }
@@ -406,11 +472,7 @@ impl Scripts {
 
     /// The screen has another shape now.
     fn tell_shape(&mut self, cx: &App) {
-        let mut all = std::mem::take(&mut self.on);
-        for on in &mut all {
-            self.tell_song(on, false, cx);
-        }
-        self.on = all;
+        self.with_all(|this, on| this.tell_song(on, false, cx));
     }
 
     /// Why this one is stopped. With the next song it is well again.
@@ -457,6 +519,11 @@ impl Scripts {
         !self.on.is_empty()
     }
 
+    /// Whether somebody wants to hear of the line and the beat on the stage.
+    pub fn are_listening(&self) -> bool {
+        self.are_on() || !self.programs.is_empty()
+    }
+
     /// Something of them is on the stage.
     pub fn are_seen(&self) -> bool {
         // Nobody asks for what is shown after the last one was turned off.
@@ -488,16 +555,14 @@ impl Scripts {
         self.songs += 1;
         // Until the stage shows it, nobody has seen another place in it.
         self.position = Duration::ZERO;
-        let mut all = std::mem::take(&mut self.on);
-        for on in &mut all {
+        self.with_all(|this, on| {
             on.before = None;
             if on.script.as_ref().is_some_and(|it| it.end().is_some()) {
-                self.begin_script(on, cx);
+                this.begin_script(on, cx);
             } else {
-                self.tell_song(on, true, cx);
+                this.tell_song(on, true, cx);
             }
-        }
-        self.on = all;
+        });
         self.look.begin_song();
         cx.notify();
     }
@@ -519,7 +584,7 @@ impl Scripts {
 
     fn tell_all(&self, what: &What, cx: &App) {
         let at = self.at(cx);
-        self.on.iter().for_each(|on| on.tell(at, what.clone()));
+        self.all().for_each(|on| on.tell(at, what.clone()));
     }
 
     /// How the song is played now, and whether it goes on.
@@ -538,15 +603,13 @@ impl Scripts {
 
     fn tell_party(&mut self, cx: &App) {
         let at = self.at(cx);
-        for on in &mut self.on {
-            on.catch_up(&self.party, at);
-        }
+        self.with_all(|this, on| on.catch_up(&this.party, at));
     }
 
     /// Somebody pressed one of the keys that are free for them.
     pub fn press(&self, key: FreeKey, cx: &App) {
         let at = self.at(cx);
-        for on in self.on.iter().filter(|on| on.keys.contains(&key)) {
+        for on in self.all().filter(|on| on.keys.contains(&key)) {
             on.tell(at, What::Key { key: key.name() });
         }
     }
@@ -587,7 +650,11 @@ impl Scripts {
     }
 
     fn find(&self, hash: &str) -> Option<&On> {
-        self.on.iter().find(|on| on.ready.hash == hash)
+        self.all().find(|on| on.ready.hash == hash)
+    }
+
+    fn all(&self) -> impl Iterator<Item = &On> {
+        self.on.iter().chain(&self.programs)
     }
 
     pub fn name(&self, hash: &str) -> Option<Line> {
@@ -601,7 +668,8 @@ impl Scripts {
 
     fn wake(&mut self, owner: usize, cx: &App) {
         let at = self.at(cx);
-        for on in self.on.iter_mut().filter(|on| on.owner == owner) {
+        let mut all = self.on.iter_mut().chain(&mut self.programs);
+        if let Some(on) = all.find(|on| on.owner == owner) {
             on.waking = None;
             on.tell(at, What::Wake);
         }
@@ -627,7 +695,7 @@ impl Scripts {
     }
 
     /// Tells the scripts what is new, and takes their pictures. `words` says where the lyrics and what is at the top are when a script puts
-    /// the lyrics there. `None` without a script, and then everything is as it always was.
+    /// the lyrics there. `None` without a script that draws, and then everything is as it always was.
     pub fn follow(
         &mut self,
         seen: &Seen,
@@ -638,12 +706,14 @@ impl Scripts {
         self.position = seen.position;
         self.width = width_of(seen.room);
         let unit = seen.room.height / 100.;
-        if self.on.iter().any(|on| on.width != self.width) {
+        if self.all().any(|on| on.width != self.width) {
             self.tell_shape(cx);
         }
         let now = self.at(cx).now;
-        for on in &mut self.on {
-            on.follow(seen, now);
+        self.with_all(|_, on| on.follow(seen, now));
+        // Programs draw nothing.
+        if !self.are_on() {
+            return None;
         }
         let layers: Vec<_> = self.in_order().filter_map(On::layer).collect();
         let has_background = |layers: &[Layer]| {
@@ -826,6 +896,28 @@ fn pieces(line: &LyricLine) -> Vec<Piece> {
 }
 
 impl On {
+    /// Its script does not run yet.
+    fn new(owner: usize, ready: Ready) -> Self {
+        let looked_at = ready.images.iter().map(|image| image.looked_at.clone());
+        Self {
+            owner,
+            looked_at: looked_at.collect(),
+            ready,
+            script: None,
+            knows: Party::default(),
+            knows_queue: false,
+            keys: Vec::new(),
+            waking: None,
+            keeping: None,
+            before: None,
+            width: 0.,
+            line: None,
+            beat: None,
+            is_end_told: false,
+            shapes: Shapes::default(),
+        }
+    }
+
     fn is_in(&self, layers: &[Layer]) -> bool {
         layers.iter().any(|layer| layer.owner == self.owner)
     }
@@ -873,7 +965,7 @@ impl On {
             title: song.title.clone(),
             artist: song.artist.clone(),
             singer: song.singer.clone(),
-            own: song.by.as_ref() == Some(&self.ready.hash),
+            own: song.by.as_deref() == Some(account(&self.ready.hash)),
         }
     }
 

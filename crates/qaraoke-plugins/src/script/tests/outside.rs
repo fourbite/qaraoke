@@ -125,7 +125,7 @@ fn what_a_program_wants_is_never_done_to_the_next_song() {
     };
     let remove = Act::Queue(QueueAct::Remove(1));
     for other in [json!(0), json!(2), json!("1"), Value::Null] {
-        assert_eq!(of(other), [remove.clone()]);
+        assert_eq!(of(other), std::slice::from_ref(&remove));
     }
     assert_eq!(of(json!(1)), [SKIPS, remove]);
 }
