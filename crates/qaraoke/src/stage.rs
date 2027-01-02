@@ -294,10 +294,7 @@ impl Stage {
         if !with.scripts.read(cx).are_on() {
             return None;
         }
-        let line = moment.map(|moment| {
-            let line = &self.lyrics[moment.line];
-            (moment.line, line.first_start(), line.text())
-        });
+        let line = moment.map(|moment| (moment.line, &self.lyrics[moment.line]));
         let seen = Seen {
             position,
             is_moving,

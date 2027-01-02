@@ -60,6 +60,7 @@ impl Busy {
             };
             script.tell(Event {
                 at: beat.start,
+                now: beat.start,
                 what,
             });
         }
@@ -70,18 +71,24 @@ fn start() -> Script {
     let source = Source {
         text: BUSY.to_owned(),
         images: Vec::new(),
+        sounds: Vec::new(),
     };
     let script = Script::start(source, Clock::default(), || {});
     let what = What::Start {
         width: 178.,
         title: String::new(),
+        artist: String::new(),
+        length: Duration::ZERO,
+        tuning: Default::default(),
         number: 0,
         singer: String::new(),
         settings: Default::default(),
+        remembered: Default::default(),
         is_new_song: true,
     };
     script.tell(Event {
         at: Duration::ZERO,
+        now: Duration::ZERO,
         what,
     });
     script

@@ -5,7 +5,9 @@
 use std::{fmt::Write, fs, path::PathBuf};
 
 use qaraoke_plugins::{
-    script::words::{EVENTS, Kind, LYRICS, MOVE, PART, PICTURE, SHAPE, SHAPES, Thing, Word},
+    script::words::{
+        ACTS, EVENTS, FOUND, Kind, LYRICS, MOVE, PART, PICTURE, SHAPE, SHAPES, Thing, WAITING, Word,
+    },
     words::{Field, LOOK, MANIFEST},
 };
 
@@ -53,8 +55,17 @@ fn types() -> String {
             .for_each(|word| add_word(&mut all, word, true));
         all += "}\n";
     }
-    for thing in [&PICTURE, &LYRICS, &PART, &MOVE] {
+    for thing in [&WAITING, &FOUND, &PICTURE, &LYRICS, &PART, &MOVE] {
         add_type(&mut all, thing, "");
+    }
+    let _ = writeln!(all, "\ntype Act = {};", names(ACTS, "Act"));
+    for act in ACTS {
+        let _ = writeln!(all, "\n/** {} */", act.says);
+        let _ = writeln!(all, "interface {}Act {{", capital(act.name));
+        act.words
+            .iter()
+            .for_each(|word| add_word(&mut all, word, word.is_needed));
+        all += "}\n";
     }
     let _ = writeln!(all, "\ntype Shape = {};", names(SHAPES, "Shape"));
     add_type(&mut all, &SHAPE, "Shape");
@@ -94,7 +105,21 @@ fn add_word(all: &mut String, word: &Word, is_there: bool) {
 fn type_of(kind: &Kind) -> String {
     match kind {
         Kind::Number(_) | Kind::Told => "number".to_owned(),
+        Kind::ToldOrNull => "number | null".to_owned(),
         Kind::Text => "string".to_owned(),
+        Kind::OneOf(texts) => {
+            let texts: Vec<_> = texts.iter().map(|text| format!("\"{text}\"")).collect();
+            texts.join(" | ")
+        }
+        Kind::Switch => "boolean".to_owned(),
+        Kind::Any => "any".to_owned(),
+        Kind::Pieces => "[at: number, text: string][]".to_owned(),
+        Kind::Keys => {
+            "(\"F1\" | \"F2\" | \"F3\" | \"F4\" | \"F5\" | \"F6\" | \"F7\" | \"F8\")[]".to_owned()
+        }
+        Kind::Waiting => "WaitingSong[]".to_owned(),
+        Kind::Found => "FoundSong[]".to_owned(),
+        Kind::Acts => "Act[]".to_owned(),
         Kind::Settings => "{ [id: string]: any }".to_owned(),
         Kind::Place(numbers) => {
             let numbers: Vec<_> = numbers
@@ -134,6 +159,7 @@ fn page(page: &str) -> String {
         ("look", fields(LOOK)),
         ("events", events()),
         ("answer", answer()),
+        ("acts", acts()),
     ] {
         let (start, end) = (format!("<!-- {mark} -->\n"), format!("<!-- /{mark} -->"));
         let (before, rest) = page.split_once(&start).expect("the page has the mark");
@@ -167,8 +193,21 @@ fn events() -> String {
     let mut table = "| `event.what` | | |\n|---|---|---|\n".to_owned();
     for event in EVENTS {
         let _ = writeln!(table, "| `{}` | | **{}** |", event.name, event.says);
-        for word in event.words {
+        // The page says once what each of them has.
+        let own = |word: &&Word| !matches!(word.name, "at" | "now");
+        for word in event.words.iter().filter(own) {
             let _ = writeln!(table, "| | `{}` | {} |", word.name, word.says);
+        }
+    }
+    table
+}
+
+fn acts() -> String {
+    let mut table = "| In `do` | Is | |\n|---|---|---|\n".to_owned();
+    for act in ACTS {
+        for word in act.words {
+            let kind = type_of(&word.kind);
+            let _ = writeln!(table, "| `{}` | `{kind}` | {} |", word.name, word.says);
         }
     }
     table

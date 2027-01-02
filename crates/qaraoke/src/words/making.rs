@@ -174,8 +174,8 @@ const ERRORS: &Help = &[
     (
         "the answer is too",
         text(
-            "ส่งกลับมาเฉพาะ parts กับ lyrics และให้น้อยลง",
-            "Give back only parts and lyrics, and less of it",
+            "ส่งกลับมาเฉพาะคำที่แอปรู้จัก และให้น้อยลง",
+            "Give back only words that the app knows, and less of it",
         ),
     ),
     (
@@ -229,6 +229,69 @@ const ERRORS: &Help = &[
         text(
             "แต่ละรูปต้องมี rect, circle, path, text, image หรือ group อย่างใดอย่างหนึ่ง และมีแค่อย่างเดียว",
             "Each shape has one of rect, circle, path, text, image and group, and only one",
+        ),
+    ),
+    (
+        "things to do",
+        text(
+            "ใส่ใน do ได้ไม่เกิน 8 อย่างต่อหนึ่งคำตอบ",
+            "One answer can have up to 8 things in do",
+        ),
+    ),
+    (
+        "a thing to do is one of",
+        text(
+            "แต่ละอย่างใน do มีชื่อเดียว เช่น { say: \"…\" } หรือ { key: 2 }",
+            "Each thing in do has one of these names, such as { say: \"…\" } or { key: 2 }",
+        ),
+    ),
+    (
+        "has no sound",
+        text(
+            "เขียนชื่อไฟล์ให้ตรงทุกตัวอักษร ไฟล์ต้องอยู่ในโฟลเดอร์นี้ และลงท้ายด้วย .wav",
+            "Write the name of the file letter by letter. It is in this folder, and ends in .wav",
+        ),
+    ),
+    (
+        "a move has no to",
+        text(
+            "บอกด้วยว่าย้ายไปที่ไหน เช่น { move: id, to: 0 } คือเพลงถัดไป",
+            "Say where it goes: { move: id, to: 0 } makes it the next one",
+        ),
+    ),
+    (
+        "next is only true",
+        text(
+            "เขียน next: true หรือเอาออก",
+            "Write next: true, or leave it out",
+        ),
+    ),
+    (
+        "is not true or false",
+        text(
+            "เขียน true หรือ false โดยไม่มีเครื่องหมายคำพูด",
+            "Write true or false, without quotation marks",
+        ),
+    ),
+    (
+        "is not a whole number from 0",
+        text(
+            "ใช้เลขที่แอปบอกมา คือ song จาก found หรือ id จาก queue",
+            "Use the number that the app gave: song from found, or id from queue",
+        ),
+    ),
+    (
+        "keys are some of",
+        text(
+            "เขียนแบบ keys: [\"F1\", \"F2\"] ใช้ได้ถึง F8 และไม่ซ้ำกัน",
+            "Write keys: [\"F1\", \"F2\"], up to F8 and each once",
+        ),
+    ),
+    (
+        "KB to remember",
+        text(
+            "เก็บไว้เฉพาะที่ต้องใช้ในวันหลัง",
+            "Keep only what is needed on another day",
         ),
     ),
     (
@@ -364,17 +427,11 @@ pub fn place_of_mistake(
 
 /// When in the song a mistake was.
 pub fn moment_of_mistake(at: Duration, what: &What) -> Text<String> {
-    let what = match what {
-        What::Start { .. } => "start",
-        What::Line { .. } => "line",
-        What::Beat { .. } => "beat",
-        What::Points { .. } => "points",
-        What::Key { .. } => "key",
-    };
+    let what = what.name();
     let at = time(at);
     Text {
         thai: format!("เกิดขึ้นตอน {what} ที่ {at} ของเพลง"),
-        english: format!("That was with a {what} at {at} of the song"),
+        english: format!("That was with {what} at {at} of the song"),
     }
 }
 

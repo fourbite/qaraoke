@@ -78,6 +78,13 @@ impl Party {
     }
 }
 
+/// A song was just saved on the page, and Enter sings it.
+pub(super) fn with_saved_song() -> Party {
+    let mut party = Party::to_save(with_music(60_000));
+    party.save_as("Wind");
+    party
+}
+
 #[test]
 fn a_piece_is_moved_and_heard_again() {
     let mut party = Party::to_correct(with_music(60_000));

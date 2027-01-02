@@ -4,6 +4,7 @@
 #[allow(dead_code)]
 mod sounds;
 
+mod acts;
 mod background;
 mod backups;
 mod displays;

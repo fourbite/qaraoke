@@ -723,6 +723,8 @@ fn scripted(place: Value, script: &[u8]) -> Result<Package, Unfit> {
         packed("a/cat.PNG", b"cat"),
         packed("b.webp", b"b"),
         packed("notes.txt", b"notes"),
+        packed("sounds/HORN.WAV", b"horn"),
+        packed("wav", b"no ending"),
     ])
 }
 
@@ -735,6 +737,8 @@ fn a_script_comes_with_its_place_and_the_pictures_of_the_package() {
     let names: Vec<_> = drawing.images.iter().map(|(name, _)| name).collect();
     assert_eq!(names, ["a/cat.PNG", "b.webp"]);
     assert_eq!(*drawing.images[0].1, *b"cat");
+    let sounds: Vec<_> = drawing.sounds.iter().map(|(name, _)| name).collect();
+    assert_eq!(sounds, ["sounds/HORN.WAV"]);
     for (place, on) in [
         (json!("stage"), DrawsOn::Stage),
         (json!("background"), DrawsOn::Background),

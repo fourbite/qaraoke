@@ -1,21 +1,27 @@
 //! `qaraoke --try`: a package in the whole app while somebody makes it.
 
-use qaraoke_plugins::script::What;
+use qaraoke_plugins::{
+    Use,
+    script::{Tuning, What},
+};
 use serde_json::{Value, json};
 
 use super::{
     plugins_page::{again, english},
     *,
 };
-use crate::plugins::tests::{COLORS, colors_json, png, ready_script};
+use crate::{
+    plugins::tests::{COLORS, colors_json, png, ready_script},
+    scripts::Song,
+};
 
 /// Says what it remembers, and the word that the test changes.
 const REMEMBERS: &str = "const heard = [];
 function hear(event) {
     if (event.what === 'start') heard.push('s' + event.number);
-    if (event.what === 'points') heard.push('p' + event.points);
+    if (event.what === 'end') heard.push('e' + event.points);
     if (event.what === 'line') heard.push('l');
-    if (event.what === 'beat') return;
+    if (!['start', 'end', 'line'].includes(event.what)) return;
     return { parts: [{ name: 'a', shapes: [{ text: 'WORD ' + heard.join(' '), at: [50, 20] }] }] };
 }";
 
@@ -60,7 +66,7 @@ impl Party {
         fs::write(self.folder.0.join("made").join(name), content).unwrap();
     }
 
-    fn told(&self) -> Vec<String> {
+    fn terminal(&self) -> Vec<String> {
         self.room.lock().unwrap().told.clone()
     }
 
@@ -98,7 +104,7 @@ impl Party {
     fn end_with(&mut self, points: u8) {
         let scripts = self.scripts();
         self.cx
-            .update(|_, cx| scripts.update(cx, |scripts, _| scripts.tell_points(points)));
+            .update(|_, cx| scripts.update(cx, |scripts, cx| scripts.end_song(Some(points), cx)));
     }
 }
 
@@ -107,7 +113,7 @@ fn the_package_is_on_without_a_question_and_one_key_sings_the_demo_song() {
     let mut party = Party::opens_to_try(Folder::new(), &said("one"));
     party.wait_until(|party| party.scripts_on() == ["Mine"]);
     assert_eq!(
-        party.told(),
+        party.terminal(),
         ["Mine is on. Change a file and save, and it shows at once"]
     );
     assert_eq!(party.found(), None);
@@ -132,7 +138,7 @@ fn a_changed_file_shows_within_a_second() {
         std::thread::sleep(ms(20));
         assert!(waited < ms(30_000), "it does not come");
     }
-    assert!(party.told().len() == 2, "{:?}", party.told());
+    assert!(party.terminal().len() == 2, "{:?}", party.terminal());
     // Two looks at the folder are all that it waits for on purpose.
     let window = party.window.clone();
     let pause = party.cx.read(|cx| window.read(cx).trying.is_some());
@@ -146,21 +152,21 @@ fn a_changed_script_remembers_the_evening() {
     assert_eq!(party.stage_says("one"), "one s0 l");
     party.end_with(70);
     party.sing("Sun");
-    assert!(party.stage_says("one").starts_with("one s0 l p70 s1"));
+    assert!(party.stage_says("one").starts_with("one s0 l e70 s1"));
     // The same once more changes nothing.
     let heard = party.heard("Mine");
     party.save("script.js", said("one"));
-    party.wait_until(|party| party.told().len() == 2);
+    party.wait_until(|party| party.terminal().len() == 2);
     party.settle();
     assert_eq!(party.heard("Mine"), heard);
     party.save("script.js", said("other"));
     let heard = party.stage_says("other");
     // The lines of the songs before are not among it.
-    assert!(heard.starts_with("other s0 p70 s1"), "{heard}");
+    assert!(heard.starts_with("other s0 e70 s1"), "{heard}");
     // And once more, also with a name of its own for computers.
     party.save("plugin.json", manifest(&json!({"id": "mine"})));
     party.save("script.js", said("third"));
-    assert!(party.stage_says("third").starts_with("third s0 p70 s1"));
+    assert!(party.stage_says("third").starts_with("third s0 e70 s1"));
     assert_eq!(party.scripts_on(), ["Mine"]);
     party.settle();
     let plugins = party.plugins();
@@ -171,7 +177,7 @@ fn a_changed_script_remembers_the_evening() {
 fn a_script_goes_on_when_only_its_pictures_change() {
     let draws = "let count = 0;
         function hear(event) {
-            if (event.what !== 'beat') count++;
+            if (event.what === 'start' || event.what === 'line') count++;
             return { parts: [{ name: 'a', shapes: [{ text: 'n' + count, at: [0, 0] }, { image: 'b.png', at: [0, 0, 9, 9] }] }] };
         }";
     let mut party = Party::opens_to_try(two_songs(), draws);
@@ -187,12 +193,12 @@ fn a_script_goes_on_when_only_its_pictures_change() {
     party.sing("Moon");
     let before = party.stage_says("n");
     party.save("b.png", png([0, 255, 0]));
-    party.wait_until(|party| party.told().len() == 3);
+    party.wait_until(|party| party.terminal().len() == 3);
     party.settle();
     assert_eq!(party.heard("Mine"), before);
     // One that comes before the other in the package does not change which one is drawn.
     party.save("a.png", png([0, 0, 255]));
-    party.wait_until(|party| party.told().len() == 4);
+    party.wait_until(|party| party.terminal().len() == 4);
     party.settle();
     assert_eq!(party.stage_says("n"), "n2");
 }
@@ -210,17 +216,17 @@ fn a_mistake_says_where_and_how_and_the_last_good_one_goes_on() {
         "See whether this name is spelled right. A script has no Date, setTimeout, console or fetch",
     ];
     assert_eq!(wrong, expected);
-    assert_eq!(party.told().last().unwrap(), &expected.join("\n  "));
+    assert_eq!(party.terminal().last().unwrap(), &expected.join("\n  "));
     party.cx.run_until_parked_with_frame();
     assert!(party.cx.debug_bounds("found").is_some());
     assert!(party.heard("Mine").starts_with("one"));
     // It is told once.
-    let told = party.told().len();
+    let told = party.terminal().len();
     party.play(ms(1000));
-    assert_eq!(party.told().len(), told);
+    assert_eq!(party.terminal().len(), told);
 
     party.save("script.js", said("other").replace("[50, 20]", "[50]"));
-    party.wait_until(|party| party.told().len() > told);
+    party.wait_until(|party| party.terminal().len() > told);
     let wrong = party.wrong();
     assert_eq!(wrong[0], "a place has 2 numbers");
     assert_eq!(wrong[1], "script.js, line 7, shapes[0] of the part “a”");
@@ -252,9 +258,9 @@ fn a_file_that_is_still_written_is_not_read() {
     party.cx.advance_clock(ms(200));
     party.cx.run_until_parked();
     party.save("script.js", said("whole"));
-    party.wait_until(|party| party.told().len() > 1);
+    party.wait_until(|party| party.terminal().len() > 1);
     party.settle();
-    let told = party.told();
+    let told = party.terminal();
     assert!(
         told.len() == 2 && told[1].starts_with("Mine is on"),
         "{told:?}"
@@ -277,9 +283,9 @@ fn a_change_waits_until_the_one_before_was_read() {
         });
     });
     // Each of the two is read, and neither takes the place of the other.
-    party.wait_until(|party| party.told().len() == 3);
+    party.wait_until(|party| party.terminal().len() == 3);
     party.settle();
-    assert_eq!(party.told().len(), 3);
+    assert_eq!(party.terminal().len(), 3);
 }
 
 /// Most scripts do something else with a beat than with the start, so a mistake in that is found before anybody sees it.
@@ -288,12 +294,12 @@ fn a_mistake_with_the_first_beat_never_comes_on_the_stage() {
     let mut party = Party::trying(&said("one"));
     party.sing("Moon");
     party.stage_says("one");
-    let told = party.told().len();
-    let breaks = said("other").replace("'beat') return", "'beat') lamps.push(1)");
+    let told = party.terminal().len();
+    let breaks = said("other").replace("if (!", "if (event.what === 'beat') lamps.push(1); if (!");
     party.save("script.js", breaks);
     assert_eq!(party.wrong()[0], "ReferenceError: lamps is not defined");
     // It was never said to be on.
-    assert_eq!(party.told().len(), told + 1);
+    assert_eq!(party.terminal().len(), told + 1);
     assert!(party.heard("Mine").starts_with("one"));
 }
 
@@ -304,7 +310,7 @@ fn a_changed_script_is_tried_with_the_answers_that_it_gets() {
     party.wait_until(|party| party.scripts_on() == ["Mine"]);
     let questions = json!([{"id": "side", "name": "Side", "kind": "text", "start": "left"}]);
     party.save("plugin.json", manifest(&json!({"settings": questions})));
-    party.wait_until(|party| party.told().len() == 2);
+    party.wait_until(|party| party.terminal().len() == 2);
     party.settle();
     let plugins = party.plugins();
     party.cx.update(|_, cx| {
@@ -316,7 +322,7 @@ fn a_changed_script_is_tried_with_the_answers_that_it_gets() {
     });
     // They stay when something else changes.
     party.save("script.js", said("other"));
-    party.wait_until(|party| party.told().len() == 3);
+    party.wait_until(|party| party.terminal().len() == 3);
     party.settle();
     let answer = party.cx.read(|cx| {
         let plugins = plugins.read(cx);
@@ -324,15 +330,15 @@ fn a_changed_script_is_tried_with_the_answers_that_it_gets() {
         plugins.answer(added, &added.questions()[0], cx)
     });
     assert_eq!(answer, "right");
-    let told = party.told().len();
+    let told = party.terminal().len();
     let breaks = "function hear(event) { if (event.settings?.side === 'right') lamps.push(1); }";
     party.save("script.js", breaks);
     assert_eq!(party.wrong()[0], "ReferenceError: lamps is not defined");
     // It was never said to be on.
-    assert_eq!(party.told().len(), told + 1);
+    assert_eq!(party.terminal().len(), told + 1);
 }
 
-/// The stage is as wide as the one that is there, and before there is one it is a television.
+/// Also before the first song, when the window has its shape already.
 #[test]
 fn a_changed_script_is_tried_on_the_stage_that_is_there() {
     let says = "let width = 0; function hear(event) {
@@ -345,7 +351,7 @@ fn a_changed_script_is_tried_on_the_stage_that_is_there() {
     let width = |party: &mut Party| {
         let told = party.cx.read(|cx| {
             let none = serde_json::Map::new();
-            scripts.read(cx).told_to_new(&none)
+            scripts.read(cx).told_to_new(&none, &Value::Null, cx)
         });
         let mut widths = told.into_iter().filter_map(|event| match event.what {
             What::Start { width, .. } => Some(format!("w{width:.1}")),
@@ -353,12 +359,12 @@ fn a_changed_script_is_tried_on_the_stage_that_is_there() {
         });
         widths.next_back().unwrap()
     };
-    assert_eq!(width(&mut party), "w177.8");
+    let before = width(&mut party);
+    assert_ne!(before, "w178.0", "nobody looked at the window");
     let mut party = party.with_songs();
     party.sing("Moon");
     let seen = party.stage_says("w");
-    assert_ne!(seen, "w177.8");
-    assert_eq!(width(&mut party), seen);
+    assert_eq!([before, width(&mut party)], [seen.clone(), seen]);
 }
 
 /// The one before is seen until the new one has answered, also when that answers with nothing because it was stopped.
@@ -414,16 +420,16 @@ fn a_mistake_that_comes_later_in_the_song_is_told() {
         ["ReferenceError: lamps is not defined", "script.js, line 2"]
     );
     // A new picture does not put the script right.
-    let told = party.told().len();
+    let told = party.terminal().len();
     party.save("a.png", png([0; 3]));
-    party.wait_until(|party| party.told().len() == told + 2);
+    party.wait_until(|party| party.terminal().len() == told + 2);
     assert!(party.wrong()[0].contains("lamps is not defined"));
     // It is over with the next one that is good, and is not told again.
-    let told = party.told().len();
+    let told = party.terminal().len();
     party.save("script.js", said("good"));
     party.stage_says("good");
     assert_eq!(party.found(), None);
-    assert_eq!(party.told().len(), told + 1);
+    assert_eq!(party.terminal().len(), told + 1);
     // The same mistake once more is a new one.
     party.save("script.js", breaks.replace("later", "again"));
     party.stage_says("again");
@@ -432,7 +438,7 @@ fn a_mistake_that_comes_later_in_the_song_is_told() {
         party.settle_scripts();
     }
     assert!(party.wrong()[0].contains("lamps is not defined"));
-    assert_eq!(party.told().len(), told + 3);
+    assert_eq!(party.terminal().len(), told + 3);
 }
 
 #[test]
@@ -546,8 +552,8 @@ fn without_its_library_the_terminal_hears_why_nothing_shows() {
     let room = english();
     room.lock().unwrap().to_try = Some(folder.0.join("made"));
     let mut party = Party::open(folder, None, room);
-    party.wait_until(|party| !party.told().is_empty());
-    assert_eq!(party.told(), [words::TRY_IS_OPEN.english]);
+    party.wait_until(|party| !party.terminal().is_empty());
+    assert_eq!(party.terminal(), [words::TRY_IS_OPEN.english]);
 }
 
 /// What is wrong stands below the words of the song, each part in its own colour.
@@ -663,7 +669,7 @@ fn a_package_that_cannot_be_kept_says_so() {
     assert!(party.wrong()[0].starts_with("Cannot keep the plugin"));
     assert!(
         party
-            .told()
+            .terminal()
             .last()
             .unwrap()
             .starts_with("Cannot keep the plugin")
@@ -676,7 +682,8 @@ fn a_deleted_name_goes_out_of_the_evening() {
     let scripts = party.scripts();
     let singers = |party: &mut Party| {
         party.cx.read(|cx| {
-            let told = scripts.read(cx).told_to_new(&serde_json::Map::new());
+            let none = serde_json::Map::new();
+            let told = scripts.read(cx).told_to_new(&none, &Value::Null, cx);
             let singers = told.into_iter().filter_map(|event| match event.what {
                 What::Start { singer, .. } => Some(singer),
                 _ => None,
@@ -686,16 +693,100 @@ fn a_deleted_name_goes_out_of_the_evening() {
     };
     party.cx.update(|_, cx| {
         scripts.update(cx, |scripts, cx| {
-            scripts.begin_song("Moon".into(), Some("Nan".into()), cx);
-            scripts.tell_points(50);
-            scripts.begin_song("Sun".into(), Some("Malee".into()), cx);
+            scripts.begin_song(sung_by("Nan"), Tuning::default(), cx);
+            scripts.end_song(Some(50), cx);
+            scripts.begin_song(sung_by("Malee"), Tuning::default(), cx);
         });
     });
     assert_eq!(singers(&mut party), ["Nan", "Malee"]);
+    let forget = |party: &mut Party, name: &str| {
+        party
+            .cx
+            .update(|_, cx| scripts.update(cx, |scripts, cx| scripts.forget_name(name, cx)));
+    };
+    forget(&mut party, "nan");
+    assert_eq!(singers(&mut party), ["", "Malee"]);
     let window = party.window.clone();
     party
         .cx
         .update(|_, cx| window.update(cx, |window, cx| window.change_stage(cx)));
     // The app says by itself that nobody sings the one that is on.
     assert_eq!(singers(&mut party), ["", ""]);
+}
+
+fn sung_by(singer: &str) -> Song {
+    Song {
+        singer: singer.to_owned(),
+        ..Song::default()
+    }
+}
+
+/// What a script asked to remember a moment ago is there for the one that takes its place, and its keys still work.
+#[test]
+fn a_changed_script_keeps_what_it_remembers_and_its_keys() {
+    let counts = "let count = 0, has_asked = false;
+        function hear(event) {
+            if (event.what === 'start') count = event.remembered ?? 0;
+            if (event.what === 'key') count++;
+            if (event.what !== 'start' && event.what !== 'key') return;
+            const parts = [{ name: 'a', shapes: [{ text: 'WORD ' + count, at: [50, 20] }] }];
+            if (has_asked) return { parts, remember: count };
+            has_asked = true;
+            return { parts, remember: count, keys: ['F1'] };
+        }";
+    let mut party = Party::trying(&counts.replace("WORD", "one"));
+    party.sing("Moon");
+    assert_eq!(party.stage_says("one"), "one 0");
+    party.end_with(70);
+    party.sing("Sun");
+    party.stage_says("one 0");
+    party.press("f1");
+    party.press("f1");
+    assert_eq!(party.stage_says("one 2"), "one 2");
+    party.save("script.js", counts.replace("WORD", "other"));
+    assert_eq!(party.stage_says("other"), "other 2");
+    // It asked for the key with the first song of the evening, and not again.
+    party.press("f1");
+    assert_eq!(party.stage_says("other 3"), "other 3");
+    // With another picture only, the same script goes on.
+    party.save("a.look", "nothing");
+    party.save("plugin.json", manifest(&json!({"version": "2"})));
+    let told = party.terminal().len();
+    party.wait_until(|party| party.terminal().len() > told);
+    party.settle();
+    party.press("f1");
+    assert_eq!(party.stage_says("other 4"), "other 4");
+}
+
+/// Nobody was asked, so nobody said yes.
+#[test]
+fn the_microphone_needs_a_yes_also_for_the_own_package() {
+    let mut party = Party::opens_to_try(Folder::new(), &said("one"));
+    party.save(
+        "plugin.json",
+        manifest(&json!({"uses": {"microphone": true}})),
+    );
+    party.save("script.js", said("other"));
+    party.wait_until(|party| party.scripts_on() == ["Mine"]);
+    party.settle();
+    let plugins = party.plugins();
+    let allows = |party: &mut Party| {
+        party.cx.read(|cx| {
+            let plugins = plugins.read(cx);
+            plugins.allows(&plugins.added()[0], &Use::Microphone, cx)
+        })
+    };
+    assert!(!allows(&mut party));
+    party.cx.update(|_, cx| {
+        plugins.update(cx, |plugins, cx| {
+            let added = plugins.added()[0].clone();
+            plugins.allow(&added, &Use::Microphone, true, cx);
+        });
+    });
+    // That yes stays with the next change.
+    let told = party.terminal().len();
+    party.save("script.js", said("third"));
+    party.wait_until(|party| party.terminal().len() > told);
+    party.settle();
+    assert!(allows(&mut party));
 }

@@ -43,6 +43,11 @@ impl Clip {
         Ok(clip)
     }
 
+    /// How many frames it has, which take eight bytes each.
+    pub fn size(&self) -> usize {
+        self.frames.len()
+    }
+
     fn soften(&mut self) {
         let moment = self.rate as usize / MOMENTS_IN_A_SECOND;
         // Every half of a moment, so that none is missed that lies between two.

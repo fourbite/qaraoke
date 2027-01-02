@@ -1,6 +1,7 @@
 //! Plays a whole song to a script without a window, and measures how far it is from each limit. For the one who makes it.
 
 use std::{
+    mem,
     sync::{Arc, atomic::AtomicBool},
     thread,
     time::Duration,
@@ -10,9 +11,10 @@ use qaraoke_song::{LyricLine, Music};
 use serde_json::{Map, Value};
 
 use super::{
-    Area, Clock, Copies, Event, Layer, Look, Lyrics, Mistake, Moment, Picture, Rgb, Screen, Source,
-    Wanted, What, Words,
+    Area, Asks, Clock, Copies, Event, FreeKey, Layer, Look, Lyrics, Mistake, Moment, Picture, Rgb,
+    Screen, Source, Tuning, Wanted, What, Words,
     engine::{LONGEST_ANSWER, MOST_MEMORY},
+    event::pieces,
     picture::Load,
     reading::{MOST, MOST_PARTS},
     running::{Heard, Missed, Running},
@@ -130,6 +132,7 @@ pub fn check(checked: &Checked, song: &Song, clock: &Clock) -> Result<Measured, 
         // Only the start draws for another width, and the first beats.
         let events = events(song, checked, width).into_iter().take(FIRST);
         events.into_iter().try_for_each(|event| check.hear(event))?;
+        check.began += song.music.duration();
     }
     check.play(song, events(song, checked, WIDTHS[0]))?;
     Ok(check.end())
@@ -138,43 +141,51 @@ pub fn check(checked: &Checked, song: &Song, clock: &Clock) -> Result<Measured, 
 /// So many events of a song show what another width does.
 const FIRST: usize = 20;
 
-/// All that a script hears in this song, in the order of their times.
-fn events(song: &Song, checked: &Checked, width: f32) -> Vec<Event> {
+/// All that a script hears in this song when nobody touches anything, in the order of their times.
+fn events(song: &Song, checked: &Checked, width: f32) -> Vec<Happens> {
     let start = What::Start {
         width,
         title: song.title.clone(),
+        artist: String::new(),
+        length: song.music.duration(),
+        tuning: Tuning::default(),
         number: 0,
         singer: String::new(),
         settings: checked.settings.clone(),
+        remembered: Value::Null,
         is_new_song: true,
     };
-    let lines = song.lyrics.iter().enumerate().map(|(line, lyrics)| Event {
-        at: lyrics.first_start(),
-        what: What::Line {
+    let nobody_waits = What::Queue {
+        songs: Vec::new(),
+        count: 0,
+    };
+    let lines = song.lyrics.iter().enumerate().map(|(line, lyrics)| {
+        let what = What::Line {
             line,
             text: lyrics.text().to_owned(),
-        },
+            times: pieces(lyrics),
+        };
+        (lyrics.first_start(), what)
     });
     let mut events: Vec<_> = lines.chain(beats(&song.music)).collect();
-    events.sort_by_key(|event| event.at);
-    let first = Event {
-        at: Duration::ZERO,
-        what: start,
+    events.sort_by_key(|(at, _)| *at);
+    let end = What::End {
+        points: Some(100),
+        number: 0,
     };
-    let last = Event {
-        at: song.music.duration(),
-        what: What::Points {
-            points: 100,
-            number: 0,
-        },
-    };
-    events.insert(0, first);
-    events.push(last);
+    events.splice(
+        0..0,
+        [start, nobody_waits].map(|what| (Duration::ZERO, what)),
+    );
+    events.push((song.music.duration(), end));
     events
 }
 
-fn beats(music: &Music) -> Vec<Event> {
-    let mut beats: Vec<Event> = Vec::new();
+/// Something at its place in the song.
+type Happens = (Duration, What);
+
+fn beats(music: &Music) -> Vec<Happens> {
+    let mut beats: Vec<Happens> = Vec::new();
     let mut at = Duration::ZERO;
     while at < music.duration() {
         let beat = music.beat_at(at);
@@ -183,15 +194,43 @@ fn beats(music: &Music) -> Vec<Event> {
             bar: beat.bar,
             every: beat.end - beat.start,
         };
-        beats.push(Event {
-            at: beat.start,
-            what,
-        });
+        beats.push((beat.start, what));
         at = beat.end.max(at + Duration::from_millis(1));
     }
     // The end of a beat can be a moment too early for the next one.
-    beats.dedup_by_key(|beat| beat.at);
+    beats.dedup_by_key(|(at, _)| *at);
     beats
+}
+
+/// Two keys are pressed so far apart. Nobody is quicker for long, and then nothing large may flash.
+const KEY_PAUSE: Duration = Duration::from_secs(1);
+
+/// What the script waits for besides the song. It gets each of its keys once, and its time each time.
+#[derive(Default)]
+struct WaitsFor {
+    keys: Vec<FreeKey>,
+    pressed: Vec<FreeKey>,
+    next_key: Duration,
+    wake: Option<Duration>,
+}
+
+impl WaitsFor {
+    fn take(&mut self, asks: Asks, at: Duration) {
+        self.keys = asks.keys.unwrap_or_else(|| mem::take(&mut self.keys));
+        self.wake = asks.wake.map(|after| at + after).or(self.wake);
+    }
+
+    /// What of it has come by now.
+    fn next(&mut self, at: Duration) -> Option<What> {
+        if self.wake.take_if(|wake| *wake <= at).is_some() {
+            return Some(What::Wake);
+        }
+        let mut keys = self.keys.iter().filter(|key| !self.pressed.contains(key));
+        let key = *keys.next().filter(|_| self.next_key <= at)?;
+        self.pressed.push(key);
+        self.next_key = at + KEY_PAUSE;
+        Some(What::Key { key: key.name() })
+    }
 }
 
 struct Check<'a> {
@@ -199,6 +238,9 @@ struct Check<'a> {
     running: Running<'a>,
     picture: Arc<Picture>,
     width: f32,
+    /// When this song began, on the clock that goes on from one to the next.
+    began: Duration,
+    waits_for: WaitsFor,
     /// What was there, from when on.
     shown: Vec<(Duration, Arc<Picture>)>,
     used: Vec<Used>,
@@ -224,6 +266,8 @@ impl<'a> Check<'a> {
             running,
             picture: Arc::default(),
             width: WIDTHS[0],
+            began: Duration::ZERO,
+            waits_for: WaitsFor::default(),
             shown: Vec::new(),
             used: used.into(),
             unknown: Vec::new(),
@@ -236,20 +280,23 @@ impl<'a> Check<'a> {
         known.for_each(|one| one.used = one.used.max(used));
     }
 
-    fn hear(&mut self, event: Event) -> Result<(), Failed> {
-        if let What::Start { width, .. } = event.what {
+    fn hear(&mut self, (at, what): Happens) -> Result<(), Failed> {
+        if let What::Start { width, .. } = what {
             (self.picture, self.width) = (Arc::default(), width);
+            self.waits_for = WaitsFor::default();
         }
+        let now = self.began + at;
+        let event = Event { at, now, what };
         let heard = self.running.hear(&event, &self.picture);
         let heard = heard.map_err(|(mistake, _): Missed| Failed {
             mistake,
             at: Some(event.into()),
         })?;
-        self.measure(heard);
+        self.measure(heard, at);
         Ok(())
     }
 
-    fn measure(&mut self, heard: Heard) {
+    fn measure(&mut self, heard: Heard, at: Duration) {
         let is_start = heard.allowed == super::START;
         let limit = if is_start {
             Limit::Start
@@ -264,7 +311,8 @@ impl<'a> Check<'a> {
                 self.unknown.push(new);
             }
         }
-        if let Some(picture) = heard.picture {
+        if let Some((picture, asks)) = heard.taken {
+            self.waits_for.take(asks, at);
             let Load {
                 shapes,
                 points,
@@ -279,11 +327,14 @@ impl<'a> Check<'a> {
     }
 
     /// Goes through the song as the app does, and keeps what is shown.
-    fn play(&mut self, song: &Song, events: Vec<Event>) -> Result<(), Failed> {
+    fn play(&mut self, song: &Song, events: Vec<Happens>) -> Result<(), Failed> {
         let mut events = events.into_iter().peekable();
         for at in frames(song.music.duration()) {
-            while let Some(event) = events.next_if(|event| event.at <= at) {
+            while let Some(event) = events.next_if(|(start, _)| *start <= at) {
                 self.hear(event)?;
+            }
+            if let Some(what) = self.waits_for.next(at) {
+                self.hear((at, what))?;
             }
             self.shown.push((at, self.picture.clone()));
             self.measure_screen(at);

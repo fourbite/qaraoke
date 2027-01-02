@@ -129,11 +129,11 @@ The screen is 100 high, and as wide as its shape says: 177.8 on a television. Th
 in milliseconds of the song, at its own speed. So a song that is sung slower also moves slower, and a pause stops everything.
 
 It runs [in a closed box](decisions.md#23-scripts-run-in-the-closed-box-too), with a thread of its own, and never where frames are
-drawn or sound is made. It goes on from one song to the next with all that it remembers, but each song begins with an empty picture. There are no files, no network,
+drawn or sound is made. It begins when somebody turns it on, and goes on from one song to the next with all that it knows, but each song begins with an empty picture. There are no files, no network,
 no modules, no timers, no promises that come true, no `console`, no `Date`, no `performance` and no `Atomics`. `Math.random` gives the same
 numbers on every computer.
 
-More comes with [#186](https://github.com/fourbite/qaraoke/issues/186): the queue, and doing what a person can do with the keys.
+Besides drawing, it can [do](#what-it-does) what a person does with the keys.
 
 #### Where it draws
 
@@ -154,15 +154,23 @@ from the sound that was played. No script can make them late.
 
 | `event.what` | With | When |
 |---|---|---|
-| `start` | `width`, `title`, `number`, `singer`, `settings` | A song begins. `number` is how many there were before it since the app was started, and `singer` who sings, or `""`. It comes with the same `number` again when the window gets another shape, when somebody deletes the name of the singer, and after an answer that [was not taken](#when-something-goes-wrong). Draw everything each time |
-| `line` | `line`, `text` | Another line is on. The first is 0 |
+| `start` | `width`, `title`, `artist`, `singer`, `length`, `key`, `speed`, `guide`, `number`, `settings`, `remembered` | A song begins. `artist` and `singer`, who sings, are `""` when nobody knows. `length` is in milliseconds, and the next three are as in `tune`. `number` is how many songs there were before it since the app was started. `remembered` is what the script [keeps](#what-it-asks-for), or `null`. It comes with the same `number` again when the window gets another shape, when somebody deletes the name of the singer, and after an answer that [was not taken](#when-something-goes-wrong). Draw everything each time |
+| `line` | `line`, `text`, `times` | Another line is on. The first is 0. `times` has the pieces of the line, each with when it is sung: `[[12000, "la "], [12400, "la"]]` |
 | `beat` | `beat`, `bar`, `every` | With each beat, as the time signature of the song counts them. The first beat of a bar is 0, and `every` is the time until the next one. `bar` counts from 0 too, and a bar that is cut off by another time signature counts as one |
-| `points` | `points`, `number` | The song with this `number` has ended with this [score](design.md#score), from 0 to 100. It may be one whose `start` the script never heard. This is for remembering it: what is drawn now is not seen in the next song, which begins with an empty picture |
+| `tune` | `key`, `speed`, `guide` | The song is played in another way now: so many semitones up or down, in percent, and whether the guide melody is on |
+| `pause`, `play` | | The song stands still, or goes on |
+| `end` | `points`, `number` | The song with this `number` has ended with this [score](design.md#score), from 0 to 100, or `null` without one. It may be one whose `start` the script never heard. This is for remembering it: what is drawn now is not seen in the next song, which begins with an empty picture |
+| `queue` | `songs`, `count` | Other songs wait, or in another order. `songs` has the first 50, the next one first, each with `id`, `title`, `artist`, `singer` and `own`, which is `true` when this script has put it there. `count` is how many there are. This is also the first thing that a script hears when no song is on |
+| `found` | `search`, `songs` | The answer to a [`search`](#what-it-does): up to 20 songs, each with `song`, its number for this script, `title` and `artist` |
+| `key` | `key` | Somebody pressed [a key](#what-it-asks-for) that the script wants, such as `"F1"` |
+| `wake` | | The time has come that the script [asked for](#what-it-asks-for) |
+| `voice` | `loud`, `high` | Only [with the microphone](#what-it-may-use), ten times in a second while it listens: how loud it is, from 0 to 1, and the note that somebody sings, as in MIDI, or `null`. 60 is the C in the middle, and 60.5 a quarter tone above |
+| `refused` | `do`, `why` | Something that the script wanted to [do](#what-it-does) was not done |
 
-Each also has `at`, its place in the song. That of a line is when its first word is sung, which can be later: up to three seconds, and
-for the first line a whole intro. That of `points` is where the stage last showed the song. `settings` has the answers to its [questions](#a-package). After another answer, the script begins anew once nobody has changed one for 0.7 seconds: it forgets everything, and hears `start` and the `line` that is on. Its last picture stays until it gives a new one. When a script is behind, it hears only the last of several beats or lines.
+Each also has `at`, its place in the song, and `now`, the milliseconds on the clock of the app, which goes on during a pause and between two songs. The `at` of a line is when its first word is sung, which can be later: up to three seconds, and
+for the first line a whole intro. That of everything but a beat and a line is where the stage last showed the song. `settings` has the answers to its [questions](#a-package). After another answer, the script begins anew once nobody has changed one for 0.7 seconds: it forgets everything but what it [keeps](#what-it-asks-for), and hears `start` and the `line` that is on. Its last picture stays until it gives a new one. When a script is behind, it hears only the last of several beats, lines, queues and the like. Only 32 things wait for it. After that it still hears of songs, the queue and its `wake`, and nothing else.
 `hear` can be a `function`, a `const` or a `let`. It answers at once, so not with `async`, and `null` or nothing changes nothing.
-While the stage is on no screen, it hears nothing but `points`, and one that was turned on in that time not even those.
+While the stage is on no screen, it hears everything but lines and beats.
 
 More can come in API 1. So a script leaves out an `event.what` that it does not know, and the app leaves out a field of an answer that
 it does not know.
@@ -176,6 +184,78 @@ function hear(event) {
         { circle: [20 + number * 5, 20, 1.5], color: number === lamp ? "#ffd27a" : "#7a5a35" }
     ));
     return { parts: [{ name: "lamps", shapes }] };
+}
+```
+
+#### What it does
+
+An answer can have a list of up to 8 things in `do`. Each goes the same way as its key, so people see what happened.
+
+| One thing in `do` | |
+|---|---|
+| `{search: "รัก"}` | Looks for songs, as in the picker. `found` has them, a moment later |
+| `{add: 12}` | Puts a song at the end of the queue, by its `song` in `found`. It has no singer. When nobody sings or waits, it starts, as one from a phone does |
+| `{move: 7, to: 0}` | Moves a song that waits to another place, by its `id` in `queue`. 0 is the next one, and a number that goes too far is the last place. Only its own |
+| `{remove: 7}` | Takes a song out of the queue. Only its own |
+| `{pause: true}`, `{pause: false}` | Holds the song, or goes on |
+| `{next: true}` | Leaves the song for the next one. Without one, the song ends. In the break between two songs there is none to leave |
+| `{key: 2}`, `{speed: 90}` | In semitones, and in percent. A number that goes too far is cut to what the keys can do |
+| `{place: 30000}` | Goes to this place in the song, in milliseconds |
+| `{guide: false}` | Turns the guide melody off or on |
+| `{say: "ทีมส้มนำ"}` | Says one line of up to 60 letters at the top of the stage, behind the name of the package, for six seconds |
+| `{sound: "horn.wav"}` | Plays a `.wav` of the package, by the rules for [the sounds of a look](#a-look). All of them together have up to 4 million frames, which is a minute and a half at 44,100 in a second. One at a time is heard, and it ends when the script is turned off |
+
+- **A person wins.** For 5 seconds after somebody pressed a key or clicked, no script changes the same: the queue, the key, the speed, the place, the guide melody, or
+  which song is on and whether it goes on.
+- **Three songs** of a script wait in the queue at most. The app counts them from its start on.
+- **Twenty things in a minute,** also those that are refused. After that nothing is done.
+- **Nothing stays.** The key, the speed and the guide melody go with the song, and the next time it is as people left it. When somebody changes one of them
+  after the script did, they go on from what they hear, and only that one is kept. No script touches the favourites, the names, the folders or the settings of the app.
+  A song that it adds and somebody sings is in the history like any other, without a name.
+- **When nobody touched the computer and no song was on for 15 minutes,** a script starts neither a song nor a sound, as with a song from a phone. A song that has just ended
+  counts as somebody there, so a party that is run from phones keeps its applause.
+- **What is for a song is never done to the next one.** When it is another one by the time of the answer, only the things for the queue, a search, a line and a sound count.
+- **A `start` or a `line` that comes again** draws, and does nothing a second time. Only when the script begins anew, it does: after another answer to its questions, and when somebody deletes the name of a singer.
+
+What was not done comes back as `refused`, with its name in `do` and one of these in `why`:
+
+| `why` | |
+|---|---|
+| `"person"` | Somebody has just done the same |
+| `"many"` | It was too much for a minute. This comes once, and not again until something could be done |
+| `"full"` | Three songs of the script wait already |
+| `"gone"` | There is no song on, the song or the entry is not there or not its own, or the song has no guide melody |
+| `"now"` | The countdown fills the screen, somebody puts words on a song, or nobody is there |
+
+```js
+function hear(event) {
+    const lines = { start: event.title, refused: "ไว้ทีหลังนะ" };
+    const text = lines[event.what];
+    const answer = { keys: ["F1"] };
+    if (event.what === "key") answer.do = [{ key: 2 }, { say: "สูงขึ้นอีกนิด" }];
+    if (text) answer.parts = [{ name: "title", shapes: [{ text, at: [80, 20] }] }];
+    return answer;
+}
+```
+
+#### What it asks for
+
+| In an answer | |
+|---|---|
+| `wake: 5000` | To hear `wake` so many milliseconds later, on the clock of the app and not in the song. 100 at least, and a day at most. There is one such time: another `wake` takes its place |
+| `keys: ["F1", "F2"]` | To hear these keys, and no others from now on. `F1` to `F8` are free for plugins, and the app itself uses none of them. They are the same with a Thai and an English layout. When two scripts want the same key, both hear it. On a Mac they need Fn, unless the settings of the system say otherwise |
+| `remember: {red: 3}` | To keep this, as `remembered` in every `start` from now on, also when the next song follows at once. Any value of up to 64 KB as JSON, and `null` forgets it. It is on the disk two seconds later, stays for the next version by the same maker, and goes with the plugin. When somebody deletes the name of a singer, every script begins anew, and one with this name in what it remembers forgets all of that, also when it is off, damaged or was replaced by one of another maker |
+
+What an answer leaves out stays as it was. One that begins anew, also with the next song after it was stopped, has no keys and no `wake` until it asks again.
+
+```js
+let points = { red: 0, blue: 0 };
+function hear(event) {
+    if (event.what === "start") points = event.remembered ?? points;
+    if (event.what === "key") points[event.key === "F1" ? "red" : "blue"] += 1;
+    else if (event.what !== "start") return;
+    const text = `${points.red} : ${points.blue}`;
+    return { keys: ["F1", "F2"], remember: points, parts: [{ name: "points", shapes: [{ text, at: [80, 20] }] }] };
 }
 ```
 
@@ -297,6 +377,8 @@ function hear(event) {
 **The whole answer is not taken** when it has more shapes, parts, points, letters or bytes than above, or
 
 - a number that is none, such as `NaN`, `Infinity` or `null`, or a place without all of its numbers
+- a thing in `do` that is none of those [above](#what-it-does), or two of them at once, or a sound that the package does not have
+- a key that is none of `F1` to `F8`, or more than 64 KB to remember
 - a colour that is not like `#1a2b3c`, or `again` that is not `true`, `false` or `"back"`
 - a shape that is none of the six or two of them at once, or a text or an image without `at`
 - a path with fewer than 3 or more than 100 points, or whose sides cross
@@ -326,7 +408,7 @@ An answer that is late, that throws, or that is not a picture is not taken. The 
 the stage says which one it was, and that it was too slow or has a mistake. Its row in the settings has the text of the error too.
 
 A script that does not end 2 seconds after it was asked begins anew, once in a song. The second time it is stopped too.
-One that begins anew, for this reason or with the next song after it was stopped, has forgotten everything, also the points of the evening.
+One that begins anew, for this reason or with the next song after it was stopped, has forgotten everything but what it [keeps](#what-it-asks-for).
 
 ### What it may use
 
@@ -340,8 +422,8 @@ before the first use, for this plugin alone:
 | `phones` | Guests get up to 6 buttons and a line to write in on their [phones](remote.md) |
 | `microphone` | It hears how loud and how high somebody sings, and never the sound |
 
-**No version gives any of these yet.** The question and the page of the plugin mark each as not in this version yet, and the plugin runs
-without them. A yes of today does not count for them: the version that has one asks.
+**Only the microphone is there so far.** The question and the page of the plugin mark each of the others as not in this version yet, and the plugin runs
+without them. A yes of today does not count for them: the version that has one asks. The microphone listens when somebody has chosen one in the settings and a song plays, never because a plugin wants that.
 
 ```json
 "uses": {"network": ["api.example.com"], "home": true, "phones": true, "microphone": true}
@@ -495,13 +577,17 @@ Qaraoke itself has all that you need, from the terminal:
 **While you try it,** each change shows within a second of saving. A changed script is tried first, with the evening so
 far, the line that is on and two beats, and with a mistake in that it never takes the place of the one that runs. One that fails later in the
 song is stopped as in every party. Either way, a band at the bottom of the window and the terminal say what is wrong, in which file and line, and how to put it right.
-One that changes is a new script, so it hears the starts and the scores of the evening again, and then the song that is on. So the points of two
-teams are still there. What it counted from beats and lines begins anew. When only pictures or the look change, the script goes on.
+One that changes is a new script, so it hears each `start` and `end` of the evening again, and then the song that is on. So the points of two
+teams are still there, and so is what it [keeps](#what-it-asks-for), its keys and its `wake`. What it did then is not done again. What it counted from beats, lines and keys
+begins anew, unless it keeps that. When only pictures or the look change, the script goes on.
+
+Nobody asks you about your own package, so it gets no microphone until you allow that on its page in the settings. That yes stays while you change it.
 
 **What an answer does wrong has no line of its own.** So the app names the shape, such as `shapes[3]` of a part, and the lines that have
 its words and numbers, when there are three at most.
 
-**The check** plays the whole song on a screen of 1920 x 1080, and its first beats on a higher one and on a wider one. It looks for flashes at 30 pictures in a
+**The check** plays the whole song on a screen of 1920 x 1080, and its first beats on a higher one and on a wider one. The song ends with 100 points. It presses each of the `keys` once, a second apart, and
+tells each `wake`. Nobody sings or waits, and nothing of `do` happens, so look at the rest with `--try`. It looks for flashes at 30 pictures in a
 second. The time of an answer is the one of your computer. Names that nobody knows are said with the nearest one, and do not fail: a
 later version may have them.
 
@@ -663,8 +749,8 @@ Qaraoke reads in one.
 
 - **Settings, Plugins** adds one from a file, turns it on and off, and removes it. Before that it shows the name, the version,
   who makes it, what it does and may use, and that Qaraoke neither made nor checked it.
-- **A script says where it draws:** the stage, the background, or on top. The question also says that it hears the title, the words, who sings
-  and the score, and which plugin loses the stage or the background to it. The row of that one says so later.
+- **A script says where it draws:** the stage, the background, or on top. The question also says that it hears the title, the words, who sings,
+  the score and the queue, what it can do, and which plugin loses the stage or the background to it. The row of that one says so later.
 - **One that was stopped** says so in its row, with the reason, until the next song.
 - **Cmd + Shift + X** turns all of them off at once, on every screen, and on again.
 - **A reader that reaches a limit on 5 files in a row** is not asked by the scan any more, until somebody turns it off and on. So it

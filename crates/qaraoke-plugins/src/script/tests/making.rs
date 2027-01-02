@@ -4,9 +4,12 @@ use qaraoke_song::{LyricLine, Music};
 use serde_json::Map;
 
 use super::{
-    words::{EVENTS, Kind, LYRICS, MOVE, PART, PICTURE, SHAPE, SHAPES, Thing},
+    words::{
+        ACTS, EVENTS, FOUND, Kind, LYRICS, MOVE, PART, PICTURE, SHAPE, SHAPES, Thing, WAITING,
+    },
     *,
 };
+use crate::script::asks as limits;
 
 fn mistake_of(text: &str) -> Mistake {
     let script = start(text, patient());
@@ -97,12 +100,12 @@ fn a_mistake_that_is_forgiven_is_told() {
 
 #[test]
 fn one_that_takes_over_remembers_what_the_one_before_heard() {
-    let past = vec![song(0), points(80, 0), song(1), points(60, 1)];
+    let past = vec![song(0), ends(80, 0), song(1), ends(60, 1)];
     let script = Script::start_after(past, source(LISTENS), patient(), || {});
     wait("it listens", || script.is_idle());
     assert!(script.picture().is_none(), "nobody asked for that one");
     tell(&script, [song(2)]);
-    assert_eq!(texts(&script), ["start points80 start points60 start"]);
+    assert_eq!(texts(&script), ["start end80 start end60 start"]);
 }
 
 #[test]
@@ -110,12 +113,12 @@ fn a_fresh_box_hears_the_past_again_and_a_mistake_in_it_ends_nothing() {
     let text = LISTENS.to_owned()
         + "globalThis.fails = (event) => {
             if (event.key === 'loop') Array.prototype.reverse.call({length: 2 ** 53 - 1});
-            return event.what === 'points';
+            return event.what === 'end';
         };";
-    let past = vec![song(0), points(80, 0)];
+    let past = vec![song(0), ends(80, 0)];
     let script = Script::start_after(past, source(&text), hasty(), || {});
     tell(&script, [song(1), key("loop"), key("a")]);
-    assert_eq!(texts(&script), ["start points80 start keya"]);
+    assert_eq!(texts(&script), ["start end80 start keya"]);
     // One that never ends with the past never ends at all.
     let loops = "function hear() { Array.prototype.reverse.call({length: 2 ** 53 - 1}); }";
     let script = Script::start_after(vec![song(0)], source(loops), hasty(), || {});
@@ -127,7 +130,7 @@ fn a_fresh_box_hears_the_past_again_and_a_mistake_in_it_ends_nothing() {
 fn a_script_can_be_tried_before_anybody_sees_it() {
     let try_out = |text: &str, events: &[Event]| try_out(&source(text), &patient(), events);
     assert_eq!(
-        try_out(TEAMS, &[song(0), points(80, 0), song(1), line(0)]),
+        try_out(TEAMS, &[song(0), ends(80, 0), song(1), line(0)]),
         Ok(())
     );
     assert_eq!(try_out("function hear( {", &[]).unwrap_err().lines, [1]);
@@ -141,6 +144,55 @@ fn a_script_can_be_tried_before_anybody_sees_it() {
         error.miss,
         Miss::Wrong("there is no part a from before".into())
     );
+}
+
+/// What the one before waited for, the one after it waits for too. What was done is done.
+#[test]
+fn one_that_takes_over_waits_for_the_same_and_does_nothing_twice() {
+    let text = "function hear(event) {
+        if (event.number === 0) return { do: [{ say: 'hello' }], keys: ['F2'], wake: 5000, remember: 1 };
+        if (event.number === 1) return { remember: 2, do: [{ say: 'again' }] };
+    }";
+    let count = Arc::new(AtomicUsize::new(0));
+    let news = count.clone();
+    let count_up = move || _ = news.fetch_add(1, Ordering::Relaxed);
+    let script = Script::start_after(vec![song(0)], source(text), patient(), count_up);
+    wait("it listens", || script.is_idle());
+    let expected = Asks {
+        keys: FreeKey::named("F2").map(|key| vec![key]),
+        wake: Some(ms(5000)),
+        ..Asks::default()
+    };
+    assert_eq!(script.take_asks(), expected);
+    assert_eq!(count.load(Ordering::Relaxed), 1);
+    // With the song that is on, it does all that it wants.
+    tell(&script, [song(1)]);
+    let asks = script.take_asks();
+    assert_eq!(asks.acts, [Act::Say("again".to_owned())]);
+    assert_eq!(asks.remember, Some(json!(2.0)));
+    // Without anything to wait for, nobody hears of it.
+    let count = Arc::new(AtomicUsize::new(0));
+    let news = count.clone();
+    let count_up = move || _ = news.fetch_add(1, Ordering::Relaxed);
+    let quiet = "function hear() { return { do: [{ say: 'hello' }] }; }";
+    let script = Script::start_after(vec![song(0)], source(quiet), patient(), count_up);
+    wait("it listens", || script.is_idle());
+    assert_eq!(count.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn something_wrong_to_do_has_its_line() {
+    for (answer, lines) in [
+        ("do: [{ sing: 1 }]", [3]),
+        ("keys: ['F9']", [3]),
+        ("wake: 'soon'", [3]),
+        ("remember: 'a'.repeat(70000)", [3]),
+    ] {
+        let text = format!("function hear() {{\n  return {{ parts: [],\n{answer}\n}}; }}");
+        let mistake = mistake_of(&text);
+        assert!(matches!(mistake.miss, Miss::Wrong(_)), "{mistake:?}");
+        assert_eq!(mistake.lines, lines, "{answer}");
+    }
 }
 
 /// Four seconds with a beat each half a second, and two lines.
@@ -194,8 +246,8 @@ fn the_check_plays_the_whole_song() {
     let text = "let all = [];
         function hear(event) {
             if (event.what === 'start') all = [Math.round(event.width)];
-            else all.push(event.at + event.what[0] + (event.beat ?? event.line ?? event.points));
-            if (event.what === 'points') throw all.join(' ');
+            else all.push(event.at + event.what[0] + (event.beat ?? event.line ?? event.points ?? event.count));
+            if (event.what === 'end') throw all.join(' ');
         }";
     // Each width begins with a song of its own, and the points end it.
     let failed = check_of(text).unwrap_err();
@@ -204,14 +256,14 @@ fn the_check_plays_the_whole_song() {
     };
     assert_eq!(
         heard,
-        "160 0b0 500b1 1000l0 1000b2 1500b3 2000b0 2100l1 2500b1 3000"
+        "160 0q0 0b0 500b1 1000l0 1000b2 1500b3 2000b0 2100l1 2500b1 "
     );
     assert_eq!(failed.at.unwrap().at, ms(4000));
     // That was cut off. No beat begins when the song is over.
     let last = text.replace("all.join", "all.slice(-3).join");
     assert_eq!(
         check_of(&last).unwrap_err().mistake.miss,
-        Miss::Threw("3000b2 3500b3 4000p100".into())
+        Miss::Threw("3000b2 3500b3 4000e100".into())
     );
     let every = "function hear(event) { if (event.bar === 1) throw event.every; }";
     assert_eq!(
@@ -225,6 +277,53 @@ fn the_check_plays_the_whole_song() {
         check_of(&fails).is_err()
     };
     assert_eq!([178, 160, 233, 150].map(width), [true, true, true, false]);
+}
+
+/// A script says at the end of the song on a television what it heard of its keys and its time, each with when that was.
+fn heard_while_it_waits(answer: &str) -> String {
+    let text = format!(
+        "let all = [], songs = 0;
+        function hear(event) {{
+            if (event.what === 'start') {{ all = []; songs++; }}
+            if (event.what === 'key' || event.what === 'wake') all.push(event.at + (event.key ?? 'w'));
+            if (event.what === 'end' && songs === 3) throw all.join(' ');
+            {answer}
+        }}"
+    );
+    match check_of(&text).unwrap_err().mistake.miss {
+        Miss::Threw(heard) => heard,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The app looks each 33 milliseconds.
+#[test]
+fn the_check_presses_each_key_once_and_wakes_the_script() {
+    let keys = heard_while_it_waits("return { keys: ['F1', 'F3'] };");
+    assert_eq!(keys, "0F1 1023F3");
+    // Only what it wants last counts.
+    let other = "if (event.what === 'start') return { keys: ['F1'] };
+        if (event.what === 'line') return { keys: ['F2'] };";
+    assert_eq!(heard_while_it_waits(other), "0F1 1023F2");
+    let wakes = heard_while_it_waits(
+        "if (event.what === 'start' || event.what === 'wake') return { wake: 1500 };",
+    );
+    assert_eq!(wakes, "1518w 3036w");
+    assert_eq!(heard_while_it_waits(""), "");
+}
+
+/// The clock of the app goes on from one song to the next.
+#[test]
+fn the_time_of_the_app_never_goes_back_in_the_check() {
+    let text = "let last = 0, songs = 0;
+        function hear(event) {
+            if (event.what === 'start') songs++;
+            if (event.now < last) throw 'back';
+            last = event.now;
+            if (event.what === 'end' && songs === 3) throw String(event.now);
+        }";
+    let miss = check_of(text).unwrap_err().mistake.miss;
+    assert_eq!(miss, Miss::Threw("12000".into()));
 }
 
 #[test]
@@ -442,30 +541,106 @@ fn a_picture_moves_when_one_of_its_shapes_does() {
     assert!(!moves(json!({"group": [{"circle": [1, 1, 1]}]})));
 }
 
+fn waiting() -> Waiting {
+    Waiting {
+        id: 7,
+        title: "Moon".to_owned(),
+        artist: String::new(),
+        singer: "Nan".to_owned(),
+        own: true,
+    }
+}
+
+fn found() -> Found {
+    Found {
+        song: 3,
+        title: "Moon".to_owned(),
+        artist: String::new(),
+    }
+}
+
 /// What an event says is on the list, and nothing else is.
 #[test]
 fn the_list_has_the_words_of_each_event() {
-    let all = [begin(true), line(0), beat(0), points(1, 0)];
+    let all = [
+        begin(true),
+        line(0),
+        beat(0),
+        happens(0, What::Tune(Tuning::default())),
+        happens(0, What::Pause),
+        happens(0, What::Play),
+        ends(1, 0),
+        happens(
+            0,
+            What::Queue {
+                songs: vec![waiting()],
+                count: 1,
+            },
+        ),
+        happens(
+            0,
+            What::Found {
+                search: "a".to_owned(),
+                songs: vec![found()],
+            },
+        ),
+        key("F1"),
+        happens(0, What::Wake),
+        happens(
+            0,
+            What::Voice {
+                loud: 0.5,
+                high: None,
+            },
+        ),
+        happens(
+            0,
+            What::Refused {
+                act: "add",
+                why: Why::Full,
+            },
+        ),
+    ];
     assert_eq!(all.len(), EVENTS.len());
     for (event, thing) in all.iter().zip(EVENTS) {
-        let said: Value = serde_json::from_str(&event.to_json()).unwrap();
-        assert_eq!(said["what"], thing.name);
-        let mut names: Vec<_> = thing.words.iter().map(|word| word.name).collect();
-        names.push("what");
-        names.sort_unstable();
-        // With all crates in one build, an object keeps the order of its text.
-        let mut said: Vec<_> = said.as_object().unwrap().keys().collect();
-        said.sort_unstable();
-        assert_eq!(said, names, "{}", thing.name);
-        for word in thing.words {
-            let value = &serde_json::from_str::<Value>(&event.to_json()).unwrap()[word.name];
-            let fits = match word.kind {
-                Kind::Text => value.is_string(),
-                Kind::Settings => value.is_object(),
-                _ => value.is_number(),
-            };
-            assert!(fits, "{} of {}", word.name, thing.name);
-        }
+        let mut said: Value = serde_json::from_str(&event.to_json()).unwrap();
+        let what = said.as_object_mut().unwrap().remove("what").unwrap();
+        assert_eq!(what, thing.name);
+        assert_eq!(event.what.name(), thing.name);
+        has_the_words_of(&said, thing);
+    }
+    has_the_words_of(&json!(waiting()), &WAITING);
+    has_the_words_of(&json!(found()), &FOUND);
+    // Each reason is among those that the list names.
+    let names: Vec<_> = [Why::Person, Why::Many, Why::Full, Why::Gone, Why::Now]
+        .map(|why| json!(why))
+        .to_vec();
+    let refused = EVENTS.last().unwrap().words.last().unwrap();
+    let Kind::OneOf(listed) = refused.kind else {
+        panic!("it is one of some");
+    };
+    assert_eq!(names, listed);
+}
+
+fn has_the_words_of(said: &Value, thing: &Thing) {
+    let mut names: Vec<_> = thing.words.iter().map(|word| word.name).collect();
+    names.sort_unstable();
+    // With all crates in one build, an object keeps the order of its text.
+    let mut all: Vec<_> = said.as_object().unwrap().keys().collect();
+    all.sort_unstable();
+    assert_eq!(all, names, "{}", thing.name);
+    for word in thing.words {
+        let value = &said[word.name];
+        let fits = match word.kind {
+            Kind::Text | Kind::OneOf(_) => value.is_string(),
+            Kind::Settings => value.is_object(),
+            Kind::Switch => value.is_boolean(),
+            Kind::Pieces | Kind::Waiting | Kind::Found => value.is_array(),
+            Kind::ToldOrNull => value.is_number() || value.is_null(),
+            Kind::Any => true,
+            _ => value.is_number(),
+        };
+        assert!(fits, "{} of {}", word.name, thing.name);
     }
 }
 
@@ -475,6 +650,7 @@ fn example(thing: &Thing) -> Value {
         let value = match &word.kind {
             Kind::Number(number) => json!(number.to),
             Kind::Text if word.name == "image" => json!("cat.png"),
+            Kind::Text if word.name == "sound" => json!("cat.wav"),
             Kind::Text => json!("a"),
             Kind::Place(numbers) => json!(vec![1; numbers.len()]),
             Kind::Path => json!([[0, 0], [1, 0], [0, 1]]),
@@ -483,11 +659,27 @@ fn example(thing: &Thing) -> Value {
             Kind::One(thing) => example(thing),
             Kind::Shapes => json!([{"circle": [1, 1, 1]}]),
             Kind::Parts => json!([example(&PART)]),
-            Kind::Told | Kind::Settings => unreachable!("only events have these"),
+            Kind::Told => json!(1000),
+            Kind::Switch => json!(true),
+            Kind::Any => json!({"a": 1}),
+            Kind::Keys => json!(["F1", "F8"]),
+            Kind::Acts => ACTS.iter().take(8).map(example).collect(),
+            Kind::ToldOrNull
+            | Kind::OneOf(_)
+            | Kind::Settings
+            | Kind::Pieces
+            | Kind::Waiting
+            | Kind::Found => unreachable!("only events have these"),
         };
         (word.name.to_owned(), value)
     });
     Value::Object(words.collect())
+}
+
+/// As the app reads a whole answer.
+fn reads(answer: &Value) -> bool {
+    let sounds = source("").sounds;
+    pictures::read(answer).is_ok() && Asks::read(answer, &sounds).is_ok()
 }
 
 /// Every word of the list is one that the app looks at, because something else there is refused.
@@ -511,10 +703,11 @@ fn the_app_reads_every_word_on_the_list() {
         ),
     ];
     all.extend(SHAPES.iter().map(|shape| (shape, &in_shape as Wrap)));
+    let in_do = |act: Value| json!({"do": [act]});
+    all.extend(ACTS.iter().map(|act| (act, &in_do as Wrap)));
     for (thing, wrap) in all {
         let good = example(thing);
-        let read = pictures::read(&wrap(good.clone()));
-        assert!(read.is_ok(), "{}: {read:?}", thing.name);
+        assert!(reads(&wrap(good.clone())), "{}: {good}", thing.name);
         assert_eq!(words::unknown(&wrap(good.clone())), [], "{}", thing.name);
         for word in thing.words {
             let mut bad = good.clone();
@@ -526,18 +719,16 @@ fn the_app_reads_every_word_on_the_list() {
                 json!({"no": 1})
             };
             let name = word.name;
-            assert!(
-                pictures::read(&wrap(bad)).is_err(),
-                "{name} of {}",
-                thing.name
-            );
+            // Everything can be remembered.
+            let is_any = matches!(word.kind, Kind::Any);
+            assert_eq!(reads(&wrap(bad)), is_any, "{name} of {}", thing.name);
             if name == "shapes" {
                 // Without them, the part has to be there from before.
                 continue;
             }
             let mut without = good.clone();
             without.as_object_mut().unwrap().remove(name);
-            let is_taken = pictures::read(&wrap(without)).is_ok();
+            let is_taken = reads(&wrap(without));
             assert_eq!(is_taken, !word.is_needed, "{name} of {}", thing.name);
         }
     }
@@ -547,9 +738,10 @@ fn the_app_reads_every_word_on_the_list() {
 #[test]
 fn the_list_has_every_word_that_the_app_reads() {
     let all = [&PICTURE, &LYRICS, &PART, &SHAPE, &MOVE];
-    let words = all.into_iter().chain(SHAPES).flat_map(|thing| thing.words);
+    let all = all.into_iter().chain(SHAPES).chain(ACTS);
+    let words = all.flat_map(|thing| thing.words);
     let list: Vec<_> = words.map(|word| word.name).collect();
-    let code = include_str!("../reading.rs");
+    let code = [include_str!("../reading.rs"), include_str!("../asks.rs")].concat();
     let asked = code.split("get(\"").skip(1);
     let asked: Vec<_> = asked.filter_map(|rest| rest.split('"').next()).collect();
     assert!(asked.len() >= 8, "{asked:?}");
@@ -572,4 +764,8 @@ fn the_sentences_of_the_list_have_the_limits() {
     assert!(says(text, "text").contains(&format!("{} letters", reading::MOST_LETTERS)));
     assert_eq!(reading::MOST_GROUPS, 4);
     assert!(says(group, "group").contains("four deep"));
+    assert!(says(&PICTURE, "do").contains(&format!("Up to {} things", limits::MOST_THINGS)));
+    let kilobytes = limits::MOST_REMEMBERED / 1024;
+    assert!(says(&PICTURE, "remember").contains(&format!("Up to {kilobytes} KB")));
+    assert!(says(&PICTURE, "wake").contains(&format!("from {} to a day", limits::WAKES.start())));
 }

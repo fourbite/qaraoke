@@ -91,7 +91,12 @@ fn read_song(body: &[u8]) -> Result<Wish, Refusal> {
 /// A name for the screen, without the signs that nobody can see.
 fn read_name(text: &str) -> Option<String> {
     let seen: String = text.chars().filter(|c| !is_hidden(*c)).collect();
-    let name = seen.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Without a picture in front, the sign for its colour looks like nothing too.
+    let words = seen
+        .split_whitespace()
+        .map(|word| word.trim_start_matches(is_colour))
+        .filter(|word| !word.is_empty());
+    let name = words.collect::<Vec<_>>().join(" ");
     (!name.is_empty() && fits(&name, NAME)).then_some(name)
 }
 
@@ -119,6 +124,11 @@ fn is_hidden(c: char) -> bool {
                 | '\u{1d173}'..='\u{1d17a}'
                 | '\u{e0000}'..='\u{e0fff}'
         )
+}
+
+/// Whether a sign only says how the picture in front of it looks. `singers.rs` in the library has the same ones.
+fn is_colour(c: char) -> bool {
+    matches!(c, '\u{fe00}'..='\u{fe0f}')
 }
 
 fn fits(text: &str, most: usize) -> bool {
@@ -267,6 +277,28 @@ mod tests {
         }
         assert_eq!(name(&"น้".repeat(20)), Some("น้".repeat(20)));
         assert_eq!(name(&"a".repeat(41)), None);
+    }
+
+    #[test]
+    fn a_colour_sign_needs_a_picture_in_front_of_it() {
+        for alone in [
+            "\u{fe00}",
+            "\u{fe0e}",
+            "\u{fe0f}",
+            " \u{fe0f}\u{fe0f} \u{fe00} ",
+            "\u{200b}\u{fe0f}",
+        ] {
+            assert_eq!(read_name(alone), None, "{alone:?}");
+        }
+        for (text, seen) in [
+            ("\u{fe0f}A \u{fe0f} b", "A b"),
+            ("\u{fdff}", "\u{fdff}"),
+            ("\u{fe10}", "\u{fe10}"),
+            ("\u{2764}\u{fe0f}", "\u{2764}\u{fe0f}"),
+            ("Bo \u{2764}\u{fe0e} b", "Bo \u{2764}\u{fe0e} b"),
+        ] {
+            assert_eq!(read_name(text).as_deref(), Some(seen), "{text:?}");
+        }
     }
 
     #[test]

@@ -226,7 +226,7 @@ fn every_mistake_of_a_script_has_its_own_help() {
         ("function hear() { hear(); }".to_owned(), "calls itself"),
         (
             answers("{ a: 'a'.repeat(300000) }"),
-            "only parts and lyrics",
+            "only words that the app knows",
         ),
         (shape("{ circle: [1, 1, 1], color: 'red' }"), "six digits"),
         (shape("{ circle: [1, 1] }"), "a circle 3"),
@@ -262,6 +262,15 @@ fn every_mistake_of_a_script_has_its_own_help() {
         ),
         (answers("{ parts: 1 }"), "in [ ]"),
         (answers("{ lyrics: 1 }"), "in { }"),
+        (answers("{ do: Array(9).fill({ next: true }) }"), "up to 8"),
+        (answers("{ do: [{ sing: 1 }] }"), "one of these names"),
+        (answers("{ do: [{ sound: 'a.wav' }] }"), "ends in .wav"),
+        (answers("{ do: [{ move: 1 }] }"), "to: 0"),
+        (answers("{ do: [{ next: false }] }"), "leave it out"),
+        (answers("{ do: [{ pause: 1 }] }"), "quotation marks"),
+        (answers("{ do: [{ add: -1 }] }"), "song from found"),
+        (answers("{ keys: ['F9'] }"), "up to F8"),
+        (answers("{ remember: 'a'.repeat(70000) }"), "another day"),
         (
             "function hear() { throw new Error('oh'); }".to_owned(),
             "added last",
@@ -275,7 +284,7 @@ fn every_mistake_of_a_script_has_its_own_help() {
         helps.push(words);
     }
     helps.dedup();
-    assert_eq!(helps.len(), 23);
+    assert_eq!(helps.len(), 32);
     for miss in [Miss::Late, Miss::Stuck, Miss::TooMuchMemory, Miss::Broken] {
         let found = Found::in_script(&Mistake::new(miss), &script_in(Path::new("nowhere")));
         assert!(
@@ -411,7 +420,7 @@ fn the_check_fails_when_something_does_not_fit() {
     assert!(said.contains(", …. Let what is large"), "{said}");
     let breaks = "function hear(event) { if (event.bar === 2) throw 'no'; }";
     let said = Folder::with_script(breaks).check().unwrap_err();
-    assert!(said.contains("That was with a beat at 0:0"), "{said}");
+    assert!(said.contains("That was with beat at 0:0"), "{said}");
 }
 
 #[test]
@@ -497,33 +506,16 @@ fn what_is_left_has_its_words_too() {
 #[test]
 fn a_moment_of_the_song_names_what_happened() {
     use qaraoke_plugins::script::{What, words::Unknown};
-    let start = What::Start {
-        width: 1.,
-        title: String::new(),
-        number: 0,
-        singer: String::new(),
-        settings: Default::default(),
-        is_new_song: true,
-    };
-    let line = What::Line {
-        line: 0,
-        text: String::new(),
-    };
-    let points = What::Points {
-        points: 1,
+    let end = What::End {
+        points: None,
         number: 0,
     };
     let key = What::Key { key: String::new() };
-    for (what, name) in [
-        (start, "start"),
-        (line, "line"),
-        (points, "points"),
-        (key, "key"),
-    ] {
+    for (what, name) in [(end, "end"), (key, "key"), (What::Wake, "wake")] {
         let said = words::moment_of_mistake(Duration::from_secs(61), &what);
         assert_eq!(
             said.english,
-            format!("That was with a {name} at 1:01 of the song")
+            format!("That was with {name} at 1:01 of the song")
         );
     }
     let once = words::flashes(&[Duration::from_secs(61)]).english;

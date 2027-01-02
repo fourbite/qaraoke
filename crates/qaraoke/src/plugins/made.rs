@@ -44,10 +44,11 @@ impl Plugins {
         self.order(Order::Try(Box::new(made.offer)), cx);
     }
 
-    /// The answers that somebody gave to the questions of this one, or to those of the version before.
+    /// The answers that somebody gave to the questions of this one, or to those of the version before, and what that one remembers.
     pub fn answer_made(&self, made: &mut Made, cx: &gpui::App) {
         if let Some(script) = &mut made.script {
             script.settings = self.settings_of(&made.offer.added, cx);
+            script.remembered = self.remembered(&made.offer.added, cx);
         }
     }
 
@@ -62,6 +63,8 @@ impl Plugins {
         let hash = ready.added.hash.clone();
         let before = self.tried.replace(hash.clone()).unwrap_or_default();
         let has_script = ready.script.is_some();
+        // Under its new hash nobody would find the package that it is from.
+        self.keep_now(&before, cx);
         self.scripts.update(cx, |scripts, cx| {
             if has_script {
                 scripts.rename(&before, &hash);

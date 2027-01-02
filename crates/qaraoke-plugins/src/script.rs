@@ -4,6 +4,7 @@
 //! Nothing waits for a script. The thread that draws takes the last picture, and the one of a script ends by itself soon after
 //! nobody needs it any more.
 
+mod asks;
 mod check;
 mod cut;
 mod engine;
@@ -25,6 +26,7 @@ mod work_time;
 
 use std::{
     collections::VecDeque,
+    mem,
     sync::{
         Arc, Condvar, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
@@ -34,10 +36,12 @@ use std::{
 };
 
 use qaraoke_song::{Catcher, catch};
+use serde_json::Value;
 
 use crate::package::shown;
+pub use asks::{Act, Asks, FreeKey, QueueAct, SongAct, TuneAct};
 pub use check::{Checked, Failed, KB, Limit, MB, Measured, Song, Used, WORDS, check};
-pub use event::{Event, What};
+pub use event::{Event, Found, Piece, Tuning, Waiting, What, Why, pieces};
 pub use lines::Mistake;
 pub use look::{Area, Layer, Look, Shown, Wanted, Words, colors};
 pub use outline::{Outline, Screen, text_size};
@@ -121,11 +125,13 @@ pub struct Source {
     pub text: String,
     /// The names of the pictures in the package.
     pub images: Vec<String>,
+    /// The same for its sounds.
+    pub sounds: Vec<String>,
 }
 
 impl Source {
     /// The picture that an answer is, when nothing is wrong with it. For tests: the thread of a script reads its own answers.
-    pub fn read(&self, answer: &serde_json::Value) -> Option<Picture> {
+    pub fn read(&self, answer: &Value) -> Option<Picture> {
         Picture::read(answer, &Picture::default(), &self.images, false).ok()
     }
 }
@@ -147,6 +153,8 @@ struct State {
     /// Each with the number of the song that it is about.
     to_hear: VecDeque<(Event, u32)>,
     picture: Option<Arc<Picture>>,
+    /// What it asked for since somebody took that.
+    asks: Asks,
     is_busy: bool,
     end: Option<Miss>,
     /// The last thing that went wrong, also when it goes on.
@@ -156,7 +164,7 @@ struct State {
 }
 
 impl Script {
-    /// `news` is called on another thread, after each picture and when the script is stopped.
+    /// `news` is called on another thread: after each picture, when the script asks for something, and when it is stopped.
     pub fn start(source: Source, clock: Clock, news: impl Fn() + Send + Sync + 'static) -> Self {
         Self::start_after(Vec::new(), source, clock, news)
     }
@@ -180,8 +188,10 @@ impl Script {
             news: news.clone(),
             start: None,
             line: None,
+            remembered: None,
             has_fresh_box: true,
             last: Picture::default(),
+            now: Duration::ZERO,
             song: 0,
             misses: 0,
             missed: VecDeque::new(),
@@ -215,14 +225,13 @@ impl Script {
             // Its picture is about the song before, and so is what it did not hear yet of that.
             state.picture = None;
             state.song += 1;
-            state
-                .to_hear
-                .retain(|(it, _)| matches!(it.what, What::Points { .. }));
+            state.to_hear.retain(|(it, _)| !it.is_about_song());
+            state.asks.leave_song_alone();
         }
         state
             .to_hear
             .retain(|(waiting, _)| !event.replaces(waiting));
-        if state.to_hear.len() < MOST_WAITING || matches!(event.what, What::Start { .. }) {
+        if state.to_hear.len() < MOST_WAITING || event.is_needed() {
             let song = state.song;
             state.to_hear.push_back((event, song));
             self.shared.news.notify_one();
@@ -232,6 +241,11 @@ impl Script {
     /// The last whole picture. There is none any more after the end.
     pub fn picture(&self) -> Option<Arc<Picture>> {
         self.shared.lock().picture.clone()
+    }
+
+    /// What it asked for since the last call. What it wanted to do is for the song that began last, or for no song.
+    pub fn take_asks(&self) -> Asks {
+        mem::take(&mut self.shared.lock().asks)
     }
 
     /// Why the script was stopped.
@@ -294,6 +308,13 @@ impl Shared {
     }
 }
 
+/// Something that it may have to hear again.
+struct Told {
+    event: Event,
+    /// It did what it wanted to do then, and the same answer once more would do that twice.
+    is_answered: bool,
+}
+
 struct Worker {
     shared: Arc<Shared>,
     /// What each box hears first.
@@ -302,10 +323,14 @@ struct Worker {
     clock: Clock,
     news: Arc<dyn Fn() + Send + Sync>,
     /// The last ones that it heard, for a fresh box and after a miss.
-    start: Option<Event>,
-    line: Option<Event>,
+    start: Option<Told>,
+    line: Option<Told>,
+    /// What it asked to remember last. A start that was told before the app took that has an older one.
+    remembered: Option<Value>,
     /// The last whole picture, from which the next one can keep something.
     last: Picture,
+    /// The last time that it heard. What is told again has an earlier one.
+    now: Duration,
     /// The song of the last thing that it heard. Another one can be on by now.
     song: u32,
     /// Once in a song.
@@ -364,7 +389,7 @@ impl Worker {
         let mut again = self.to_tell_again();
         while let Some((event, is_again)) = self.next(&mut again) {
             match script.hear(&event, &self.last) {
-                Ok(Heard { picture, .. }) => self.take(picture, is_again),
+                Ok(Heard { taken, .. }) => self.take(taken, &event, is_again),
                 Err(missed) => {
                     self.miss(missed)?;
                     again = self.to_tell_again();
@@ -374,26 +399,46 @@ impl Worker {
         Ok(())
     }
 
-    /// What is wrong in an answer to this shows again when it hears the song that is on.
+    /// What is wrong in an answer to this shows again when it hears the song that is on. What it did then is done, but it still waits
+    /// for its keys and its time.
     fn hear_past(&self, script: &mut Running) -> Result<(), Miss> {
+        let mut waits_for = Asks::default();
         for event in &self.past {
             match script.hear(event, &Picture::default()) {
+                Ok(heard) => waits_for.add(heard.taken.map(|(_, asks)| asks).unwrap_or_default()),
                 Err((Mistake { miss, .. }, _)) if miss.needs_fresh_box() => return Err(miss),
-                _ => {}
+                Err(_) => {}
             }
+        }
+        waits_for.acts.clear();
+        waits_for.remember = None;
+        if !waits_for.is_empty() {
+            self.shared.lock().asks.add(waits_for);
+            (self.news)();
         }
         Ok(())
     }
 
     /// An answer without anything wrong. Those that it was asked for again do not make the misses before them forgotten.
-    fn take(&mut self, picture: Option<Picture>, is_again: bool) {
+    fn take(&mut self, answer: Option<(Picture, Asks)>, event: &Event, is_again: bool) {
         if !is_again {
             self.misses = 0;
         }
-        if let Some(picture) = picture {
-            self.last = picture;
-            self.show();
+        let told = match event.what {
+            What::Start { .. } => self.start.as_mut(),
+            What::Line { .. } => self.line.as_mut(),
+            _ => None,
+        };
+        let has_acted = told.is_some_and(|told| mem::replace(&mut told.is_answered, true));
+        let Some((picture, mut asks)) = answer else {
+            return;
+        };
+        if has_acted {
+            asks.acts.clear();
         }
+        self.remembered = asks.remember.clone().or(self.remembered.take());
+        self.last = picture;
+        self.hand_over(asks);
     }
 
     /// Nothing from the song before counts any more.
@@ -409,17 +454,23 @@ impl Worker {
         match &mut event.what {
             What::Start { is_new_song, .. } => {
                 // It is no new song when it is told again.
-                *is_new_song = false;
-                self.start = Some(event);
+                let was_new = mem::replace(is_new_song, false);
+                let before = self.start.as_ref().filter(|_| !was_new);
+                let is_answered = before.is_some_and(|told| told.is_answered);
+                self.start = Some(Told { event, is_answered });
             }
-            What::Line { .. } => self.line = Some(event),
+            What::Line { .. } => {
+                let is_answered = false;
+                self.line = Some(Told { event, is_answered });
+            }
             _ => {}
         }
     }
 
     /// What it draws only once may be what it lost with a miss, or with the box before.
     fn to_tell_again(&self) -> VecDeque<Event> {
-        self.start.iter().chain(&self.line).cloned().collect()
+        let told = self.start.iter().chain(&self.line);
+        told.map(|told| told.event.clone()).collect()
     }
 
     /// The next event, and whether it is told again. `None` when nobody needs the script any more.
@@ -428,24 +479,42 @@ impl Worker {
         if self.shared.lock().song != self.song {
             again.clear();
         }
-        if let Some(event) = again.pop_front() {
+        if let Some(mut event) = again.pop_front() {
+            event.now = self.now;
+            self.bring_up_to_date(&mut event);
             return Some((event, true));
         }
-        let (event, song) = self.shared.next()?;
+        let (mut event, song) = self.shared.next()?;
         // The start of a song may be gone, when another one came before it was heard.
         if song != self.song {
             self.begin_song(song);
         }
+        self.now = event.now;
         self.remember(&event);
+        self.bring_up_to_date(&mut event);
         Some((event, false))
     }
 
-    /// Unless another song is on by now.
-    fn show(&self) {
+    /// Each start has what it asked to remember last, also when that was a moment ago.
+    fn bring_up_to_date(&self, event: &mut Event) {
+        if let (What::Start { remembered, .. }, Some(last)) = (&mut event.what, &self.remembered) {
+            remembered.clone_from(last);
+        }
+    }
+
+    /// Gives the app the last picture and what it asks for. When another song is on by now, that gets nothing of it.
+    fn hand_over(&self, mut asks: Asks) {
         let mut state = self.shared.lock();
-        if state.song == self.song {
+        let is_on = state.song == self.song;
+        if is_on {
             state.picture = Some(Arc::new(self.last.clone()));
-            drop(state);
+        } else {
+            asks.leave_song_alone();
+        }
+        let is_news = is_on || !asks.is_empty();
+        state.asks.add(asks);
+        drop(state);
+        if is_news {
             (self.news)();
         }
     }

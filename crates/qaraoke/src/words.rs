@@ -1629,6 +1629,7 @@ mod tests {
             WHAT_FOR.into(),
             NOT_CHECKED.into(),
             SCRIPT_HEARS.into(),
+            SCRIPT_DOES.into(),
             STAYS_OFF.into(),
             refused_plugin(&crate::plugins::Refusal::NoRoom),
             state_of_plugin(&crate::plugins::State::Stopped(Miss::Late)),

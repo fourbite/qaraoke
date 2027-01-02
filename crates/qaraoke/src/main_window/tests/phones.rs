@@ -140,7 +140,7 @@ impl Party {
     }
 
     /// The same as [`Party::add_from_phone`] in no time, and the app did not go on yet. Gives the id.
-    fn add_at_once(&mut self, title: &str, singer: &str) -> u64 {
+    pub(super) fn add_at_once(&mut self, title: &str, singer: &str) -> u64 {
         let path = self.path_of(title);
         self.on_host(|host, cx| host.add_for(&path, singer, cx))
             .unwrap()

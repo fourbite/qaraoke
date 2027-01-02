@@ -20,11 +20,11 @@ use gpui::{AppContext, BgraImage, Entity, TestAppContext, WindowHandle, px, size
 use qaraoke::{
     player::Place,
     plugins::Made,
-    scripts::{self, Ready, Scripts},
+    scripts::{self, Ready, Scripts, Song},
     stage::Stage,
     theme,
 };
-use qaraoke_plugins::script::Clock;
+use qaraoke_plugins::script::{Clock, Tuning};
 use qaraoke_song::{Beat, LyricLine};
 
 const FRAME: Duration = Duration::from_nanos(16_666_667);
@@ -131,7 +131,12 @@ impl Show {
             })
             .expect("there is a renderer");
         scripts.update(&mut cx, |scripts, cx| {
-            scripts.begin_song("คืนนี้ที่งานวัด".to_owned(), Some("แนน".to_owned()), cx);
+            let song = Song {
+                title: "คืนนี้ที่งานวัด".to_owned(),
+                singer: "แนน".to_owned(),
+                ..Song::default()
+            };
+            scripts.begin_song(song, Tuning::default(), cx);
         });
         cx.run_until_parked_with_frame();
         Self {

@@ -94,10 +94,13 @@ function lantern(event) {
  * @param {HearEvent} event
  * @returns {Picture | void} */
 function hear(event) {
-    if (event.what === "points") {
-        best = Math.max(best, event.points);
+    if (event.what === "end") {
+        // There are no points when nobody sang into a microphone. The app keeps what is in remember, also for another day.
+        best = Math.max(best, event.points ?? 0);
+        return { remember: best };
     } else if (event.what === "start") {
         width = event.width;
+        best = event.remembered ?? best;
         settings = { ...settings, ...event.settings };
         lanterns = [];
         return {

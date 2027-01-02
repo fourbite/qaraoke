@@ -4,12 +4,13 @@ use std::{path::Path, sync::Arc};
 
 use gpui::RenderImage;
 use image::{Rgba, RgbaImage};
+use qaraoke_engine::Clip;
 use qaraoke_plugins::{
     Package, Unfit, hash_of,
     script::{Copies, ImagePixels, Source},
     shown,
 };
-use serde_json::Map;
+use serde_json::{Map, Value};
 
 use super::Refusal;
 use crate::{background, scripts, shapes::Images};
@@ -18,6 +19,9 @@ use crate::{background, scripts, shapes::Images};
 /// each.
 pub const MOST_PIXELS: u64 = 8_000_000;
 pub const MOST_PICTURES: usize = 32;
+
+/// The frames of all its sounds together, which take eight bytes each: a minute and a half at the usual rate.
+const MOST_FRAMES: usize = 4_000_000;
 
 /// Gives `None` for a package without a script.
 pub(super) fn read_script(
@@ -51,10 +55,30 @@ pub(super) fn read_script(
         source: Source {
             text: drawing.script.clone(),
             images: names,
+            sounds: drawing
+                .sounds
+                .iter()
+                .map(|(name, _)| name.clone())
+                .collect(),
         },
         images,
+        sounds: read_sounds(&drawing.sounds)?,
         settings: Map::new(),
+        remembered: Value::Null,
+        hears_voice: false,
     }))
+}
+
+fn read_sounds(files: &[(String, Arc<[u8]>)]) -> Result<Vec<Arc<Clip>>, Refusal> {
+    let mut left = MOST_FRAMES;
+    let sound = |(name, file): &(String, Arc<[u8]>)| {
+        let clip = Clip::read(file).ok();
+        let room = clip.as_ref().and_then(|clip| left.checked_sub(clip.size()));
+        let (clip, room) = clip.zip(room).ok_or_else(|| Refusal::Sound(shown(name)))?;
+        left = room;
+        Ok(Arc::new(clip))
+    };
+    files.iter().map(sound).collect()
 }
 
 /// All copies together take a third more memory.

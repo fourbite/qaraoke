@@ -26,9 +26,23 @@ pub struct Word {
 pub enum Kind {
     /// Cut to its limits.
     Number(Number),
-    /// Any number that the app tells.
+    /// Any number. What it can be, if that matters, is in the sentence.
     Told,
+    /// The same, or null.
+    ToldOrNull,
     Text,
+    /// One of these texts.
+    OneOf(&'static [&'static str]),
+    Switch,
+    /// Whatever JSON can have.
+    Any,
+    /// The pieces of a line, each with when it is sung.
+    Pieces,
+    /// Names of keys.
+    Keys,
+    Waiting,
+    Found,
+    Acts,
     /// The answers to the questions of the package.
     Settings,
     /// A list of numbers, which are these.
@@ -104,6 +118,24 @@ const AT: Word = word(
     "When it happens, in milliseconds of the song.",
 );
 
+const NOW: Word = word(
+    "now",
+    Kind::Told,
+    "The same on the clock of the app, which goes on during a pause and between two songs.",
+);
+const KEY: Word = word(
+    "key",
+    Kind::Told,
+    "So many semitones higher, or lower when it is below 0.",
+);
+const SPEED: Word = word("speed", Kind::Told, "In percent. 100 is the usual one.");
+const GUIDE: Word = word("guide", Kind::Switch, "Whether the guide melody is on.");
+const NUMBER: Word = word(
+    "number",
+    Kind::Told,
+    "How many songs there were before it since the app was started.",
+);
+
 /// What a script hears, by what is in `what`.
 pub const EVENTS: &[Thing] = &[
     Thing {
@@ -111,6 +143,7 @@ pub const EVENTS: &[Thing] = &[
         says: "A song begins, or its screen got another shape. Draw everything each time.",
         words: &[
             AT,
+            NOW,
             word(
                 "width",
                 Kind::Told,
@@ -118,15 +151,29 @@ pub const EVENTS: &[Thing] = &[
             ),
             word("title", Kind::Text, "The title of the song."),
             word(
-                "number",
-                Kind::Told,
-                "How many songs there were before it since the app was started.",
+                "artist",
+                Kind::Text,
+                "Who the song is by, or an empty text.",
             ),
+            word(
+                "length",
+                Kind::Told,
+                "How long the song is, in milliseconds.",
+            ),
+            KEY,
+            SPEED,
+            GUIDE,
+            NUMBER,
             word("singer", Kind::Text, "Who sings, or an empty text."),
             word(
                 "settings",
                 Kind::Settings,
                 "The answers to the questions in plugin.json, by their id.",
+            ),
+            word(
+                "remembered",
+                Kind::Any,
+                "What an answer gave in remember last, also days ago, or null.",
             ),
         ],
     },
@@ -135,8 +182,14 @@ pub const EVENTS: &[Thing] = &[
         says: "Another line of the lyrics is on.",
         words: &[
             AT,
+            NOW,
             word("line", Kind::Told, "Its number. The first is 0."),
             word("text", Kind::Text, "Its words."),
+            word(
+                "times",
+                Kind::Pieces,
+                "Its pieces, each with when it is sung: [[12000, \"la \"], [12400, \"la\"]].",
+            ),
         ],
     },
     Thing {
@@ -144,6 +197,7 @@ pub const EVENTS: &[Thing] = &[
         says: "A beat of the music.",
         words: &[
             AT,
+            NOW,
             word(
                 "beat",
                 Kind::Told,
@@ -158,11 +212,31 @@ pub const EVENTS: &[Thing] = &[
         ],
     },
     Thing {
-        name: "points",
-        says: "A song has ended with a score. Only for remembering it: the next song begins with an empty picture.",
+        name: "tune",
+        says: "The song is played in another way now.",
+        words: &[AT, NOW, KEY, SPEED, GUIDE],
+    },
+    Thing {
+        name: "pause",
+        says: "The song stands still.",
+        words: &[AT, NOW],
+    },
+    Thing {
+        name: "play",
+        says: "It goes on.",
+        words: &[AT, NOW],
+    },
+    Thing {
+        name: "end",
+        says: "A song has ended. Only for remembering it: the next song begins with an empty picture.",
         words: &[
             AT,
-            word("points", Kind::Told, "The score, from 0 to 100."),
+            NOW,
+            word(
+                "points",
+                Kind::ToldOrNull,
+                "The score, from 0 to 100, or null when there is none.",
+            ),
             word(
                 "number",
                 Kind::Told,
@@ -170,7 +244,115 @@ pub const EVENTS: &[Thing] = &[
             ),
         ],
     },
+    Thing {
+        name: "queue",
+        says: "Other songs wait, or in another order. It also comes when the script begins.",
+        words: &[
+            AT,
+            NOW,
+            word(
+                "songs",
+                Kind::Waiting,
+                "The first 50, the next one first. Each has an id, a title, an artist, a singer, and own, which is true when this script has put it there.",
+            ),
+            word("count", Kind::Told, "How many there are."),
+        ],
+    },
+    Thing {
+        name: "found",
+        says: "The answer to a search.",
+        words: &[
+            AT,
+            NOW,
+            word("search", Kind::Text, "What it was for."),
+            word(
+                "songs",
+                Kind::Found,
+                "Up to 20. Each has a song, which is its number for add, a title and an artist.",
+            ),
+        ],
+    },
+    Thing {
+        name: "key",
+        says: "Somebody pressed a key that the script asked for with keys.",
+        words: &[AT, NOW, word("key", Kind::Text, "Its name, such as F1.")],
+    },
+    Thing {
+        name: "wake",
+        says: "The time has come that the script asked for with wake.",
+        words: &[AT, NOW],
+    },
+    Thing {
+        name: "voice",
+        says: "What the microphone hears, ten times in a second. Only with microphone in uses, and after a yes to it.",
+        words: &[
+            AT,
+            NOW,
+            word("loud", Kind::Told, "How loud it is, from 0 to 1."),
+            word(
+                "high",
+                Kind::ToldOrNull,
+                "The note that somebody sings, as in MIDI, or null. 60 is the C in the middle.",
+            ),
+        ],
+    },
+    Thing {
+        name: "refused",
+        says: "Something that the script wanted to do was not done.",
+        words: &[
+            AT,
+            NOW,
+            word("do", Kind::Text, "Its name, such as add."),
+            word(
+                "why",
+                Kind::OneOf(WHY),
+                "person: somebody has just done the same. many: it was too much for a minute. full: three songs of the script wait already. gone: it is not there. now: it is no time for that.",
+            ),
+        ],
+    },
 ];
+
+const WHY: &[&str] = &["person", "many", "full", "gone", "now"];
+
+/// A song in the event queue.
+pub const WAITING: Thing = Thing {
+    name: "WaitingSong",
+    says: "A song that waits.",
+    words: &[
+        needed("id", Kind::Told, "For move and remove."),
+        needed("title", Kind::Text, "Its title."),
+        needed(
+            "artist",
+            Kind::Text,
+            "Who the song is by, or an empty text.",
+        ),
+        needed(
+            "singer",
+            Kind::Text,
+            "Who wants to sing it, or an empty text.",
+        ),
+        needed(
+            "own",
+            Kind::Switch,
+            "Whether this script has put it there. Only those can be moved and removed.",
+        ),
+    ],
+};
+
+/// A song in the event found.
+pub const FOUND: Thing = Thing {
+    name: "FoundSong",
+    says: "A song that a search has found.",
+    words: &[
+        needed("song", Kind::Told, "For add."),
+        needed("title", Kind::Text, "Its title."),
+        needed(
+            "artist",
+            Kind::Text,
+            "Who the song is by, or an empty text.",
+        ),
+    ],
+};
 
 pub const PICTURE: Thing = Thing {
     name: "Picture",
@@ -186,8 +368,139 @@ pub const PICTURE: Thing = Thing {
             Kind::One(&LYRICS),
             "Where the lyrics are. Only with place stage, and only in the answer to start and to line.",
         ),
+        word("do", Kind::Acts, "Up to 8 things to do at the party."),
+        word(
+            "wake",
+            Kind::Told,
+            "To hear wake so many milliseconds later, from 100 to a day. Another one takes its place.",
+        ),
+        word(
+            "keys",
+            Kind::Keys,
+            "To hear these keys, and no others from now on.",
+        ),
+        word(
+            "remember",
+            Kind::Any,
+            "To get this back as remembered in every start from now on. Up to 64 KB, and null forgets it.",
+        ),
     ],
 };
+
+/// The things that a script can do. The word with the name of one says which it is.
+pub const ACTS: &[Thing] = &[
+    Thing {
+        name: "search",
+        says: "Looks for songs with this text. The event found has them.",
+        words: &[needed(
+            "search",
+            Kind::Text,
+            "Looks for songs with this text. The event found has them.",
+        )],
+    },
+    Thing {
+        name: "add",
+        says: "Puts a song at the end of the queue, by its song in found. Up to three of a script wait.",
+        words: &[needed(
+            "add",
+            Kind::Told,
+            "Puts a song at the end of the queue, by its song in found. Up to three of a script wait.",
+        )],
+    },
+    Thing {
+        name: "move",
+        says: "Moves a song of its own that waits, by its id in queue.",
+        words: &[
+            needed(
+                "move",
+                Kind::Told,
+                "Moves a song of its own that waits, by its id in queue.",
+            ),
+            needed(
+                "to",
+                Kind::Told,
+                "Only with move, which needs it: the new place. 0 is the next one.",
+            ),
+        ],
+    },
+    Thing {
+        name: "remove",
+        says: "Takes a song of its own out of the queue, by its id.",
+        words: &[needed(
+            "remove",
+            Kind::Told,
+            "Takes a song of its own out of the queue, by its id.",
+        )],
+    },
+    Thing {
+        name: "pause",
+        says: "Holds the song, or goes on with false.",
+        words: &[needed(
+            "pause",
+            Kind::Switch,
+            "Holds the song, or goes on with false.",
+        )],
+    },
+    Thing {
+        name: "next",
+        says: "Leaves the song for the next one. Only true.",
+        words: &[needed(
+            "next",
+            Kind::Switch,
+            "Leaves the song for the next one. Only true.",
+        )],
+    },
+    Thing {
+        name: "key",
+        says: "In which key the song is, in semitones from its own.",
+        words: &[needed(
+            "key",
+            Kind::Told,
+            "In which key the song is, in semitones from its own.",
+        )],
+    },
+    Thing {
+        name: "speed",
+        says: "How fast it is, in percent.",
+        words: &[needed("speed", Kind::Told, "How fast it is, in percent.")],
+    },
+    Thing {
+        name: "place",
+        says: "Goes to this place in the song, in milliseconds.",
+        words: &[needed(
+            "place",
+            Kind::Told,
+            "Goes to this place in the song, in milliseconds.",
+        )],
+    },
+    Thing {
+        name: "guide",
+        says: "Turns the guide melody on or off.",
+        words: &[needed(
+            "guide",
+            Kind::Switch,
+            "Turns the guide melody on or off.",
+        )],
+    },
+    Thing {
+        name: "say",
+        says: "Says one line of up to 60 letters at the top of the stage, for six seconds.",
+        words: &[needed(
+            "say",
+            Kind::Text,
+            "Says one line of up to 60 letters at the top of the stage, for six seconds.",
+        )],
+    },
+    Thing {
+        name: "sound",
+        says: "Plays a .wav file of the package.",
+        words: &[needed(
+            "sound",
+            Kind::Text,
+            "Plays a .wav file of the package.",
+        )],
+    },
+];
 
 pub const LYRICS: Thing = Thing {
     name: "Lyrics",
@@ -366,6 +679,7 @@ fn look_into(kind: &Kind, value: &Value, found: &mut Vec<Unknown>) {
     let things: Vec<&'static Thing> = match kind {
         Kind::One(thing) => return look_at(value, &[thing], found),
         Kind::Parts => vec![&PART],
+        Kind::Acts => ACTS.iter().collect(),
         Kind::Shapes => SHAPES.iter().chain([&SHAPE]).collect(),
         _ => return,
     };
@@ -461,6 +775,20 @@ mod tests {
         for answer in [known, json!(7), json!({"parts": 1, "lyrics": []})] {
             assert_eq!(unknown(&answer), [], "{answer}");
         }
+    }
+
+    #[test]
+    fn what_a_script_does_has_its_words_too() {
+        let answer = json!({"do": [{"serch": "a"}, {"move": 1, "two": 0}], "remember": {"what": 1}, "keys": ["F1"], "wke": 1});
+        let mut found = unknown_in(&answer);
+        found.sort();
+        let near = |word: &str, near| (word.to_owned(), Some(near));
+        let expected = [
+            near("serch", "search"),
+            near("two", "to"),
+            near("wke", "wake"),
+        ];
+        assert_eq!(found, expected);
     }
 
     #[test]

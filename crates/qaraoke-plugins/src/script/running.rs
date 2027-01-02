@@ -6,7 +6,7 @@ use std::{sync::atomic::AtomicBool, time::Duration};
 use serde_json::Value;
 
 use super::{
-    ANSWER, Clock, Event, Miss, Mistake, Picture, START, Source, What,
+    ANSWER, Asks, Clock, Event, Miss, Mistake, Picture, START, Source, What,
     engine::{Allowance, ScriptBox},
 };
 
@@ -20,8 +20,8 @@ pub struct Running<'a> {
 
 /// What came back for one event.
 pub struct Heard {
-    /// `None` when the last one stays.
-    pub picture: Option<Picture>,
+    /// Its picture, and what it asks for. `None` when nothing changes.
+    pub taken: Option<(Picture, Asks)>,
     pub answer: Option<Value>,
     /// How long it worked on that, and how long it may. The first one has loading the script in it.
     pub worked: Duration,
@@ -67,11 +67,11 @@ impl<'a> Running<'a> {
         let answer = answer.map_err(|miss| mistake(miss, &self.script));
         let worked = allowance.worked(self.clock);
         let heard = answer.and_then(|answer| {
-            let picture = answer
+            let taken = answer
                 .as_ref()
                 .map(|answer| self.read(answer, event, before));
             Ok(Heard {
-                picture: picture.transpose()?,
+                taken: taken.transpose()?,
                 answer,
                 worked,
                 allowed,
@@ -80,10 +80,16 @@ impl<'a> Running<'a> {
         heard.map_err(|mistake| (mistake, self.script.memory() - memory))
     }
 
-    fn read(&self, answer: &Value, event: &Event, before: &Picture) -> Result<Picture, Mistake> {
+    fn read(
+        &self,
+        answer: &Value,
+        event: &Event,
+        before: &Picture,
+    ) -> Result<(Picture, Asks), Mistake> {
         // The words would jump with every beat.
         let stay = !matches!(event.what, What::Start { .. } | What::Line { .. });
-        let read = Picture::read(answer, before, &self.source.images, stay);
+        let picture = Picture::read(answer, before, &self.source.images, stay);
+        let read = picture.and_then(|it| Ok((it, Asks::read(answer, &self.source.sounds)?)));
         read.map_err(|wrong| wrong.into_mistake(&self.source.text))
     }
 
@@ -110,7 +116,7 @@ pub fn try_out(source: &Source, clock: &Clock, events: &[Event]) -> Result<(), M
             picture = Picture::default();
         }
         let heard = script.hear(event, &picture).map_err(missed)?;
-        picture = heard.picture.unwrap_or(picture);
+        picture = heard.taken.map_or(picture, |(new, _)| new);
     }
     Ok(())
 }

@@ -39,7 +39,7 @@ Then say how to look at it, with the folder in the place of `my-stage`:
 | `script` |  | The name of the file with the script, such as "script.js". One of the two has to be there. |
 | `place` |  | Where the script draws: "stage", "background" or "top". Without it, "top". |
 | `settings` |  | Up to 8 questions for the person who uses it. |
-| `uses` |  | What it needs a yes for. No version gives any of it yet. |
+| `uses` |  | What it needs a yes for. So far there is only {"microphone": true}. |
 <!-- /manifest -->
 
 ```json
@@ -81,32 +81,59 @@ gives back.
 
 ### What it hears
 
+Each event has `at`, when it happens in milliseconds of the song, and `now`, the same on the clock of the app, which goes on during a
+pause and between two songs.
+
 <!-- events -->
 | `event.what` | | |
 |---|---|---|
 | `start` | | **A song begins, or its screen got another shape. Draw everything each time.** |
-| | `at` | When it happens, in milliseconds of the song. |
 | | `width` | How wide the screen is. It is always 100 high, and 177.8 wide on a television. |
 | | `title` | The title of the song. |
+| | `artist` | Who the song is by, or an empty text. |
+| | `length` | How long the song is, in milliseconds. |
+| | `key` | So many semitones higher, or lower when it is below 0. |
+| | `speed` | In percent. 100 is the usual one. |
+| | `guide` | Whether the guide melody is on. |
 | | `number` | How many songs there were before it since the app was started. |
 | | `singer` | Who sings, or an empty text. |
 | | `settings` | The answers to the questions in plugin.json, by their id. |
+| | `remembered` | What an answer gave in remember last, also days ago, or null. |
 | `line` | | **Another line of the lyrics is on.** |
-| | `at` | When it happens, in milliseconds of the song. |
 | | `line` | Its number. The first is 0. |
 | | `text` | Its words. |
+| | `times` | Its pieces, each with when it is sung: [[12000, "la "], [12400, "la"]]. |
 | `beat` | | **A beat of the music.** |
-| | `at` | When it happens, in milliseconds of the song. |
 | | `beat` | Its place in the bar. The first is 0, and the next ones are 1, 2 and so on. |
 | | `bar` | The number of the bar. The first is 0. |
 | | `every` | How long it is until the next beat, in milliseconds. |
-| `points` | | **A song has ended with a score. Only for remembering it: the next song begins with an empty picture.** |
-| | `at` | When it happens, in milliseconds of the song. |
-| | `points` | The score, from 0 to 100. |
+| `tune` | | **The song is played in another way now.** |
+| | `key` | So many semitones higher, or lower when it is below 0. |
+| | `speed` | In percent. 100 is the usual one. |
+| | `guide` | Whether the guide melody is on. |
+| `pause` | | **The song stands still.** |
+| `play` | | **It goes on.** |
+| `end` | | **A song has ended. Only for remembering it: the next song begins with an empty picture.** |
+| | `points` | The score, from 0 to 100, or null when there is none. |
 | | `number` | The song that it is for, with the number that its start had. |
+| `queue` | | **Other songs wait, or in another order. It also comes when the script begins.** |
+| | `songs` | The first 50, the next one first. Each has an id, a title, an artist, a singer, and own, which is true when this script has put it there. |
+| | `count` | How many there are. |
+| `found` | | **The answer to a search.** |
+| | `search` | What it was for. |
+| | `songs` | Up to 20. Each has a song, which is its number for add, a title and an artist. |
+| `key` | | **Somebody pressed a key that the script asked for with keys.** |
+| | `key` | Its name, such as F1. |
+| `wake` | | **The time has come that the script asked for with wake.** |
+| `voice` | | **What the microphone hears, ten times in a second. Only with microphone in uses, and after a yes to it.** |
+| | `loud` | How loud it is, from 0 to 1. |
+| | `high` | The note that somebody sings, as in MIDI, or null. 60 is the C in the middle. |
+| `refused` | | **Something that the script wanted to do was not done.** |
+| | `do` | Its name, such as add. |
+| | `why` | person: somebody has just done the same. many: it was too much for a minute. full: three songs of the script wait already. gone: it is not there. now: it is no time for that. |
 <!-- /events -->
 
-Leave out every other `event.what`.
+Most stages need only `start`, `line` and `beat`. Leave out every other `event.what`, also one that is not on this page.
 
 ### What it gives back
 
@@ -119,6 +146,10 @@ Nothing, when the picture stays as it is, or an object with these words. A word 
 |---|---|---|---|
 | `parts` |  | `Part[]` | All parts, in the order in which they are drawn, the lowest first. One that is not in the list goes away. |
 | `lyrics` |  | `Lyrics` | Where the lyrics are. Only with place stage, and only in the answer to start and to line. |
+| `do` |  | `Act[]` | Up to 8 things to do at the party. |
+| `wake` |  | `number` | To hear wake so many milliseconds later, from 100 to a day. Another one takes its place. |
+| `keys` |  | `("F1" or "F2" or "F3" or "F4" or "F5" or "F6" or "F7" or "F8")[]` | To hear these keys, and no others from now on. |
+| `remember` |  | `any` | To get this back as remembered in every start from now on. Up to 64 KB, and null forgets it. |
 
 **Lyrics.** Where the app draws the words of the song, and in which colors.
 
@@ -197,6 +228,35 @@ Nothing, when the picture stays as it is, or an object with these words. A word 
 | `again` |  | `boolean or "back"` | true goes on again and again from the start, and "back" goes there and back. |
 
 <!-- /answer -->
+
+### What it can do besides drawing
+
+Only when the wish needs it, such as a score of two teams, a key that changes something, or a sign that says the next song. A stage needs
+none of it. `do` is a list of these, each an object with one of the names, such as `{ do: [{ say: "ทีมส้มนำ" }] }`:
+
+<!-- acts -->
+| In `do` | Is | |
+|---|---|---|
+| `search` | `string` | Looks for songs with this text. The event found has them. |
+| `add` | `number` | Puts a song at the end of the queue, by its song in found. Up to three of a script wait. |
+| `move` | `number` | Moves a song of its own that waits, by its id in queue. |
+| `to` | `number` | Only with move, which needs it: the new place. 0 is the next one. |
+| `remove` | `number` | Takes a song of its own out of the queue, by its id. |
+| `pause` | `boolean` | Holds the song, or goes on with false. |
+| `next` | `boolean` | Leaves the song for the next one. Only true. |
+| `key` | `number` | In which key the song is, in semitones from its own. |
+| `speed` | `number` | How fast it is, in percent. |
+| `place` | `number` | Goes to this place in the song, in milliseconds. |
+| `guide` | `boolean` | Turns the guide melody on or off. |
+| `say` | `string` | Says one line of up to 60 letters at the top of the stage, for six seconds. |
+| `sound` | `string` | Plays a .wav file of the package. |
+<!-- /acts -->
+
+- **A person wins.** For 5 seconds after somebody did the same, and after 20 things in a minute, nothing is done. Then `refused` says why
+- **Keys:** `keys: ["F1", "F2"]` asks for two of `F1` to `F8`, and then `key` comes with each press. Ask again in every answer to `start`
+- **A clock:** there is no timer. `wake: 5000` asks for one `wake` five seconds later, and its answer can ask for the next one
+- **For another day:** what is in `remember` comes back as `event.remembered`, `null` the first time. Variables are gone when the app ends
+- An answer with only these words changes nothing of the picture
 
 ### How a picture changes
 

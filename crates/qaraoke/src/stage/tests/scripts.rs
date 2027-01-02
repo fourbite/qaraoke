@@ -6,7 +6,13 @@ use qaraoke_plugins::{DrawsOn, Line, linear, luminance, script::Source};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::{patience::WAITING, plugins::tests::ready_script, scripts::Ready, theme::Theme};
+use crate::{
+    patience::WAITING,
+    plugins::tests::ready_script,
+    scripts::{Ready, Song},
+    theme::Theme,
+};
+use qaraoke_plugins::script::Tuning;
 
 struct Drawn {
     screen: Screen,
@@ -23,10 +29,13 @@ fn source(script: &str) -> Ready {
         on: DrawsOn::Stage,
         source: Source {
             text: script.to_owned(),
-            images: Vec::new(),
+            ..Source::default()
         },
         images: Vec::new(),
+        sounds: Vec::new(),
         settings: Default::default(),
+        remembered: Value::Null,
+        hears_voice: false,
     }
 }
 
@@ -72,7 +81,7 @@ impl Drawn {
             for ready in ready {
                 scripts.turn_on(ready, cx);
             }
-            scripts.begin_song("เพลง".to_owned(), None, cx);
+            scripts.begin_song(Song::default(), Tuning::default(), cx);
         });
         let mut drawn = Self { screen, scripts };
         drawn.hear(Duration::ZERO);
@@ -1261,8 +1270,8 @@ fn assert_ours_are_never_held(seed: u64) {
             assert!(!is_held, "song {song} at {at} with seed {seed}");
         }
         drawn.scripts.update(&mut *drawn.screen.cx, |scripts, cx| {
-            scripts.tell_points(80);
-            scripts.begin_song("เพลง".to_owned(), None, cx);
+            scripts.end_song(Some(80), cx);
+            scripts.begin_song(Song::default(), Tuning::default(), cx);
         });
     }
     assert!(lamps.len() > 1, "the beats are heard");

@@ -1,5 +1,6 @@
 //! Time comes from a clock of the test, except where a real script has to be quick enough.
 
+mod asks;
 mod bad;
 mod drawing;
 mod making;
@@ -55,6 +56,7 @@ fn source(text: &str) -> Source {
     Source {
         text: text.to_owned(),
         images: vec!["cat.png".to_owned()],
+        sounds: ["cat.wav", "horn.wav"].map(str::to_owned).to_vec(),
     }
 }
 
@@ -66,15 +68,22 @@ pub fn begin(is_new_song: bool) -> Event {
     let what = What::Start {
         width: 160.,
         title: "เพลง".to_owned(),
+        artist: "วง".to_owned(),
+        length: ms(200_000),
+        tuning: Tuning::default(),
         number: 2,
         singer: "แนน".to_owned(),
         settings: Default::default(),
+        remembered: Value::Null,
         is_new_song,
     };
-    Event {
-        at: Duration::ZERO,
-        what,
-    }
+    happens(0, what)
+}
+
+/// At this place in the song, which is on from the start of the app on here.
+fn happens(at: u64, what: What) -> Event {
+    let at = ms(at);
+    Event { at, now: at, what }
 }
 
 pub fn beat(at: u64) -> Event {
@@ -83,22 +92,22 @@ pub fn beat(at: u64) -> Event {
         bar: (at / 2000) as u32,
         every: ms(500),
     };
-    Event { at: ms(at), what }
+    happens(at, what)
 }
 
 fn line(line: usize) -> Event {
     let text = format!("line {line}");
-    Event {
-        at: ms(line as u64 * 1000),
-        what: What::Line { line, text },
-    }
+    let at = line as u64 * 1000;
+    let times = vec![
+        Piece(ms(at), "line ".to_owned()),
+        Piece(ms(at + 400), line.to_string()),
+    ];
+    happens(at, What::Line { line, text, times })
 }
 
-fn points(points: u8, number: u32) -> Event {
-    Event {
-        at: ms(9000),
-        what: What::Points { points, number },
-    }
+fn ends(points: impl Into<Option<u8>>, number: u32) -> Event {
+    let points = points.into();
+    happens(9000, What::End { points, number })
 }
 
 /// The start of the song with this number.
@@ -112,10 +121,7 @@ fn song(number: u32) -> Event {
 
 fn key(key: &str) -> Event {
     let key = key.to_owned();
-    Event {
-        at: Duration::ZERO,
-        what: What::Key { key },
-    }
+    happens(0, What::Key { key })
 }
 
 /// Long enough for a busy computer. Only a broken test waits for all of it.
@@ -183,7 +189,7 @@ fn say(expression: &str) -> String {
 /// A script that says all that it has heard.
 const LISTENS: &str = "const heard = [];
     function say(event) {
-        return event.what + (event.line ?? event.key ?? event.points ?? (event.what === 'beat' ? event.at : ''));
+        return event.what + (event.line ?? (event.what === 'key' ? event.key : event.points) ?? (event.what === 'beat' ? event.at : ''));
     }
     function hear(event) {
         heard.push(say(event));
@@ -268,42 +274,47 @@ fn a_script_hears_each_thing_with_its_words() {
     let script = start(
         "function hear(event) {
             const said = JSON.stringify(event, Object.keys(event).sort());
-            return {parts: [{name: 'a', shapes: [{text: said, at: [0, 0]}]}]};
+            // One text has up to 100 letters.
+            const shapes = said.match(/.{1,100}/gu).map((text) => ({text, at: [0, 0]}));
+            return {parts: [{name: 'a', shapes}]};
         }",
         patient(),
     );
-    let at = ms(1500);
     let said = [
         (
             begin(true),
             json!({
-                "what": "start", "at": 0, "width": 160.0, "title": "เพลง", "number": 2, "singer": "แนน",
-                "settings": {},
+                "what": "start", "at": 0, "now": 0, "width": 160.0, "title": "เพลง", "artist": "วง", "length": 200000,
+                "key": 0, "speed": 100, "guide": true, "number": 2, "singer": "แนน", "settings": {}, "remembered": null,
             }),
         ),
         (
             line(3),
-            json!({"what": "line", "at": 3000, "line": 3, "text": "line 3"}),
+            json!({
+                "what": "line", "at": 3000, "now": 3000, "line": 3, "text": "line 3",
+                "times": [[3000, "line "], [3400, "3"]],
+            }),
         ),
         (
             beat(2500),
-            json!({"what": "beat", "at": 2500, "beat": 1, "bar": 1, "every": 500}),
+            json!({"what": "beat", "at": 2500, "now": 2500, "beat": 1, "bar": 1, "every": 500}),
         ),
         (
-            Event {
-                at,
-                what: What::Points {
-                    points: 87,
-                    number: 2,
-                },
-            },
-            json!({"what": "points", "at": 1500, "points": 87, "number": 2}),
+            ends(87, 2),
+            json!({"what": "end", "at": 9000, "now": 9000, "points": 87, "number": 2}),
         ),
-        (key("1"), json!({"what": "key", "at": 0, "key": "1"})),
+        (
+            ends(None, 3),
+            json!({"what": "end", "at": 9000, "now": 9000, "points": null, "number": 3}),
+        ),
+        (
+            key("F1"),
+            json!({"what": "key", "at": 0, "now": 0, "key": "F1"}),
+        ),
     ];
     for (event, expected) in said {
         tell(&script, [event]);
-        let heard: Value = serde_json::from_str(&texts(&script)[0]).unwrap();
+        let heard: Value = serde_json::from_str(&texts(&script).concat()).unwrap();
         // A whole number is the same with and without a point.
         let number = |value: &Value| value["width"].as_f64();
         assert_eq!(number(&heard), number(&expected));
@@ -663,19 +674,19 @@ fn what_waits_has_an_end() {
 }
 
 #[test]
-fn a_new_song_takes_the_picture_and_leaves_the_points() {
+fn a_new_song_takes_the_picture_and_leaves_what_is_about_the_party() {
     let hold = Hold::default();
     let script = start(LISTENS, hold.clock());
     tell(&script, [begin(true)]);
     assert!(script.picture().is_some());
     hold.while_it_works_on(&script, key("a"), || {
-        for event in [points(80, 2), key("b"), begin(true)] {
+        for event in [line(1), beat(0), ends(80, 2), key("b"), begin(true)] {
             script.tell(event);
         }
         assert!(script.picture().is_none());
     });
-    // Nobody needs the key of the song before any more.
-    assert_eq!(texts(&script), ["start keya points80 start"]);
+    // Nobody needs the line and the beat of the song before any more.
+    assert_eq!(texts(&script), ["start keya end80 keyb start"]);
 }
 
 #[test]
@@ -771,10 +782,10 @@ fn the_songs_of_the_two_teams_take_turns() {
     };
     tell(&script, [song(0)]);
     assert_eq!(means(&script), ["0", "0"]);
-    tell(&script, [points(80, 0), song(1)]);
+    tell(&script, [ends(80, 0), song(1)]);
     assert_eq!(means(&script), ["80", "0"]);
     // The stage was on no screen during song 2, so nobody heard its start.
-    tell(&script, [points(60, 1), points(40, 2), song(3)]);
+    tell(&script, [ends(60, 1), ends(40, 2), song(3)]);
     assert_eq!(means(&script), ["60", "60"]);
     // The bars go on from where they were, also when the window gets another shape.
     let picture = script.picture();
@@ -821,7 +832,7 @@ fn the_examples_on_the_page_work() {
         assert!(!picture.at(Moment::default()).is_empty(), "{example}");
         count += 1;
     }
-    assert_eq!(count, 6);
+    assert_eq!(count, 8);
 }
 
 /// The numbers of the limits are on the page too.

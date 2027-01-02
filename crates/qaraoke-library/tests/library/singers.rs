@@ -124,6 +124,9 @@ fn a_name_is_what_people_see_of_it() {
         queue(&library.library),
         [("a", Some("Bo \u{2764}\u{fe0f}"))]
     );
+    // Without a picture there is nothing to see.
+    library.library.name_singer(song, "\u{fe0f}", 500);
+    assert_eq!(queue(&library.library), [("a", None)]);
 }
 
 #[test]

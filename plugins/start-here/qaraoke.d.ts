@@ -5,23 +5,37 @@
 declare function hear(event: HearEvent): Picture | null | void;
 
 /** An event of a later version can have another `what`. Leave those out. */
-type HearEvent = StartEvent | LineEvent | BeatEvent | PointsEvent;
+type HearEvent = StartEvent | LineEvent | BeatEvent | TuneEvent | PauseEvent | PlayEvent | EndEvent | QueueEvent | FoundEvent | KeyEvent | WakeEvent | VoiceEvent | RefusedEvent;
 
 /** A song begins, or its screen got another shape. Draw everything each time. */
 interface StartEvent {
     what: "start";
     /** When it happens, in milliseconds of the song. */
     at: number;
+    /** The same on the clock of the app, which goes on during a pause and between two songs. */
+    now: number;
     /** How wide the screen is. It is always 100 high, and 177.8 wide on a television. */
     width: number;
     /** The title of the song. */
     title: string;
+    /** Who the song is by, or an empty text. */
+    artist: string;
+    /** How long the song is, in milliseconds. */
+    length: number;
+    /** So many semitones higher, or lower when it is below 0. */
+    key: number;
+    /** In percent. 100 is the usual one. */
+    speed: number;
+    /** Whether the guide melody is on. */
+    guide: boolean;
     /** How many songs there were before it since the app was started. */
     number: number;
     /** Who sings, or an empty text. */
     singer: string;
     /** The answers to the questions in plugin.json, by their id. */
     settings: { [id: string]: any };
+    /** What an answer gave in remember last, also days ago, or null. */
+    remembered: any;
 }
 
 /** Another line of the lyrics is on. */
@@ -29,10 +43,14 @@ interface LineEvent {
     what: "line";
     /** When it happens, in milliseconds of the song. */
     at: number;
+    /** The same on the clock of the app, which goes on during a pause and between two songs. */
+    now: number;
     /** Its number. The first is 0. */
     line: number;
     /** Its words. */
     text: string;
+    /** Its pieces, each with when it is sung: [[12000, "la "], [12400, "la"]]. */
+    times: [at: number, text: string][];
 }
 
 /** A beat of the music. */
@@ -40,6 +58,8 @@ interface BeatEvent {
     what: "beat";
     /** When it happens, in milliseconds of the song. */
     at: number;
+    /** The same on the clock of the app, which goes on during a pause and between two songs. */
+    now: number;
     /** Its place in the bar. The first is 0, and the next ones are 1, 2 and so on. */
     beat: number;
     /** The number of the bar. The first is 0. */
@@ -48,15 +68,146 @@ interface BeatEvent {
     every: number;
 }
 
-/** A song has ended with a score. Only for remembering it: the next song begins with an empty picture. */
-interface PointsEvent {
-    what: "points";
+/** The song is played in another way now. */
+interface TuneEvent {
+    what: "tune";
     /** When it happens, in milliseconds of the song. */
     at: number;
-    /** The score, from 0 to 100. */
-    points: number;
+    /** The same on the clock of the app, which goes on during a pause and between two songs. */
+    now: number;
+    /** So many semitones higher, or lower when it is below 0. */
+    key: number;
+    /** In percent. 100 is the usual one. */
+    speed: number;
+    /** Whether the guide melody is on. */
+    guide: boolean;
+}
+
+/** The song stands still. */
+interface PauseEvent {
+    what: "pause";
+    /** When it happens, in milliseconds of the song. */
+    at: number;
+    /** The same on the clock of the app, which goes on during a pause and between two songs. */
+    now: number;
+}
+
+/** It goes on. */
+interface PlayEvent {
+    what: "play";
+    /** When it happens, in milliseconds of the song. */
+    at: number;
+    /** The same on the clock of the app, which goes on during a pause and between two songs. */
+    now: number;
+}
+
+/** A song has ended. Only for remembering it: the next song begins with an empty picture. */
+interface EndEvent {
+    what: "end";
+    /** When it happens, in milliseconds of the song. */
+    at: number;
+    /** The same on the clock of the app, which goes on during a pause and between two songs. */
+    now: number;
+    /** The score, from 0 to 100, or null when there is none. */
+    points: number | null;
     /** The song that it is for, with the number that its start had. */
     number: number;
+}
+
+/** Other songs wait, or in another order. It also comes when the script begins. */
+interface QueueEvent {
+    what: "queue";
+    /** When it happens, in milliseconds of the song. */
+    at: number;
+    /** The same on the clock of the app, which goes on during a pause and between two songs. */
+    now: number;
+    /** The first 50, the next one first. Each has an id, a title, an artist, a singer, and own, which is true when this script has put it there. */
+    songs: WaitingSong[];
+    /** How many there are. */
+    count: number;
+}
+
+/** The answer to a search. */
+interface FoundEvent {
+    what: "found";
+    /** When it happens, in milliseconds of the song. */
+    at: number;
+    /** The same on the clock of the app, which goes on during a pause and between two songs. */
+    now: number;
+    /** What it was for. */
+    search: string;
+    /** Up to 20. Each has a song, which is its number for add, a title and an artist. */
+    songs: FoundSong[];
+}
+
+/** Somebody pressed a key that the script asked for with keys. */
+interface KeyEvent {
+    what: "key";
+    /** When it happens, in milliseconds of the song. */
+    at: number;
+    /** The same on the clock of the app, which goes on during a pause and between two songs. */
+    now: number;
+    /** Its name, such as F1. */
+    key: string;
+}
+
+/** The time has come that the script asked for with wake. */
+interface WakeEvent {
+    what: "wake";
+    /** When it happens, in milliseconds of the song. */
+    at: number;
+    /** The same on the clock of the app, which goes on during a pause and between two songs. */
+    now: number;
+}
+
+/** What the microphone hears, ten times in a second. Only with microphone in uses, and after a yes to it. */
+interface VoiceEvent {
+    what: "voice";
+    /** When it happens, in milliseconds of the song. */
+    at: number;
+    /** The same on the clock of the app, which goes on during a pause and between two songs. */
+    now: number;
+    /** How loud it is, from 0 to 1. */
+    loud: number;
+    /** The note that somebody sings, as in MIDI, or null. 60 is the C in the middle. */
+    high: number | null;
+}
+
+/** Something that the script wanted to do was not done. */
+interface RefusedEvent {
+    what: "refused";
+    /** When it happens, in milliseconds of the song. */
+    at: number;
+    /** The same on the clock of the app, which goes on during a pause and between two songs. */
+    now: number;
+    /** Its name, such as add. */
+    do: string;
+    /** person: somebody has just done the same. many: it was too much for a minute. full: three songs of the script wait already. gone: it is not there. now: it is no time for that. */
+    why: "person" | "many" | "full" | "gone" | "now";
+}
+
+/** A song that waits. */
+interface WaitingSong {
+    /** For move and remove. */
+    id: number;
+    /** Its title. */
+    title: string;
+    /** Who the song is by, or an empty text. */
+    artist: string;
+    /** Who wants to sing it, or an empty text. */
+    singer: string;
+    /** Whether this script has put it there. Only those can be moved and removed. */
+    own: boolean;
+}
+
+/** A song that a search has found. */
+interface FoundSong {
+    /** For add. */
+    song: number;
+    /** Its title. */
+    title: string;
+    /** Who the song is by, or an empty text. */
+    artist: string;
 }
 
 /** What hear gives back. What it leaves out stays as it was. */
@@ -65,6 +216,14 @@ interface Picture {
     parts?: Part[];
     /** Where the lyrics are. Only with place stage, and only in the answer to start and to line. */
     lyrics?: Lyrics;
+    /** Up to 8 things to do at the party. */
+    do?: Act[];
+    /** To hear wake so many milliseconds later, from 100 to a day. Another one takes its place. */
+    wake?: number;
+    /** To hear these keys, and no others from now on. */
+    keys?: ("F1" | "F2" | "F3" | "F4" | "F5" | "F6" | "F7" | "F8")[];
+    /** To get this back as remembered in every start from now on. Up to 64 KB, and null forgets it. */
+    remember?: any;
 }
 
 /** Where the app draws the words of the song, and in which colors. */
@@ -103,6 +262,82 @@ interface Move {
     over?: number;
     /** true goes on again and again from the start, and "back" goes there and back. */
     again?: boolean | "back";
+}
+
+type Act = SearchAct | AddAct | MoveAct | RemoveAct | PauseAct | NextAct | KeyAct | SpeedAct | PlaceAct | GuideAct | SayAct | SoundAct;
+
+/** Looks for songs with this text. The event found has them. */
+interface SearchAct {
+    /** Looks for songs with this text. The event found has them. */
+    search: string;
+}
+
+/** Puts a song at the end of the queue, by its song in found. Up to three of a script wait. */
+interface AddAct {
+    /** Puts a song at the end of the queue, by its song in found. Up to three of a script wait. */
+    add: number;
+}
+
+/** Moves a song of its own that waits, by its id in queue. */
+interface MoveAct {
+    /** Moves a song of its own that waits, by its id in queue. */
+    move: number;
+    /** Only with move, which needs it: the new place. 0 is the next one. */
+    to: number;
+}
+
+/** Takes a song of its own out of the queue, by its id. */
+interface RemoveAct {
+    /** Takes a song of its own out of the queue, by its id. */
+    remove: number;
+}
+
+/** Holds the song, or goes on with false. */
+interface PauseAct {
+    /** Holds the song, or goes on with false. */
+    pause: boolean;
+}
+
+/** Leaves the song for the next one. Only true. */
+interface NextAct {
+    /** Leaves the song for the next one. Only true. */
+    next: boolean;
+}
+
+/** In which key the song is, in semitones from its own. */
+interface KeyAct {
+    /** In which key the song is, in semitones from its own. */
+    key: number;
+}
+
+/** How fast it is, in percent. */
+interface SpeedAct {
+    /** How fast it is, in percent. */
+    speed: number;
+}
+
+/** Goes to this place in the song, in milliseconds. */
+interface PlaceAct {
+    /** Goes to this place in the song, in milliseconds. */
+    place: number;
+}
+
+/** Turns the guide melody on or off. */
+interface GuideAct {
+    /** Turns the guide melody on or off. */
+    guide: boolean;
+}
+
+/** Says one line of up to 60 letters at the top of the stage, for six seconds. */
+interface SayAct {
+    /** Says one line of up to 60 letters at the top of the stage, for six seconds. */
+    say: string;
+}
+
+/** Plays a .wav file of the package. */
+interface SoundAct {
+    /** Plays a .wav file of the package. */
+    sound: string;
 }
 
 type Shape = RectShape | CircleShape | PathShape | TextShape | ImageShape | GroupShape;

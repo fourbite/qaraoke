@@ -151,7 +151,8 @@ impl Trying {
         let Some(script) = &made.script else {
             return Task::ready(Ok(made));
         };
-        let mut events = self.scripts.read(cx).told_to_new(&script.settings);
+        let scripts = self.scripts.read(cx);
+        let mut events = scripts.told_to_new(&script.settings, &script.remembered, cx);
         events.extend(first_beats(&events));
         let (source, name) = (script.source.clone(), self.script.clone());
         cx.background_spawn(async move {
@@ -224,10 +225,12 @@ impl Trying {
 
 /// Two beats after the last thing that it heard. Most mistakes are in what a script does then, or with the start.
 fn first_beats(events: &[Event]) -> Vec<Event> {
-    let at = events.last().map(|event| event.at).unwrap_or_default();
+    let last = events.last();
+    let (at, now) = last.map(|last| (last.at, last.now)).unwrap_or_default();
     let every = Duration::from_millis(500);
     let beat = |beat: u32| Event {
         at: at + every * beat,
+        now: now + every * beat,
         what: What::Beat {
             beat,
             bar: 0,
