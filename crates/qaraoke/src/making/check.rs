@@ -61,6 +61,9 @@ fn used_by_images(script: &scripts::Ready) -> [Used; 2] {
     ]
 }
 
+/// Nobody sees a place that is darkened by less.
+const SEEN: f32 = 0.05;
+
 struct Report {
     text: String,
     language: Language,
@@ -129,7 +132,7 @@ impl Report {
     fn add_measured(&mut self, measured: &Measured) {
         self.add_used(&measured.used);
         self.add_unknown(&measured.unknown);
-        if measured.shade > 0. {
+        if measured.shade >= SEEN {
             let darkened = words::darkened(measured.shade);
             self.add_line(darkened.of(self.language));
         }
