@@ -17,8 +17,8 @@ const OFFERED: i64 = 92 * 24 * 60 * 60;
 const LONGEST: usize = 100;
 
 /// The signs that take no place, turn around the text behind them, or are letters that look like nothing. The one for the
-/// colour of a picture is not here. `wish.rs` has the same list for names from phones, and its crate shares nothing with this
-/// one.
+/// colour of a picture is in [`COLOUR`]. `wish.rs` has the same list for names from phones, and its crate shares nothing
+/// with this one.
 const HIDDEN: [RangeInclusive<char>; 17] = [
     '\u{ad}'..='\u{ad}',
     '\u{34f}'..='\u{34f}',
@@ -38,6 +38,9 @@ const HIDDEN: [RangeInclusive<char>; 17] = [
     '\u{1d173}'..='\u{1d17a}',
     '\u{e0000}'..='\u{e0fff}',
 ];
+
+/// The signs that only say how the picture in front of them looks. `wish.rs` has the same ones.
+const COLOUR: RangeInclusive<char> = '\u{fe00}'..='\u{fe0f}';
 
 /// Each name with the time when it was used last, in seconds since 1970.
 #[derive(Default)]
@@ -98,7 +101,12 @@ impl Singers {
 /// that it is the same on every computer. Doing it again changes nothing.
 pub(crate) fn tidy(name: &str) -> String {
     let seen: String = name.chars().filter(|c| !is_hidden(*c)).collect();
-    let line = seen.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Without a picture in front, the sign for its colour looks like nothing too.
+    let words = seen
+        .split_whitespace()
+        .map(|word| word.trim_start_matches(|c| COLOUR.contains(&c)))
+        .filter(|word| !word.is_empty());
+    let line = words.collect::<Vec<_>>().join(" ");
     line[..cut(&line)].trim_end().to_owned()
 }
 
@@ -177,6 +185,26 @@ mod tests {
         }
         for seen in ["ก๋วยเตี๋ยว น้ำ", "\u{2764}\u{fe0f}", "P'Aek"] {
             assert_eq!(tidy(seen), seen);
+        }
+    }
+
+    #[test]
+    fn a_colour_sign_needs_a_picture_in_front_of_it() {
+        let many = "\u{fe0f}".repeat(200);
+        for (text, seen) in [
+            ("\u{fe00}", ""),
+            ("\u{fe0e}", ""),
+            ("\u{fe0f}", ""),
+            (" \u{fe0f}\u{fe0f} \u{fe00} ", ""),
+            ("\u{200b}\u{fe0f}", ""),
+            ("\u{fe0f}A \u{fe0f} b", "A b"),
+            (&format!("{many}A"), "A"),
+            ("\u{fdff}", "\u{fdff}"),
+            ("\u{fe10}", "\u{fe10}"),
+            ("\u{2764}\u{fe0f}", "\u{2764}\u{fe0f}"),
+            ("Bo \u{2764}\u{fe0e} b", "Bo \u{2764}\u{fe0e} b"),
+        ] {
+            assert_eq!(tidy(text), seen, "{text:?}");
         }
     }
 
