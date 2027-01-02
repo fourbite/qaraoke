@@ -432,7 +432,7 @@ impl Keeper {
                 self.count(is_song, false);
             }
             Finding::Left => {}
-            Finding::Unavailable(path) => self.set_available(path, false),
+            Finding::Unavailable(path, unread) => self.set_available(path, false, unread),
             Finding::Gone(paths) => {
                 self.save_found(&[Change::Gone(paths.clone())]);
                 self.tell(Update::Gone(paths));
@@ -445,7 +445,7 @@ impl Keeper {
             Finding::Changed {
                 scanned, digest, ..
             } => _ = self.save_scanned(scanned, digest),
-            Finding::Unavailable(path) => self.set_available(path, false),
+            Finding::Unavailable(path, unread) => self.set_available(path, false, unread),
             Finding::Same {
                 path,
                 was_available,
@@ -458,7 +458,7 @@ impl Keeper {
     fn take_same(&mut self, path: PathBuf, was_available: bool) {
         // Writing each of thousands of songs that did not change would take long.
         if !was_available {
-            self.set_available(path, true);
+            self.set_available(path, true, None);
         }
     }
 
@@ -516,13 +516,25 @@ impl Keeper {
 
     fn back_up(&mut self, answer: &Sender<(Kept, Files)>) {
         self.save_again();
-        let kept = self.store.kept();
-        let kept = kept.and_then(|kept| Ok((kept, self.store.files()?)));
-        if let Ok(kept) = kept
+        if let Ok((_, kept, files)) = self.look_alone()
             && self.unsaved.is_empty()
         {
-            let _ = answer.send(kept);
+            let _ = answer.send((kept, files));
         }
+    }
+
+    /// Everything that is kept: as it is, and as it belongs to the songs that are in the files now.
+    fn look_alone(&self) -> rusqlite::Result<(Kept, Kept, Files)> {
+        let before = self.store.kept()?;
+        let files = Files {
+            is_last: true,
+            ..self.store.files()?
+        };
+        let after = match self.store.member()? {
+            Some(member) => member.look_alone(before.clone(), &files),
+            None => before.clone(),
+        };
+        Ok((before, after, files))
     }
 
     fn save_change(&mut self, change: Change) {
@@ -612,8 +624,7 @@ impl Keeper {
             ..self.store.files()?
         };
         let Together { kept, file } = member.come_together(before.clone(), &files, found, random);
-        self.store
-            .save_together(&before, &kept, &member, files.is_partial)?;
+        self.store.save_together(&before, &kept, &member, &files)?;
         if kept != before {
             self.take_in(&before, &kept)?;
         }
@@ -668,15 +679,27 @@ impl Keeper {
         }
     }
 
+    /// Gives nothing when nobody shares a folder, or when something that the user did is not saved yet.
     fn stop_sharing(&mut self, jobs: Sender<Job>) -> rusqlite::Result<Option<SyncLeft>> {
+        self.save_again();
         let member = self.store.member()?;
-        self.store.stop_sharing()?;
+        if !self.unsaved.is_empty() {
+            return Ok(None);
+        }
+        let (before, after, _) = self.look_alone()?;
+        self.store.stop_sharing(&before, &after)?;
+        if after != before {
+            // The sharing has ended by now, whatever comes of this.
+            let told = self.take_in(&before, &after);
+            self.or_report(told);
+        }
         self.tell(Update::Share(ShareUpdate::Folder(None)));
         Ok(member.map(|Member { folder, id, .. }| SyncLeft { folder, id, jobs }))
     }
 
-    fn set_available(&mut self, path: PathBuf, is_available: bool) {
-        self.save_found(&[Change::Available(path.clone(), is_available)]);
+    /// With a new fingerprint for a file that cannot be read.
+    fn set_available(&mut self, path: PathBuf, is_available: bool, unread: Option<String>) {
+        self.save_found(&[Change::Available(path.clone(), is_available, unread)]);
         self.tell(Update::Available(path, is_available));
     }
 
@@ -880,7 +903,7 @@ mod tests {
             is_new_song: false,
         };
         assert_eq!(told(changed), [true]);
-        assert_eq!(told(Finding::Unavailable(song.clone())), [false]);
+        assert_eq!(told(Finding::Unavailable(song.clone(), None)), [false]);
         assert_eq!(told(same(false)), [true]);
         assert_eq!(told(same(true)), [false; 0]);
         assert_eq!(told(Finding::Left), [false; 0]);
@@ -946,13 +969,13 @@ mod tests {
     #[test]
     fn what_the_user_did_goes_before_what_a_scan_found() {
         let (sender, jobs) = mpsc::channel();
-        let find = |name: &str| Job::Found(Finding::Unavailable(name.into()));
+        let find = |name: &str| Job::Found(Finding::Unavailable(name.into(), None));
         let mut waiting = VecDeque::new();
         for job in [find("a"), find("b"), Job::Scan(Target::Folder), find("c")] {
             sender.send(job).unwrap();
         }
         let mut next = || match next_job(&jobs, &mut waiting) {
-            Some(Job::Found(Finding::Unavailable(path))) => path.to_str().unwrap().to_owned(),
+            Some(Job::Found(Finding::Unavailable(path, _))) => path.to_str().unwrap().to_owned(),
             Some(Job::Scan(_)) => "scan".to_owned(),
             Some(_) => "another".to_owned(),
             None => "end".to_owned(),
@@ -1093,7 +1116,10 @@ mod tests {
             history: (0..200_000).map(sung).collect(),
             ..Kept::default()
         };
-        keeper.store.replace_kept(&kept, None).unwrap();
+        keeper
+            .store
+            .replace_kept(&kept, &BTreeSet::new(), None)
+            .unwrap();
         keeper.waiting = digests.iter().cloned().collect();
         let begin = Instant::now();
         for (number, digest) in digests.iter().enumerate() {
@@ -1246,6 +1272,32 @@ mod tests {
         fs::remove_dir_all(folder).unwrap();
     }
 
+    /// The interface would take what is not on the disk for gone.
+    #[test]
+    fn the_sharing_does_not_end_before_everything_is_saved() {
+        let folder = data_folder("stop");
+        let (mut keeper, _tasks, _updates) = keeper_in(&folder);
+        share(&mut keeper, Some("/a")).unwrap();
+        // For a moment, the disk refuses only this one.
+        let refused = Change::Setting("volume".into(), "10".into());
+        keeper.unsaved.push(refused);
+        keeper.store.refuse_changes(true);
+        let mut stop = || {
+            let (answer, left) = mpsc::channel();
+            let (jobs, _) = mpsc::channel();
+            let job = ShareJob::Stop { answer, jobs };
+            keeper.handle(Job::Answer(Question::Share(job)));
+            let is_over = left.recv().is_ok();
+            keeper.store.refuse_changes(false);
+            (is_over, keeper.store.member().unwrap().is_some())
+        };
+        assert_eq!(stop(), (false, true));
+        assert_eq!(stop(), (true, false));
+        assert_eq!(keeper.store.kept().unwrap().settings["volume"], "10");
+        drop(keeper);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
     /// The disk is full when somebody chooses a key, and a scan that asked before that finds the song with an older one.
     #[test]
     fn a_choice_that_is_not_saved_yet_does_not_give_way() {
@@ -1268,7 +1320,10 @@ mod tests {
             song_settings: [(song.clone(), old), (digest.waiting_path(), waiting)].into(),
             ..Kept::default()
         };
-        keeper.store.replace_kept(&kept, None).unwrap();
+        keeper
+            .store
+            .replace_kept(&kept, &BTreeSet::new(), None)
+            .unwrap();
         keeper.waiting = [digest.clone()].into();
         keeper.store.refuse_changes(true);
         let chosen = tuned(3, Origin::Chosen);

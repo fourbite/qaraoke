@@ -9,7 +9,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::{
     folder::is_id,
-    shared::{Entry, Moment, Name, NameId, Shared, Write, join_highest, number, short},
+    shared::{Entry, Moment, Name, NameId, Shared, Write, Writes, join_highest, number, short},
 };
 use crate::{
     backup,
@@ -69,19 +69,26 @@ struct Moves<'a> {
     files: &'a Files,
     /// The songs that were here at the last look.
     had: HashSet<&'a Digest>,
-    /// The songs that are at a path where they were not at the last look.
+    /// The songs that are at a path where they were not at the last look, or in a file that cannot be read now.
     came: HashSet<&'a Digest>,
+    here: HashSet<&'a Digest>,
 }
 
 impl<'a> Moves<'a> {
     fn new(files: &'a Files) -> Self {
         let here = files.here.iter();
         let here = here.filter_map(|path| files.digests.get_key_value(path));
-        let came = here.filter(|(path, song)| files.last_look.get(*path) != Some(*song));
+        let came = here
+            .clone()
+            .filter(|(path, song)| files.last_look.get(*path) != Some(*song));
         Self {
             files,
             had: files.last_look.values().collect(),
-            came: came.map(|(_, song)| song).collect(),
+            came: came
+                .map(|(_, song)| song)
+                .chain(files.unread.keys())
+                .collect(),
+            here: here.clone().map(|(_, song)| song).collect(),
         }
     }
 
@@ -96,6 +103,15 @@ impl<'a> Moves<'a> {
     /// only moved. A copy of the song of before that was there already says nothing.
     fn is_edit(&self, path: &Path, before: &Digest, now: &Digest) -> bool {
         self.files.is_settled(path) && !self.came.contains(before) && !self.is_move(path, now)
+    }
+
+    /// Whether the mark of the song of before belongs to the one that is at its path now. A mark that came to this path since the
+    /// last look does not, when its song is here somewhere.
+    fn is_marked_edit(&self, path: &Path, before: &Digest, now: &Digest) -> bool {
+        let was_here = self.files.last_look.get(path) == Some(before);
+        self.is_edit(path, before, now)
+            && !self.is_back(path, before, now)
+            && (was_here || !self.here.contains(before))
     }
 
     /// Whether both songs were here at the last look, and this one is at its path again. Then they only had the name of each
@@ -117,7 +133,10 @@ struct Places<'a> {
 impl<'a> Places<'a> {
     fn new(copies: &'a Copies<'a>, files: &'a Files, edits: Edits) -> Self {
         let edited = edits.into_iter().map(|(song, edits)| {
-            let shown = shown_at(&song, &edits, copies);
+            let is_there = |song: &Digest| {
+                copies.is_here(&song.waiting_path()) || files.unread.contains_key(song)
+            };
+            let shown = shown_at(&song, &edits, is_there);
             (song, shown)
         });
         Self {
@@ -134,12 +153,13 @@ impl<'a> Places<'a> {
 
     /// For an entry that is at this path already, with what is in the file there. It goes to a better song that came later, so
     /// that the order in which files come changes nothing. At a file, it does not wait for one, unless that is another song
-    /// which only moved there.
+    /// which only moved there, or its own is in a file that cannot be read now.
     fn again(&self, song: &Digest, path: PathBuf, now: Option<&Digest>) -> PathBuf {
         let shown = self.edited.get(song).unwrap_or(song);
         let has_better = || {
             Digest::waiting_at(&path).is_some()
                 || self.copies.is_here(&shown.waiting_path())
+                || self.moves.files.unread.contains_key(shown)
                 || now.is_some_and(|now| self.moves.is_move(&path, now))
         };
         if now != Some(shown) && has_better() {
@@ -150,13 +170,18 @@ impl<'a> Places<'a> {
     }
 }
 
-/// At the song itself or at the last edit of it that is here. Without any, an entry waits for the last one.
-fn shown_at(song: &Digest, edits: &BTreeMap<Digest, u32>, copies: &Copies) -> Digest {
+/// At the song itself or at the last edit of it that is here, also in a file that cannot be read now. Without any, an entry
+/// waits for the last one.
+fn shown_at(
+    song: &Digest,
+    edits: &BTreeMap<Digest, u32>,
+    is_there: impl Fn(&Digest) -> bool,
+) -> Digest {
     let mut last_first: Vec<_> = edits.iter().map(|(song, number)| (number, song)).collect();
     last_first.sort_unstable_by(|one, other| other.cmp(one));
     let edits = last_first.iter().map(|(_, edited)| *edited);
     let mut all = std::iter::once(song).chain(edits);
-    let here = all.find(|song| copies.is_here(&song.waiting_path()));
+    let here = all.find(|song| is_there(song));
     let last = last_first.first().map_or(song, |(_, last)| last);
     here.unwrap_or(last).clone()
 }
@@ -264,7 +289,7 @@ impl Shared {
     }
 
     /// Whoever marks a song here shares that at once. So a mark that was made for another song than the one in the file now goes
-    /// along only when somebody edited that.
+    /// along only when somebody edited that, and nobody took it away from the edited song.
     fn note_favourites(
         &mut self,
         kept: &Kept,
@@ -273,30 +298,49 @@ impl Shared {
         is_first: bool,
     ) -> bool {
         let moves = Moves::new(files);
-        let mut new = BTreeSet::new();
+        let mut new: BTreeMap<_, Writes> = BTreeMap::new();
         for path in &kept.favourites {
             let song = files.digest(path);
-            let song = song.filter(|song| !self.favourites.contains_key(song));
-            let before = files.marked_before(path).filter(|_| !is_first);
-            let goes_in = |song: &Digest| {
-                before.is_none_or(|before| {
-                    moves.is_edit(path, before, song) && !moves.is_back(path, before, song)
-                })
+            let Some(song) = song.filter(|song| !self.favourites.contains_key(song)) else {
+                continue;
             };
-            new.extend(song.filter(goes_in));
+            let before = files.marked_before(path).filter(|_| !is_first);
+            let goes_in = before.is_none_or(|before| moves.is_marked_edit(path, before, &song));
+            if goes_in {
+                let along = before.and_then(|before| self.along(before, &song));
+                let mut writes = along.unwrap_or_else(|| [write].into());
+                writes.retain(|write| !self.seen.contains(write));
+                new.entry(song).or_default().extend(writes);
+            }
         }
-        let is_changed = !new.is_empty();
-        let new = new.into_iter().map(|song| (song, [write].into()));
+        new.retain(|_, writes| !writes.is_empty());
+        self.seen.extend(new.values().flatten());
+        let is_changed = new.values().any(|writes| writes.contains(&write));
         self.favourites.extend(new);
         is_changed
     }
 
-    /// Somebody marked a song here.
+    /// Somebody marked a song here. That is new also when it was marked already, as after its mark was taken away from the
+    /// edited one.
     pub fn mark_favourite(&mut self, song: Digest, computer: u32, random: &mut Random) {
         let write = self.next_write(computer, random);
-        if let btree_map::Entry::Vacant(new) = self.favourites.entry(song) {
-            new.insert([write].into());
-            self.seen.insert(write);
+        self.favourites.entry(song).or_default().insert(write);
+        self.seen.insert(write);
+    }
+
+    /// A backup that was brought back here has these favourites.
+    pub fn bring_favourites(
+        &mut self,
+        songs: impl Iterator<Item = Digest>,
+        computer: u32,
+        random: &mut Random,
+    ) {
+        let write = self.next_write(computer, random);
+        for song in songs {
+            if let btree_map::Entry::Vacant(new) = self.favourites.entry(song) {
+                new.insert([write].into());
+                self.seen.insert(write);
+            }
         }
     }
 

@@ -208,7 +208,7 @@ impl World {
                 computer.knows.insert(Done::Liked(song, now));
             }
             Unlike(_, song) if computer.kept.favourites.remove(&path(song)) => {
-                computer.take_away(|shared| shared.take_favourite(&digest(song)));
+                computer.take_away(|shared| shared.take_favourite(&digest(song), None));
             }
             Sing(_, song, at, name) => {
                 // A name that is known here is the same one, and goes with it.

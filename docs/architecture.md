@@ -713,7 +713,7 @@ it opens in any editor, with some lines for people first and a format number.
 - **`Member`** is this computer: the folder, its id, the notices it has seen, and `Shared` as it was after the last look. It is one row
   in the database, and is not there without a folder.
 - **What was added** is found by `note`, which compares the database with that row, but for a new favourite: that is put into the row
-  when somebody marks it. **What was taken away** is put into the row in the
+  when somebody marks it or brings back a backup that has it. **What was taken away** is put into the row in the
   transaction of the change itself, by `share` in `store.rs`. Nothing else ever takes anything away.
 - **One job of the storage thread** does all of it in one transaction while the library is open: note, join, and `put_into`, which gives
   what the database should have. Only the difference is saved, and not at all when something else is refused by the disk.
@@ -753,9 +753,21 @@ it opens in any editor, with some lines for people first and a format number.
 - **A favourite is a path and the song for which it was marked,** in the column `song` of `favourites`. `mark_favourite` puts a new one
   into `Shared` in the transaction that saves it. A mark at a file with another song by now is then the one of the song before, and
   `note_favourites` shares the song of now only when `Moves` calls it an edit. A look that knows all files makes each mark the one of
-  the song that is there (`save_marked`). `last_look` cannot say it, because songs that came since then are not in it, and a row for
-  these would hide from `Moves` that they moved. Without a folder nobody reads the column. A backup that is brought back is no new mark:
-  when its favourite comes to such a file, `Kept::put_together` also leaves it at the song itself for the next look.
+  the song that is there (`save_marked`). When a scan finds an edit at a name that the song got since the last look, `bring_mark` puts
+  its mark there, so that the look sees both. `last_look` cannot say it, because songs that came since then are not in it, and a row for
+  these would hide from `Moves` that they moved. Without a folder nobody reads the column.
+- **An edited song becomes a favourite with `Write::along_to`,** which makes a write from the one of the song before. Each computer
+  that sees the same edit makes the same write. When it is in `seen` already and the song is no favourite, somebody took that away.
+  No computer has the number 0 that these have, so none takes them for its own. At most 50 go along, because a made-up file can have
+  very many.
+- **`Member::look_alone`** is a look at nothing, on a copy that is thrown away. `Keeper` uses what it gives for a backup, and saves it
+  in the transaction that ends the sharing. `Files::is_last` says that nobody looks after it, so nothing waits.
+- **A file that cannot be read** gets a fingerprint with `UNREAD` at its end, so that every scan tries again. `last_look` has the
+  fingerprint of each song. When the sizes and times in both are the same, `Files::unread` has the song, and `Moves` takes it for one
+  that moved. As long as that is so, `last_look` keeps the song under its `waiting_path`, because it is at no path that is known.
+  The table `last_unread` has the files that could not be read at the last look. One that looks the same since then is an old copy
+  and says nothing, but for a song that is under its `waiting_path` and a file with `is_awaited`. A song that can be read
+  somewhere waits no more.
 - **A look in the middle of a scan** sees some files as they are and others as they were. `Keeper::is_partial` says so: a folder is being
   scanned or waits for that, was not scanned since the start, or has files that are still written to. Then, and for files out of
   reach, nothing counts as an edit. Settings and the favourite of the song of before stay at the path as they are, and `last_look` stays too, so the first

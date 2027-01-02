@@ -28,6 +28,9 @@ const PANIC: &str = "panic";
 /// How the fingerprint of a file starts that a helper read, or could not. No encoding starts like this, so a fingerprint
 /// without one is as it always was.
 const BY: &str = "by ";
+/// How the fingerprint of a file ends that is there but could not be read. It is never the one of a file that was read, so
+/// the next scan tries again.
+pub(crate) const UNREAD: &str = "\nunread";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
@@ -111,8 +114,9 @@ pub(crate) enum Finding {
     },
     /// Nothing can be said about it now, so it stays as it is. It may still be written to.
     Left,
-    /// Out of reach for now.
-    Unavailable(PathBuf),
+    /// Out of reach for now. With a fingerprint, there is a file that cannot be read, such as one that is only in the cloud. It
+    /// can have another song by now.
+    Unavailable(PathBuf, Option<String>),
     /// No longer there.
     Gone(Vec<PathBuf>),
     /// About a single song that went between the files of a folder.
@@ -194,7 +198,7 @@ fn scan_folder(
         .partition(|path| unlisted.iter().any(|folder| path.starts_with(folder)));
     unavailable
         .into_iter()
-        .for_each(|path| tell(Finding::Unavailable(path)));
+        .for_each(|path| tell(Finding::Unavailable(path, None)));
     // The interface draws the list again for whatever it is told.
     if !gone.is_empty() {
         tell(Finding::Gone(gone));
@@ -244,23 +248,30 @@ fn check(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<Finding> {
         let path = PathBuf::from(path.to_string_lossy().into_owned());
         return Some(changed(path, Read::skipped(reason), task));
     }
-    let known = task.known.get(path);
-    let is_song = known.is_some_and(|known| known.is_song);
     let result = files.and_then(|files| read_if_changed(path, &files, task, reader));
-    let path = path.to_owned();
-    Some(match result {
+    Some(found(path.to_owned(), result, task))
+}
+
+/// What it means for a song, or for what may be one, that its files gave this.
+fn found(path: PathBuf, result: Result<Option<Read>, ReadError>, task: &Task) -> Finding {
+    let known = task.known.get(&path);
+    let is_song = known.is_some_and(|known| known.is_song);
+    match result {
         Ok(None) => Finding::Same {
             path,
             is_song,
             was_available: known.is_some_and(|known| known.is_available),
         },
         Err(ReadError::Cancelled) => Finding::Left,
-        Err(error) if is_away(&path, is_song, &error) => Finding::Unavailable(path),
+        Err(error) if is_away(&path, is_song, &error) => Finding::Unavailable(path, None),
+        Ok(Some(read)) if is_song && read.fingerprint.ends_with(UNREAD) => {
+            Finding::Unavailable(path, Some(read.fingerprint))
+        }
         Ok(Some(read)) => changed(path, read, task),
         Err(ReadError::Unreadable(reason) | ReadError::Broken(reason)) => {
             changed(path, Read::skipped(reason), task)
         }
-    })
+    }
 }
 
 /// Whether a file that was not read may be fine, with its drive gone. Without its first file nothing can be said about a
@@ -273,11 +284,11 @@ fn is_away(path: &Path, is_song: bool, error: &ReadError) -> bool {
 fn no_song(path: &Path, known: &Known) -> Option<Finding> {
     // Its other files may be missing only because the drive went away.
     if !is_reachable(path) {
-        return Some(Finding::Unavailable(path.to_owned()));
+        return Some(Finding::Unavailable(path.to_owned(), None));
     }
     // Writing each of thousands of songs again and again would take long.
     had_helper(&known.fingerprint).then(|| match known.is_available {
-        true => Finding::Unavailable(path.to_owned()),
+        true => Finding::Unavailable(path.to_owned(), None),
         false => Finding::Left,
     })
 }
@@ -320,10 +331,17 @@ fn read_if_changed(
     if known.is_some_and(|known| known.fingerprint == fingerprint) {
         return Ok(None);
     }
-    let (content, digest) = match ask(|| reader.read(path, helper.as_deref(), encoding)) {
-        Ok(details) => {
-            let digest = Digest::of_files(files).map_err(unreadable)?;
-            (Content::Song(details), Some(digest))
+    let read = ask(|| reader.read(path, helper.as_deref(), encoding)).and_then(|details| {
+        let digest = Digest::of_files(files).map_err(unreadable)?;
+        Ok((Content::Song(details), Some(digest)))
+    });
+    let (content, digest) = match read {
+        Ok(read) => read,
+        Err(ReadError::Unreadable(reason)) if is_reachable(path) => {
+            return Ok(Some(Read {
+                fingerprint: fingerprint + UNREAD,
+                ..Read::skipped(reason)
+            }));
         }
         // With a file out of reach, the reader could not know. The next scan tries again.
         Err(ReadError::Broken(reason)) if files.iter().all(|file| is_reachable(file)) => {
@@ -375,6 +393,17 @@ fn fingerprint(
     Ok(text)
 }
 
+/// The size and the time of each file in a fingerprint. They stay when a file only gets another name.
+pub(crate) fn sizes_and_times(fingerprint: &str) -> Vec<(&str, &str)> {
+    let files = fingerprint.lines().skip(1);
+    let parts = files.filter_map(|file| {
+        let mut parts = file.rsplitn(3, '\t');
+        let (time, size) = (parts.next()?, parts.next()?);
+        parts.next().map(|_| (size, time))
+    });
+    parts.collect()
+}
+
 // Only Unix lets a test make a name that is not Unicode from bytes, or move a folder that is being
 // listed.
 #[cfg(all(test, unix))]
@@ -398,6 +427,60 @@ mod tests {
         ) -> Result<SongDetails, ReadError> {
             unreachable!("the name is checked first")
         }
+    }
+
+    #[test]
+    fn a_fingerprint_says_how_the_files_look_from_outside_whatever_their_names_are() {
+        let size_and_time = [("4", "+12"), ("8", "-3")];
+        for (start, names, end) in [
+            ("", ["/a.song", "/a.words"], ""),
+            ("utf-8", ["/with\ta tab.song", "/b.words"], UNREAD),
+        ] {
+            let [song, words] = names;
+            let text = format!("{start}\n{song}\t4\t+12\n{words}\t8\t-3{end}");
+            assert_eq!(sizes_and_times(&text), size_and_time);
+        }
+        assert!(sizes_and_times("").is_empty());
+    }
+
+    /// A reader that finds the file gone in the middle of it.
+    struct Vanishing;
+
+    impl SongReader for Vanishing {
+        fn files(&self, path: &Path) -> Option<Result<Vec<PathBuf>, ReadError>> {
+            Some(Ok(vec![path.to_owned()]))
+        }
+
+        fn read(
+            &self,
+            path: &Path,
+            _: Option<&str>,
+            _: Option<&str>,
+        ) -> Result<SongDetails, ReadError> {
+            fs::remove_file(path).unwrap();
+            Err(ReadError::Unreadable("gone".to_owned()))
+        }
+    }
+
+    #[test]
+    fn a_file_that_goes_away_while_it_is_read_is_no_file_that_cannot_be_read() {
+        let name = format!("qaraoke-vanishing-{}.kar", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        fs::write(&path, "a song").unwrap();
+        let mut task = Task {
+            target: Target::Song(path.clone()),
+            others: Vec::new(),
+            known: HashMap::new(),
+            encodings: HashMap::new(),
+            unsettled: HashSet::new(),
+            stop: Arc::default(),
+            between: Between::default(),
+        };
+        let mut findings = Vec::new();
+        scan(&mut task, &Vanishing, &mut |finding| findings.push(finding));
+        let is_it =
+            |finding: &Finding| matches!(finding, Finding::Unavailable(one, None) if *one == path);
+        assert!(is_it(&findings[0]), "{findings:?}");
     }
 
     #[test]
@@ -523,7 +606,7 @@ mod tests {
         let mut unavailable = Vec::new();
         let mut gone = Vec::new();
         scan(&mut task, &reader, &mut |finding| match finding {
-            Finding::Unavailable(path) => {
+            Finding::Unavailable(path, _) => {
                 fs::rename(&away, &folder).unwrap();
                 unavailable.push(path);
             }

@@ -335,6 +335,7 @@ fn forget_lyrics(folder: &TestFolder) {
         DROP TABLE sharing;
         DROP TABLE left_behind;
         DROP TABLE last_look;
+        DROP TABLE last_unread;
         ALTER TABLE favourites DROP COLUMN song;
         ALTER TABLE song_settings DROP COLUMN is_from_before;
         ALTER TABLE song_settings DROP COLUMN song;
@@ -420,6 +421,7 @@ fn files_that_an_older_reader_refused_are_read_again_once() {
         DROP TABLE sharing;
         DROP TABLE left_behind;
         DROP TABLE last_look;
+        DROP TABLE last_unread;
         ALTER TABLE favourites DROP COLUMN song;
         ALTER TABLE song_settings DROP COLUMN is_from_before;
         ALTER TABLE song_settings DROP COLUMN song;
@@ -453,6 +455,7 @@ fn go_back(folder: &TestFolder, version: u8, more: &str) {
         DROP TABLE sharing;
         DROP TABLE left_behind;
         DROP TABLE last_look;
+        DROP TABLE last_unread;
         ALTER TABLE favourites DROP COLUMN song;
         ALTER TABLE song_settings DROP COLUMN is_from_before;
         ALTER TABLE song_settings DROP COLUMN song;
@@ -588,6 +591,7 @@ fn a_library_of_0_2_gets_the_scores_and_keeps_everything() {
         DROP TABLE sharing;
         DROP TABLE left_behind;
         DROP TABLE last_look;
+        DROP TABLE last_unread;
         ALTER TABLE favourites DROP COLUMN song;
         ALTER TABLE song_settings DROP COLUMN is_from_before;
         ALTER TABLE song_settings DROP COLUMN song;

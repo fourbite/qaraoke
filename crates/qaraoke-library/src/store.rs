@@ -17,7 +17,7 @@ use crate::{
     kept::{Files, Kept, Origin, Tuned},
     night::{Night, ROOM, SungSong},
     queue::{Queue, QueueEntry},
-    scan::Known,
+    scan::{Known, UNREAD, sizes_and_times},
     singers::{Singers, known_as},
     song::{SongDetails, SongSettings},
     sync::{self, Member, Shared, SyncFailure},
@@ -143,6 +143,18 @@ const STEPS: &[&str] = &[
         (SELECT song FROM last_look WHERE path = favourites.path),
         (SELECT digest FROM digests WHERE path = favourites.path)) END;
 ",
+    // How the files of each song looked from outside at the last look, to find it in one that cannot be read. And the files that
+    // could not be read by then, because nothing moved there since: a song waits for some of them, and the others are old copies.
+    "
+    ALTER TABLE last_look ADD COLUMN fingerprint TEXT NOT NULL DEFAULT '';
+    UPDATE last_look SET fingerprint = coalesce((SELECT fingerprint FROM scanned JOIN digests USING (path)
+        WHERE path = last_look.path AND digest = last_look.song), '');
+    CREATE TABLE last_unread (
+        path TEXT PRIMARY KEY,
+        fingerprint TEXT NOT NULL,
+        is_awaited INTEGER NOT NULL
+    ) STRICT;
+",
 ];
 
 /// The tables with something about a song that a scan cannot find again.
@@ -196,7 +208,8 @@ pub(crate) enum Change {
     Folder(PathBuf, bool),
     /// What a scan found, with what is in the files when they could be read.
     Scanned(Scanned, Option<InFiles>),
-    Available(PathBuf, bool),
+    /// With a new fingerprint when there is a file that cannot be read.
+    Available(PathBuf, bool, Option<String>),
     Gone(Vec<PathBuf>),
     SongSettings(PathBuf, Tuned),
     Setting(String, String),
@@ -446,10 +459,17 @@ impl Store {
         files(&self.connection)
     }
 
-    /// Puts this in the place of everything that is kept, and adds a folder when there is one. All of it or nothing.
-    pub fn replace_kept(&mut self, kept: &Kept, folder: Option<&Path>) -> rusqlite::Result<()> {
+    /// Puts this in the place of everything that is kept, and adds a folder when there is one. All of it or nothing. The
+    /// favourites that came with a backup are also given alone, each at the song itself.
+    pub fn replace_kept(
+        &mut self,
+        kept: &Kept,
+        favourites: &BTreeSet<PathBuf>,
+        folder: Option<&Path>,
+    ) -> rusqlite::Result<()> {
         let transaction = self.connection.transaction()?;
         save_kept(&transaction, kept)?;
+        share_favourites(&transaction, favourites)?;
         if let Some(folder) = folder {
             save(&transaction, &Change::Folder(folder.to_owned(), true))?;
         }
@@ -468,27 +488,30 @@ impl Store {
         before: &Kept,
         after: &Kept,
         member: &Member,
-        is_partial: bool,
+        files: &Files,
     ) -> Result<(), SyncFailure> {
         let shared = pack(member)?;
         let transaction = self.connection.transaction()?;
         save_difference(&transaction, before, after)?;
         // Before the member, which says whether this is the first look.
-        save_marked(&transaction, is_partial)?;
+        save_marked(&transaction, files.is_partial)?;
         save_member(&transaction, member, shared)?;
-        if !is_partial {
-            save_last_look(&transaction)?;
+        if !files.is_partial {
+            save_last_look(&transaction, files)?;
         }
         Ok(transaction.commit()?)
     }
 
-    /// The file of this computer is still in the folder. That is remembered until [`Store::forget_left`].
-    pub fn stop_sharing(&mut self) -> rusqlite::Result<()> {
+    /// Saves what a last look made of everything, and ends the sharing. The file of this computer is still in the folder.
+    /// That is remembered until [`Store::forget_left`].
+    pub fn stop_sharing(&mut self, before: &Kept, after: &Kept) -> rusqlite::Result<()> {
         let transaction = self.connection.transaction()?;
+        save_difference(&transaction, before, after)?;
         transaction.execute_batch(
             "INSERT OR IGNORE INTO left_behind SELECT folder, id FROM sharing;
              DELETE FROM sharing;
              DELETE FROM last_look;
+             DELETE FROM last_unread;
              UPDATE song_settings SET is_from_before = 0, song = NULL;",
         )?;
         transaction.commit()
@@ -543,12 +566,72 @@ fn rows<T, C: FromIterator<T>>(
     db.prepare(sql)?.query_map([], read)?.collect()
 }
 
+/// The songs of the last look that are in a file now which cannot be read, as far as its size and time say that, and these files.
+/// Only a song that waited by then can be in one that looked the same at the last look.
+fn unread(db: &Connection) -> rusqlite::Result<(HashMap<Digest, String>, Vec<PathBuf>)> {
+    let files = may_have_songs(db)?;
+    if files.is_empty() {
+        return Ok(Default::default());
+    }
+    let looks = files.iter();
+    let looks: HashSet<_> = looks
+        .map(|(_, file, is_new)| (sizes_and_times(file), *is_new))
+        .collect();
+    let sql = "SELECT path, fingerprint, song FROM last_look WHERE fingerprint <> ''";
+    let last: Vec<(PathBuf, String, String)> = rows(db, sql, path_and_two)?;
+    let songs = last.into_iter().filter(|(path, file, _)| {
+        let is_there = |is_new| looks.contains(&(sizes_and_times(file), is_new));
+        is_there(true) || Digest::waiting_at(path).is_some() && is_there(false)
+    });
+    let songs = songs.filter_map(|(_, file, song)| Some((Digest::from_text(&song)?, file)));
+    let songs: HashMap<_, _> = songs.collect();
+    let found: HashSet<_> = songs.values().map(|file| sizes_and_times(file)).collect();
+    let awaited = files.iter();
+    let awaited = awaited.filter(|(_, file, _)| found.contains(&sizes_and_times(file)));
+    let awaited = awaited.map(|(path, ..)| path.clone()).collect();
+    Ok((songs, awaited))
+}
+
+/// The files that cannot be read and may have a song of the last look, each with whether that is new since then. One that looked
+/// the same there already is a copy, or another song with the same size and time, when no song waited for it.
+fn may_have_songs(db: &Connection) -> rusqlite::Result<Vec<(PathBuf, String, bool)>> {
+    let unread: Vec<(PathBuf, String, bool)> = rows(db, &unread_files(), path_and_two)?;
+    if unread.is_empty() {
+        return Ok(unread);
+    }
+    let sql = "SELECT path, fingerprint, 0 FROM last_look UNION ALL SELECT * FROM last_unread";
+    let old: Vec<(PathBuf, String, bool)> = rows(db, sql, path_and_two)?;
+    let old = old.iter();
+    let old: HashMap<_, _> = old
+        .map(|(path, file, is_awaited)| ((path, sizes_and_times(file)), *is_awaited))
+        .collect();
+    let files = unread.iter().filter_map(|(path, file, _)| {
+        let is_awaited = old.get(&(path, sizes_and_times(file)));
+        let may_have = is_awaited.is_none_or(|is_awaited| *is_awaited);
+        may_have.then(|| (path.clone(), file.clone(), is_awaited.is_none()))
+    });
+    Ok(files.collect())
+}
+
+/// Asks for the files that are there and cannot be read. No song waits for them so far.
+fn unread_files() -> String {
+    format!("SELECT path, fingerprint, 0 FROM scanned WHERE fingerprint LIKE '%{UNREAD}'")
+}
+
+fn path_and_two<A: FromSql, B: FromSql>(row: &Row) -> rusqlite::Result<(PathBuf, A, B)> {
+    Ok((path(row)?, row.get(1)?, row.get(2)?))
+}
+
 fn files(db: &Connection) -> rusqlite::Result<Files> {
+    let (unread, awaited) = unread(db)?;
     Ok(Files {
         digests: songs_at(db, "SELECT path, digest FROM digests")?,
         here: rows(db, "SELECT path FROM scanned", path)?,
         away: rows(db, "SELECT path FROM scanned WHERE NOT is_available", path)?,
         is_partial: false,
+        is_last: false,
+        unread,
+        awaited,
         last_look: songs_at(db, "SELECT path, song FROM last_look")?,
         marked: songs_at(db, MARKED)?,
     })
@@ -561,14 +644,41 @@ fn songs_at(db: &Connection, sql: &str) -> rusqlite::Result<HashMap<PathBuf, Dig
     Ok(songs.collect())
 }
 
-/// Writes down which song is where, for the next look. About a file out of reach, the last one still counts.
-fn save_last_look(db: &Connection) -> rusqlite::Result<()> {
+/// It finds each row by its path. All files can have a new time at once, as on a copy of a drive.
+const LOOK_AT_SONGS: &str = "INSERT OR REPLACE INTO last_look (path, song, fingerprint)
+    SELECT path, digest, scanned.fingerprint FROM digests JOIN scanned USING (path)
+    WHERE is_available
+        AND NOT EXISTS (SELECT 1 FROM last_look AS last WHERE last.path = scanned.path
+            AND last.song = digest AND last.fingerprint = scanned.fingerprint)";
+
+/// Writes down which song is where, for the next look. About a file out of reach, the last one still counts. A song that seems
+/// to be in a file which cannot be read is at no path, and stays known by itself until somebody can read that, or finds the song
+/// elsewhere.
+fn save_last_look(db: &Connection, files: &Files) -> rusqlite::Result<()> {
     let gone = "DELETE FROM last_look WHERE path NOT IN (SELECT path FROM scanned)";
     run(db, gone, params![])?;
-    let new = "INSERT OR REPLACE INTO last_look
-        SELECT path, digest FROM digests JOIN scanned USING (path)
-        WHERE is_available AND (path, digest) NOT IN (SELECT path, song FROM last_look)";
-    run(db, new, params![])
+    run(db, LOOK_AT_SONGS, params![])?;
+    for (song, fingerprint) in &files.unread {
+        let sql = "INSERT INTO last_look (path, song, fingerprint) VALUES (?, ?, ?)";
+        let path = song.waiting_path();
+        run(db, sql, params![text(&path), song.as_str(), fingerprint])?;
+    }
+    let found = "DELETE FROM last_look WHERE path LIKE 'digest:%'
+        AND song IN (SELECT digest FROM digests JOIN scanned USING (path) WHERE is_available)";
+    run(db, found, params![])?;
+    save_last_unread(db, &files.awaited)
+}
+
+/// Writes down which files could not be read at this look, and in which of them a song may be.
+fn save_last_unread(db: &Connection, awaited: &[PathBuf]) -> rusqlite::Result<()> {
+    run(db, "DELETE FROM last_unread", params![])?;
+    let new = format!("INSERT INTO last_unread {}", unread_files());
+    run(db, &new, params![])?;
+    run_each(
+        db,
+        "UPDATE last_unread SET is_awaited = 1 WHERE path = ?",
+        awaited,
+    )
 }
 
 /// From now on, each favourite is marked for the song that is in its file now. At the first look all of them went along for
@@ -612,9 +722,10 @@ fn save(db: &Connection, change: &Change) -> rusqlite::Result<()> {
             add_or_remove(db, path, *is_in, [add, remove])
         }
         Change::Scanned(scanned, files) => save_scanned(db, scanned, files.as_ref()),
-        Change::Available(path, is_available) => {
-            let sql = "UPDATE scanned SET is_available = ? WHERE path = ?";
-            run(db, sql, params![is_available, text(path)])
+        Change::Available(path, is_available, unread) => {
+            let sql = "UPDATE scanned SET is_available = ?, fingerprint = coalesce(?, fingerprint)
+                WHERE path = ?";
+            run(db, sql, params![is_available, unread, text(path)])
         }
         Change::Gone(paths) => save_gone(db, paths),
         Change::SongSettings(path, tuned) => save_song_settings(db, path, tuned),
@@ -743,19 +854,8 @@ fn save_scanned(
     scanned: &Scanned,
     files: Option<&InFiles>,
 ) -> rusqlite::Result<()> {
-    if let Some(InFiles { digest, awaited }) = files {
-        // The entries from before the song was edited stay the same ones for the other computers and for a backup.
-        let keep = "UPDATE history SET song = (SELECT digest FROM digests WHERE path = ?1)
-            WHERE path = ?1 AND song IS NULL";
-        run(db, keep, params![text(&scanned.path)])?;
-        let sql = "INSERT OR REPLACE INTO digests VALUES (?, ?)";
-        run(db, sql, params![text(&scanned.path), digest.as_str()])?;
-        // Nobody had read the song when it was marked.
-        let marked = "UPDATE favourites SET song = ? WHERE path = ? AND song IS NULL";
-        run(db, marked, params![digest.as_str(), text(&scanned.path)])?;
-        if let Some(meets) = awaited {
-            save_found(db, &scanned.path, digest, meets.gives_way)?;
-        }
+    if let Some(files) = files {
+        save_in_files(db, &scanned.path, files)?;
     }
     let (details, reason) = match &scanned.content {
         Content::Song(details) => (Some(details), None),
@@ -775,6 +875,54 @@ fn save_scanned(
             details.map(|details| &details.lyrics),
         ],
     )
+}
+
+/// What is in the files at this path from now on. What belongs to the song of before is noted first.
+fn save_in_files(
+    db: &Connection,
+    path: &Path,
+    InFiles { digest, awaited }: &InFiles,
+) -> rusqlite::Result<()> {
+    // The entries from before the song was edited stay the same ones for the other computers and for a backup.
+    let keep = "UPDATE history SET song = (SELECT digest FROM digests WHERE path = ?1)
+        WHERE path = ?1 AND song IS NULL";
+    run(db, keep, params![text(path)])?;
+    bring_mark(db, path, digest)?;
+    let sql = "INSERT OR REPLACE INTO digests VALUES (?, ?)";
+    run(db, sql, params![text(path), digest.as_str()])?;
+    // Nobody had read the song when it was marked.
+    let marked = "UPDATE favourites SET song = ? WHERE path = ? AND song IS NULL";
+    run(db, marked, params![digest.as_str(), text(path)])?;
+    if let Some(meets) = awaited {
+        save_found(db, path, digest, meets.gives_way)?;
+    }
+    Ok(())
+}
+
+/// Another song is in the file at this path from now on, and it may be the one of before after an edit. When that one is a
+/// favourite which got this name since the last look, its mark is still at the old name. It comes here, so that the next look
+/// finds it where the edit is. It stays where it is when a file of the song is marked itself.
+fn bring_mark(db: &Connection, path: &Path, now: &Digest) -> rusqlite::Result<()> {
+    // The cross join reads the one row about the sharing first, so without a folder this ends there.
+    let sql = "SELECT digest FROM sharing CROSS JOIN digests AS old
+        WHERE shared IS NOT NULL AND old.path = ?1 AND digest <> ?2
+        AND digest IN (SELECT song FROM favourites)
+        AND NOT EXISTS (SELECT 1 FROM last_look AS last WHERE last.path = old.path AND last.song = digest)
+        AND NOT EXISTS (SELECT 1 FROM favourites JOIN scanned USING (path) JOIN digests USING (path)
+            WHERE digests.digest = old.digest)";
+    let values = params![text(path), now.as_str()];
+    let before = db.query_row(sql, values, |row| row.get::<_, String>(0));
+    let before = before.optional()?;
+    let Some(before) = before.and_then(|song| Digest::from_text(&song)) else {
+        return Ok(());
+    };
+    // Somebody may have taken it away since. This takes long to read, and is not needed for most songs.
+    let shared = member(db)?.and_then(|member| member.shared);
+    if shared.is_some_and(|shared| shared.favourites.contains_key(&before)) {
+        let sql = "INSERT OR IGNORE INTO favourites (path, song) VALUES (?, ?)";
+        run(db, sql, params![text(path), before.as_str()])?;
+    }
+    Ok(())
 }
 
 fn save_song_settings(
@@ -886,12 +1034,16 @@ fn put_favourite(db: &Connection, path: &Path, is_favourite: bool) -> rusqlite::
 }
 
 fn save_favourite(db: &Connection, path: &Path, is_favourite: bool) -> rusqlite::Result<()> {
+    let sql = "SELECT song FROM favourites WHERE path = ?";
+    let marked = db.query_row(sql, params![text(path)], |row| row.get(0));
+    let marked: Option<String> = marked.optional()?.flatten();
+    let marked = marked.and_then(|song| Digest::from_text(&song));
     put_favourite(db, path, is_favourite)?;
     share(db, |shared, computer| {
         if is_favourite {
             mark_favourite(db, path, shared, computer)
         } else {
-            take_favourite(db, path, shared)
+            take_favourite(db, path, marked.as_ref(), shared)
         }
     })
 }
@@ -910,8 +1062,27 @@ fn mark_favourite(
     Ok(())
 }
 
-/// The song is no favourite any more on the other computers either, unless another copy of it still is one here.
-fn take_favourite(db: &Connection, path: &Path, shared: &mut Shared) -> rusqlite::Result<()> {
+/// The favourites of a backup go along with their songs from now on, whatever names their files have at the next look.
+fn share_favourites(db: &Connection, favourites: &BTreeSet<PathBuf>) -> rusqlite::Result<()> {
+    share(db, |shared, computer| {
+        let songs = || {
+            let paths = favourites.iter();
+            paths.filter_map(|path| Digest::waiting_at(path))
+        };
+        let random = sync::random().into_iter();
+        random.for_each(|mut random| shared.bring_favourites(songs(), computer, &mut random));
+        Ok(())
+    })
+}
+
+/// The song is no favourite any more on the other computers either, unless another copy of it still is one here. The mark at
+/// this path was made for the song `marked`.
+fn take_favourite(
+    db: &Connection,
+    path: &Path,
+    marked: Option<&Digest>,
+    shared: &mut Shared,
+) -> rusqlite::Result<()> {
     let Some(song) = song_at(db, path)? else {
         return Ok(());
     };
@@ -923,7 +1094,7 @@ fn take_favourite(db: &Connection, path: &Path, shared: &mut Shared) -> rusqlite
         WHERE digest = ?";
     let copies: u32 = db.query_row(sql, params![song.as_str()], |row| row.get(0))?;
     if copies == 0 {
-        shared.take_favourite(&song);
+        shared.take_favourite(&song, marked.filter(|marked| **marked != song));
     }
     Ok(())
 }
@@ -965,8 +1136,8 @@ fn share(
     let computer = member.id;
     let shared = member.shared.as_mut();
     shared.map(|shared| change(shared, computer)).transpose()?;
-    // What is taken away always fits: it only goes from one list to another one that is counted with it. A mark without room
-    // is seen at the next look, which says so.
+    // What is taken away always fits: it goes from one list to another one that is counted with it, and the few writes that an
+    // edit brings have room that others cannot fill. A mark without room is seen at the next look, which says so.
     let shared = pack(&member).ok();
     shared.map_or(Ok(()), |shared| save_member(db, &member, shared))
 }
@@ -1280,4 +1451,36 @@ fn move_aside(folder: &Path, database: &Path) -> io::Result<PathBuf> {
         _ => fs::rename(database, &moved)?,
     }
     Ok(moved)
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::StatementStatus;
+
+    use super::*;
+
+    /// So much work SQLite has with a look at so many songs whose files all got another time.
+    fn work_for(songs: u32) -> i32 {
+        let db = Connection::open_in_memory().unwrap();
+        STEPS
+            .iter()
+            .for_each(|step| db.execute_batch(step).unwrap());
+        let sql = "WITH RECURSIVE song (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM song WHERE n < ?)
+            INSERT INTO scanned (path, fingerprint, is_available, title) SELECT n, 'new', 1, n FROM song";
+        run(&db, sql, params![songs]).unwrap();
+        db.execute_batch(
+            "INSERT INTO digests SELECT path, path FROM scanned;
+             INSERT INTO last_look SELECT path, path, 'old' FROM scanned;",
+        )
+        .unwrap();
+        let mut look = db.prepare(LOOK_AT_SONGS).unwrap();
+        assert_eq!(look.execute([]).unwrap(), songs as usize);
+        look.get_status(StatementStatus::VmStep)
+    }
+
+    #[test]
+    fn a_look_at_twice_as_many_songs_with_new_times_is_twice_the_work() {
+        let [few, many] = [500, 1000].map(work_for);
+        assert!(many < few * 5 / 2, "{few} {many}");
+    }
 }

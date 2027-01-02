@@ -1,6 +1,7 @@
 //! A folder of made-up songs, a reader that counts, and a library that can be waited for.
 
 use std::{
+    collections::HashSet,
     fs,
     path::{Path, PathBuf},
     sync::{
@@ -112,6 +113,8 @@ pub struct TestReader {
     helper: Arc<Mutex<Option<String>>>,
     /// Each read of such a file ends without an answer.
     pub cancels: Arc<AtomicBool>,
+    /// The songs that are there and cannot be read, as when a service has them only in the cloud.
+    pub in_the_cloud: Arc<Mutex<HashSet<PathBuf>>>,
     /// It takes a file that is out of reach for a mistake in the song: without its words a song is
     /// none, and every read that fails is a broken file.
     pub is_careless: bool,
@@ -202,6 +205,9 @@ impl SongReader for TestReader {
             true => ReadError::Broken("broken".to_owned()),
             false => ReadError::Unreadable("unreadable".to_owned()),
         };
+        if self.in_the_cloud.lock().unwrap().contains(path) {
+            return Err(ReadError::Unreadable("in the cloud".to_owned()));
+        }
         let text = fs::read_to_string(path).map_err(unreadable)?;
         let words = fs::read(path.with_extension("words")).map_err(unreadable)?;
         assert_ne!(text, "panic", "a mistake in the reader");
