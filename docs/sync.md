@@ -74,23 +74,35 @@ the other computer. The files need a little more than a backup for that:
   their names or get new numbers. Who makes a copy of the old file beside an edited one finds the settings at the old one. A copy
   that was there before says nothing, and both have the settings then. A file that another song replaces, with the song of before
   gone, cannot be told from an edit when the other song is new here.
+- **An edit and a new name in one step** leave the key and the entry waiting at the old song. Nobody saw the edited song at the
+  name from before, so nothing says that the two belong together.
+- **A file that is there and cannot be read,** such as one that is only in the cloud, can have the song of before by now. It is known by
+  the size and the time of its files, which stay when they only get another name. What belongs to the song waits for it then, and
+  does not go to the one that got its name. Any other file that cannot be read holds up nothing, or one broken file would keep
+  every edit from the others. A service that gives the files another time hides the song, and that looks like an edit. So does a
+  song that came since the last look.
+- **A backup, and the end of the sharing,** do first what the next look would do, without the others. So both have everything at its
+  song, also when files swapped their names a moment before. They cannot wait for a scan or for a drive that is away: what
+  looks like an edit by then counts as one, so that an edited song never loses what it has. Who stops and begins again before the
+  scan is over can find an entry of an edited song at another one.
 - **While a scan goes on,** nobody can say which songs are gone: the next file may have one under another name. So nothing is taken
   for an edit until every folder was scanned once since the start and no file in them is still written to. The same goes for files on
   a drive that is away. What is new elsewhere comes in at once. What is open stays as it is until the first look after that, also
   when the app closes before.
 - **A setting that was not shared yet** belongs to the path. When the files swap their names before the next look, it stays at the name.
 - **A favourite** goes with its song when files only get other names, and an edited song stays one, by the same rules as a setting. But
-  the edited one gets a new write: a computer that knew the old write, and not the edited song, would count as having taken it
-  away. A mark is written down for the others at the moment when somebody makes it, and the library remembers for which song it
-  was. So a name that changes before the next look does no harm, also for songs that came since the last one. Five things between
-  two looks still end in another way:
+  the edited one gets another write: a computer that knew the old write, and not the edited song, would count as having taken it
+  away. That write is made from the old one and the edited song, so it is the same on every computer. Who takes the mark away from the
+  edited song takes it away for everybody who makes the same edit later. A mark is written down for the others at the moment when somebody makes it, and the library remembers for which song it
+  was. So a name that changes before the next look does no harm, also for songs that came since the last one. The
+  favourites of a backup are written down when it is brought back. Three things between two looks still end in another way:
   - A marked song is deleted, and one that came since the last look gets its name. That looks like an edit, so it becomes a favourite.
   - Files get other names, a favourite is taken away, and its file gets the old name back. Then it is a favourite again.
   - An edited song that has a copy of the old file beside it, which was not there at the last look, is no favourite any more. The
     copy is.
-  - A favourite gets another name, a scan sees that, and then the song is edited. The edited song is no favourite any more.
-  - A backup is brought back while a folder is shared, and then files get other names. The favourites that came from the backup
-    can get lost.
+
+  And one that takes longer: a favourite is edited twice on one computer, with a look in between, and is taken away. Another
+  computer that gets only the last file makes it a favourite again.
 
   Without a shared folder there is no last look to compare with, and a favourite stays at the name of the file.
 - **An entry of the history** is known by its song and second, as in a backup, and also has its write. Entries from before have

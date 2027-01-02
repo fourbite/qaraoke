@@ -429,6 +429,20 @@ mod tests {
     }
 
     #[test]
+    fn a_fingerprint_says_how_the_files_look_from_outside_whatever_their_names_are() {
+        let size_and_time = [("4", "+12"), ("8", "-3")];
+        for (start, names, end) in [
+            ("", ["/a.song", "/a.words"], ""),
+            ("utf-8", ["/with\ta tab.song", "/b.words"], UNREAD),
+        ] {
+            let [song, words] = names;
+            let text = format!("{start}\n{song}\t4\t+12\n{words}\t8\t-3{end}");
+            assert_eq!(sizes_and_times(&text), size_and_time);
+        }
+        assert!(sizes_and_times("").is_empty());
+    }
+
+    #[test]
     fn a_name_that_is_not_unicode_is_skipped() {
         use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 

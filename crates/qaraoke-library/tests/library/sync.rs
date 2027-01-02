@@ -2390,3 +2390,38 @@ fn a_copy_that_was_no_favourite_is_none_after_an_edit_either() {
         assert_eq!(one.list(SongList::Favourites), ["Moon"]);
     }
 }
+
+/// It was taken away under its new name, and only then somebody edited it.
+#[test]
+fn a_favourite_with_a_new_name_that_was_taken_away_does_not_come_back_with_an_edit() {
+    let shared = Shared::new();
+    let [mut one, _] = with_favourites(&shared.path(), &["Moon"]);
+    // Rain has the old name of Moon now, where the mark still is.
+    one.rename(&CIRCLE);
+    one.like("Sun");
+    one.like("Sun");
+    one.edit("Sun", "better");
+    one.look(&shared.path());
+    let edited = one.song("Sun");
+    assert!(!one.library.library.is_favourite(&edited));
+}
+
+/// As after the update to this version: the last look was made by the one before.
+#[test]
+fn a_song_in_a_file_that_cannot_be_read_is_found_after_the_update_too() {
+    let shared = Shared::new();
+    let [mut one, _] = with_moon(&shared.path());
+    one.date_files();
+    one.look(&shared.path());
+    let mut one =
+        one.reopen_with("ALTER TABLE last_look DROP COLUMN fingerprint; PRAGMA user_version = 15;");
+    one.move_files("Moon", "Tree");
+    one.folder.write_song("Moon", "New");
+    one.put_in_the_cloud(&["Tree"]);
+    one.library.scan();
+    one.look(&shared.path());
+    assert_eq!(one.key("Moon"), 0);
+    one.put_in_the_cloud(&[]);
+    one.library.scan();
+    one.assert_moon_has_its_own(["Tree", "Sun"]);
+}

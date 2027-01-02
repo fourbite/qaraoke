@@ -1278,6 +1278,32 @@ mod tests {
         fs::remove_dir_all(folder).unwrap();
     }
 
+    /// The interface would take what is not on the disk for gone.
+    #[test]
+    fn the_sharing_does_not_end_before_everything_is_saved() {
+        let folder = data_folder("stop");
+        let (mut keeper, _tasks, _updates) = keeper_in(&folder);
+        share(&mut keeper, Some("/a")).unwrap();
+        // For a moment, the disk refuses only this one.
+        let refused = Change::Setting("volume".into(), "10".into());
+        keeper.unsaved.push(refused);
+        keeper.store.refuse_changes(true);
+        let mut stop = || {
+            let (answer, left) = mpsc::channel();
+            let (jobs, _) = mpsc::channel();
+            let job = ShareJob::Stop { answer, jobs };
+            keeper.handle(Job::Answer(Question::Share(job)));
+            let is_over = left.recv().is_ok();
+            keeper.store.refuse_changes(false);
+            (is_over, keeper.store.member().unwrap().is_some())
+        };
+        assert_eq!(stop(), (false, true));
+        assert_eq!(stop(), (true, false));
+        assert_eq!(keeper.store.kept().unwrap().settings["volume"], "10");
+        drop(keeper);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
     /// The disk is full when somebody chooses a key, and a scan that asked before that finds the song with an older one.
     #[test]
     fn a_choice_that_is_not_saved_yet_does_not_give_way() {

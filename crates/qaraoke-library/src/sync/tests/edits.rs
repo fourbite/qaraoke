@@ -989,3 +989,26 @@ fn hints_never_keep_what_else_is_new_from_the_others() {
         assert_eq!(two.favourites, one.favourites);
     }
 }
+
+/// A made-up file has very many marks for one song, and then somebody edits that here.
+#[test]
+fn an_edited_favourite_brings_only_a_few_writes_along() {
+    let writes = (0..100_000).map(|mark| Write {
+        number: 1,
+        computer: 0xa1,
+        mark,
+    });
+    let writes: BTreeSet<_> = writes.collect();
+    let mut shared = Shared {
+        seen: writes.clone(),
+        favourites: [(version(0, 0), writes)].into(),
+        ..Shared::default()
+    };
+    let (mut kept, mut files) = here(1, Vec::new());
+    kept.favourites.insert(place(0));
+    files.marked.insert(place(0), version(0, 0));
+    files.last_look.insert(place(0), version(0, 0));
+    shared.note(&kept, &files, 0xa2, false, &mut Random::new([1; 32]));
+    assert_eq!(shared.favourites[&version(0, 1)].len(), 50);
+    assert_eq!(shared.seen.len(), 100_050);
+}
