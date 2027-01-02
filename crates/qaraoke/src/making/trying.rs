@@ -165,8 +165,9 @@ impl Trying {
         self.reading = None;
         match made {
             Ok(made) => {
-                // What was wrong with the one before is over.
+                // It is looked at again when this one is on. With the same script, its mistake is still there.
                 (self.refused, self.wrong, self.told) = (None, None, None);
+                self.seen = Seen::default();
                 let name = words::line(&made.packed.package.about().name);
                 let shows = words::shows_now(&name);
                 (self.tell)(shows.of(Language::current(cx)));
@@ -187,6 +188,10 @@ impl Trying {
     }
 
     fn look_at_running(&mut self, cx: &mut Context<Self>) {
+        if self.plugins.read(cx).is_busy() {
+            // The one before is still on, and its mistakes are over.
+            return;
+        }
         let mistake = self.scripts.read(cx).mistake();
         let seen = (mistake, self.plugins.read(cx).refusal().cloned());
         if self.seen == seen {

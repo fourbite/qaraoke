@@ -110,8 +110,15 @@ fn write_beside(folder: &Path, made: &Made) -> io::Result<PathBuf> {
     let folder = std::path::absolute(folder)?.canonicalize()?;
     let around = folder.parent().ok_or(io::ErrorKind::NotFound)?;
     let name = format!("{}.qaraoke", made.packed.package.about().id);
-    // Without what Windows writes in front of a whole path.
-    let file = PathBuf::from(around.display().to_string().trim_start_matches(r"\\?\")).join(name);
+    let file = PathBuf::from(usual_path(&around.display().to_string())).join(name);
     saving::write(&file, &made.packed.file)?;
     Ok(file)
+}
+
+/// Without what Windows writes in front of a whole path, and with the usual start for one on another computer.
+fn usual_path(path: &str) -> String {
+    match path.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => path.strip_prefix(r"\\?\").unwrap_or(path).to_owned(),
+    }
 }
