@@ -20,7 +20,7 @@ let lanterns = [];
 function night() {
     return [
         { rect: [0, 0, width, 100], color: SKY },
-        { circle: [width - 24, 12, 7], color: MOON },
+        { circle: [width - 9, 12, 6], color: MOON },
         { path: [[0, 74], [30, 52], [62, 74]], color: HILL },
         { path: [[width - 80, 74], [width - 40, 46], [width, 74]], color: HILL },
         { rect: [0, 74, width, 26], color: WATER },
@@ -51,16 +51,19 @@ function floats() {
     }));
 }
 
-/** @returns {Shape[]} */
+/** It comes down when the title of the song is gone, which the app shows at the top for 5 seconds.
+ * @returns {Shape[]} */
 function sign() {
     const middle = width / 2;
     /** @type {Shape[]} */
-    const shapes = [
-        { rect: [middle - 34, 4, 68, 14], round: 2, color: WOOD },
-        { text: settings.sign, at: [middle, 9], size: 6, color: "#f7e6c4" },
+    const group = [
+        { rect: [middle - 24, -40, 0.6, 24], color: LAMP_OFF },
+        { rect: [middle + 24, -40, 0.6, 24], color: LAMP_OFF },
+        { rect: [middle - 34, -18, 68, 14], round: 2, color: WOOD },
+        { text: settings.sign, at: [middle, best > 0 ? -13 : -11], size: 6, color: "#f7e6c4" },
     ];
-    if (best > 0) shapes.push({ text: "สูงสุด " + best, at: [middle, 15], size: 3.6, color: LAMP });
-    return shapes;
+    if (best > 0) group.push({ text: "สูงสุด " + best, at: [middle, -7], size: 3.6, color: LAMP });
+    return [{ group, move: { by: [0, 22], from: 5500, over: 1200 } }];
 }
 
 /** Only these are new with every beat. Every third lamp is bright, so the stage never flashes.
