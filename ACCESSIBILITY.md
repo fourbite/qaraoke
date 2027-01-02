@@ -16,7 +16,7 @@ Karaoke is for everyone in the room. This page says what we aim for and what is 
 ## Known limits
 
 - Screen readers are not tested, and we do not promise that they work.
-- Version 0.2 has four themes, and all of them are dark.
+- Version 0.3 has four themes, and all of them are dark.
 
 ## Tell us about a barrier
 
