@@ -270,6 +270,28 @@ mod tests {
     }
 
     #[test]
+    fn a_colour_sign_needs_a_picture_in_front_of_it() {
+        for alone in [
+            "\u{fe00}",
+            "\u{fe0e}",
+            "\u{fe0f}",
+            " \u{fe0f}\u{fe0f} \u{fe00} ",
+            "\u{200b}\u{fe0f}",
+        ] {
+            assert_eq!(read_name(alone), None, "{alone:?}");
+        }
+        for (text, seen) in [
+            ("\u{fe0f}A \u{fe0f} b", "A b"),
+            ("\u{fdff}", "\u{fdff}"),
+            ("\u{fe10}", "\u{fe10}"),
+            ("\u{2764}\u{fe0f}", "\u{2764}\u{fe0f}"),
+            ("Bo \u{2764}\u{fe0e} b", "Bo \u{2764}\u{fe0e} b"),
+        ] {
+            assert_eq!(read_name(text).as_deref(), Some(seen), "{text:?}");
+        }
+    }
+
+    #[test]
     fn a_broken_song_is_refused() {
         for body in [
             "",

@@ -181,6 +181,26 @@ mod tests {
     }
 
     #[test]
+    fn a_colour_sign_needs_a_picture_in_front_of_it() {
+        let many = "\u{fe0f}".repeat(200);
+        for (text, seen) in [
+            ("\u{fe00}", ""),
+            ("\u{fe0e}", ""),
+            ("\u{fe0f}", ""),
+            (" \u{fe0f}\u{fe0f} \u{fe00} ", ""),
+            ("\u{200b}\u{fe0f}", ""),
+            ("\u{fe0f}A \u{fe0f} b", "A b"),
+            (&format!("{many}A"), "A"),
+            ("\u{fdff}", "\u{fdff}"),
+            ("\u{fe10}", "\u{fe10}"),
+            ("\u{2764}\u{fe0f}", "\u{2764}\u{fe0f}"),
+            ("Bo \u{2764}\u{fe0e} b", "Bo \u{2764}\u{fe0e} b"),
+        ] {
+            assert_eq!(tidy(text), seen, "{text:?}");
+        }
+    }
+
+    #[test]
     fn a_long_name_ends_in_a_whole_letter_with_its_marks() {
         let marks = "\u{301}".repeat(200);
         for (letters, end, kept) in [
