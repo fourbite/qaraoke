@@ -4770,11 +4770,14 @@ dependencies = [
 name = "qaraoke-remote"
 version = "0.4.0"
 dependencies = [
+ "base64",
  "fastrand",
  "getrandom 0.4.4",
  "httparse",
  "if-addrs",
+ "qaraoke-plugins",
  "serde_json",
+ "sha1_smol",
  "windows",
 ]
 

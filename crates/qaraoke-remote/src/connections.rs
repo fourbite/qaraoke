@@ -21,7 +21,7 @@ pub(crate) struct Connections(Arc<Mutex<HashMap<Ipv4Addr, usize>>>);
 /// Counts for as long as it is there.
 pub(crate) struct Connection {
     all: Connections,
-    address: Ipv4Addr,
+    pub address: Ipv4Addr,
 }
 
 impl Connections {

@@ -19,7 +19,7 @@ qaraoke-remote = { path = "crates/qaraoke-remote" }
 qaraoke-song = { path = "crates/qaraoke-song" }
 
 async-channel = { version = "2.5", default-features = false }
-# The songs in a backup, which is a text file. GPUI uses it too.
+# The songs in a backup, which is a text file, and the greeting of a WebSocket. GPUI uses it too.
 base64 = "0.23"
 cpal = "0.18.2"
 # Ctrl + C in the examples that open a real speaker, which have to let go of it. The app does not have it.
@@ -28,6 +28,8 @@ ctrlc = { version = "3.5", features = ["termination"] }
 embed-resource = "3.0"
 encoding_rs = "0.8.35"
 fastrand = "2.5"
+# For the greeting of a WebSocket. GPUI brings it along already.
+sha1_smol = "1.0"
 # Unpacks the files of a package. Reading pictures uses it too.
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 # Random bytes from the system, for the code of the remote.

@@ -118,7 +118,7 @@ fn request(host: &str, code: &str, random: &mut Rng) -> Vec<u8> {
     text.into_bytes()
 }
 
-fn damage(mut bytes: Vec<u8>, random: &mut Rng) -> Vec<u8> {
+pub(crate) fn damage(mut bytes: Vec<u8>, random: &mut Rng) -> Vec<u8> {
     for _ in 0..random.usize(..3) {
         let at = random.usize(..=bytes.len());
         let length = random.usize(..20).min(bytes.len() - at);
