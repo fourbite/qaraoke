@@ -159,7 +159,7 @@ impl Picker {
             | HostEvent::Ended
             | HostEvent::GuestWaits { .. }
             | HostEvent::WordsChanged
-            | HostEvent::SingerForgotten
+            | HostEvent::SingerForgotten(_)
             | HostEvent::SongSaved(_)
             | HostEvent::WordsNotRead => {}
         }

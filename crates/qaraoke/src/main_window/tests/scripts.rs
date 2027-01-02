@@ -15,7 +15,7 @@ fn listens(color: &str, x: u32) -> String {
         "const heard = [];
          function hear(event) {{
              const points = () => event.points + 'of' + event.number;
-             heard.push(event.what + (event.what === 'points' ? points() : event.title ? event.title + event.number : event.text ?? ''));
+             heard.push(event.what + (event.what === 'end' ? points() : event.title ? event.title + event.number : event.text ?? ''));
              return {{parts: [{{name: 'a', shapes: [
                  {{rect: [{x}, 0, 10, 10], color: '{color}'}},
                  {{text: heard.filter((it) => !it.startsWith('beat')).slice(-5).join(','), at: [0, -50]}},
@@ -49,13 +49,19 @@ impl Party {
         self.cx.read(|cx| scripts.read(cx).names())
     }
 
-    /// Shows the stage until every script has answered.
+    /// Shows the stage until every script has answered. They work in real time, and the clock of the test stands still.
+    #[track_caller]
     pub(super) fn settle_scripts(&mut self) {
         let scripts = self.scripts();
-        self.wait_until(|party| {
-            party.cx.run_until_parked_with_frame();
-            party.cx.read(|cx| scripts.read(cx).are_idle())
-        });
+        let start = Instant::now();
+        loop {
+            self.cx.run_until_parked_with_frame();
+            if self.cx.read(|cx| scripts.read(cx).are_idle()) {
+                break;
+            }
+            WAITING.check(start.elapsed());
+            std::thread::sleep(ms(1));
+        }
         self.cx.run_until_parked_with_frame();
     }
 
@@ -236,7 +242,6 @@ fn a_script_hears_the_points_before_the_next_song() {
     party.choose_microphone("Mic");
     party.press("escape");
     party.add_script(package("a", "top"));
-    // It begins with the first frame of a stage.
     party.sing("Tune");
     party.settle_scripts();
     party.sing_along("Tune", Some(261.63));
@@ -244,7 +249,7 @@ fn a_script_hears_the_points_before_the_next_song() {
     party.press("escape");
     party.sing("Tune");
     let heard = party.heard("a");
-    let points = heard.find("points").expect(&heard);
+    let points = heard.find("end").expect(&heard);
     // They are about the song that has ended, and the next one has the next number.
     let number = heard[points..].split(['f', ',']).nth(1).unwrap();
     let next = format!("startTune{}", number.parse::<u32>().unwrap() + 1);

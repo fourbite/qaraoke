@@ -24,7 +24,9 @@ function side(team, number) {
 }
 
 function hear(event) {
-    if (event.what === "points") {
+    if (event.what === "end") {
+        // Nobody sang into a microphone.
+        if (event.points === null) return;
         // The song may be one whose start was never heard, so its own number says which team it is.
         const team = teams[event.number % 2];
         team.points += event.points;

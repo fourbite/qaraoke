@@ -32,7 +32,7 @@ impl Party {
     }
 
     /// Says who sings the selected song of the queue.
-    fn name(&mut self, name: &str) {
+    pub(super) fn name(&mut self, name: &str) {
         self.press(&command("n"));
         self.cx.simulate_input(name);
         self.press("enter");

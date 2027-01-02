@@ -166,7 +166,7 @@ fn each_part_that_does_not_fit_has_its_own_reason() {
     assert_eq!(refusal(json!({"background": "a.txt"}), text), broken);
     for name in ["start", "end", "countdown"] {
         let look = json!({"sounds": {name: "a.txt"}});
-        assert_eq!(refusal(look, text), Refusal::Sound(name));
+        assert_eq!(refusal(look, text), Refusal::Sound(name.to_owned()));
     }
     let words = json!({"words": {"idle": "a", "press_enter": "b"}});
     assert_eq!(refusal(words, &[]), Refusal::Words("press_enter".into()));
@@ -360,4 +360,24 @@ fn a_look_is_not_taken_with_a_script_that_is_broken() {
     assert_eq!(offer(&png([0; 3])), Ok(()));
     let broken = Refusal::Picture("a.png".into(), background::Refusal::Broken);
     assert_eq!(offer(b"no picture"), Err(broken));
+}
+
+#[test]
+fn the_sounds_of_a_script_open_and_have_an_end_together() {
+    let with = |files: &[(&str, &[u8])]| script_of(&scripted("a", "top", "", files));
+    let (short, long) = (wav(100, 0.5), wav(10_000, 0.5));
+    let ready =
+        with(&[("a.wav", &short), ("b/c.WAV", &long)]).unwrap_or_else(|it| panic!("{it:?}"));
+    assert_eq!(ready.source.sounds, ["a.wav", "b/c.WAV"]);
+    let sizes: Vec<_> = ready.sounds.iter().map(|clip| clip.size()).collect();
+    assert_eq!(sizes, [800, 80_000]);
+    let refused = |files: &[(&str, &[u8])]| with(files).err();
+    let broken = refused(&[("a.wav", &short), ("bad.wav", b"RIFF")]);
+    assert_eq!(broken, Some(Refusal::Sound("bad.wav".to_owned())));
+    // Fifty of the long ones are four million frames.
+    let names: Vec<_> = (0..51).map(|number| format!("{number:02}.wav")).collect();
+    let mut files: Vec<_> = names.iter().map(|name| (name.as_str(), &*long)).collect();
+    assert_eq!(refused(&files), Some(Refusal::Sound("50.wav".to_owned())));
+    files.pop();
+    assert_eq!(refused(&files), None);
 }

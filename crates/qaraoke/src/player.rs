@@ -3,7 +3,7 @@
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError, Weak},
     time::Duration,
 };
 
@@ -325,6 +325,8 @@ pub struct Player {
     is_held: bool,
     /// The speaker plays the beats of the timing test, and the song waits.
     is_testing: bool,
+    /// The short sound that began last. It may be over by now.
+    last_sound: Option<Weak<Clip>>,
     ticking: Option<Task<()>>,
 }
 
@@ -361,6 +363,7 @@ impl Player {
             song: None,
             is_held: false,
             is_testing: false,
+            last_sound: None,
             ticking: None,
         }
     }
@@ -656,8 +659,17 @@ impl Player {
         if let Sound::Ready(speaker) = &mut self.sound
             && is_free
         {
+            self.last_sound = sound.as_ref().map(Arc::downgrade);
             // One that is lost is noticed soon, and nobody misses the sound.
             let _ = speaker.controls.send(Command::Sound(sound));
+        }
+    }
+
+    /// Lets the sound fade when the last one was one of these. That of somebody else goes on.
+    pub fn end_sound_of(&mut self, clips: &[Arc<Clip>]) {
+        let last = self.last_sound.as_ref().and_then(Weak::upgrade);
+        if last.is_some_and(|last| clips.iter().any(|clip| Arc::ptr_eq(clip, &last))) {
+            self.play_sound(None);
         }
     }
 
@@ -787,7 +799,8 @@ impl Player {
         self.go_to(to, cx);
     }
 
-    fn go_to(&mut self, place: Duration, cx: &mut Context<Self>) {
+    /// Goes to this place. At the end, the song is over.
+    pub fn go_to(&mut self, place: Duration, cx: &mut Context<Self>) {
         self.send(Command::Seek(place), cx);
         // The speaker may have come to the end already, and then it waits at the new place.
         if self.is_playing() && !self.is_held {

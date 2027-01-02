@@ -6,7 +6,7 @@ mod sharing;
 mod sound;
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
@@ -74,6 +74,8 @@ pub struct Host {
     on: Option<u64>,
     /// The entry in the history of the song that is on, once it counts as sung.
     sung: Option<i64>,
+    /// How the song that is on is played since a script changed that. The library knows nothing of it, so it goes with the song.
+    passing: Option<SongSettings>,
     opening: Option<Opening>,
     /// Entries that could not be reached since the last song started. They keep their places.
     tried: Vec<u64>,
@@ -137,8 +139,8 @@ pub enum HostEvent {
     /// The song that is on has its words in another encoding now, or their colour follows another
     /// channel.
     WordsChanged,
-    /// The name of a singer was deleted. It may be the one of the song that is on.
-    SingerForgotten,
+    /// This name of a singer was deleted. It may be the one of the song that is on.
+    SingerForgotten(String),
     /// A song that was made here is in this file now, or why it is not.
     SongSaved(Result<PathBuf, SongError>),
     /// A song cannot be read in the encoding that was chosen, so it keeps the one it had.
@@ -184,6 +186,7 @@ impl Host {
             clock,
             on: None,
             sung: None,
+            passing: None,
             opening: None,
             tried: Vec::new(),
             reading_words: None,
@@ -490,6 +493,18 @@ impl Host {
         self.library()?.setting(name)
     }
 
+    /// The settings whose names begin with this, each with its value.
+    pub fn settings_with(&self, start: &str) -> Vec<(&str, &str)> {
+        let meanwhile = self.meanwhile.as_ref();
+        let meanwhile = meanwhile.map(|it| [&it.settings, &it.changed]);
+        let library = self.library().map(Library::settings);
+        let all = meanwhile.into_iter().flatten().chain(library);
+        let names = all.flat_map(HashMap::keys).map(String::as_str);
+        let names: BTreeSet<_> = names.filter(|name| name.starts_with(start)).collect();
+        let with_value = |name| Some((name, self.setting(name)?));
+        names.into_iter().filter_map(with_value).collect()
+    }
+
     /// Whether the idle screen has a song to guess, which is so until somebody turns it off.
     pub fn lets_guess(&self) -> bool {
         self.setting(GUESS) != Some(OFF)
@@ -627,7 +642,7 @@ impl Host {
     pub fn forget_singer(&mut self, name: &str, cx: &mut Context<Self>) {
         if let Some(library) = self.library_mut() {
             library.forget_singer(name);
-            cx.emit(HostEvent::SingerForgotten);
+            cx.emit(HostEvent::SingerForgotten(name.to_owned()));
             cx.notify();
         }
     }
@@ -770,6 +785,24 @@ impl Host {
     }
 }
 
+/// What is kept for a song, with what somebody has just changed from `before` to `after`, and nothing of what was different already.
+fn with_changes(kept: &SongSettings, before: &SongSettings, after: &SongSettings) -> SongSettings {
+    fn changed<T: Clone + PartialEq>(kept: &T, before: &T, after: &T) -> T {
+        if before == after { kept } else { after }.clone()
+    }
+    SongSettings {
+        key: changed(&kept.key, &before.key, &after.key),
+        speed: changed(&kept.speed, &before.speed, &after.speed),
+        has_guide_melody: changed(
+            &kept.has_guide_melody,
+            &before.has_guide_melody,
+            &after.has_guide_melody,
+        ),
+        // A script changes nothing else.
+        ..after.clone()
+    }
+}
+
 type ReadSong = Result<(qaraoke_song::Song, Melody), Unread>;
 
 /// What is remembered for the song that is on.
@@ -784,9 +817,25 @@ impl Host {
         self.entry_on().map(|entry| &entry.path)
     }
 
-    /// `None` when no song is on.
+    /// How the song that is on is played. `None` when there is none.
     pub fn song_settings(&self) -> Option<SongSettings> {
-        Some(self.library()?.song_settings(self.path_on()?))
+        let kept = self.library()?.song_settings(self.path_on()?);
+        Some(self.passing.clone().unwrap_or(kept))
+    }
+
+    /// Changes how the song that is on is played this one time. Only for the key, the speed and whether the guide melody is on.
+    pub fn change_song_once(
+        &mut self,
+        change: impl FnOnce(&mut SongSettings),
+        cx: &mut Context<Self>,
+    ) -> Option<SongSettings> {
+        let mut settings = self.song_settings()?;
+        change(&mut settings);
+        self.passing = Some(settings.clone());
+        self.player
+            .update(cx, |player, cx| player.tune(&settings, cx));
+        cx.notify();
+        Some(settings)
     }
 
     /// Changes how the song that is on is played, now and the next time. Gives what it has then, or
@@ -809,21 +858,25 @@ impl Host {
         let is_on = self.path_on().is_some_and(|on| on == path);
         let is_next = self.is_on_its_way(path);
         let plugins = self.plugins.clone();
+        let passing = self.passing.clone().filter(|_| is_on);
         let library = self.library_mut()?;
-        let before = library.song_settings(path);
+        let kept = library.song_settings(path);
+        let before = passing.unwrap_or_else(|| kept.clone());
         let mut settings = before.clone();
         change(&mut settings);
-        if settings != before {
-            library.set_song_settings(path, settings.clone());
+        let new = with_changes(&kept, &before, &settings);
+        if new != kept {
+            library.set_song_settings(path, new.clone());
         }
+        self.go_on_passing(is_on, &settings);
         self.player.update(cx, |player, cx| {
             if is_on {
                 player.tune(&settings, cx);
             }
             if is_next && settings.encoding != before.encoding {
-                player.sing(path, settings.clone(), plugins, cx);
+                player.sing(path, new, plugins, cx);
             } else if is_next {
-                player.prepare(settings.clone());
+                player.prepare(new);
             }
         });
         if is_on && settings.guide_channel != before.guide_channel {
@@ -831,6 +884,13 @@ impl Host {
         }
         cx.notify();
         Some(settings)
+    }
+
+    /// What somebody changed also counts for a song that a script plays in its own way.
+    fn go_on_passing(&mut self, is_on: bool, settings: &SongSettings) {
+        if let Some(passing) = self.passing.as_mut().filter(|_| is_on) {
+            passing.clone_from(settings);
+        }
     }
 
     /// Reads the words of the song that is on in another encoding, or in the one that fits when it is
@@ -983,7 +1043,7 @@ impl Host {
             PlayerEvent::Sung(heard) => self.keep_sung(*heard, cx),
             PlayerEvent::Left(heard) => {
                 self.keep_heard(*heard);
-                self.sung = None;
+                (self.sung, self.passing) = (None, None);
             }
             PlayerEvent::Ended => self.ended(cx),
             PlayerEvent::Failed(Trouble::Song(why)) => self.did_not_open(*why, cx),

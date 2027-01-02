@@ -482,6 +482,8 @@ What a [script](plugins.md#a-script) hears and draws is on the page for plugins,
 ```mermaid
 flowchart LR
   STAGE[Stage] -- place, line, beat --> SCRIPTS[Scripts]
+  WINDOW[Window] -- song, queue, keys, voice --> SCRIPTS
+  SCRIPTS -- things to do --> WINDOW
   SCRIPTS -- events --> T[A thread for each script]
   T -- the last whole picture --> SCRIPTS
   SCRIPTS -- what may be shown --> SHAPES[Shapes]
@@ -522,8 +524,21 @@ flowchart LR
   apart, `Pace` lets them draw half of what they drew. When that does not make the frames a tenth shorter, it tries nothing at all, and stays with that when it takes three tenths of the time away.
   Otherwise it goes back to the last step that helped. After a while it tries more again. In 4K without a graphics card, the darkness behind the lyrics alone takes
   about 45 ms, so it is only drawn where something is dark.
-- **`Scripts`** in the app knows which ones are on and what each has heard, and tells it what is new when the stage asks for a frame. Without a
-  stage nothing is told. `Plugins` says which ones are on and in which order, see [Adding plugins](#adding-plugins).
+- **`Scripts`** in the app knows which ones are on and what each has heard, and tells it what is new. The window says what happens at the party, whatever screen is there,
+  and the stage tells the line and the beat when it asks for a frame. `Plugins` says which ones are on and in which order, see [Adding plugins](#adding-plugins).
+- **What a script asks for** comes in the same answer as its picture, is checked in `asks.rs`, and waits in `Script` until `Scripts` takes it. Nothing of it
+  calls into the app from the closed box. The box imports nothing, and a list in an answer has an end and can be refused as a whole. What is for the song is dropped
+  when another one has begun, in the same lock.
+- **The window does it** (`main_window/acts.rs`), with the methods that its keys call, and a song goes into the queue like one from a phone. It knows when somebody pressed a key of each
+  kind last, and what each package did in the last minute. That is kept by its SHA-256 while the app runs, so turning a script off and on gives it nothing new.
+  What is refused for another reason counts as well, and `many` is told once. Otherwise two answers could go round without an end.
+- **For this song only:** `Host` has the key, the speed and the guide melody of a script next to those of the library (`passing`). Somebody who presses a key goes on from what is heard, and only what they
+  changed goes into the library.
+- **A song that was found** is a number for that script. No path goes into the box.
+- **What it remembers** is in the setting `plugin_memory:<id>`, with its maker. It is written two seconds after a change, or at once when the script is turned off or another version comes, and is not in a backup.
+  The thread of a script has the last value too and puts it into each `start`, because the next song can be told before the app has taken what was asked at the end of the one before.
+  A name that is deleted goes out of all these settings, whoever made the package and whether it is still there. What was said to a file names its package also when our copy is damaged.
+- **The voice** comes from `Score`, which is the one reader of the notes and passes the last one of each batch on. Only scripts with a yes hear it.
 - **Another answer to its questions** begins a script anew in the same place, with the same owner. Its last picture stays as a layer until the new one has
   answered, so neither the guard nor anybody else sees an empty stage in between. One that was turned off while the guard holds a picture of it is drawn until
   the guard lets go, because the next picture is compared with that one.
@@ -646,7 +661,7 @@ because the library needs them before its first scan.
 - **What somebody allowed** is in the setting `plugin:<id>`, with the answers and the SHA-256 of the file that they said yes to
   and its maker (`plugins/consent.rs`). What was taken back stays there, also when a version does not ask for it. A package with the
   same `id` from another maker gets nothing of it. It is written before the look is on. Another file with the same `id` may use nothing and is offered again before it can be turned on. The setting
-  is not in a backup. It has the number of the question too: a yes from before the question said what a script hears lets none run. What this
+  is not in a backup. It has the number of the question too: a yes from before the question said what a script hears and does lets none run. What this
   version cannot give (`Plugins::gives`) is not written down as a yes.
 - **All off** is the setting `plugins`. After an end that was not normal, `Host` starts as if it were set, for this run only. What is on is
   not touched by either.

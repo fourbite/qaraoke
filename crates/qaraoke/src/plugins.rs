@@ -28,7 +28,7 @@ use qaraoke_plugins::{
     is_hash, script::Miss,
 };
 use qaraoke_song::{Catcher, catch};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::{
     background,
@@ -39,7 +39,7 @@ use crate::{
     },
     player::{Player, PlayerEvent},
     saving,
-    scripts::{self, Scripts},
+    scripts::{self, Scripts, ScriptsEvent},
     theme::{self, OnTop},
     words::{self, Changed, Text},
 };
@@ -47,7 +47,7 @@ use crate::{
 use added::copy_of_package;
 pub use added::{Added, What};
 use chosen::{ChosenScripts, NoRoom};
-use consent::{Consent, setting_of};
+use consent::{Consent, kept_for, memories_with, memory_of, setting_of};
 use orders::{Order, Work};
 use script::read_script;
 pub use script::script_in;
@@ -78,8 +78,8 @@ pub enum Refusal {
     TooClose([Token; 2]),
     Typeface,
     Background(background::Refusal),
-    /// The one with this name.
-    Sound(&'static str),
+    /// The one with this name, of the look or of the script.
+    Sound(String),
     /// It changes a sentence with this name, and there is none.
     Words(String),
     /// Our copy is not the file that it was.
@@ -190,7 +190,7 @@ pub struct Plugins {
     gave_way: HashSet<String>,
     /// Until the answers of somebody reach the scripts.
     resting: Option<Task<()>>,
-    /// Whether this version can give something that a package wants to use. None can give anything yet.
+    /// Whether this version can give something that a package wants to use.
     gives: fn(&Use) -> bool,
     /// Reads a file for an offer, also while another plugin is on its way.
     reading: Option<Task<()>>,
@@ -200,7 +200,7 @@ pub struct Plugins {
     /// GPUI cannot forget a font, so each is added once.
     fonts: HashSet<String>,
     was_counting: bool,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl Plugins {
@@ -222,6 +222,16 @@ impl Plugins {
                 let countdown = countdown.read(cx);
                 this.follow_countdown(countdown.is_counting(), countdown.holds_song(), cx);
             }),
+            cx.subscribe(&scripts, |this, _, event, cx| match event {
+                ScriptsEvent::Remembers { hash, value } => {
+                    this.keep_remembered(hash, value, cx);
+                }
+                ScriptsEvent::Left { sounds } => {
+                    this.player
+                        .update(cx, |player, _| player.end_sound_of(sounds));
+                }
+                ScriptsEvent::Stopped { .. } | ScriptsEvent::Wants { .. } => {}
+            }),
         ];
         Self {
             folder: folder(data_folder),
@@ -238,7 +248,7 @@ impl Plugins {
             work: None,
             gave_way: HashSet::new(),
             resting: None,
-            gives: |_| false,
+            gives: |wanted| *wanted == Use::Microphone,
             reading: None,
             leaving: Vec::new(),
             tidying: None,
@@ -302,6 +312,10 @@ impl Plugins {
         self.change_consent(&added, cx, |consent, about| {
             *consent = consent.for_file(&added.hash, about, gives)
         });
+        // This one reads it in a moment.
+        for one in old.iter().chain([&added.hash]) {
+            self.keep_now(one, cx);
+        }
         for old in old {
             self.put_away(&old, cx);
         }
@@ -339,13 +353,16 @@ impl Plugins {
         };
         self.set_on(hash, false, cx);
         let added = self.added.remove(place);
-        if let Some(about) = added.package().filter(|_| self.is_accepted(&added, cx)) {
-            let setting = setting_of(about);
-            self.host
-                .update(cx, |host, _| host.set_setting(&setting, ""));
-        }
+        let kept = kept_for(hash, self.host.read(cx));
+        self.clear(&kept, cx);
         self.leaving.push(added.copy(&self.folder));
         self.tidy(cx);
+    }
+
+    fn clear(&self, settings: &[String], cx: &mut Context<Self>) {
+        self.host.update(cx, |host, _| {
+            settings.iter().for_each(|one| host.set_setting(one, ""));
+        });
     }
 
     /// Deletes the copies that have to go, and looks what is there.
@@ -624,7 +641,52 @@ impl Plugins {
     pub fn allow(&self, added: &Added, wanted: &Use, is_allowed: bool, cx: &mut Context<Self>) {
         if self.gives(wanted) && self.is_accepted(added, cx) {
             self.change_consent(added, cx, |consent, _| consent.allow(wanted, is_allowed));
+            let hears_voice = self.allows(added, &Use::Microphone, cx);
+            self.scripts
+                .update(cx, |it, _| it.set_hears_voice(&added.hash, hears_voice));
         }
+    }
+
+    /// What its script asked the app to remember, or null. Another maker with the same name for computers gets nothing of it.
+    fn remembered(&self, added: &Added, cx: &App) -> Value {
+        let kept = added.package().map(memory_of);
+        let kept = kept.and_then(|setting| self.host.read(cx).setting(&setting));
+        let kept: Option<Value> = kept.and_then(|text| serde_json::from_str(text).ok());
+        let mut kept = kept.unwrap_or_default();
+        if kept["by"].as_str() == Some(added.maker()) {
+            kept["value"].take()
+        } else {
+            Value::Null
+        }
+    }
+
+    /// Unless it was removed by now.
+    fn keep_remembered(&self, hash: &str, value: &Value, cx: &mut Context<Self>) {
+        let added = self.find(hash);
+        if let Some((added, about)) = added.and_then(|it| Some((it, it.package()?))) {
+            let text = json!({"by": added.maker(), "value": value}).to_string();
+            self.host
+                .update(cx, |host, _| host.set_setting(&memory_of(about), &text));
+        }
+    }
+
+    /// Keeps at once what a script has just asked to remember, when that still waits.
+    fn keep_now(&self, hash: &str, cx: &mut Context<Self>) {
+        let waiting = self
+            .scripts
+            .update(cx, |scripts, _| scripts.take_unkept(hash));
+        if let Some(value) = waiting {
+            self.keep_remembered(hash, &value, cx);
+        }
+    }
+
+    /// Takes this name out of what the scripts remember, also of those that are off, damaged or gone. Nobody knows what else is about it, so all
+    /// that one remembers goes.
+    pub fn forget_name(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.scripts
+            .update(cx, |scripts, cx| scripts.forget_name(name, cx));
+        let with_it = memories_with(name, self.host.read(cx));
+        self.clear(&with_it, cx);
     }
 
     pub fn answer(&self, added: &Added, question: &Question, cx: &App) -> String {
@@ -712,6 +774,8 @@ impl Plugins {
         let chosen = self.chosen_scripts(cx);
         if let Some(mut script) = script.filter(|_| chosen.has(&added.hash)) {
             script.settings = self.settings_of(&added, cx);
+            script.remembered = self.remembered(&added, cx);
+            script.hears_voice = self.allows(&added, &Use::Microphone, cx);
             let order: Vec<_> = chosen.hashes().collect();
             self.scripts.update(cx, |scripts, cx| {
                 scripts.turn_on(script, cx);
@@ -954,10 +1018,10 @@ impl ReadyLook {
 
 impl Clips {
     fn read(sounds: &Sounds) -> Result<Self, Refusal> {
-        let clip = |sound: &Option<Arc<[u8]>>, name| {
+        let clip = |sound: &Option<Arc<[u8]>>, name: &str| {
             let clip = sound.as_ref().map(|file| Clip::read(file)).transpose();
             clip.map(|clip| clip.map(Arc::new))
-                .map_err(|_| Refusal::Sound(name))
+                .map_err(|_| Refusal::Sound(name.to_owned()))
         };
         Ok(Self {
             start: clip(&sounds.start, "start")?,

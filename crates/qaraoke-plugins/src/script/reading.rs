@@ -281,16 +281,16 @@ fn read_again(from: Option<&Value>) -> Result<Again, String> {
     }
 }
 
-fn object<'a>(from: &'a Value, what: &str) -> Result<&'a Object, String> {
+pub(super) fn object<'a>(from: &'a Value, what: &str) -> Result<&'a Object, String> {
     from.as_object().ok_or(format!("{what} is not an object"))
 }
 
-fn list<'a>(from: &'a Value, what: &str) -> Result<&'a [Value], String> {
+pub(super) fn list<'a>(from: &'a Value, what: &str) -> Result<&'a [Value], String> {
     let list = from.as_array().ok_or(format!("{what} is not a list"))?;
     Ok(list)
 }
 
-fn line<'a>(from: &'a Value, what: &str) -> Result<&'a str, String> {
+pub(super) fn line<'a>(from: &'a Value, what: &str) -> Result<&'a str, String> {
     let is_line =
         |text: &&str| text.chars().count() <= MOST_LETTERS && !text.contains(char::is_control);
     let wrong = || format!("{what} is not one line of up to {MOST_LETTERS} letters");

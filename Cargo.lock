@@ -4756,6 +4756,7 @@ dependencies = [
  "flate2",
  "qaraoke-song",
  "rustix",
+ "serde",
  "serde_json",
  "sha2",
  "skrifa 0.50.0",

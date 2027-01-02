@@ -43,6 +43,8 @@ pub struct Drawing {
     /// The pictures in the package, with their names. Nobody has looked into them yet. The background of its look is none of them:
     /// that one may be far larger than what a script can draw.
     pub images: Vec<(String, Arc<[u8]>)>,
+    /// The same for its sounds, also those of its look.
+    pub sounds: Vec<(String, Arc<[u8]>)>,
 }
 
 impl Drawing {
@@ -59,21 +61,25 @@ impl Drawing {
         let on = on.ok_or(Unfit::BadManifest("place"))?;
         let script = str::from_utf8(script).ok();
         let script = script.filter(|script| script.len() <= MAX_SCRIPT && !script.contains('\0'));
-        let is_image = |name: &str| {
-            let ending = name.rsplit_once('.').map(|(_, ending)| ending);
-            let ending = ending.unwrap_or_default().to_ascii_lowercase();
-            matches!(ending.as_str(), "png" | "jpg" | "jpeg" | "webp")
-        };
         let is_background =
             |content: &Arc<[u8]>| background.is_some_and(|it| Arc::ptr_eq(it, content));
-        let images = files.iter();
-        let images = images.filter(|(name, content)| is_image(name) && !is_background(content));
+        let all = |endings: &[&str]| -> Vec<_> {
+            let all = files.iter().filter(|(name, _)| ends_in(name, endings));
+            all.map(|(name, content)| (name.clone(), content.clone()))
+                .collect()
+        };
+        let mut images = all(&["png", "jpg", "jpeg", "webp"]);
+        images.retain(|(_, content)| !is_background(content));
         Ok(Self {
             script: script.ok_or(Unfit::BadScript)?.to_owned(),
             on,
-            images: images
-                .map(|(name, content)| (name.clone(), content.clone()))
-                .collect(),
+            images,
+            sounds: all(&["wav"]),
         })
     }
+}
+
+fn ends_in(name: &str, endings: &[&str]) -> bool {
+    let ending = name.rsplit_once('.').map(|(_, ending)| ending);
+    ending.is_some_and(|ending| endings.iter().any(|one| one.eq_ignore_ascii_case(ending)))
 }
