@@ -129,6 +129,10 @@ impl Report {
     fn add_measured(&mut self, measured: &Measured) {
         self.add_used(&measured.used);
         self.add_unknown(&measured.unknown);
+        if measured.shade > 0. {
+            let darkened = words::darkened(measured.shade);
+            self.add_line(darkened.of(self.language));
+        }
         if !measured.held.is_empty() {
             let flashes = words::flashes(&measured.held);
             self.add_line(flashes.of(self.language));

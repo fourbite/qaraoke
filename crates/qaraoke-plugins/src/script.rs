@@ -36,7 +36,7 @@ use std::{
 use qaraoke_song::{Catcher, catch};
 
 use crate::package::shown;
-pub use check::{Checked, Failed, KB, Limit, MB, Measured, Song, Used, check};
+pub use check::{Checked, Failed, KB, Limit, MB, Measured, Song, Used, WORDS, check};
 pub use event::{Event, What};
 pub use lines::Mistake;
 pub use look::{Area, Layer, Look, Shown, Wanted, Words, colors};
