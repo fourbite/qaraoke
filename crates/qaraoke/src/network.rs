@@ -171,7 +171,7 @@ impl Network {
             until: Instant::now() + self.patience,
             is_over,
         };
-        for _ in 0..=MOST_STEPS {
+        for steps_left in (0..=MOST_STEPS).rev() {
             let response = trip.ask(&address, sends).map_err(|error| why(&error))?;
             let Some(next) = next_address(&response, &address)? else {
                 return read(response);
@@ -179,6 +179,9 @@ impl Network {
             // A server on the internet never leads into the home either, also when the plugin may go to both.
             if reach.way_to(&next) != Some(way) {
                 return Err(Why::Place);
+            }
+            if steps_left == 0 {
+                break;
             }
             if !may_go_on() {
                 return Err(Why::Many);

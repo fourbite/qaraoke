@@ -442,7 +442,8 @@ fn a_request_is_sent_on_three_times_and_each_time_counts() {
     };
     let three = [on.clone(), on.clone(), on.clone(), ok("there")];
     assert_eq!(run(&three, 9), (answer(200, "there"), 4));
-    assert_eq!(run(&[on], 9), (Err(Why::Failed), 4));
+    // What does not go out any more does not count.
+    assert_eq!(run(&[on], 3), (Err(Why::Failed), 4));
     assert_eq!(run(&three, 1), (Err(Why::Many), 2));
     // Without an address there is nothing to go on to, and another status is an answer.
     let lost = "HTTP/1.1 302 Away\r\nContent-Length: 0\r\n\r\n".to_owned();
