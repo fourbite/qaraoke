@@ -1448,6 +1448,86 @@ fn songs_that_swap_their_names_keep_their_keys() {
     }
 }
 
+/// A backup in which these songs have a key.
+fn backup_with_keys(keys: &[(&str, i8)]) -> Backup {
+    let mut old = Computer::new();
+    keys.iter()
+        .for_each(|(title, key)| old.set_key(title, *key));
+    old.back_up()
+}
+
+/// Until the next look, the key of Moon is at the name that Sun has now.
+#[test]
+fn a_key_from_a_backup_comes_to_a_song_that_just_got_the_name_of_another_one() {
+    let only_sun: &[&[_]] = &[&[("Sun", 5)]];
+    let twice: &[&[_]] = &[&[("Sun", 5)], &[("Sun", 5)]];
+    let another_after_it: &[&[_]] = &[&[("Sun", 5)], &[("Rain", 4), ("Sun", 6)]];
+    for (backups, rain) in [(only_sun, 0), (twice, 0), (another_after_it, 4)] {
+        let shared = Shared::new();
+        let [mut one, mut two] = with_keys(&shared.path(), &[("Moon", 2)]);
+        one.rename(&[("Moon", "Sun"), ("Sun", "Moon")]);
+        for keys in backups {
+            one = one.bring_back(backup_with_keys(keys));
+        }
+        one.library.scan();
+        look_at_each_other(&shared.path(), [&mut one, &mut two]);
+        assert_eq!(one.keys(["Moon", "Sun", "Rain"]), [5, 2, rain]);
+        assert_eq!(two.keys(["Moon", "Sun", "Rain"]), [2, 5, rain]);
+    }
+}
+
+#[test]
+fn a_key_from_a_backup_waits_when_its_song_is_deleted_after_it_got_another_name() {
+    let shared = Shared::new();
+    let [mut one, mut two] = with_keys(&shared.path(), &[("Moon", 2)]);
+    one.rename(&[("Moon", "Sun"), ("Sun", "Moon")]);
+    one.delete("Moon");
+    one.library.scan();
+    let mut one = one.bring_back(backup_with_keys(&[("Sun", 5)]));
+    one.library.scan();
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!(one.key("Sun"), 2);
+    assert_eq!(two.keys(["Moon", "Sun"]), [2, 5]);
+}
+
+#[test]
+fn a_key_that_is_here_stays_when_files_swap_their_names_before_a_backup() {
+    for is_shared in [false, true] {
+        let shared = Shared::new();
+        let keys: &[_] = if is_shared {
+            &[("Moon", 2), ("Sun", 7)]
+        } else {
+            &[("Moon", 2)]
+        };
+        let [mut one, mut two] = with_keys(&shared.path(), keys);
+        one.rename(&[("Moon", "Sun"), ("Sun", "Moon")]);
+        if !is_shared {
+            // Sun has this name now.
+            one.set_key("Moon", 7);
+        }
+        let mut one = one.bring_back(backup_with_keys(&[("Moon", 4), ("Sun", 5)]));
+        one.library.scan();
+        look_at_each_other(&shared.path(), [&mut one, &mut two]);
+        assert_eq!(one.keys(["Moon", "Sun"]), [7, 2]);
+        assert_eq!(two.keys(["Moon", "Sun"]), [2, 7]);
+    }
+}
+
+#[test]
+fn the_key_of_an_edited_song_stays_when_a_backup_has_another_one() {
+    let shared = Shared::new();
+    let [mut one, mut two] = with_keys(&shared.path(), &[("Moon", 2)]);
+    one.edit("Moon", "other words");
+    let mut old = Computer::new();
+    old.edit("Moon", "other words");
+    old.set_key("Moon", 5);
+    let mut one = one.bring_back(old.back_up());
+    one.library.scan();
+    two.edit("Moon", "other words");
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    assert_eq!((one.key("Moon"), two.key("Moon")), (2, 2));
+}
+
 #[test]
 fn a_new_song_in_front_of_numbered_ones_takes_no_key() {
     let shared = Shared::new();
