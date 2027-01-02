@@ -386,12 +386,8 @@ impl Worker {
             let answer = script.hear(&event.to_json(), &allowed);
             match answer.and_then(|answer| self.read(answer, &event)) {
                 Ok(answer) => self.take(answer, &event, is_again),
-                // Otherwise a guest could stop it, such as with a text that is too long for its picture.
-                Err(miss) if event.is_from_guest() && !miss.needs_fresh_box() => {
-                    again = self.to_tell_again();
-                }
                 Err(miss) => {
-                    self.miss(miss, script.memory() - before)?;
+                    self.miss(miss, script.memory() - before, &event)?;
                     again = self.to_tell_again();
                 }
             }
@@ -513,7 +509,11 @@ impl Worker {
     }
 
     /// Gives the reason when this was one too many.
-    fn miss(&mut self, miss: Miss, grown: usize) -> Result<(), Miss> {
+    fn miss(&mut self, miss: Miss, grown: usize, event: &Event) -> Result<(), Miss> {
+        // Otherwise a guest could stop it, such as with a text that is too long for its picture.
+        if event.is_from_guest() && !miss.needs_fresh_box() {
+            return Ok(());
+        }
         self.misses += 1;
         let now = (self.clock.wall)();
         self.missed.push_back(now);
