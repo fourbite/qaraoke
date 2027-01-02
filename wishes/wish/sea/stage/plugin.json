@@ -1,0 +1,11 @@
+{
+    "api": 1,
+    "id": "sunset-longtail",
+    "name": {"th": "อาทิตย์ตกริมทะเล", "en": "Sunset by the sea"},
+    "about": {"th": "พระอาทิตย์ตกทะเล มีเรือหางยาวแล่นผ่านไปมา", "en": "The sun sets over the sea as longtail boats pass by"},
+    "version": "1",
+    "by": "Somebody",
+    "license": "CC0-1.0",
+    "script": "script.js",
+    "place": "stage"
+}

@@ -1,0 +1,11 @@
+{
+    "api": 1,
+    "id": "moo-kratha-cat",
+    "name": {"th": "ร้านหมูกระทะกับแมวรอหมู", "en": "Mookata shop and a waiting cat"},
+    "about": {"th": "เตาหมูกระทะควันลอย มีแมวนั่งรอหมู หางกระดิกตามจังหวะเพลง", "en": "A smoking pork grill and a cat that waits, wagging its tail to the beat"},
+    "version": "1",
+    "by": "Somebody",
+    "license": "CC0-1.0",
+    "script": "script.js",
+    "place": "stage"
+}

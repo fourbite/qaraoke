@@ -1,0 +1,11 @@
+{
+    "api": 1,
+    "id": "temple-fair-wheel",
+    "name": {"th": "ชิงช้าสวรรค์งานวัด", "en": "Temple fair big wheel"},
+    "about": {"th": "งานวัดตอนกลางคืน ชิงช้าสวรรค์หมุนช้า ๆ มีร้านค้าและราวไฟ", "en": "A temple fair at night with a slow big wheel, stalls and strings of lamps"},
+    "version": "1",
+    "by": "Somebody",
+    "license": "CC0-1.0",
+    "script": "script.js",
+    "place": "stage"
+}
