@@ -79,12 +79,15 @@ the other computer. The files need a little more than a backup for that:
 - **A file that is there and cannot be read,** such as one that is only in the cloud, can have the song of before by now. It is known by
   the size and the time of its files, which stay when they only get another name. What belongs to the song waits for it then, and
   does not go to the one that got its name. Any other file that cannot be read holds up nothing, or one broken file would keep
-  every edit from the others. A service that gives the files another time hides the song, and that looks like an edit. So does a
-  song that came since the last look.
+  every edit from the others. So each computer remembers which files it could not read at the last look, and for which of them a
+  song waits. All others are old copies, or songs that only have the same size and time, also when they could be read by then. A
+  service that gives the files another time hides the song, and that looks like an edit. So does a song that came since the last
+  look, and one that got the name of a file with the same size and time.
 - **A backup, and the end of the sharing,** do first what the next look would do, without the others. So both have everything at its
   song, also when files swapped their names a moment before. They cannot wait for a scan or for a drive that is away: what
   looks like an edit by then counts as one, so that an edited song never loses what it has. Who stops and begins again before the
-  scan is over can find an entry of an edited song at another one.
+  scan is over can find an entry of an edited song at another one. And when two files swapped their names, a song can have the key
+  of the other one after that.
 - **While a scan goes on,** nobody can say which songs are gone: the next file may have one under another name. So nothing is taken
   for an edit until every folder was scanned once since the start and no file in them is still written to. The same goes for files on
   a drive that is away. What is new elsewhere comes in at once. What is open stays as it is until the first look after that, also

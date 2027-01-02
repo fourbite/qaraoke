@@ -1960,7 +1960,7 @@ fn a_look_without_the_drive_gives_no_mark_to_another_song() {
 /// Before this, a favourite was only the name of its file. One is from before the last look, one is new, and one waits.
 #[test]
 fn favourites_from_an_older_version_go_with_their_songs_too() {
-    const OLDER: &str = "ALTER TABLE last_look DROP COLUMN fingerprint;
+    const OLDER: &str = "ALTER TABLE last_look DROP COLUMN fingerprint; DROP TABLE last_unread;
         ALTER TABLE favourites DROP COLUMN song; PRAGMA user_version = 14;";
     let shared = Shared::new();
     let [mut one, _] = with_favourites(&shared.path(), &["Moon"]);
@@ -2088,7 +2088,7 @@ fn a_library_from_before_the_good_files_were_remembered_still_shares() {
     two.like("Sun");
     two.look(&shared.path());
     let sql = "
-        ALTER TABLE last_look DROP COLUMN fingerprint;
+        ALTER TABLE last_look DROP COLUMN fingerprint; DROP TABLE last_unread;
         ALTER TABLE favourites DROP COLUMN song;
         ALTER TABLE sharing DROP COLUMN good;
         PRAGMA user_version = 13;";
@@ -2209,6 +2209,160 @@ fn another_file_that_cannot_be_read_holds_up_no_edit() {
     assert_eq!(late.key("Moon"), 2);
     assert_eq!(late.list(SongList::Favourites), ["Moon"]);
     assert_eq!(late.list(SongList::Lately), ["Moon"]);
+}
+
+impl Computer {
+    /// Gives these files the same time, as with songs that were unpacked together.
+    fn date_alike(&self, titles: &[&str]) {
+        for title in titles {
+            for part in ["song", "words"] {
+                let file = self.song(title).with_extension(part);
+                let file = fs::File::options().write(true).open(file).unwrap();
+                file.set_modified(UNIX_EPOCH).unwrap();
+            }
+        }
+    }
+
+    /// Edits Moon, and everything of it goes along to all computers. Here, its entry is at this song after that.
+    fn assert_an_edit_takes_all_along(&mut self, shared: &Path, entry_is_at: &str, case: &str) {
+        self.edit("Moon", "better");
+        self.look(shared);
+        assert_eq!(self.key("Moon"), 2, "{case}");
+        let moon = self.song("Moon");
+        assert!(self.library.library.is_favourite(&moon), "{case}");
+        assert_eq!(self.sung_at(), [self.song(entry_is_at)], "{case}");
+        let mut late = Computer::without_songs();
+        late.get_moon("better");
+        late.begin(shared);
+        assert_eq!(late.key("Moon"), 2, "{case}");
+        assert_eq!(late.list(SongList::Favourites), ["Moon"], "{case}");
+        assert_eq!(late.sung_at(), [late.song("Moon")], "{case}");
+    }
+}
+
+/// Tree has the size and the time of Moon: it is a copy, or another song from the same set. An entry goes to a copy of the song
+/// that is known, as it does when that can be read.
+#[test]
+fn a_file_like_the_song_that_was_there_already_holds_up_no_edit() {
+    for tree in ["Moon", "Noon"] {
+        for (was_read, is_in_the_cloud) in [(false, true), (true, true), (true, false)] {
+            let case = format!("{tree} {was_read} {is_in_the_cloud}");
+            let shared = Shared::new();
+            let [mut one, _] = with_moon(&shared.path());
+            one.folder.write_song("Tree", tree);
+            one.date_alike(&["Moon", "Tree"]);
+            if !was_read {
+                one.put_in_the_cloud(&["Tree"]);
+            }
+            one.library.scan();
+            one.look(&shared.path());
+            if is_in_the_cloud {
+                one.put_in_the_cloud(&["Tree"]);
+            }
+            let is_known_copy = was_read && tree == "Moon";
+            let entry_is_at = if is_known_copy { "Tree" } else { "Moon" };
+            one.assert_an_edit_takes_all_along(&shared.path(), entry_is_at, &case);
+        }
+    }
+}
+
+/// Moon went to a file that could not be read for a while. After that, a copy of it in the cloud is only a copy.
+#[test]
+fn a_song_that_was_found_again_waits_for_no_other_file() {
+    let shared = Shared::new();
+    let [mut one, _] = with_moon(&shared.path());
+    one.folder.write_song("Tree", "Moon");
+    one.date_alike(&["Moon", "Tree"]);
+    one.put_in_the_cloud(&["Tree"]);
+    one.library.scan();
+    one.look(&shared.path());
+    one.move_files("Moon", "Wood");
+    one.folder.write_song("Moon", "New");
+    one.put_in_the_cloud(&["Tree", "Wood"]);
+    one.library.scan();
+    // The second one goes by what the first one wrote down.
+    one.look(&shared.path());
+    one.look(&shared.path());
+    assert_eq!(one.key("Moon"), 0);
+    one.move_files("Moon", "New");
+    one.move_files("Wood", "Moon");
+    one.put_in_the_cloud(&["Tree"]);
+    one.library.scan();
+    one.look(&shared.path());
+    one.assert_moon_has_its_own(["Moon", "Sun"]);
+    one.assert_an_edit_takes_all_along(&shared.path(), "Moon", "found again");
+}
+
+/// Moon waited for a file in the cloud that somebody deleted. An old copy of it is not that file.
+#[test]
+fn a_song_does_not_wait_for_an_old_copy_when_its_file_is_gone() {
+    let shared = Shared::new();
+    let [mut one, mut two] = with_moon(&shared.path());
+    one.folder.write_song("Tree", "Moon");
+    one.date_alike(&["Moon", "Tree"]);
+    one.put_in_the_cloud(&["Tree"]);
+    one.library.scan();
+    one.look(&shared.path());
+    one.move_files("Moon", "Wood");
+    one.put_in_the_cloud(&["Tree", "Wood"]);
+    one.library.scan();
+    one.look(&shared.path());
+    for part in ["song", "words"] {
+        fs::remove_file(one.song("Wood").with_extension(part)).unwrap();
+    }
+    one.library.scan();
+    one.look(&shared.path());
+    // Somebody edits it elsewhere. Its entry goes there as soon as that file is here.
+    two.edit("Moon", "better");
+    look_at_each_other(&shared.path(), [&mut one, &mut two]);
+    one.get_moon("better");
+    one.look(&shared.path());
+    assert_eq!(one.key("Moon"), 2);
+    assert_eq!(one.sung_at(), [one.song("Moon")]);
+}
+
+/// Noon is from the same set as Moon, which waits for a file in the cloud. Noon was never in that file.
+#[test]
+fn a_file_for_which_one_song_waits_holds_up_no_edit_of_another_one() {
+    let shared = Shared::new();
+    let [mut one, _] = with_moon(&shared.path());
+    one.folder.write_song("Noon", "Noon");
+    one.date_alike(&["Moon", "Noon"]);
+    one.library.scan();
+    one.set_key("Noon", 4);
+    one.look(&shared.path());
+    one.move_files("Moon", "Wood");
+    one.folder.write_song("Moon", "New");
+    one.put_in_the_cloud(&["Wood"]);
+    one.library.scan();
+    one.look(&shared.path());
+    one.edit("Noon", "better");
+    one.look(&shared.path());
+    assert_eq!(one.keys(["Moon", "Noon"]), [0, 4]);
+    let mut late = Computer::without_songs();
+    late.folder.write_song("Noon", "Noon");
+    late.folder.write_words("Noon", "better");
+    late.get_songs();
+    late.begin(&shared.path());
+    assert_eq!(late.key("Noon"), 4);
+    one.put_in_the_cloud(&[]);
+    one.library.scan();
+    one.assert_moon_has_its_own(["Wood", "Sun"]);
+}
+
+/// Whoever begins again has no last look, so nothing that was there by then is new.
+#[test]
+fn a_file_that_could_not_be_read_is_old_after_the_sharing_began_again() {
+    let shared = Shared::new();
+    let [mut one, _] = with_moon(&shared.path());
+    one.folder.write_song("Tree", "Moon");
+    one.date_alike(&["Moon", "Tree"]);
+    one.put_in_the_cloud(&["Tree"]);
+    one.library.scan();
+    one.look(&shared.path());
+    one.stop().remove().unwrap();
+    one.begin(&shared.path());
+    one.assert_an_edit_takes_all_along(&shared.path(), "Moon", "began again");
 }
 
 /// Nobody looks again after that, so what seems to be an edit is one.
@@ -2428,7 +2582,7 @@ fn a_song_in_a_file_that_cannot_be_read_is_found_after_the_update_too() {
     one.date_files();
     one.look(&shared.path());
     let mut one =
-        one.reopen_with("ALTER TABLE last_look DROP COLUMN fingerprint; PRAGMA user_version = 15;");
+        one.reopen_with("ALTER TABLE last_look DROP COLUMN fingerprint; DROP TABLE last_unread; PRAGMA user_version = 15;");
     one.move_files("Moon", "Tree");
     one.folder.write_song("Moon", "New");
     one.put_in_the_cloud(&["Tree"]);

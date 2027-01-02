@@ -1,7 +1,10 @@
 //! The same with songs that somebody edits, and with backups. Each of three songs has a file that is another one on each
 //! computer until somebody copies it there.
 
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 use super::*;
 
@@ -70,6 +73,10 @@ struct Computer {
     unread: Vec<(u8, (u8, u8))>,
     /// What is in a file that cannot be read.
     hidden: Vec<(u8, (u8, u8))>,
+    /// Files that were always there and cannot be read.
+    copies: Vec<(u8, u8)>,
+    /// What could not be read at the last look, and whether a song waited for it.
+    last_unread: HashMap<PathBuf, (Digest, bool)>,
     last_look: HashMap<PathBuf, Digest>,
     /// The song for which each favourite was marked.
     marked: HashMap<PathBuf, Digest>,
@@ -97,13 +104,10 @@ impl Computer {
         let songs = (0..SONGS).zip(self.files).filter(|(_, file)| *file != NONE);
         let digests = songs.map(|(at, (song, number))| (place(at), version(song, number)));
         let digests: HashMap<_, _> = digests.collect();
-        let hidden = self.hidden.iter().map(|(_, file)| version(file.0, file.1));
-        let mut last = self.last_look.values();
+        let (unread, awaited) = self.unread_songs();
         Files {
-            unread: hidden
-                .filter(|song| last.any(|one| one == song))
-                .map(|song| (song, String::new()))
-                .collect(),
+            unread,
+            awaited,
             away: self.hidden.iter().map(|(at, _)| place(*at)).collect(),
             here: digests.keys().cloned().collect(),
             digests: digests.into_iter().chain(self.gone.clone()).collect(),
@@ -112,6 +116,35 @@ impl Computer {
             marked: self.marked.clone(),
             ..Files::default()
         }
+    }
+
+    /// What is in each file that cannot be read.
+    fn unread_files(&self) -> HashMap<PathBuf, Digest> {
+        let hidden = self.hidden.iter().map(|(at, file)| (place(*at), *file));
+        let copies = self.copies.iter();
+        let copies = copies.map(|file| (format!("/copy/{file:?}").into(), *file));
+        let files = hidden.chain(copies);
+        files
+            .map(|(path, (song, number))| (path, version(song, number)))
+            .collect()
+    }
+
+    /// As the store does it.
+    fn unread_songs(&self) -> (HashMap<Digest, String>, Vec<PathBuf>) {
+        let (mut songs, mut awaited) = (HashMap::new(), Vec::new());
+        for (path, song) in self.unread_files() {
+            let last = self.last_unread.get(&path);
+            let last = last.filter(|(last, _)| *last == song);
+            let is_new = last.is_none() && self.last_look.get(&path) != Some(&song);
+            let is_awaited = last.is_some_and(|(_, is_awaited)| *is_awaited)
+                && self.last_look.contains_key(&song.waiting_path());
+            let was_here = || self.last_look.values().any(|last| *last == song);
+            if is_awaited || is_new && was_here() {
+                songs.insert(song, String::new());
+                awaited.push(path);
+            }
+        }
+        (songs, awaited)
     }
 
     fn end_scan(&mut self) {
@@ -183,6 +216,7 @@ impl Computer {
         }
         self.member = super::Computer::new(self.member.id + 10).member;
         self.last_look.clear();
+        self.last_unread.clear();
         self.note_marks();
     }
 
@@ -239,6 +273,8 @@ impl World {
             files: std::array::from_fn(|song| (song as u8, 0)),
             unread: Vec::new(),
             hidden: Vec::new(),
+            copies: Vec::new(),
+            last_unread: HashMap::new(),
             last_look: HashMap::new(),
             marked: HashMap::new(),
             gone: HashMap::new(),
@@ -249,6 +285,18 @@ impl World {
             computers: (1..4).map(computer).collect(),
             ..Self::default()
         }
+    }
+
+    /// In every second case, each computer has a copy of every song that it can have, and cannot read it.
+    fn of_case(case: u64) -> Self {
+        let mut world = Self::new();
+        if case % 2 == 1 {
+            let songs = (0..2 * SONGS).flat_map(|song| (0..10).map(move |one| (song, one)));
+            for computer in &mut world.computers {
+                computer.copies = songs.clone().collect();
+            }
+        }
+        world
     }
 
     fn go(&mut self, step: Step, now: usize) {
@@ -382,12 +430,16 @@ impl World {
             let near = files.digests.iter();
             let near = near.filter(|(path, _)| files.here.contains(*path) && is_near(path));
             last.extend(near.map(|(path, song)| (path.clone(), song.clone())));
-            last.extend(
-                files
-                    .unread
-                    .keys()
-                    .map(|song| (song.waiting_path(), song.clone())),
-            );
+            let found = files.here.iter().filter(|path| is_near(path));
+            let found: HashSet<_> = found.filter_map(|path| files.digests.get(path)).collect();
+            let waiting = files.unread.keys().filter(|song| !found.contains(*song));
+            last.extend(waiting.map(|song| (song.waiting_path(), song.clone())));
+            let unread = computer.unread_files().into_iter();
+            let unread = unread.map(|(path, song)| {
+                let is_awaited = files.awaited.contains(&path);
+                (path, (song, is_awaited))
+            });
+            computer.last_unread = unread.collect();
         }
         // Another look without a change in between is the same as none.
         let (mut again, kept) = (computer.member.clone(), computer.kept.clone());
@@ -458,7 +510,10 @@ impl World {
 }
 
 fn run(steps: &[Step]) {
-    let mut world = World::new();
+    run_in(World::new(), steps);
+}
+
+fn run_in(mut world: World, steps: &[Step]) {
     for (now, step) in (1..).zip(steps) {
         world.go(*step, now);
     }
@@ -510,7 +565,7 @@ fn edits_and_backups_end_the_same_everywhere() {
                 }
             })
             .collect();
-        run(&steps);
+        run_in(World::of_case(case), &steps);
     }
 }
 
@@ -541,7 +596,7 @@ fn files_that_move_end_the_same_everywhere() {
                 }
             })
             .collect();
-        run(&steps);
+        run_in(World::of_case(case), &steps);
     }
 }
 
@@ -550,7 +605,7 @@ fn files_that_move_end_the_same_everywhere() {
 fn files_that_only_swap_their_names_keep_everything() {
     for case in 0..300 {
         let mut random = Rng::with_seed(case);
-        let mut world = World::new();
+        let mut world = World::of_case(case);
         let mut keys = BTreeMap::new();
         let mut entries = BTreeSet::new();
         let mut liked = BTreeSet::new();
@@ -623,7 +678,7 @@ fn files_that_only_swap_their_names_keep_everything() {
 fn favourites_go_with_their_songs_whenever_files_swap_their_names() {
     for case in 0..1200 {
         let mut random = Rng::with_seed(case);
-        let mut world = World::new();
+        let mut world = World::of_case(case);
         let mut liked = BTreeSet::new();
         let mut steps = Vec::new();
         if random.bool() {
@@ -696,7 +751,7 @@ fn favourites_go_with_their_songs_whenever_files_swap_their_names() {
 fn nothing_goes_to_another_song_when_files_are_edited_and_then_swapped() {
     for case in 0..200 {
         let mut random = Rng::with_seed(case);
-        let mut world = World::new();
+        let mut world = World::of_case(case);
         (0..3).for_each(|at| world.look(at));
         let (mut keys, mut entries) = (BTreeMap::new(), BTreeMap::new());
         let mut steps = Vec::new();

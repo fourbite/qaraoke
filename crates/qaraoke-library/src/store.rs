@@ -143,11 +143,17 @@ const STEPS: &[&str] = &[
         (SELECT song FROM last_look WHERE path = favourites.path),
         (SELECT digest FROM digests WHERE path = favourites.path)) END;
 ",
-    // How the files of each song looked from outside at the last look, to find it in one that cannot be read.
+    // How the files of each song looked from outside at the last look, to find it in one that cannot be read. And the files that
+    // could not be read by then, because nothing moved there since: a song waits for some of them, and the others are old copies.
     "
     ALTER TABLE last_look ADD COLUMN fingerprint TEXT NOT NULL DEFAULT '';
     UPDATE last_look SET fingerprint = coalesce((SELECT fingerprint FROM scanned JOIN digests USING (path)
         WHERE path = last_look.path AND digest = last_look.song), '');
+    CREATE TABLE last_unread (
+        path TEXT PRIMARY KEY,
+        fingerprint TEXT NOT NULL,
+        is_awaited INTEGER NOT NULL
+    ) STRICT;
 ",
 ];
 
@@ -492,6 +498,7 @@ impl Store {
         save_member(&transaction, member, shared)?;
         if !files.is_partial {
             save_last_look(&transaction, &files.unread)?;
+            save_last_unread(&transaction, &files.awaited)?;
         }
         Ok(transaction.commit()?)
     }
@@ -505,6 +512,7 @@ impl Store {
             "INSERT OR IGNORE INTO left_behind SELECT folder, id FROM sharing;
              DELETE FROM sharing;
              DELETE FROM last_look;
+             DELETE FROM last_unread;
              UPDATE song_settings SET is_from_before = 0, song = NULL;",
         )?;
         transaction.commit()
@@ -559,30 +567,72 @@ fn rows<T, C: FromIterator<T>>(
     db.prepare(sql)?.query_map([], read)?.collect()
 }
 
-/// The songs of the last look that are in a file now which cannot be read, as far as its size and time say that.
-fn unread(db: &Connection) -> rusqlite::Result<HashMap<Digest, String>> {
-    let sql = format!("SELECT fingerprint FROM scanned WHERE fingerprint LIKE '%{UNREAD}'");
-    let unread: Vec<String> = rows(db, &sql, |row| row.get(0))?;
-    let unread: HashSet<_> = unread.iter().map(|file| sizes_and_times(file)).collect();
-    if unread.is_empty() {
-        return Ok(HashMap::new());
+/// The songs of the last look that are in a file now which cannot be read, as far as its size and time say that, and these files.
+/// Only a song that waited by then can be in one that looked the same at the last look.
+fn unread(db: &Connection) -> rusqlite::Result<(HashMap<Digest, String>, Vec<PathBuf>)> {
+    let files = may_have_songs(db)?;
+    if files.is_empty() {
+        return Ok(Default::default());
     }
-    let sql = "SELECT song, fingerprint FROM last_look WHERE fingerprint <> ''";
-    let last: Vec<(String, String)> = rows(db, sql, |row| Ok((row.get(0)?, row.get(1)?)))?;
-    let songs = last.into_iter();
-    let songs = songs.filter(|(_, file)| unread.contains(&sizes_and_times(file)));
-    let songs = songs.filter_map(|(song, file)| Some((Digest::from_text(&song)?, file)));
-    Ok(songs.collect())
+    let looks = files.iter();
+    let looks: HashSet<_> = looks
+        .map(|(_, file, is_new)| (sizes_and_times(file), *is_new))
+        .collect();
+    let sql = "SELECT path, fingerprint, song FROM last_look WHERE fingerprint <> ''";
+    let last: Vec<(PathBuf, String, String)> = rows(db, sql, path_and_two)?;
+    let songs = last.into_iter().filter(|(path, file, _)| {
+        let is_there = |is_new| looks.contains(&(sizes_and_times(file), is_new));
+        is_there(true) || Digest::waiting_at(path).is_some() && is_there(false)
+    });
+    let songs = songs.filter_map(|(_, file, song)| Some((Digest::from_text(&song)?, file)));
+    let songs: HashMap<_, _> = songs.collect();
+    let found: HashSet<_> = songs.values().map(|file| sizes_and_times(file)).collect();
+    let awaited = files.iter();
+    let awaited = awaited.filter(|(_, file, _)| found.contains(&sizes_and_times(file)));
+    let awaited = awaited.map(|(path, ..)| path.clone()).collect();
+    Ok((songs, awaited))
+}
+
+/// The files that cannot be read and may have a song of the last look, each with whether that is new since then. One that looked
+/// the same there already is a copy, or another song with the same size and time, when no song waited for it.
+fn may_have_songs(db: &Connection) -> rusqlite::Result<Vec<(PathBuf, String, bool)>> {
+    let unread: Vec<(PathBuf, String, bool)> = rows(db, &unread_files(), path_and_two)?;
+    if unread.is_empty() {
+        return Ok(unread);
+    }
+    let sql = "SELECT path, fingerprint, 0 FROM last_look UNION ALL SELECT * FROM last_unread";
+    let old: Vec<(PathBuf, String, bool)> = rows(db, sql, path_and_two)?;
+    let old = old.iter();
+    let old: HashMap<_, _> = old
+        .map(|(path, file, is_awaited)| ((path, sizes_and_times(file)), *is_awaited))
+        .collect();
+    let files = unread.iter().filter_map(|(path, file, _)| {
+        let is_awaited = old.get(&(path, sizes_and_times(file)));
+        let may_have = is_awaited.is_none_or(|is_awaited| *is_awaited);
+        may_have.then(|| (path.clone(), file.clone(), is_awaited.is_none()))
+    });
+    Ok(files.collect())
+}
+
+/// Asks for the files that are there and cannot be read. No song waits for them so far.
+fn unread_files() -> String {
+    format!("SELECT path, fingerprint, 0 FROM scanned WHERE fingerprint LIKE '%{UNREAD}'")
+}
+
+fn path_and_two<A: FromSql, B: FromSql>(row: &Row) -> rusqlite::Result<(PathBuf, A, B)> {
+    Ok((path(row)?, row.get(1)?, row.get(2)?))
 }
 
 fn files(db: &Connection) -> rusqlite::Result<Files> {
+    let (unread, awaited) = unread(db)?;
     Ok(Files {
         digests: songs_at(db, "SELECT path, digest FROM digests")?,
         here: rows(db, "SELECT path FROM scanned", path)?,
         away: rows(db, "SELECT path FROM scanned WHERE NOT is_available", path)?,
         is_partial: false,
         is_last: false,
-        unread: unread(db)?,
+        unread,
+        awaited,
         last_look: songs_at(db, "SELECT path, song FROM last_look")?,
         marked: songs_at(db, MARKED)?,
     })
@@ -596,7 +646,8 @@ fn songs_at(db: &Connection, sql: &str) -> rusqlite::Result<HashMap<PathBuf, Dig
 }
 
 /// Writes down which song is where, for the next look. About a file out of reach, the last one still counts. A song that seems
-/// to be in a file which cannot be read is at no path, and stays known by itself until somebody can read that.
+/// to be in a file which cannot be read is at no path, and stays known by itself until somebody can read that, or finds the song
+/// elsewhere.
 fn save_last_look(db: &Connection, unread: &HashMap<Digest, String>) -> rusqlite::Result<()> {
     let gone = "DELETE FROM last_look WHERE path NOT IN (SELECT path FROM scanned)";
     run(db, gone, params![])?;
@@ -610,7 +661,21 @@ fn save_last_look(db: &Connection, unread: &HashMap<Digest, String>) -> rusqlite
         let path = song.waiting_path();
         run(db, sql, params![text(&path), song.as_str(), fingerprint])?;
     }
-    Ok(())
+    let found = "DELETE FROM last_look WHERE path LIKE 'digest:%'
+        AND song IN (SELECT digest FROM digests JOIN scanned USING (path) WHERE is_available)";
+    run(db, found, params![])
+}
+
+/// Writes down which files could not be read at this look, and in which of them a song may be.
+fn save_last_unread(db: &Connection, awaited: &[PathBuf]) -> rusqlite::Result<()> {
+    run(db, "DELETE FROM last_unread", params![])?;
+    let new = format!("INSERT INTO last_unread {}", unread_files());
+    run(db, &new, params![])?;
+    run_each(
+        db,
+        "UPDATE last_unread SET is_awaited = 1 WHERE path = ?",
+        awaited,
+    )
 }
 
 /// From now on, each favourite is marked for the song that is in its file now. At the first look all of them went along for

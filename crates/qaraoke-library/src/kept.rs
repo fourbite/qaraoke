@@ -67,9 +67,12 @@ pub(crate) struct Files {
     pub last_look: HashMap<PathBuf, Digest>,
     /// The song for which each favourite was marked, while a folder is shared. Another one may be in its file by now.
     pub marked: HashMap<PathBuf, Digest>,
-    /// The songs of the last look that seem to be in a file which cannot be read now, because one has the same size and time.
+    /// The songs of the last look that seem to be in a file which cannot be read now, because one has the same size and time. A
+    /// file that was like that at the last look counts only when a song waited for it by then.
     /// Each has the fingerprint by which it was found.
     pub unread: HashMap<Digest, String>,
+    /// The files in which these may be.
+    pub awaited: Vec<PathBuf>,
 }
 
 impl Files {

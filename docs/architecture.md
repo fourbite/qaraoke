@@ -765,6 +765,9 @@ it opens in any editor, with some lines for people first and a format number.
 - **A file that cannot be read** gets a fingerprint with `UNREAD` at its end, so that every scan tries again. `last_look` has the
   fingerprint of each song. When the sizes and times in both are the same, `Files::unread` has the song, and `Moves` takes it for one
   that moved. As long as that is so, `last_look` keeps the song under its `waiting_path`, because it is at no path that is known.
+  The table `last_unread` has the files that could not be read at the last look. One that looks the same since then is an old copy
+  and says nothing, but for a song that is under its `waiting_path` and a file with `is_awaited`. A song that can be read
+  somewhere waits no more.
 - **A look in the middle of a scan** sees some files as they are and others as they were. `Keeper::is_partial` says so: a folder is being
   scanned or waits for that, was not scanned since the start, or has files that are still written to. Then, and for files out of
   reach, nothing counts as an edit. Settings and the favourite of the song of before stay at the path as they are, and `last_look` stays too, so the first
