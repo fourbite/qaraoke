@@ -331,6 +331,25 @@ fn the_check_finds_a_flash() {
     assert!(pulse(10).fits());
 }
 
+#[test]
+fn the_check_says_how_dark_it_gets_behind_the_words() {
+    let shade = |y: u32, color: &str| {
+        let text = format!(
+            "function hear() {{ return {{ lyrics: {{ y: 42, size: 0.8 }}, parts: [{{ name: 'a',
+                shapes: [{{ rect: [0, {y}, 500, 5], color: '{color}' }}] }}] }}; }}"
+        );
+        let measured = check_of(&text).unwrap();
+        assert!(measured.fits());
+        measured.shade
+    };
+    let bright = shade(60, "#e8dcb0");
+    assert!((0.7..1.).contains(&bright), "{bright}");
+    // The colour that the page for an AI helper gives for this place.
+    assert_eq!(shade(60, "#2c3050"), 0.);
+    // Above and below the words.
+    assert_eq!([shade(20, "#e8dcb0"), shade(76, "#e8dcb0")], [0., 0.]);
+}
+
 /// What an event says is on the list, and nothing else is.
 #[test]
 fn the_list_has_the_words_of_each_event() {

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use qaraoke_plugins::{
     Unfit,
-    script::{Limit, Miss, What, words::Unknown},
+    script::{Limit, Miss, WORDS, What, words::Unknown},
 };
 
 use super::{Text, refused_plugin, text, time, why_stopped};
@@ -481,6 +481,20 @@ pub fn flashes(at: &[Duration]) -> Text<String> {
         ),
         english: format!(
             "It flashes. The app would hold the picture back at {times}. Let what is large change slowly, and only something small go with the beat"
+        ),
+    }
+}
+
+/// How dark the app makes the place behind the words, from 0 to 1.
+pub fn darkened(shade: f32) -> Text<String> {
+    let percent = (shade * 100.).round();
+    let [up, down] = WORDS;
+    Text {
+        thai: format!(
+            "ข้อสังเกต: หลังเนื้อเพลงสว่างเกินไป แอปเลยเอาสีดำ {percent}% มาวางไว้ ระหว่าง lyrics.y - {up} * size ถึง lyrics.y + {down} * size ใช้แค่สีที่ไม่สว่างกว่า #2c3050"
+        ),
+        english: format!(
+            "Note: it is too bright behind the words, so the app puts {percent}% black there. From lyrics.y - {up} * size to lyrics.y + {down} * size, use nothing brighter than #2c3050"
         ),
     }
 }
