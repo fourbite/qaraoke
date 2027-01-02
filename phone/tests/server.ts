@@ -14,6 +14,8 @@ type Party = {
   address: string
   /** The song on the stage is over. */
   endSong: () => void
+  /** Turns the plugins of the party on, and off again. */
+  togglePlugin: () => void
   /** The computer sleeps: it takes connections and never answers. */
   sleep: () => void
   wake: () => void
@@ -33,6 +35,7 @@ export const test = base.extend<{ party: Party }>({
     await use({
       address,
       endSong: () => server.stdin.write("\n"),
+      togglePlugin: () => server.stdin.write("plugin\n"),
       sleep: () => server.kill("SIGSTOP"),
       wake: () => server.kill("SIGCONT"),
       close: () => server.kill("SIGKILL"),

@@ -19,7 +19,7 @@ use qaraoke_plugins::{
     DrawsOn, Line, gray_of,
     script::{
         self, Act, Area, Clock, Copies, Event, Found, FreeKey, Layer, Look, Lyrics, Miss, Moment,
-        Picture, Piece, Rgb, Script, Source, Tuning, Waiting, Wanted, What, Why, Words,
+        OnPhones, Picture, Piece, Rgb, Script, Source, Tuning, Waiting, Wanted, What, Why, Words,
     },
 };
 use qaraoke_song::{Beat, LyricLine};
@@ -41,6 +41,15 @@ const KEEP_AFTER: Duration = Duration::from_secs(2);
 /// The shape of a television, until somebody has seen a window.
 const USUAL_WIDTH: f32 = 178.;
 
+/// What somebody said yes to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Allowed {
+    /// To hear what the microphone hears.
+    pub voice: bool,
+    /// To have something on the phones of guests.
+    pub phones: bool,
+}
+
 /// A script of a package, with all that it needs.
 #[derive(Clone)]
 pub struct Ready {
@@ -55,8 +64,7 @@ pub struct Ready {
     pub settings: Map<String, Value>,
     /// What it asked for with `remember` last, or null.
     pub remembered: Value,
-    /// Somebody said yes to the microphone.
-    pub hears_voice: bool,
+    pub allowed: Allowed,
 }
 
 pub enum ScriptsEvent {
@@ -159,6 +167,8 @@ struct On {
     knows_queue: bool,
     /// The keys that it wants to hear.
     keys: Vec<FreeKey>,
+    /// What it wants on the phones of guests.
+    phones: OnPhones,
     /// Waits for the time at which it wants to wake.
     waking: Option<Task<()>>,
     /// Waits until what it remembers is kept.
@@ -259,6 +269,7 @@ impl Scripts {
             knows: Party::default(),
             knows_queue: false,
             keys: Vec::new(),
+            phones: OnPhones::default(),
             waking: None,
             keeping: None,
             before: None,
@@ -519,7 +530,9 @@ impl Scripts {
 
     fn tell_all(&self, what: &What, cx: &App) {
         let at = self.at(cx);
-        self.on.iter().for_each(|on| on.tell(at, what.clone()));
+        for on in &self.on {
+            on.tell(at, what.clone());
+        }
     }
 
     /// How the song is played now, and whether it goes on.
@@ -559,15 +572,29 @@ impl Scripts {
         }
         self.voice_at = Some(now);
         let at = self.at(cx);
-        for on in self.on.iter().filter(|on| on.ready.hears_voice) {
+        for on in self.on.iter().filter(|on| on.ready.allowed.voice) {
             on.tell(at, What::Voice { loud, high });
         }
     }
 
-    pub fn set_hears_voice(&mut self, hash: &str, hears_voice: bool) {
+    pub fn set_allowed(&mut self, hash: &str, allowed: Allowed) {
         if let Some(on) = self.on.iter_mut().find(|on| on.ready.hash == hash) {
-            on.ready.hears_voice = hears_voice;
+            on.ready.allowed = allowed;
         }
+    }
+
+    /// What guests have on their phones now: for each script that may and wants to, its number, its name and that. No number is
+    /// ever used again for another one.
+    pub fn on_phones(&self) -> impl Iterator<Item = (usize, &Line, &OnPhones)> {
+        let on = self.on.iter().filter(|on| on.has_phones());
+        on.map(|on| (on.owner, &on.ready.name, &on.phones))
+    }
+
+    /// A guest sent this to the one with this number. Gives `false` when it does not hear it.
+    pub fn hear_guest(&self, owner: usize, what: What, cx: &App) -> bool {
+        let mut on = self.on.iter().filter(|on| on.has_phones());
+        let on = on.find(|on| on.owner == owner);
+        on.is_some_and(|on| on.tell(self.at(cx), what))
     }
 
     /// The answer to a search of this one.
@@ -834,14 +861,20 @@ impl On {
     fn stop(&mut self) {
         (self.script, self.waking) = (None, None);
         self.keys.clear();
+        self.phones = OnPhones::default();
     }
 
-    fn tell(&self, At { at, now }: At, what: What) {
-        let Some(script) = &self.script else {
-            // untested: one that is off is not among those that hear something
-            return;
-        };
-        script.tell(Event { at, now, what });
+    /// One that was stopped hears nothing, so nobody can send it something.
+    fn has_phones(&self) -> bool {
+        let is_at_work = self.script.as_ref().is_some_and(|it| it.end().is_none());
+        self.ready.allowed.phones && is_at_work && !self.phones.is_empty()
+    }
+
+    /// Gives `false` when it will not hear this.
+    fn tell(&self, At { at, now }: At, what: What) -> bool {
+        // One that is off is not among those that hear something.
+        let script = self.script.as_ref();
+        script.is_some_and(|script| script.tell(Event { at, now, what }))
     }
 
     /// Tells it what is not as it knows it.
@@ -892,6 +925,9 @@ impl On {
         };
         let (asks, owner) = (script.take_asks(), self.owner);
         self.keys = asks.keys.unwrap_or_else(|| std::mem::take(&mut self.keys));
+        self.phones = asks
+            .phones
+            .unwrap_or_else(|| std::mem::take(&mut self.phones));
         if let Some(after) = asks.wake {
             self.waking = Some(later(after, cx, move |this, cx| this.wake(owner, cx)));
         }

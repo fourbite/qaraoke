@@ -2,11 +2,16 @@
 
 use std::path::Path;
 
-use crate::{Ask, Party, Place, Queue, Song};
+use crate::{Ask, Message, Panel, Party, Place, Queue, Song};
 
 pub(crate) struct TestParty {
     pub songs: Vec<Song>,
     pub queue: Queue,
+    pub panels: Vec<Panel>,
+    /// What the panels were told.
+    pub told: Vec<Message>,
+    /// The panels have no time.
+    pub is_busy: bool,
     next_id: u64,
 }
 
@@ -20,6 +25,9 @@ impl TestParty {
         Self {
             songs: (0..songs).map(song).collect(),
             queue: Queue::default(),
+            panels: Vec::new(),
+            told: Vec::new(),
+            is_busy: false,
             next_id: 0,
         }
     }
@@ -79,5 +87,16 @@ impl Party for TestParty {
 
     fn remove(&mut self, id: u64) {
         self.queue.waiting.retain(|place| place.id != id);
+    }
+
+    fn panels(&self) -> Vec<Panel> {
+        self.panels.clone()
+    }
+
+    fn tell(&mut self, message: &Message) -> bool {
+        if !self.is_busy {
+            self.told.push(message.clone());
+        }
+        !self.is_busy
     }
 }

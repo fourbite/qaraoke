@@ -35,7 +35,7 @@ fn source(script: &str) -> Ready {
         sounds: Vec::new(),
         settings: Default::default(),
         remembered: Value::Null,
-        hears_voice: false,
+        allowed: Default::default(),
     }
 }
 

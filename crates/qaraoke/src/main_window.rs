@@ -483,7 +483,6 @@ impl MainWindow {
         let background = cx.new(|cx| Background::new(&data_folder, cx));
         let microphone =
             cx.new(|cx| Microphone::new(start.microphones, host.clone(), player.clone(), cx));
-        let phones = cx.new(|cx| Phones::new(host.clone(), start.network, cx));
         let score = {
             let microphone = microphone.clone();
             cx.new(|cx| Score::new(host.clone(), player.clone(), microphone, cx))
@@ -495,6 +494,7 @@ impl MainWindow {
         let clock = system.clock.clone();
         let countdown = cx.new(|cx| Countdown::new(move || clock(), cx));
         let scripts = cx.new(|cx| Scripts::new(Clock::default(), scripts::seed(), cx));
+        let phones = cx.new(|cx| Phones::new(host.clone(), scripts.clone(), start.network, cx));
         let plugins = {
             let (host, player, scripts) = (host.clone(), player.clone(), scripts.clone());
             cx.new(|cx| Plugins::new(&data_folder, host, player, scripts, &countdown, cx))

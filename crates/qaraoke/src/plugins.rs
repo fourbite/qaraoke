@@ -39,7 +39,7 @@ use crate::{
     },
     player::{Player, PlayerEvent},
     saving,
-    scripts::{self, Scripts, ScriptsEvent},
+    scripts::{self, Allowed, Scripts, ScriptsEvent},
     theme::{self, OnTop},
     words::{self, Changed, Text},
 };
@@ -248,7 +248,7 @@ impl Plugins {
             work: None,
             gave_way: HashSet::new(),
             resting: None,
-            gives: |wanted| *wanted == Use::Microphone,
+            gives: |wanted| matches!(wanted, Use::Microphone | Use::Phones),
             reading: None,
             leaving: Vec::new(),
             tidying: None,
@@ -607,11 +607,16 @@ impl Plugins {
         }
     }
 
-    /// Whether somebody said yes to this very file. A reader may use nothing, so there is nothing to say.
+    /// Whether somebody said yes to this very file, and to or against each thing that it may use. A reader may use nothing, so there is nothing to say.
     fn is_accepted(&self, added: &Added, cx: &App) -> bool {
+        let Some(about) = added.package() else {
+            return true;
+        };
         let consent = self.consent(added, cx);
         let knows_script = added.place().is_none() || consent.is_about_scripts();
-        added.package().is_none() || (consent.hash == added.hash && knows_script)
+        // An earlier version of the app could not give it, so it did not count what was said then.
+        let is_unasked = |wanted: &Use| self.gives(wanted) && consent.is_new(wanted);
+        consent.hash == added.hash && knows_script && !about.uses.iter().any(is_unasked)
     }
 
     /// Whether this version can give it at all.
@@ -641,9 +646,18 @@ impl Plugins {
     pub fn allow(&self, added: &Added, wanted: &Use, is_allowed: bool, cx: &mut Context<Self>) {
         if self.gives(wanted) && self.is_accepted(added, cx) {
             self.change_consent(added, cx, |consent, _| consent.allow(wanted, is_allowed));
-            let hears_voice = self.allows(added, &Use::Microphone, cx);
+            let allowed = self.allowed(added, cx);
             self.scripts
-                .update(cx, |it, _| it.set_hears_voice(&added.hash, hears_voice));
+                .update(cx, |it, _| it.set_allowed(&added.hash, allowed));
+        }
+    }
+
+    /// What its script gets, now that it is there.
+    fn allowed(&self, added: &Added, cx: &App) -> Allowed {
+        let allows = |wanted| self.allows(added, &wanted, cx);
+        Allowed {
+            voice: allows(Use::Microphone),
+            phones: allows(Use::Phones),
         }
     }
 
@@ -775,7 +789,7 @@ impl Plugins {
         if let Some(mut script) = script.filter(|_| chosen.has(&added.hash)) {
             script.settings = self.settings_of(&added, cx);
             script.remembered = self.remembered(&added, cx);
-            script.hears_voice = self.allows(&added, &Use::Microphone, cx);
+            script.allowed = self.allowed(&added, cx);
             let order: Vec<_> = chosen.hashes().collect();
             self.scripts.update(cx, |scripts, cx| {
                 scripts.turn_on(script, cx);

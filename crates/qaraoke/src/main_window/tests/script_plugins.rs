@@ -7,6 +7,7 @@ use qaraoke_plugins::{
 use serde_json::{Value, json};
 
 use super::{
+    phones::new_code_key,
     plugins_page::{again, crashed, english, package, questions},
     *,
 };
@@ -685,14 +686,15 @@ fn what_no_version_can_give_yet_is_said_and_never_allowed() {
     let not_yet = offer
         .iter()
         .filter(|line| line.starts_with(words::NOT_YET.english));
-    assert_eq!(not_yet.count(), 3);
+    assert_eq!(not_yet.count(), 2);
     party.press("enter");
     party.settle();
     // It runs without them.
     assert_eq!(party.scripts_on(), ["Truck"]);
     party.press("enter");
     assert_eq!(party.line_of("Microphone").end, "Yes");
-    for (row, name) in ["Devices at home", "Phones of guests"]
+    assert_eq!(party.line_of("Phones of guests").end, "Yes");
+    for (row, name) in ["Devices at home", "Network: example.com"]
         .into_iter()
         .enumerate()
     {
@@ -705,7 +707,7 @@ fn what_no_version_can_give_yet_is_said_and_never_allowed() {
     let kept: Value = serde_json::from_str(&party.setting("plugin:truck").unwrap()).unwrap();
     assert_eq!(
         (&kept["yes"], &kept["no"]),
-        (&json!(["microphone"]), &json!([]))
+        (&json!(["microphone", "phones"]), &json!([]))
     );
 }
 
@@ -1167,4 +1169,168 @@ fn a_script_hears_a_voice_only_after_a_yes() {
         party.settle_scripts();
     }
     assert_eq!(party.heard("Meter"), heard);
+}
+
+/// Has two buttons and a line on the phones of guests, and says what it heard from there.
+const WALL: &str = "let heard = [];
+    function hear({what, at, now, ...rest}) {
+        if (rest.button === 'Stop') throw new Error();
+        if (what === 'phone') heard.push(rest);
+        if (rest.key === 'F1') while (true) {}
+        const parts = [{name: 'a', shapes: [{text: JSON.stringify(heard), at: [0, 0]}]}];
+        return {parts, keys: ['F1', 'F2'], phones: rest.key === 'F2' ? {} : {buttons: ['ส้ม', 'Stop'], write: true}};
+    }";
+
+fn wall(uses: &Value) -> Vec<u8> {
+    let name = json!({"th": "กำแพง", "en": "Wall"});
+    only_script("Wall", "top", &json!({"uses": uses, "name": name}), WALL)
+}
+
+impl Party {
+    /// What a phone has besides the songs.
+    fn panels(&mut self, address: &str) -> Value {
+        let (status, queue) = self.ask(address, 1, "GET queue", "");
+        assert_eq!(status, "200");
+        queue["panels"].clone()
+    }
+
+    fn message(&mut self, address: &str, body: &Value) -> (String, Value) {
+        let answer = self.ask(address, 1, "POST messages", &body.to_string());
+        self.settle_scripts();
+        answer
+    }
+
+    /// Every phone begins again, also with its limits.
+    fn new_address(&mut self) -> String {
+        self.press(&new_code_key());
+        self.address().unwrap()
+    }
+}
+
+#[test]
+fn a_script_hears_what_guests_send_from_their_phones() {
+    let mut party = Party::with_plugins(&[wall(&json!({"phones": true}))]);
+    let address = party.let_phones_in();
+    party.settle_scripts();
+    let panels = party.panels(&address);
+    let to = panels[0]["id"].clone();
+    let expected = json!([{"id": to, "name": {"th": "กำแพง", "en": "Wall"},
+        "buttons": ["ส้ม", "Stop"], "write": true}]);
+    assert_eq!(panels, expected);
+    let (status, _) = party.message(&address, &json!({"to": to, "name": "Nok", "button": "ส้ม"}));
+    assert_eq!(status, "200");
+    let button = json!({"button": "ส้ม", "text": "", "name": "Nok"});
+    assert_eq!(party.heard("Wall"), json!([button]).to_string());
+    let address = party.new_address();
+    let body = json!({"to": to, "name": "Nok", "text": " สุขสันต์\u{202e}\nวันเกิด "});
+    assert_eq!(party.message(&address, &body).0, "200");
+    let text = json!({"button": "", "text": "สุขสันต์ วันเกิด", "name": "Nok"});
+    let heard: Value = serde_json::from_str(&party.heard("Wall")).unwrap();
+    assert_eq!(heard, json!([button, text]));
+    // It wants nothing there any more.
+    party.press("f2");
+    party.settle_scripts();
+    assert_eq!(party.panels(&address), Value::Null);
+}
+
+#[test]
+fn guests_have_nothing_of_a_script_without_a_yes_or_after_it_was_taken_back() {
+    let mut party = Party::with_plugins(&[wall(&json!({}))]);
+    let address = party.let_phones_in();
+    party.settle_scripts();
+    assert_eq!(party.panels(&address), Value::Null);
+    party.add_plugin(&wall(&json!({"phones": true})));
+    party.settle_scripts();
+    let to = party.panels(&address)[0]["id"].clone();
+    let body = json!({"to": to, "name": "Nok", "text": "hello"});
+    for is_allowed in [false, true] {
+        party.act(|plugins, cx| {
+            let wall = plugins.added()[0].clone();
+            plugins.allow(&wall, &qaraoke_plugins::Use::Phones, is_allowed, cx);
+        });
+        assert_eq!(party.panels(&address).is_array(), is_allowed);
+        let (status, _) = party.message(&address, &body);
+        assert_eq!(status, if is_allowed { "200" } else { "404" });
+    }
+    assert!(party.heard("Wall").contains("hello"));
+}
+
+#[test]
+fn one_key_takes_the_buttons_away_from_every_phone() {
+    let mut party = Party::with_plugins(&[wall(&json!({"phones": true}))]);
+    let address = party.let_phones_in();
+    party.settle_scripts();
+    let to = party.panels(&address)[0]["id"].clone();
+    let body = json!({"to": to, "name": "Nok", "text": "hello"});
+    party.press(&command("shift-x"));
+    assert_eq!(party.panels(&address), Value::Null);
+    assert_eq!(party.message(&address, &body).0, "404");
+    // When it is back, a page from before means the one that is gone.
+    party.press(&command("shift-x"));
+    party.settle();
+    party.settle_scripts();
+    assert_ne!(party.panels(&address)[0]["id"], to);
+    assert_eq!(party.message(&address, &body).0, "404");
+    assert_eq!(party.heard("Wall"), "[]");
+}
+
+#[test]
+fn a_guest_stops_no_script_and_sends_nothing_to_one_that_was_stopped() {
+    let mut party = Party::with_plugins(&[wall(&json!({"phones": true}))]);
+    let mut address = party.let_phones_in();
+    party.settle_scripts();
+    let to = party.panels(&address)[0]["id"].clone();
+    let stop = json!({"to": to, "name": "Nok", "button": "Stop"});
+    for _ in 0..4 {
+        assert_eq!(party.message(&address, &stop).0, "200");
+        address = party.new_address();
+    }
+    assert!(party.panels(&address).is_array());
+    let scripts = party.scripts();
+    party.press("f1");
+    for _ in 0..2 {
+        party.settle_scripts();
+        party.press("f1");
+    }
+    party.wait_until(|party| {
+        party.cx.run_until_parked();
+        party.cx.read(|cx| scripts.read(cx).stopped() == 1)
+    });
+    assert_eq!(party.panels(&address), Value::Null);
+    assert_eq!(party.message(&address, &stop).0, "404");
+}
+
+#[test]
+fn a_yes_from_before_the_app_could_give_phones_asks_again() {
+    let file = wall(&json!({"phones": true, "microphone": true}));
+    let party = Party::with_plugins(std::slice::from_ref(&file));
+    let window = party.window.clone();
+    let old = json!({"hash": hash_of(&file), "by": "Somebody", "question": 3, "yes": [], "no": ["microphone"]});
+    let mut party = party;
+    party.cx.update(|_, cx| {
+        let host = window.read(cx).host.clone();
+        host.update(cx, |host, _| {
+            host.set_setting("plugin:wall", &old.to_string())
+        });
+    });
+    let mut party = again(party, english());
+    assert_eq!(party.scripts_on(), [""; 0]);
+    party.open_plugins();
+    party.press("right");
+    party.settle();
+    let offer = party.page(PluginsPage::shown_offer);
+    let phones = words::may_use(&qaraoke_plugins::Use::Phones);
+    assert!(
+        offer.contains(&words::before(words::NEW_USE, &phones).english),
+        "{offer:?}"
+    );
+    party.press("enter");
+    party.settle();
+    assert_eq!(party.scripts_on(), ["Wall"]);
+    // What somebody took back stays that way.
+    let kept: Value = serde_json::from_str(&party.setting("plugin:wall").unwrap()).unwrap();
+    assert_eq!(
+        (&kept["yes"], &kept["no"]),
+        (&json!(["phones"]), &json!(["microphone"]))
+    );
 }

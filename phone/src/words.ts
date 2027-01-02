@@ -2,6 +2,7 @@ export type Language = "th" | "en"
 
 /** Every text of the page. A text that is there in only one language is a type error. */
 export type Words = {
+  language: Language
   title: string
   search: string
   loading: string
@@ -30,8 +31,17 @@ export type Words = {
     singAs: string
     change: string
     addAndSing: string
+    /** The same when it goes with a message. */
+    whyToSend: string
+    send: string
     save: string
     cancel: string
+  }
+  /** For what a plugin has here. */
+  message: {
+    label: string
+    send: string
+    sent: string
   }
   /** Nothing works, and why. */
   trouble: { away: string; ended: string; phones: string }
@@ -43,10 +53,15 @@ export type Words = {
     songs: string
     often: string
     name: string
+    closed: string
+    unread: string
+    notSent: string
+    wait: (seconds: number) => string
   }
 }
 
 const th: Words = {
+  language: "th",
   title: "จองเพลง - Qaraoke",
   search: "ชื่อเพลง นักร้อง หรือเนื้อเพลง",
   loading: "กำลังโหลด",
@@ -82,8 +97,15 @@ const th: Words = {
     singAs: "ร้องในชื่อ",
     change: "เปลี่ยน",
     addAndSing: "จองเพลง",
+    whyToSend: "ชื่อนี้จะไปพร้อมกับปุ่มหรือข้อความที่คุณส่ง",
+    send: "ส่ง",
     save: "ใช้ชื่อนี้",
     cancel: "ยกเลิก",
+  },
+  message: {
+    label: "เขียนข้อความ",
+    send: "ส่ง",
+    sent: "ส่งแล้ว",
   },
   trouble: {
     away: "ติดต่อคอมพิวเตอร์ไม่ได้ กำลังลองใหม่อัตโนมัติ",
@@ -97,10 +119,15 @@ const th: Words = {
     songs: "มีเพลงรอร้องเต็มแล้ว รอให้ได้ร้องก่อนค่อยจองเพิ่ม",
     often: "เมื่อกี้มีคนใช้พร้อมกันเยอะ เลยยังไม่สำเร็จ ลองอีกครั้ง",
     name: "ชื่อนี้ใช้ไม่ได้ ลองชื่ออื่น",
+    closed: "ยังไม่ได้ส่ง เพราะส่วนนี้ปิดไปแล้ว",
+    unread: "ข้อความหรือชื่อนี้ใช้ไม่ได้ ลองเขียนใหม่",
+    notSent: "อาจยังส่งไม่ถึง ลองอีกครั้ง",
+    wait: (seconds) => `ส่งได้อีกครั้งใน ${seconds} วินาที`,
   },
 }
 
 const en: Words = {
+  language: "en",
   title: "Pick a song - Qaraoke",
   search: "Song, artist or lyrics",
   loading: "Loading",
@@ -137,8 +164,15 @@ const en: Words = {
     singAs: "You sing as",
     change: "Change",
     addAndSing: "Add the song",
+    whyToSend: "It goes along with what you send",
+    send: "Send",
     save: "Use this name",
     cancel: "Cancel",
+  },
+  message: {
+    label: "Write a message",
+    send: "Send",
+    sent: "Sent",
   },
   trouble: {
     away: "Cannot reach the computer. Trying again automatically",
@@ -153,6 +187,13 @@ const en: Words = {
     songs: "Enough songs are waiting already. Sing first, then add more",
     often: "Too much was going on, so that did not work. Try again",
     name: "This name does not work. Try another one",
+    closed: "This is off now, so nothing was sent",
+    unread: "This text or your name does not work. Try other words",
+    notSent: "That may not have been sent. Try again",
+    wait: (seconds) =>
+      seconds === 1
+        ? "You can send again in 1 second"
+        : `You can send again in ${seconds} seconds`,
   },
 }
 

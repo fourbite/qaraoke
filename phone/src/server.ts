@@ -1,4 +1,5 @@
 /** What the page knows of the server. `docs/remote.md` has all of it. */
+import type { Language } from "@/words"
 
 export type Song = { song: number; title: string; artist: string | null }
 
@@ -10,18 +11,46 @@ export type Place = {
   mine: boolean
 }
 
-export type Queue = { on: Place | null; waiting: Array<Place> }
+/** Buttons and a line to write in, of a plugin on the computer. */
+export type Panel = {
+  id: number
+  name: Record<Language, string>
+  buttons: Array<string>
+  write: boolean
+}
+
+export type Queue = {
+  on: Place | null
+  waiting: Array<Place>
+  /** Only there when a plugin wants something. */
+  panels?: Array<Panel>
+}
+
+/** What a guest sends to a panel: the name of a button, or a text. */
+export type Message = { to: number; name: string } & (
+  { button: string } | { text: string }
+)
 
 /** Why there is no good answer. All but `away` are words of the server. */
 export type Reason =
-  "away" | "broken" | "not found" | "songs" | "often" | "phones" | "busy"
+  | "away"
+  | "broken"
+  | "not found"
+  | "songs"
+  | "often"
+  | "wait"
+  | "phones"
+  | "busy"
 
 export class Refused extends Error {
   reason: Reason
+  /** After `wait`: when to try again. */
+  seconds: number
 
-  constructor(reason: Reason) {
+  constructor(reason: Reason, seconds = 0) {
     super(reason)
     this.reason = reason
+    this.seconds = seconds
   }
 }
 
@@ -30,6 +59,7 @@ export type Server = {
   queue: (signal: AbortSignal) => Promise<Queue>
   add: (song: number, singer: string) => Promise<Queue>
   takeBack: (id: number) => Promise<Queue>
+  send: (message: Message) => Promise<void>
 }
 
 /** The app has 3 seconds for an answer. A computer that sleeps never gives one. */
@@ -65,10 +95,17 @@ export function connect(key: string): Server {
     add: (song, singer) =>
       ask("queue", { method: "POST", body: JSON.stringify({ song, singer }) }),
     takeBack: (id) => ask(`queue/${id}`, { method: "DELETE" }),
+    // Once: a moment later, it could be the answer to another question.
+    send: async (message) => {
+      const body = JSON.stringify(message)
+      const answer = await askOnce("messages", key, { method: "POST", body })
+      if (!answer.ok) throw new Refused(answer.reason, answer.seconds)
+    },
   }
 }
 
-type Answer = { ok: true; body: unknown } | { ok: false; reason: Reason }
+type Answer =
+  { ok: true; body: unknown } | { ok: false; reason: Reason; seconds?: number }
 
 async function askOnce(
   path: string,
@@ -90,7 +127,7 @@ async function askOnce(
     const body = await response.json()
     return response.ok
       ? { ok: true, body }
-      : { ok: false, reason: body.error as Reason }
+      : { ok: false, reason: body.error as Reason, seconds: body.seconds }
   } catch {
     // No answer, half of one, or one from something else at this address.
     return { ok: false, reason: "away" }

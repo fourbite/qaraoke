@@ -65,7 +65,7 @@ pub(super) fn read_script(
         sounds: read_sounds(&drawing.sounds)?,
         settings: Map::new(),
         remembered: Value::Null,
-        hears_voice: false,
+        allowed: scripts::Allowed::default(),
     }))
 }
 

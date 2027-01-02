@@ -1,5 +1,5 @@
 import { Refused } from "@/server"
-import type { Queue, Reason, Server, Song } from "@/server"
+import type { Message, Panel, Queue, Reason, Server, Song } from "@/server"
 import type { Words } from "@/words"
 
 /** Something that a guest wants from the queue. */
@@ -20,6 +20,12 @@ export type State = {
   trouble?: keyof Words["trouble"]
   /** What became of a tap that did not work. */
   notice?: Notice
+  /** With the notice `wait`: so many, from when it came. */
+  seconds: number
+  /** What plugins have here. Empty as soon as it may be old. */
+  panels: ReadonlyArray<Panel>
+  /** The panel that has just got a message. */
+  sent?: number
   /** All that nobody knows the end of yet. Only the first one is ever on its way. */
   taps: ReadonlyArray<Tap>
   /** The places in the queue of the songs that were added here, by the number of the song. */
@@ -28,6 +34,9 @@ export type State = {
 
 const lookPause = 3000
 const typingPause = 300
+/** The person at the computer can end a plugin at once, and nobody may have its buttons 5 seconds later. */
+const panelsStay = 4500
+const sentStays = 5000
 
 /** The refusals after which nothing has changed. After all others, only the queue knows. */
 const notices: Partial<Record<Reason, Notice>> = {
@@ -37,14 +46,22 @@ const notices: Partial<Record<Reason, Notice>> = {
   songs: "songs",
 }
 
+/** The same for a message. The others say that it may have come through or not. */
+const messageNotices: Partial<Record<Reason, Notice>> = {
+  broken: "unread",
+  "not found": "closed",
+  wait: "wait",
+}
+
 /** The party as this phone knows it. It goes on asking for as long as the page shows. */
 export class Party {
-  state: State = { taps: [], added: new Map() }
+  state: State = { taps: [], added: new Map(), panels: [], seconds: 0 }
   private server: Server
   private listeners = new Set<() => void>()
   private text = ""
   private isShown = false
   private isChanging = false
+  private isSending = false
   /** How often in a row the code was not known. */
   private unknown = 0
   /** The first tap was sent, and these places were there before it. */
@@ -53,6 +70,8 @@ export class Party {
   private noticeAt: NoticeAt = () => undefined
   private typing?: ReturnType<typeof setTimeout>
   private nextLook?: ReturnType<typeof setTimeout>
+  private panelsEnd?: ReturnType<typeof setTimeout>
+  private sentEnd?: ReturnType<typeof setTimeout>
   private search?: AbortController
   private look?: AbortController
 
@@ -69,6 +88,8 @@ export class Party {
   show(isShown: boolean) {
     this.isShown = isShown
     this.stopLooking()
+    // It can be long until somebody sees them again.
+    if (!isShown) this.dropPanels()
     if (isShown && !this.isChanging) void this.lookNow()
   }
 
@@ -92,6 +113,39 @@ export class Party {
     if (this.state.notice === "name") this.say(undefined)
   }
 
+  /** Apart from the songs, so that it never waits for one. Gives whether it was sent. */
+  async send(message: Message): Promise<boolean> {
+    if (this.isSending) return false
+    this.isSending = true
+    this.say(undefined)
+    this.set({ sent: undefined })
+    try {
+      await this.server.send(message)
+      this.set({ sent: message.to })
+      clearTimeout(this.sentEnd)
+      this.sentEnd = setTimeout(() => this.set({ sent: undefined }), sentStays)
+      return true
+    } catch (error) {
+      this.sayNotSent(error)
+      return false
+    } finally {
+      this.isSending = false
+    }
+  }
+
+  private sayNotSent(error: unknown) {
+    const notice = messageNotices[reasonOf(error)] ?? "notSent"
+    const { seconds } = error as Refused
+    if (notice !== "wait") return this.say(notice)
+    const end = Date.now() + seconds * 1000
+    const noticeAt = () => (Date.now() < end ? notice : undefined)
+    this.set({ seconds })
+    this.say(notice, noticeAt)
+    setTimeout(() => {
+      if (this.noticeAt === noticeAt) this.say(undefined)
+    }, seconds * 1000)
+  }
+
   private tap(tap: Tap) {
     const { taps, trouble } = this.state
     if (trouble === "ended" || taps.some((one) => isSame(one, tap))) return
@@ -112,12 +166,13 @@ export class Party {
     this.before = new Set(this.ownPlaces(this.state.queue))
     this.isChanging = true
     this.stopLooking()
+    const asked = Date.now()
     try {
       const queue = await (tap.kind === "add"
         ? this.server.add(tap.song, tap.singer)
         : this.server.takeBack(tap.id))
       this.isChanging = false
-      this.take(queue)
+      this.take(queue, asked)
       this.goOn()
     } catch (error) {
       this.isChanging = false
@@ -145,10 +200,11 @@ export class Party {
 
   private async lookNow() {
     const look = (this.look = new AbortController())
+    const asked = Date.now()
     try {
       const queue = await this.server.queue(look.signal)
       if (look.signal.aborted) return
-      this.take(queue)
+      this.take(queue, asked)
       const isOld = this.state.searched !== this.text
       if (isOld && !this.search) void this.searchNow()
     } catch (error) {
@@ -188,12 +244,26 @@ export class Party {
     if (this.search === search) this.search = undefined
   }
 
-  private take(queue: Queue) {
+  private take(queue: Queue, asked: number) {
     this.unknown = 0
     this.set({ queue, trouble: undefined })
+    this.takePanels(queue.panels ?? [], asked + panelsStay - Date.now())
     const notice = this.noticeAt(queue)
     if (notice !== this.state.notice) this.say(notice)
     if (this.before) this.decide(this.state.taps[0], this.before, queue)
+  }
+
+  /** Nobody knows how long an answer took, so their time counts from the question on. */
+  private takePanels(panels: Array<Panel>, stay: number) {
+    clearTimeout(this.panelsEnd)
+    if (!this.isShown || stay <= 0) return this.dropPanels()
+    this.set({ panels })
+    this.panelsEnd = setTimeout(() => this.dropPanels(), stay)
+  }
+
+  private dropPanels() {
+    clearTimeout(this.panelsEnd)
+    if (this.state.panels.length > 0) this.set({ panels: [] })
   }
 
   /** What became of a tap that was sent: the queue has it, or it did not work. */
@@ -245,6 +315,7 @@ export class Party {
   }
 
   private set(change: Partial<State>) {
+    if (change.trouble) change = { ...change, panels: [] }
     this.state = { ...this.state, ...change }
     this.listeners.forEach((listener) => listener())
   }

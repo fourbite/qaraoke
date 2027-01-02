@@ -13,6 +13,7 @@ use crate::{
     door::{Door, Visit},
     guests::{Guest, Guests},
     http::{Refusal, Request, Response},
+    party::Panel,
     test_party::TestParty,
     tests::{ask, connect, open, parts, read_bytes},
     wish::{Key, Wish},
@@ -62,12 +63,18 @@ fn run_case(case: u64) -> u64 {
     let code = Code::new().unwrap();
     let door = Door::new(HOST.parse().unwrap(), code);
     let (mut guests, mut party) = (Guests::default(), TestParty::new(5));
+    party.panels = vec![Panel {
+        id: 1,
+        write: true,
+        ..Panel::default()
+    }];
     let mut granted = 0;
     for _ in 0..20 {
         let bytes = damage(request(HOST, &code.to_string(), &mut random), &mut random);
-        let before = party.titles().len();
+        let before = (party.titles().len(), party.told.len());
         let Ok(response) = answer(&bytes, &door, &mut guests, &mut party) else {
-            assert_eq!(party.titles().len(), before, "a refusal changed something");
+            let after = (party.titles().len(), party.told.len());
+            assert_eq!(after, before, "a refusal changed something");
             continue;
         };
         granted += 1;
@@ -75,6 +82,8 @@ fn run_case(case: u64) -> u64 {
             assert!(!response.json().to_string().contains("secret"));
         }
         assert!(party.titles().len() <= 6);
+        // There are two addresses, and no five seconds.
+        assert!(party.told.len() <= 2);
     }
     granted
 }
@@ -95,20 +104,26 @@ fn answer(
     };
     match Wish::read(&request, rest)? {
         Wish::Search(text) => Ok(guests.show_songs(&party.search(&text))),
-        Wish::Party(wish) => guests.grant(&wish, guest, party),
+        Wish::Party(wish) => guests.grant(&wish, guest, Instant::now(), party),
     }
 }
 
 fn request(host: &str, code: &str, random: &mut Rng) -> Vec<u8> {
     let number = random.u8(..6);
-    let (line, body) = match random.u8(..4) {
+    let (line, body) = match random.u8(..5) {
         0 => ("GET", format!("songs?search=Song+%3{number}")),
         1 => ("GET", "queue".to_owned()),
         2 => ("DELETE", format!("queue/{number}")),
+        3 => ("POST", "messages".to_owned()),
         _ => ("POST", "queue".to_owned()),
     };
     let song = format!(r#"{{"song": {number}, "singer": "พี่เอ"}}"#);
-    let song = if line == "POST" { &*song } else { "" };
+    let message = format!(r#"{{"to": {number}, "name": "พี่เอ", "text": "hello"}}"#);
+    let song = match (line, &*body) {
+        ("POST", "queue") => &*song,
+        ("POST", _) => &*message,
+        _ => "",
+    };
     let (key, length) = (random.u8(..2), song.len());
     let text = format!(
         "{line} /{code}/api/{body} HTTP/1.1\r\nHost: {host}\r\n\

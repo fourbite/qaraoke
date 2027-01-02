@@ -35,7 +35,7 @@ use qaraoke_song::{Catcher, catch};
 use serde_json::Value;
 
 use crate::package::shown;
-pub use asks::{Act, Asks, FreeKey, QueueAct, SongAct, TuneAct};
+pub use asks::{Act, Asks, FreeKey, OnPhones, QueueAct, SongAct, TuneAct};
 use engine::{Allowance, ScriptBox};
 pub use event::{Event, Found, Piece, Tuning, Waiting, What, Why};
 pub use look::{Area, Layer, Look, Shown, Wanted, Words, colors};
@@ -64,6 +64,9 @@ const GREEDY: usize = 1024 * 1024;
 
 /// What can wait to be heard. A script that is so far behind misses the rest.
 const MOST_WAITING: usize = 32;
+
+/// How many of these can be from guests. They press when they like, and the song needs the rest.
+const MOST_FROM_GUESTS: usize = 16;
 
 /// Why there is no answer, and in the end why a script was stopped.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,6 +157,13 @@ struct State {
     song: u32,
 }
 
+impl State {
+    fn has_room_for_guest(&self, event: &Event) -> bool {
+        let waiting = self.to_hear.iter().filter(|(it, _)| it.is_from_guest());
+        !event.is_from_guest() || waiting.count() < MOST_FROM_GUESTS
+    }
+}
+
 impl Script {
     /// `news` is called on another thread: after each picture, when the script asks for something, and when it is stopped.
     pub fn start(source: Source, clock: Clock, news: impl Fn() + Send + Sync + 'static) -> Self {
@@ -194,11 +204,11 @@ impl Script {
         Self { shared }
     }
 
-    /// Never waits for the script.
-    pub fn tell(&self, event: Event) {
+    /// Never waits for the script. Gives `false` when it will not hear this.
+    pub fn tell(&self, event: Event) -> bool {
         let mut state = self.shared.lock();
         if state.end.is_some() {
-            return;
+            return false;
         }
         if event.begins_song() {
             // Its picture is about the song before, and so is what it did not hear yet of that.
@@ -210,11 +220,14 @@ impl Script {
         state
             .to_hear
             .retain(|(waiting, _)| !event.replaces(waiting));
-        if state.to_hear.len() < MOST_WAITING || event.is_needed() {
+        let has_room = state.to_hear.len() < MOST_WAITING && state.has_room_for_guest(&event);
+        let is_heard = has_room || event.is_needed();
+        if is_heard {
             let song = state.song;
             state.to_hear.push_back((event, song));
             self.shared.news.notify_one();
         }
+        is_heard
     }
 
     /// The last whole picture. There is none any more after the end.
@@ -373,6 +386,10 @@ impl Worker {
             let answer = script.hear(&event.to_json(), &allowed);
             match answer.and_then(|answer| self.read(answer, &event)) {
                 Ok(answer) => self.take(answer, &event, is_again),
+                // Otherwise a guest could stop it, such as with a text that is too long for its picture.
+                Err(miss) if event.is_from_guest() && !miss.needs_fresh_box() => {
+                    again = self.to_tell_again();
+                }
                 Err(miss) => {
                     self.miss(miss, script.memory() - before)?;
                     again = self.to_tell_again();

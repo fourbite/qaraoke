@@ -408,8 +408,8 @@ pub fn may_use(wanted: &Use) -> Text<String> {
             "It can talk to devices on the home network, such as lamps",
         ),
         Use::Phones => text(
-            "เพิ่มปุ่มกับช่องเขียนข้อความบนมือถือของแขก และอ่านสิ่งที่แขกส่งมาได้",
-            "It can put buttons and a line to write in on the phones of guests, and read what they send",
+            "เพิ่มปุ่มกับช่องเขียนข้อความบนมือถือของแขก และอ่านสิ่งที่แขกส่งมาพร้อมชื่อได้",
+            "It can put buttons and a line to write in on the phones of guests, and read what they send, with their names",
         ),
         Use::Microphone => text(
             "รู้ว่าคนร้องเสียงดังแค่ไหนและสูงแค่ไหน แต่ไม่ได้ยินเสียง",

@@ -138,6 +138,13 @@ pub enum What {
         /// As in [`FreeKey::name`](super::FreeKey::name).
         key: String,
     },
+    /// A guest pressed one of its buttons or wrote something. One of the two is empty.
+    Phone {
+        button: String,
+        text: String,
+        /// The one that the guest gave. Nobody checked who it is.
+        name: String,
+    },
     /// The time that it asked for has come.
     Wake,
     /// What a microphone hears.
@@ -188,6 +195,11 @@ impl Event {
             self.what,
             Start { .. } | Line { .. } | Beat { .. } | Tune(_) | Pause | Play | Voice { .. }
         )
+    }
+
+    /// Whether somebody sent it from a phone, at a time of their own.
+    pub(super) fn is_from_guest(&self) -> bool {
+        matches!(self.what, What::Phone { .. })
     }
 
     /// Whether a script that is far behind hears it too. It would know something wrong for good without it, or never wake again.

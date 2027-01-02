@@ -1,8 +1,11 @@
 //! A request on its way to the thread of the party.
 
-use std::sync::{
-    Arc, Mutex, MutexGuard, PoisonError, Weak,
-    mpsc::{self, Receiver, SyncSender},
+use std::{
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError, Weak,
+        mpsc::{self, Receiver, SyncSender},
+    },
+    time::Instant,
 };
 
 use crate::{
@@ -86,7 +89,8 @@ impl PartyAsk {
     /// waited too long: somebody who saw nothing happen may have asked again.
     pub fn answer(self, party: &mut dyn Party) {
         let (wish, guest) = (self.wish, self.guest);
-        self.phone.tell(|guests| guests.grant(&wish, guest, party));
+        self.phone
+            .tell(|guests| guests.grant(&wish, guest, Instant::now(), party));
     }
 }
 
