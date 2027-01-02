@@ -277,7 +277,7 @@ fn every_mistake_of_a_script_has_its_own_help() {
     helps.dedup();
     assert_eq!(helps.len(), 23);
     for miss in [Miss::Late, Miss::Stuck, Miss::TooMuchMemory, Miss::Broken] {
-        let found = Found::in_script(&Mistake::new(miss), Path::new("nowhere"));
+        let found = Found::in_script(&Mistake::new(miss), &script_in(Path::new("nowhere")));
         assert!(
             found
                 .what
@@ -297,7 +297,7 @@ fn a_mistake_reads_well_in_both_languages() {
         lines: vec![4, 9],
     };
     let folder = Folder::with_script("");
-    let found = Found::in_script(&mistake, &folder.made());
+    let found = Found::in_script(&mistake, &script_in(&folder.made()));
     let english = "a color is not like #1a2b3c
   script.js, line 4 or 9, shapes[3] of the part “lamps”
   Write a colour as # and six digits, such as \"#ffb224\". For see-through there is alpha";

@@ -67,7 +67,7 @@ impl Party {
         let window = self.window.clone();
         self.cx.read(|cx| {
             let trying = window.read(cx).trying.as_ref()?;
-            trying.read(cx).found(cx)
+            trying.read(cx).found().cloned()
         })
     }
 
@@ -238,7 +238,7 @@ fn a_mistake_that_comes_later_in_the_song_is_told() {
     party.sing("Moon");
     party.stage_says("one");
     let breaks = "function hear(event) {
-        if (event.bar === 1) lamps.push(1);
+        if (event.bar > 0) lamps.push(1);
         return { parts: [{ name: 'a', shapes: [{ text: 'later', at: [50, 20] }] }] };
     }";
     party.save("script.js", breaks);
@@ -252,6 +252,21 @@ fn a_mistake_that_comes_later_in_the_song_is_told() {
         party.wrong()[..2],
         ["ReferenceError: lamps is not defined", "script.js, line 2"]
     );
+    // It is over with the next one that is good, and is not told again.
+    let told = party.told().len();
+    party.save("script.js", said("good"));
+    party.stage_says("good");
+    assert_eq!(party.found(), None);
+    assert_eq!(party.told().len(), told + 1);
+    // The same mistake once more is a new one.
+    party.save("script.js", breaks.replace("later", "again"));
+    party.stage_says("again");
+    for _ in 0..6 {
+        party.play(ms(500));
+        party.settle_scripts();
+    }
+    assert!(party.wrong()[0].contains("lamps is not defined"));
+    assert_eq!(party.told().len(), told + 3);
 }
 
 #[test]
