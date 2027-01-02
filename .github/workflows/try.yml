@@ -1,0 +1,79 @@
+name: Try
+on:
+  push:
+    branches: ["try/189-network"]
+permissions:
+  contents: read
+concurrency:
+  group: try-189
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  run:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: fmt, run: "cargo fmt --all --check" }
+          - { name: clippy, run: "cargo clippy --workspace --all-targets -- -D warnings" }
+          - { name: plugins, run: "cargo test -p qaraoke-plugins --lib -- --nocapture --test-threads=4" }
+          - { name: remote, run: "cargo test -p qaraoke-remote" }
+          - { name: app-network, run: "cargo test -p qaraoke --lib --no-run && for i in 1 2 3 4 5 6 7 8 9 10; do cargo test -q -p qaraoke --lib -- network --test-threads 24 || exit 1; done" }
+          - { name: app-plugins, run: "cargo test -p qaraoke --lib -- plugins::tests plugins_page script_plugins consent" }
+          - { name: app-scripts, run: "cargo test -p qaraoke --lib -- scripts:: acts words" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: ./.github/actions/linux-packages
+        if: matrix.name == 'clippy' || startsWith(matrix.name, 'app')
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: matrix.name != 'fmt'
+        with:
+          shared-key: try-${{ startsWith(matrix.name, 'app') && 'app-network' || matrix.name }}
+      - run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.name == 'app-shots'
+        with: { name: shots, path: /tmp/shots }
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: ./.github/actions/quality-tools
+      - run: python3 .quality/gate.py --base origin/main
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: ./.github/actions/quality-tools
+      - id: plan
+        run: python3 .quality/gate.py --base origin/main --plan | tee -a "$GITHUB_OUTPUT"
+        shell: bash
+  mutants:
+    name: mutants ${{ matrix.shard }}
+    needs: [plan, gate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: ./.github/actions/quality-tools
+      - run: python3 .quality/gate.py --base origin/main --mutation --shard "${{ matrix.shard }}"
