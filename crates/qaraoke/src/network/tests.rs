@@ -335,6 +335,20 @@ fn only_what_somebody_said_yes_to_can_be_reached() {
 }
 
 #[test]
+fn one_reach_covers_another_with_all_its_places() {
+    let (none, home) = (Reach::default(), reach(&[], true));
+    let (one, two) = (
+        api(),
+        reach(&["news.example.com", "api.example.com"], false),
+    );
+    for (larger, smaller) in [(&home, &none), (&one, &none), (&two, &one)] {
+        assert!(larger.covers(smaller) && larger.covers(larger));
+        assert!(!smaller.covers(larger));
+    }
+    assert!(!home.covers(&one) && !one.covers(&home));
+}
+
+#[test]
 fn a_place_gives_an_answer_and_takes_something() {
     let server = Server::with(true, &[ok("ฝนตก")]);
     let lamp = Server::with(

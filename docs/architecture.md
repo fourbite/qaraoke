@@ -563,7 +563,8 @@ each request.
   addresses that everybody could reach, and only the network tells them apart.
 - **`Watched` is the connection** below the encryption. Before each thing that goes out or comes in, it looks whether the time is over or the script was turned off. The client alone gives
   a server that sends a byte now and then a new portion of time in some steps.
-- **A request belongs to the script that runs** (`On::loads`). When that is dropped or begins anew, the request goes with it, and nobody hears the answer.
+- **A request belongs to the script that runs** (`On::loads`). When that is dropped, the request goes with it, and nobody hears the answer. A fresh
+  box inside of the same `Script` changes nothing. With one place less, all requests of a script are stopped, because a server could still send each of them on to there.
 - **What was loaded waits for everything else** that the script has to hear, because 1 MB takes long to read, and it never gets lost.
 - **Nothing about it is in the log,** as an address can have the name of a song in it.
 

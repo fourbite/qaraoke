@@ -592,15 +592,16 @@ impl Scripts {
         }
     }
 
-    /// What somebody lets this one use from now on. What is on its way to where it may not go any more is stopped.
+    /// What somebody lets this one use from now on. When it may go to one place less, all that is on its way is stopped: a server
+    /// could still send any of it on to there.
     pub fn set_allowed(&mut self, hash: &str, hears_voice: bool, reach: Reach, cx: &App) {
         let at = self.at(cx);
         let Some(on) = self.on.iter_mut().find(|on| on.ready.hash == hash) else {
             return;
         };
         on.ready.hears_voice = hears_voice;
-        if on.ready.reach != reach {
-            on.ready.reach = reach;
+        let before = std::mem::replace(&mut on.ready.reach, reach);
+        if !on.ready.reach.covers(&before) {
             for (_, loading) in std::mem::take(&mut on.loads) {
                 on.tell(at, refused_load(&loading.address, Why::Place));
             }

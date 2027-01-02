@@ -74,6 +74,12 @@ impl Reach {
         reach
     }
 
+    /// Whether everything that `other` may reach can be reached with this too.
+    pub fn covers(&self, other: &Self) -> bool {
+        let has = |place| self.places.contains(place);
+        other.places.iter().all(has) && (self.has_home || !other.has_home)
+    }
+
     /// Where this address would lead, when it may be asked.
     fn way_to(&self, address: &Url) -> Option<Way> {
         if !address.username().is_empty() || address.password().is_some() {

@@ -287,18 +287,19 @@ Neither the song nor a key waits for that, and neither does the script.
 `loaded` has the address in `load` as the script wrote it, the `status` of HTTP, which is 200 when all is well, and the `text`. An answer such as 404 is one too. When
 nothing came back, `refused` has `"load"` in `do`, the address in `load`, and why: `"place"`, `"many"`, or `"failed"`, which is also for a wrong certificate and an answer that is too long.
 
-The script has 500 ms to read what was loaded, and hears everything else that waits first. On a slow computer, `JSON.parse` gets through about 100 KB in that time, so ask for a short answer. When it is turned off, begins anew, is stopped, or somebody
-takes the yes back, what is on its way is stopped too. What has gone out by then does not come back.
+The script has 500 ms to read what was loaded, and hears everything else that waits first. On a slow computer, `JSON.parse` gets through about 100 KB in that time, so ask for a short answer. When it is turned off or stopped, begins anew after
+another answer or a deleted name, or when somebody takes a yes for the network back, what is on its way is stopped too. What has gone out by then does not come back. One that begins
+anew because it did not end still hears what it asked for before.
 
 ```js
 function hear(event) {
-    const answer = {};
-    if (event.what === "start") answer.do = [{ load: "https://api.example.com/now?place=bangkok" }];
-    if (event.what === "loaded" && event.status === 200) {
-        const { degrees } = JSON.parse(event.text);
-        answer.parts = [{ name: "weather", shapes: [{ text: `${degrees}°`, at: [20, 15] }] }];
+    const shows = (text) => [{ name: "weather", shapes: [{ text, at: [20, 15] }] }];
+    if (event.what === "start") {
+        return { do: [{ load: "https://api.example.com/now?place=bangkok" }], parts: shows("...") };
     }
-    return answer;
+    if (event.what === "loaded" && event.status === 200) {
+        return { parts: shows(`${JSON.parse(event.text).degrees}°`) };
+    }
 }
 ```
 

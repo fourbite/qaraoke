@@ -159,7 +159,7 @@ fn nothing_comes_back_to_one_that_was_turned_off() {
 
 #[test]
 fn a_yes_that_is_taken_back_stops_what_is_on_its_way() {
-    let (server, _go) = holds();
+    let (server, go) = holds();
     let file = only_script("Sky", "top", &uses(), &loads(PLACE, 1));
     let mut party = Party::on_network(&file, &server);
     party.press_for_scripts("f1");
@@ -170,6 +170,17 @@ fn a_yes_that_is_taken_back_stops_what_is_on_its_way() {
             plugins.allow(&sky, wanted, is_allowed, cx);
         });
     };
+    // One yes more stops nothing.
+    allow(&mut party, &Use::Home, false);
+    party.wait_to_hear("Sky", "F1 place");
+    go.send(()).unwrap();
+    party.press_for_scripts("f1");
+    party.wait_for_requests(&server, 2);
+    allow(&mut party, &Use::Home, true);
+    go.send(()).unwrap();
+    party.wait_to_hear("Sky", "F1 place F1 200sun");
+    party.press_for_scripts("f1");
+    party.wait_for_requests(&server, 3);
     // What has nothing to do with it changes nothing.
     allow(&mut party, &Use::Microphone, false);
     assert!(party.heard("Sky").ends_with("F1"));
@@ -181,7 +192,7 @@ fn a_yes_that_is_taken_back_stops_what_is_on_its_way() {
     party.wait_to_hear("Sky", "F1 place");
     party.press_for_scripts("f1");
     party.wait_to_hear("Sky", "place F1 place");
-    assert_eq!(server.heard.lock().unwrap().len(), 1);
+    assert_eq!(server.heard.lock().unwrap().len(), 3);
 }
 
 #[test]
