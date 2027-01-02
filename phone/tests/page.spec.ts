@@ -304,6 +304,16 @@ test("a guest presses a button and writes, as long as the plugin is on", async (
     await expect(page.getByRole("dialog")).toHaveCount(0)
   })
 
+  await test.step("the field with the focus is above the line at the bottom", async () => {
+    await page.evaluate(() => scrollTo(0, 0))
+    await teams.getByRole("button").last().focus()
+    await page.keyboard.press("Tab")
+    await expect(field).toBeFocused()
+    const line = await page.locator("footer").boundingBox()
+    const box = await field.boundingBox()
+    expect(box!.y + box!.height).toBeLessThanOrEqual(line!.y)
+  })
+
   await test.step("too soon, it says when, and the text stays", async () => {
     await field.fill("สุขสันต์วันเกิด")
     await wall.getByRole("button", { name: "Send" }).tap()

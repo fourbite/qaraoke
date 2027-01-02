@@ -7,6 +7,9 @@ import type { Words } from "@/words"
 /** The longest text that the server takes. */
 const longestText = 80
 
+/** What gets the focus comes to rest above the lines at the bottom, which would cover it. */
+const aboveFooter = "scroll-mb-40"
+
 /** A message that has no name yet. */
 export type Draft = { to: number } & ({ button: string } | { text: string })
 
@@ -43,6 +46,7 @@ function PanelView({ panel, sent, words, ...rest }: ViewProps) {
               key={button}
               variant="outline"
               size="lg"
+              className={aboveFooter}
               onClick={(event) =>
                 rest.onSend({ to: panel.id, button }, event.currentTarget)
               }
@@ -79,7 +83,7 @@ function Writing({ panel, drafts, words, onDraft, onSend }: WritingProps) {
       }}
     >
       <Input
-        className="min-w-0 flex-1 basis-40"
+        className={`min-w-0 flex-1 basis-40 ${aboveFooter}`}
         aria-label={words.message.label}
         placeholder={words.message.label}
         autoComplete="off"
@@ -88,7 +92,12 @@ function Writing({ panel, drafts, words, onDraft, onSend }: WritingProps) {
         value={text}
         onChange={(event) => onDraft(panel.id, event.target.value)}
       />
-      <Button type="submit" size="lg" disabled={!text.trim()}>
+      <Button
+        type="submit"
+        size="lg"
+        className={aboveFooter}
+        disabled={!text.trim()}
+      >
         {words.message.send}
       </Button>
     </form>

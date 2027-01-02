@@ -40,11 +40,16 @@ async function check(type, number) {
   // The plugins of the party are below it. Both browsers have one address, so the second one has to wait.
   await page.waitForSelector("section button")
   await page.fill("section input", type.name())
-  await page.tap("section form button")
+  // The line at the bottom is over it until somebody scrolls.
+  const send = async () => {
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight))
+    await page.tap("section form button")
+  }
+  await send()
   for (let tries = 0; tries < 10; tries++) {
     await page.waitForTimeout(1000)
     if (await page.$("section [data-slot=alert]")) break
-    if (!(await page.$("[role=alert]"))) await page.tap("section form button")
+    if (!(await page.$("[role=alert]"))) await send()
   }
   assert(await page.$("section [data-slot=alert]"), "the message was sent")
   assert.strictEqual(await page.$eval("section input", (it) => it.value), "")
