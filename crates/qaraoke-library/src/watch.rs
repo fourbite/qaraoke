@@ -18,7 +18,7 @@ use std::{
 use crate::scan::list;
 
 /// A file that did not change for this long is not being copied any more.
-const SETTLED: Duration = Duration::from_secs(2);
+pub(crate) const SETTLED: Duration = Duration::from_secs(2);
 
 /// The size and time of a file that was there before are read this often. They take several times as long as
 /// the names, and songs come and go more often than they change.
@@ -70,8 +70,7 @@ impl Watches {
     /// Starts a look at each folder, unless the one before still goes on.
     pub fn look(&mut self, folders: &[PathBuf], now: Instant, ends_rest: bool) {
         for folder in folders {
-            let watched = self.folders.entry(folder.clone());
-            let watched = watched.or_insert_with(|| Watched::new(folder, &self.tell));
+            let watched = self.watched(folder);
             watched.ends_rest |= ends_rest;
             if !watched.is_looking {
                 let ends_rest = std::mem::take(&mut watched.ends_rest);
@@ -92,6 +91,19 @@ impl Watches {
         watched.is_looking = false;
         watched.unsettled = std::mem::take(&mut looked.unsettled);
         Some(looked)
+    }
+
+    /// A scan saw that this file is still written to. The next look reads all sizes, because the looks may know the file
+    /// only as it was before.
+    pub fn caught(&mut self, folder: &Path, file: PathBuf) {
+        let watched = self.watched(folder);
+        watched.ends_rest = true;
+        watched.unsettled.insert(file);
+    }
+
+    fn watched(&mut self, folder: &Path) -> &mut Watched {
+        let watched = self.folders.entry(folder.to_owned());
+        watched.or_insert_with(|| Watched::new(folder, &self.tell))
     }
 
     /// Its thread ends after the look that it may be at.

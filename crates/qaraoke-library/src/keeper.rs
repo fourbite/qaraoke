@@ -432,11 +432,18 @@ impl Keeper {
                 self.count(is_song, false);
             }
             Finding::Left => {}
+            Finding::Unfinished(path) => self.take_unfinished(path),
             Finding::Unavailable(path, unread) => self.set_available(path, false, unread),
             Finding::Gone(paths) => {
                 self.save_found(&[Change::Gone(paths.clone())]);
                 self.tell(Update::Gone(paths));
             }
+        }
+    }
+
+    fn take_unfinished(&mut self, path: PathBuf) {
+        if let Some(folder) = self.owner(&path).cloned() {
+            self.watches.caught(&folder, path);
         }
     }
 
@@ -957,6 +964,10 @@ mod tests {
             })));
             assert_eq!(keeper.is_partial(), is_written);
         }
+
+        // A scan can see that too, before any look does.
+        keeper.handle(Job::Found(Finding::Unfinished("/a/2.song".into())));
+        assert!(keeper.is_partial());
 
         // One that is taken out holds up nothing.
         keeper.scans.unread.insert("/a".into());
