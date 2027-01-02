@@ -9,7 +9,7 @@ use std::{
         mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use crate::{
@@ -62,13 +62,15 @@ pub struct Library {
 
 impl Library {
     /// Opens the library in the data folder of the app, or makes one. `notify` is called from another
-    /// thread when there is something for [`Library::update`].
+    /// thread when there is something for [`Library::update`]. A scan that has to wait calls `pause` on its own thread. That
+    /// is [`thread::sleep`], but for tests with a clock of their own.
     ///
     /// Call it outside the interface thread.
     pub fn open(
         folder: &Path,
         reader: impl SongReader,
         notify: impl Fn() + Send + 'static,
+        pause: impl Fn(Duration) + Send + 'static,
     ) -> Result<Self, OpenError> {
         let (store, saved, moved) = Store::open(folder)?;
         let (jobs, job_list) = mpsc::channel();
@@ -92,7 +94,7 @@ impl Library {
         // drive can hold it for minutes.
         thread::spawn(move || {
             for mut task in task_list {
-                scan::scan(&mut task, &reader, &mut |finding| {
+                scan::scan(&mut task, &reader, &pause, &mut |finding| {
                     let _ = findings.send(Job::Found(finding));
                 });
             }
