@@ -435,20 +435,20 @@ mod tests {
         assert_eq!(queue["waiting"].as_array().unwrap().len(), PLACES);
     }
 
-    const START_OF_TEAMS: u64 = 7;
+    const TEAMS: u64 = 7;
 
     /// A party with two teams to press for, and a second panel to write to.
     fn with_panels() -> (Guests, TestParty) {
         let (guests, mut party) = shown(1);
         let teams = Panel {
-            id: START_OF_TEAMS,
+            id: TEAMS,
             thai: "สองทีม".to_owned(),
             english: "Two teams".to_owned(),
             buttons: vec!["ส้ม".to_owned(), "ฟ้า".to_owned()],
             write: false,
         };
         let wall = Panel {
-            id: START_OF_TEAMS + 1,
+            id: TEAMS + 1,
             write: true,
             ..Panel::default()
         };
@@ -462,7 +462,7 @@ mod tests {
     }
 
     fn press(button: &str) -> PartyWish {
-        message(START_OF_TEAMS, Sent::Button(button.to_owned()))
+        message(TEAMS, Sent::Button(button.to_owned()))
     }
 
     #[test]
