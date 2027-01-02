@@ -246,7 +246,6 @@ function hear(event) {
 | `wake: 5000` | To hear `wake` so many milliseconds later, on the clock of the app and not in the song. 100 at least, and a day at most. There is one such time: another `wake` takes its place |
 | `keys: ["F1", "F2"]` | To hear these keys, and no others from now on. `F1` to `F8` are free for plugins, and the app itself uses none of them. They are the same with a Thai and an English layout. When two scripts want the same key, both hear it. On a Mac they need Fn, unless the settings of the system say otherwise |
 | `remember: {red: 3}` | To keep this, as `remembered` in every `start` from now on, also when the next song follows at once. Any value of up to 64 KB as JSON, and `null` forgets it. It is on the disk two seconds later, stays for the next version by the same maker, and goes with the plugin. When somebody deletes the name of a singer, every script begins anew, and one with this name in what it remembers forgets all of that, also when it is off, damaged or was replaced by one of another maker |
-
 | `phones: {buttons: ["ส้ม", "ฟ้า"], write: true}` | What guests have [on their phones](#on-the-phones-of-guests) from now on, in the place of what was there. `{}` takes it away |
 
 What an answer leaves out stays as it was. One that begins anew, also with the next song after it was stopped, has no keys, no `wake` and nothing on the phones until it asks again.
@@ -271,8 +270,9 @@ below the name of the package. Guests see them while phones can join and the scr
 - **The page draws them** like its own. A name is only a text there. No HTML, style or script of a package reaches a phone.
 - **What comes is one line,** without the signs that nobody sees or that turn the direction of a text. The name of the guest has up to 40 characters.
 - **One message in 5 seconds** from each phone, and 60 in a minute from all. The page says when the next one can go. 16 of them wait for a script at most.
-- **A name and a text together** can be longer than the 100 letters of a text in a picture. Cut what you draw, as below.
-- **No guest can stop a script.** When its answer to `phone` is late or wrong, it is not taken, and that does not count for [the end](#when-something-goes-wrong).
+- **Cut what you keep,** as below. A name and a text together can be longer than the 100 letters of a text in a picture. When the script draws such a text in its later
+  answers too, to a beat or a line, those are wrong, and they do count for [the end](#when-something-goes-wrong).
+- **No message stops a script by itself.** When its answer to `phone` is late or wrong, it is not taken, and that does not count for the end. Neither does what it then hears again.
 - **Nobody reads what guests write before you show it.** The person at the computer can end it with Cmd + Shift + X.
 
 ```js
@@ -436,11 +436,12 @@ the app.
 
 #### When something goes wrong
 
-An answer that is late, that throws, or that is not a picture is not taken. One to `phone` counts for none of what follows. The last picture stays, and the script hears `start` and the
+An answer that is late, that throws, or that is not a picture is not taken. The last picture stays, and the script hears `start` and the
 `line` that is on, so that it can draw everything again. After three of those in a row, or 10 times in a minute, it is stopped until the next song. One line on
 the stage says which one it was, and that it was too slow or has a mistake. Its row in the settings has the text of the error too.
+A wrong or late answer to `phone` counts for none of that. The `start` and the `line` come again once after it, and what is wrong with those answers does not count either.
 
-A script that does not end 2 seconds after it was asked begins anew, once in a song. The second time it is stopped too.
+A script that does not end 2 seconds after it was asked begins anew, once in a song. The second time it is stopped too, also when that was with `phone`.
 One that begins anew, for this reason or with the next song after it was stopped, has forgotten everything but what it [keeps](#what-it-asks-for).
 
 ### What it may use
@@ -611,16 +612,16 @@ Qaraoke itself has all that you need, from the terminal:
 far, the line that is on and two beats, and with a mistake in that it never takes the place of the one that runs. One that fails later in the
 song is stopped as in every party. Either way, a band at the bottom of the window and the terminal say what is wrong, in which file and line, and how to put it right.
 One that changes is a new script, so it hears each `start` and `end` of the evening again, and then the song that is on. So the points of two
-teams are still there, and so is what it [keeps](#what-it-asks-for), its keys and its `wake`. What it did then is not done again. What it counted from beats, lines and keys
+teams are still there, and so is what it [keeps](#what-it-asks-for), its keys, its buttons on phones and its `wake`. What it did then is not done again. What it counted from beats, lines and keys
 begins anew, unless it keeps that. When only pictures or the look change, the script goes on.
 
-Nobody asks you about your own package, so it gets no microphone until you allow that on its page in the settings. That yes stays while you change it.
+Nobody asks you about your own package, so it gets no microphone and no phones of guests until you allow that on its page in the settings. That yes stays while you change it.
 
 **What an answer does wrong has no line of its own.** So the app names the shape, such as `shapes[3]` of a part, and the lines that have
 its words and numbers, when there are three at most.
 
-**The check** plays the whole song on a screen of 1920 x 1080, and its first beats on a higher one and on a wider one. The song ends with 100 points. It presses each of the `keys` once, a second apart, and
-tells each `wake`. Nobody sings or waits, and nothing of `do` happens, so look at the rest with `--try`. It looks for flashes at 30 pictures in a
+**The check** plays the whole song on a screen of 1920 x 1080, and its first beats on a higher one and on a wider one. The song ends with 100 points. It presses each of the `keys` and each button
+of `phones` once, a second apart, sends one text when guests can write, with the longest name and the most characters, and tells each `wake`. Nobody sings or waits, and nothing of `do` happens, so look at the rest with `--try`. It looks for flashes at 30 pictures in a
 second. The time of an answer is the one of your computer. Names that nobody knows are said with the nearest one, and do not fail: a
 later version may have them.
 

@@ -251,6 +251,12 @@ impl Script {
         is_heard
     }
 
+    /// What guests have sent and it did not hear yet, it never will.
+    pub fn leave_guests_out(&self) {
+        let mut state = self.shared.lock();
+        state.to_hear.retain(|(event, _)| !event.is_from_guest());
+    }
+
     /// The last whole picture. There is none any more after the end.
     pub fn picture(&self) -> Option<Arc<Picture>> {
         self.shared.lock().picture.clone()
@@ -400,12 +406,19 @@ impl Worker {
         self.last = Picture::default();
         self.hear_past(&mut script)?;
         let mut again = self.to_tell_again();
+        // Whether a guest is why it hears something again.
+        let mut is_for_guest = false;
         while let Some((event, is_again)) = self.next(&mut again) {
             match script.hear(&event, &self.last) {
                 Ok(Heard { taken, .. }) => self.take(taken, &event, is_again),
                 Err(missed) => {
-                    self.miss(missed, &event)?;
-                    again = self.to_tell_again();
+                    let was_told_for_guest = is_again && is_for_guest;
+                    is_for_guest = was_told_for_guest || event.is_from_guest();
+                    self.miss(missed, is_for_guest)?;
+                    // Only once after a guest: nothing would end it when that goes wrong each time.
+                    if !was_told_for_guest {
+                        again = self.to_tell_again();
+                    }
                 }
             }
         }
@@ -413,7 +426,7 @@ impl Worker {
     }
 
     /// What is wrong in an answer to this shows again when it hears the song that is on. What it did then is done, but it still waits
-    /// for its keys and its time.
+    /// for its keys, its guests and its time.
     fn hear_past(&self, script: &mut Running) -> Result<(), Miss> {
         let mut waits_for = Asks::default();
         for event in &self.past {
@@ -434,7 +447,8 @@ impl Worker {
 
     /// An answer without anything wrong. Those that it was asked for again do not make the misses before them forgotten.
     fn take(&mut self, answer: Option<(Picture, Asks)>, event: &Event, is_again: bool) {
-        if !is_again {
+        // Guests who write would keep one alive that fails with every line.
+        if !is_again && !event.is_from_guest() {
             self.misses = 0;
         }
         let told = match event.what {
@@ -533,9 +547,11 @@ impl Worker {
     }
 
     /// Gives the reason when this was one too many.
-    fn miss(&mut self, missed: Missed, event: &Event) -> Result<(), Miss> {
+    fn miss(&mut self, missed: Missed, is_for_guest: bool) -> Result<(), Miss> {
         // Otherwise a guest could stop it, such as with a text that is too long for its picture.
-        if event.is_from_guest() && !missed.0.miss.needs_fresh_box() {
+        if is_for_guest && !missed.0.miss.needs_fresh_box() {
+            self.shared.lock().mistake = Some(missed.0);
+            (self.news)();
             return Ok(());
         }
         self.misses += 1;

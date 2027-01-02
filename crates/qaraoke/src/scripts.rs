@@ -685,6 +685,9 @@ impl Scripts {
     pub fn set_allowed(&mut self, hash: &str, allowed: Allowed) {
         if let Some(on) = self.on.iter_mut().find(|on| on.ready.hash == hash) {
             on.ready.allowed = allowed;
+            if let Some(script) = on.script.as_ref().filter(|_| !allowed.phones) {
+                script.leave_guests_out();
+            }
         }
     }
 

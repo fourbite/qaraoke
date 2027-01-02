@@ -2,7 +2,7 @@
 
 use qaraoke_plugins::{
     hash_of,
-    script::{Drawn, Tuning},
+    script::{Drawn, Tuning, What},
 };
 use serde_json::{Value, json};
 
@@ -1177,8 +1177,9 @@ const WALL: &str = "let heard = [];
         if (rest.button === 'Stop') throw new Error();
         if (what === 'phone') heard.push(rest);
         if (rest.key === 'F1') while (true) {}
+        if (rest.key === 'F3') Array.prototype.reverse.call({length: 2 ** 53 - 1});
         const parts = [{name: 'a', shapes: [{text: JSON.stringify(heard), at: [0, 0]}]}];
-        return {parts, keys: ['F1', 'F2'], phones: rest.key === 'F2' ? {} : {buttons: ['ส้ม', 'Stop'], write: true}};
+        return {parts, keys: ['F1', 'F2', 'F3'], phones: rest.key === 'F2' ? {} : {buttons: ['ส้ม', 'Stop'], write: true}};
     }";
 
 fn wall(uses: &Value) -> Vec<u8> {
@@ -1259,6 +1260,37 @@ fn guests_have_nothing_of_a_script_without_a_yes_or_after_it_was_taken_back() {
         assert_eq!(status, if is_allowed { "200" } else { "404" });
     }
     assert!(party.heard("Wall").contains("hello"));
+}
+
+/// The script works for two seconds, until the app gives it up, so all that guests send meanwhile has to wait.
+#[test]
+fn a_phone_hears_when_too_much_waits_and_none_of_it_comes_after_a_no() {
+    let mut party = Party::with_plugins(&[wall(&json!({"phones": true}))]);
+    let address = party.open_for_guests();
+    party.settle_scripts();
+    let to = party.panels(&address)[0]["id"].clone();
+    let owner = to.as_u64().unwrap() as usize;
+    let scripts = party.scripts();
+    party.press("f3");
+    let heard = party.cx.read(|cx| {
+        let hello = || What::Phone {
+            button: String::new(),
+            text: "hello".to_owned(),
+            name: "Nok".to_owned(),
+        };
+        let all = 0..20;
+        all.filter(|_| scripts.read(cx).hear_guest(owner, hello(), cx))
+            .count()
+    });
+    assert_eq!(heard, 16);
+    let body = json!({"to": to, "name": "Nok", "text": "hello"});
+    let (status, answer) = party.ask(&address, 1, "POST messages", &body.to_string());
+    assert_eq!((&*status, &answer["error"]), ("503", &json!("busy")));
+    party.act(|plugins, cx| {
+        let wall = plugins.added()[0].clone();
+        plugins.allow(&wall, &qaraoke_plugins::Use::Phones, false, cx);
+    });
+    assert_eq!(party.heard("Wall"), "[]");
 }
 
 #[test]

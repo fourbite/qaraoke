@@ -483,6 +483,65 @@ fn a_guest_cannot_stop_a_script() {
     assert!(!script.tell(from_guest("hello")));
 }
 
+/// Keeps what came without cutting it, and draws that in every answer.
+const KEEPS: &str = "let wall = '', heard = 0;
+    function hear(event) {
+        heard += 1;
+        if (event.what === 'phone') wall = event.text;
+        if (event.key === 'clear') wall = '';
+        return {parts: [{name: 'a', shapes: [{text: wall + heard, at: [0, 0]}]}]};
+    }";
+
+#[test]
+fn a_guest_cannot_stop_a_script_that_keeps_a_long_text() {
+    let long = || from_guest(&"x".repeat(100));
+    let count = Arc::new(AtomicUsize::new(0));
+    let news = count.clone();
+    let count_up = move || _ = news.fetch_add(1, Ordering::Relaxed);
+    let script = Script::start(source(KEEPS), patient(), count_up);
+    tell(&script, [begin(true), line(0)]);
+    let before = count.load(Ordering::Relaxed);
+    tell(&script, [long()]);
+    assert_eq!(script.end(), None);
+    assert!(script.mistake().is_some());
+    // The message, and then the start and the line that it hears again. That is all, however often it goes wrong.
+    assert_eq!(count.load(Ordering::Relaxed) - before, 3);
+    tell(&script, (0..12).map(|_| long()));
+    assert_eq!(script.end(), None);
+    tell(&script, [key("clear")]);
+    assert_eq!(texts(&script), ["42"]);
+    // What it draws for the song counts, also after a guest.
+    tell(&script, [long()]);
+    script.tell(beat(0));
+    wait("the end", || script.end().is_some());
+}
+
+#[test]
+fn guests_do_not_keep_a_script_alive_that_fails() {
+    let text = "function hear(event) { if (event.what === 'key') throw new Error(); }";
+    let script = start(text, patient());
+    tell(&script, [begin(true)]);
+    for _ in 0..2 {
+        tell(&script, [key("a"), from_guest("hello")]);
+        assert_eq!(script.end(), None);
+    }
+    tell(&script, [key("a")]);
+    assert!(script.end().is_some());
+}
+
+#[test]
+fn what_guests_have_sent_can_be_left_out() {
+    let hold = Hold::default();
+    let script = start(LISTENS, hold.clock());
+    tell(&script, [begin(true)]);
+    hold.while_it_works_on(&script, key("a"), || {
+        script.tell(from_guest("hello"));
+        script.tell(key("b"));
+        script.leave_guests_out();
+    });
+    assert_eq!(texts(&script), ["start keya keyb"]);
+}
+
 #[test]
 fn the_party_is_told_in_plain_words() {
     let song = |own| Waiting {

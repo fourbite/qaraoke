@@ -234,8 +234,8 @@ file that ends in `.qaraoke` or `.wasm`.
   When it asks for the microphone, it hears how loud and how high somebody sings, and never the sound. When it asks for the phones of guests, they get its buttons or a line to write in under the queue, and it reads what they send, with their names. What is marked `Not in this version yet` it does not get, and it runs without that.
 - **You always win.** For five seconds after you press a key, no plugin changes the same. `F1` to `F8` are for plugins, and each says what it does with them.
   On a Mac, hold Fn with them.
-- **Guests write something you do not want?** Nobody checks what they send to a plugin. Cmd + Shift + X ends it at once, and the buttons are gone from every phone within 5 seconds. On the page of the plugin you can take
-  only the phones away from it.
+- **Guests write something you do not want?** Nobody checks what they send to a plugin. Cmd + Shift + X ends it at once, and the buttons are gone from every phone within 5 seconds. To take away only the phones, open the
+  page of the plugin and turn off `Phones of guests`.
 - **Turn it off or on:** press Left or Right on its row. Enter opens its page, with its own settings and a row that removes it.
   After a change there, the plugin begins anew when nothing was changed for 0.7 seconds.
 - **One has the stage, and one the background.** The last one that you turn on gets it, and the row of the other one says so. Up to four
