@@ -11,6 +11,7 @@ mod door;
 mod guests;
 mod home;
 mod http;
+mod nearby;
 mod party;
 mod server;
 mod visitors;
@@ -25,5 +26,6 @@ mod tests;
 
 pub use ask::{Ask, PartyAsk, Search};
 pub use home::Home;
+pub use nearby::Nearby;
 pub use party::{Party, Place, Queue, Song};
 pub use server::{Remote, StartError};
