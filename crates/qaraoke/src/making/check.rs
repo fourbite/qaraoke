@@ -18,6 +18,16 @@ use crate::{
 /// Plays the demo song to the package in this folder, and says how far it is from each limit. An error when something does not
 /// fit.
 pub fn check(folder: &Path, clock: &Clock, language: Language) -> Result<String, String> {
+    check_with(&test_song(), folder, clock, language)
+}
+
+/// The same with another song. Tests have a short one.
+pub(super) fn check_with(
+    song: &Song,
+    folder: &Path,
+    clock: &Clock,
+    language: Language,
+) -> Result<String, String> {
     let made = Made::read(folder);
     let made = made.map_err(|refusal| Found::in_package(&refusal, folder).lines(language))?;
     let mut report = Report {
@@ -30,7 +40,7 @@ pub fn check(folder: &Path, clock: &Clock, language: Language) -> Result<String,
     report.add_unknown(&made.packed.unknown);
     if let Some(script) = &made.script {
         report.add_used(&used_by_images(script));
-        report.add_script(script, folder, clock);
+        report.add_script(song, script, folder, clock);
     }
     report.end()
 }
@@ -91,7 +101,7 @@ impl Report {
         }
     }
 
-    fn add_script(&mut self, script: &scripts::Ready, folder: &Path, clock: &Clock) {
+    fn add_script(&mut self, song: &Song, script: &scripts::Ready, folder: &Path, clock: &Clock) {
         let bearable = theme::brightest_behind_text();
         let images = script.images.iter().map(|images| images.looked_at.clone());
         let checked = Checked {
@@ -102,7 +112,7 @@ impl Report {
             bearable,
             below: [gray_of(bearable); 3],
         };
-        match script::check(&checked, &test_song(), clock) {
+        match script::check(&checked, song, clock) {
             Ok(measured) => self.add_measured(&measured),
             Err(failed) => {
                 let found = Found::in_script(&failed.mistake, folder);

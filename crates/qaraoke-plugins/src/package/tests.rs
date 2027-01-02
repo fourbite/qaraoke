@@ -948,7 +948,12 @@ fn a_reason_opens_nothing_outside_of_the_folder_and_says_nothing_hidden() {
     let outside = folder.0.join("secret.json");
     for look in ["../secret.json", outside.to_str().unwrap(), "a\u{1b}[2J"] {
         let place = place(look);
-        assert_eq!((&*place.file, place.line), ("plugin.json", None), "{look}");
+        // The place is where it is named.
+        assert_eq!(
+            (&*place.file, place.line),
+            ("plugin.json", Some(1)),
+            "{look}"
+        );
     }
     let hidden = crate::Place::in_file_of(&inside, "look", "look");
     assert_eq!(hidden.file, "plugin.json");
