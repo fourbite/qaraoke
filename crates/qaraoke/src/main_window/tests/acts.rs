@@ -351,7 +351,8 @@ fn a_script_plays_the_song_as_the_keys_do() {
 
 #[test]
 fn a_person_goes_on_from_what_is_heard_and_keeps_only_their_own() {
-    let mut party = Party::with_helper(tunes(), "F1: {do: [{key: 3}, {speed: 80}]}");
+    let answers = "F1: {do: [{key: 3}, {speed: 80}]}, F2: {do: [{guide: false}]}";
+    let mut party = Party::with_helper(tunes(), answers);
     party.sing("Tune");
     party.leave_alone(ms(5000));
     party.press_free("f1");
@@ -371,6 +372,17 @@ fn a_person_goes_on_from_what_is_heard_and_keeps_only_their_own() {
     party.sing("Rest");
     party.sing("Tune");
     assert_eq!(party.tuning(), (4, 80, false));
+    party.press("tab");
+    party.leave_alone(ms(5000));
+    party.press_free("f2");
+    party.press("up");
+    assert_eq!(party.tuning(), (5, 80, false));
+    assert_eq!(party.kept_tuning(), (5, 80, true));
+    party.leave_alone(ms(5000));
+    party.press_free("f1");
+    party.press("tab");
+    assert_eq!(party.tuning(), (3, 80, true));
+    assert_eq!(party.kept_tuning(), (5, 80, true));
 }
 
 #[test]
@@ -747,4 +759,44 @@ fn a_click_on_the_page_of_the_song_is_a_person_too() {
     assert_eq!(party.refusal(), None);
     party.press_free("f1");
     assert_eq!(party.refusal().as_deref(), Some("person"));
+}
+
+/// The player and the host have the next song a moment before the scripts hear of it.
+#[test]
+fn how_the_next_song_is_played_waits_for_its_start() {
+    let mut party = Party::with_helper(two_songs(), "");
+    for title in ["Moon", "Sun", "Moon", "Sun", "Moon"] {
+        party.sing(title);
+    }
+    party.press_free("f8");
+    let window = party.window.clone();
+    let on = party
+        .cx
+        .read(|cx| window.read(cx).host.read(cx).entry_on().unwrap().id);
+    assert!(on > 1);
+    for before in [None, Some(0), Some(1)] {
+        party.cx.update(|_, cx| {
+            window.update(cx, |window, _| window.acts.told = before);
+        });
+        party.press("up");
+        assert_eq!(party.last("tune"), None, "{before:?}");
+    }
+}
+
+#[test]
+fn a_line_that_is_sung_twice_is_heard_twice() {
+    let folder = two_songs();
+    folder.add_song_with("Chorus", "", 60_000, &["la la", "la la", "na na"]);
+    let mut party = Party::with_helper(folder, "");
+    party.sing("Chorus");
+    party.press_free("f8");
+    for _ in 0..30 {
+        party.play(ms(100));
+        party.settle_scripts();
+    }
+    let told = party.told();
+    let lines = told.iter().filter(|it| it["what"] == "line");
+    let lines: Vec<_> = lines.map(|it| (&it["line"], &it["text"])).collect();
+    let [one, two] = [1, 2].map(|line| json!(line));
+    assert_eq!(lines, [(&one, &json!("la la")), (&two, &json!("na na"))]);
 }

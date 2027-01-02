@@ -145,7 +145,7 @@ pub(super) struct Acts {
     /// What the scripts look for, each with the hash of who does.
     searches: VecDeque<(String, String)>,
     /// The entry of the last song whose start the scripts have heard.
-    told: Option<u64>,
+    pub(super) told: Option<u64>,
     searching: Option<Task<()>>,
 }
 
