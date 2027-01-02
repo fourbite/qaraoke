@@ -241,6 +241,7 @@ fn a_mistake_that_comes_later_in_the_song_is_told() {
         if (event.bar > 0) lamps.push(1);
         return { parts: [{ name: 'a', shapes: [{ text: 'later', at: [50, 20] }] }] };
     }";
+    party.save("a.png", png([255; 3]));
     party.save("script.js", breaks);
     party.stage_says("later");
     assert_eq!(party.found(), None);
@@ -415,7 +416,7 @@ fn pictures_that_change_quickly_are_held_back() {
         .cx
         .update(|_, cx| scripts.update(cx, |scripts, _| scripts.begin_trying()));
     let draws = "function hear() { return { parts: [{ name: 'a', shapes: [{ image: 'a.png', at: [0, 0, 300, 100] }] }] }; }";
-    let mut save = |party: &mut Party, color| {
+    let save = |party: &mut Party, color| {
         let mut ready = ready_script("a", "top", draws, &[("a.png", &png(color))]);
         ready.hash = "same".to_owned();
         party
