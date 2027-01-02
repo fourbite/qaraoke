@@ -20,10 +20,12 @@ let lanterns = [];
 function night() {
     return [
         { rect: [0, 0, width, 100], color: SKY },
-        { circle: [width - 24, 16, 7], color: MOON },
+        { circle: [width - 24, 12, 7], color: MOON },
         { path: [[0, 74], [30, 52], [62, 74]], color: HILL },
         { path: [[width - 80, 74], [width - 40, 46], [width, 74]], color: HILL },
         { rect: [0, 74, width, 26], color: WATER },
+        // The string of the lamps.
+        { rect: [0, 23, width, 0.3], color: LAMP_OFF },
     ];
 }
 
@@ -66,7 +68,7 @@ function sign() {
  * @returns {Shape[]} */
 function lamps(beat) {
     return Array.from({ length: settings.lamps }, (_, number) => ({
-        circle: [width * (number + 0.5) / settings.lamps, 23 + number % 2 * 2, 1],
+        circle: [width * (number + 0.5) / settings.lamps, 24, 1],
         color: (number + beat) % 3 === 0 ? LAMP : LAMP_OFF,
     }));
 }

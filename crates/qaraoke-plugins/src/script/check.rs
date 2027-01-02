@@ -2,6 +2,7 @@
 
 use std::{
     sync::{Arc, atomic::AtomicBool},
+    thread,
     time::Duration,
 };
 
@@ -197,9 +198,9 @@ struct Check<'a> {
     running: Running<'a>,
     picture: Picture,
     width: f32,
-    looks: [Look; SEEDS.len()],
+    /// What was there, from when on.
+    shown: Vec<(Duration, Arc<Picture>)>,
     used: Vec<Used>,
-    held: Vec<Duration>,
     unknown: Vec<Unknown>,
 }
 
@@ -222,9 +223,8 @@ impl<'a> Check<'a> {
             running,
             picture: Picture::default(),
             width: WIDTHS[0],
-            looks: SEEDS.map(Look::new),
+            shown: Vec::new(),
             used: used.into(),
-            held: Vec::new(),
             unknown: Vec::new(),
         }
     }
@@ -277,63 +277,88 @@ impl<'a> Check<'a> {
         }
     }
 
-    /// Goes through the song as the app does, and looks at the picture all the time.
+    /// Goes through the song as the app does, and keeps what is shown.
     fn play(&mut self, song: &Song, events: Vec<Event>) -> Result<(), Failed> {
         let mut events = events.into_iter().peekable();
-        let mut at = Duration::ZERO;
-        while at <= song.music.duration() {
+        for at in frames(song.music.duration()) {
             while let Some(event) = events.next_if(|event| event.at <= at) {
                 self.hear(event)?;
             }
-            self.look(at);
-            at += FRAME;
+            self.shown.push((at, self.picture.clone().into()));
+            self.measure_screen(at);
         }
         // The points come when the song is over.
         events.try_for_each(|event| self.hear(event))
     }
 
-    fn look(&mut self, at: Duration) {
-        let screen = Screen::new(self.width * LINES / 100., LINES);
-        let moment = Moment {
-            at,
-            is_still: false,
-        };
-        let covered = self.picture.at(moment);
-        let covered = covered.iter().filter_map(|shape| shape.outline(&screen));
-        let covered: f32 = covered.map(|outline| outline.cost(&screen)).sum();
+    fn measure_screen(&mut self, at: Duration) {
+        let screen = screen(self.width);
+        let shapes = self.picture.at(moment(at));
+        let covered = shapes.iter().filter_map(|shape| shape.outline(&screen));
+        let covered = covered.map(|outline| outline.cost(&screen)).sum();
         self.note(Limit::Covered, covered);
-        let layer = Layer {
-            owner: 0,
-            picture: self.picture.clone().into(),
-            images: self.checked.images.clone(),
-            has_lyrics: self.checked.has_lyrics,
-        };
-        let wanted = Wanted {
-            layers: vec![layer],
-            moment,
-            is_moving: true,
-            screen,
-            below: self.checked.below,
-        };
-        let (width, bearable) = (self.width, self.checked.bearable);
-        let words = |lyrics: &Lyrics| words(lyrics, width, at);
-        let mut is_held = false;
-        for look in &mut self.looks {
-            is_held |= look.follow(wanted.clone(), words, bearable, at).is_held;
-        }
-        let is_new = self.held.last().is_none_or(|last| at - *last > HELD);
-        if is_held && is_new {
-            self.held.push(at);
-        }
     }
 
+    /// Looks at the whole song with other points at the same time, because that takes longer than all the rest.
     fn end(self) -> Measured {
+        let look = |seed| look_through(self.checked, self.width, &self.shown, seed);
+        let mut held: Vec<Duration> = thread::scope(|scope| {
+            let looks = SEEDS.map(|seed| scope.spawn(move || look(seed)));
+            let held = looks.into_iter().filter_map(|look| look.join().ok());
+            held.flatten().collect()
+        });
+        held.sort_unstable();
+        held.dedup_by(|next, last| *next - *last <= HELD);
         Measured {
             used: self.used,
-            held: self.held,
+            held,
             unknown: self.unknown,
         }
     }
+}
+
+fn frames(length: Duration) -> impl Iterator<Item = Duration> {
+    let count = length.as_millis() / FRAME.as_millis();
+    (0..=count as u32).map(|number| FRAME * number)
+}
+
+fn moment(at: Duration) -> Moment {
+    Moment {
+        at,
+        is_still: false,
+    }
+}
+
+fn screen(width: f32) -> Screen {
+    Screen::new(width * LINES / 100., LINES)
+}
+
+/// When something would be held back, for a guard that looks at these points.
+fn look_through(
+    checked: &Checked,
+    width: f32,
+    shown: &[(Duration, Arc<Picture>)],
+    seed: u64,
+) -> Vec<Duration> {
+    let mut look = Look::new(seed);
+    let is_held = |(at, picture): &&(Duration, Arc<Picture>)| {
+        let layer = Layer {
+            owner: 0,
+            picture: picture.clone(),
+            images: checked.images.clone(),
+            has_lyrics: checked.has_lyrics,
+        };
+        let wanted = Wanted {
+            layers: vec![layer],
+            moment: moment(*at),
+            is_moving: true,
+            screen: screen(width),
+            below: checked.below,
+        };
+        let words = |lyrics: &Lyrics| words(lyrics, width, *at);
+        look.follow(wanted, words, checked.bearable, *at).is_held
+    };
+    shown.iter().filter(is_held).map(|(at, _)| *at).collect()
 }
 
 /// What is held back within this time after another one is the same flash for a person.
