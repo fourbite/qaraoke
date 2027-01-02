@@ -12,9 +12,10 @@ use std::{
 
 use qaraoke_plugins::{
     Package, hash_of,
-    script::{Clock, Miss},
+    script::{Clock, Miss, Song},
     words::{LOOK, MANIFEST},
 };
+use qaraoke_song::Music;
 use serde_json::{Value, json};
 
 use super::*;
@@ -53,7 +54,7 @@ impl Folder {
     }
 
     fn check(&self) -> Result<String, String> {
-        check(&self.made(), &patient(), Language::English)
+        check::check_with(&short_song(), &self.made(), &patient(), Language::English)
     }
 
     /// Why it is not taken.
@@ -68,6 +69,24 @@ impl Folder {
 impl Drop for Folder {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Sixteen seconds of beats, without words.
+fn short_song() -> Song {
+    let song = crate::demo::song();
+    let track = [
+        &[0, 0x90, 60, 100][..],
+        &[0xFD, 0, 0x80, 60, 0],
+        &[0, 0xFF, 0x2F, 0],
+    ]
+    .concat();
+    let head = b"MThd\0\0\0\x06\0\0\0\x01\x01\xF4MTrk";
+    let file = [&head[..], &(track.len() as u32).to_be_bytes(), &track].concat();
+    Song {
+        title: song.title,
+        lyrics: Vec::new(),
+        music: Music::from_midi(&file).unwrap(),
     }
 }
 
@@ -376,10 +395,11 @@ fn the_file_lies_beside_the_folder_and_is_the_same_package() {
     let said = pack(&folder.made(), Language::English).unwrap_err();
     assert_eq!(said, words::NOT_WRITTEN.english);
     folder.save("plugin.json", b"{}");
+    let said = pack(&folder.made(), Language::English).unwrap_err();
+    // Nothing that is missing has a line.
     assert!(
-        pack(&folder.made(), Language::English)
-            .unwrap_err()
-            .contains("plugin.json, line")
+        said.starts_with("api is missing, or cannot be what it is\n  plugin.json\n"),
+        "{said}"
     );
 }
 
