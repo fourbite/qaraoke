@@ -6,7 +6,7 @@ use super::{
     plugins_page::{again, english},
     *,
 };
-use crate::plugins::tests::{COLORS, colors_json, png};
+use crate::plugins::tests::{COLORS, colors_json, png, ready_script};
 
 /// Says what it remembers, and the word that the test changes.
 const REMEMBERS: &str = "const heard = [];
@@ -252,6 +252,11 @@ fn a_mistake_that_comes_later_in_the_song_is_told() {
         party.wrong()[..2],
         ["ReferenceError: lamps is not defined", "script.js, line 2"]
     );
+    // A new picture does not put the script right.
+    let told = party.told().len();
+    party.save("a.png", png([0; 3]));
+    party.wait_until(|party| party.told().len() == told + 2);
+    assert!(party.wrong()[0].contains("lamps is not defined"));
     // It is over with the next one that is good, and is not told again.
     let told = party.told().len();
     party.save("script.js", said("good"));
@@ -295,6 +300,17 @@ fn a_look_changes_with_its_file_and_keeps_its_rules() {
     assert_eq!(accent(&mut party), mine);
     party.save("plugin.json", manifest(&json!({})));
     party.wait_until(|party| accent(party) == usual);
+    // Without its script, the package is only a look.
+    party.save(
+        "plugin.json",
+        manifest(&json!({"look": "look.json", "script": null, "place": null})),
+    );
+    party.save(
+        "look.json",
+        json!({"colors": colors_json(COLORS)}).to_string(),
+    );
+    party.wait_until(|party| accent(party) == mine);
+    assert_eq!(party.scripts_on(), [""; 0]);
 }
 
 #[test]
@@ -386,4 +402,39 @@ fn a_mistake_is_drawn_below_the_lyrics() {
     let sky = Bounds::new(gpui::point(px(5.), px(150.)), size(px(40.), px(40.)));
     let night = [0x30, 0x14, 0x0E];
     assert!(before.count(sky, night) > 1000 && shown.count(sky, night) > 1000);
+}
+
+/// Somebody who saves one picture after the other makes no flash either.
+#[test]
+fn pictures_that_change_quickly_are_held_back() {
+    let (mut party, mut screen) = drawn_party(two_songs());
+    party.use_sound_font();
+    party.add_folder();
+    let scripts = party.scripts();
+    party
+        .cx
+        .update(|_, cx| scripts.update(cx, |scripts, _| scripts.begin_trying()));
+    let draws = "function hear() { return { parts: [{ name: 'a', shapes: [{ image: 'a.png', at: [0, 0, 300, 100] }] }] }; }";
+    let mut save = |party: &mut Party, color| {
+        let mut ready = ready_script("a", "top", draws, &[("a.png", &png(color))]);
+        ready.hash = "same".to_owned();
+        party
+            .cx
+            .update(|_, cx| scripts.update(cx, |scripts, cx| scripts.turn_on(ready, cx)));
+    };
+    save(&mut party, [0; 3]);
+    party.sing("Moon");
+    party.settle_scripts();
+    let corner = Bounds::new(gpui::point(px(0.), px(560.)), size(px(40.), px(40.)));
+    let (mut was_bright, mut rises) = (false, 0);
+    for step in 0..10 {
+        save(&mut party, [if step % 2 == 0 { 255 } else { 0 }; 3]);
+        party.play(ms(90));
+        party.settle_scripts();
+        let is_bright = picture(&mut party, &mut screen).count(corner, [255; 3]) > 0;
+        rises += usize::from(is_bright && !was_bright);
+        was_bright = is_bright;
+    }
+    // Five times in less than a second were wanted.
+    assert!((1..=2).contains(&rises), "{rises}");
 }

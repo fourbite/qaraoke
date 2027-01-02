@@ -492,8 +492,9 @@ Qaraoke itself has all that you need, from the terminal:
 | `qaraoke --check <folder>` | Plays that song to the package without a window, says how far it is from each [limit](#limits-of-a-script), and ends with an error when something does not fit |
 | `qaraoke --pack <folder>` | Writes the `.qaraoke` file beside the folder, with the `id` as its name. The same folder gives the same bytes on every system |
 
-**While you try it,** each change shows within a second of saving. A script that has a mistake never takes the place of the one
-that runs: a line at the bottom of the window and the terminal say what is wrong, in which file and line, and how to put it right.
+**While you try it,** each change shows within a second of saving. A changed script is tried first, with the evening so
+far, the line that is on and two beats, and with a mistake in that it never takes the place of the one that runs. One that fails later in the
+song is stopped as in every party. Either way, a band at the bottom of the window and the terminal say what is wrong, in which file and line, and how to put it right.
 One that changes is a new script, so it hears the starts and the scores of the evening again, and then the song that is on. So the points of two
 teams are still there. What it counted from beats and lines begins anew. When only pictures or the look change, the script goes on.
 
