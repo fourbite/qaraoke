@@ -5,7 +5,11 @@
 
 use std::{
     hash::{BuildHasher, RandomState},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
     time::{Duration, Instant},
 };
 
@@ -18,8 +22,8 @@ use qaraoke_engine::Clip;
 use qaraoke_plugins::{
     DrawsOn, Line, gray_of,
     script::{
-        self, Act, Area, Clock, Copies, Event, Found, FreeKey, Layer, Look, Lyrics, Miss, Moment,
-        Picture, Piece, Rgb, Script, Source, Tuning, Waiting, Wanted, What, Why, Words,
+        self, Act, Area, Clock, Copies, Event, Found, FreeKey, Layer, Load, Look, Lyrics, Miss,
+        Moment, Picture, Piece, Rgb, Script, Source, Tuning, Waiting, Wanted, What, Why, Words,
     },
 };
 use qaraoke_song::{Beat, LyricLine};
@@ -27,6 +31,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     background,
+    network::{Answer, Network, Reach},
     shapes::{self, Images, Letters, Shapes, Step},
     theme,
     words::{self, Text},
@@ -57,6 +62,8 @@ pub struct Ready {
     pub remembered: Value,
     /// Somebody said yes to the microphone.
     pub hears_voice: bool,
+    /// Where somebody lets it go on the network.
+    pub reach: Reach,
 }
 
 pub enum ScriptsEvent {
@@ -163,6 +170,8 @@ struct On {
     waking: Option<Task<()>>,
     /// Waits until what it remembers is kept.
     keeping: Option<Task<()>>,
+    /// What it loads from the network, each with a number of its own.
+    loads: Vec<(u64, Loading)>,
     /// The last picture of the one before, when it began anew in the middle of a song. It stays until there is another one, or
     /// the stage would be empty for a moment.
     before: Option<Arc<Picture>>,
@@ -175,8 +184,23 @@ struct On {
     shapes: Shapes,
 }
 
+/// Something on its way from the network. When this is dropped, nothing more of it goes out, and nobody hears the answer.
+struct Loading {
+    address: String,
+    is_over: Arc<AtomicBool>,
+    _answer: Task<()>,
+}
+
+impl Drop for Loading {
+    fn drop(&mut self) {
+        self.is_over.store(true, Ordering::Relaxed);
+    }
+}
+
 pub struct Scripts {
     clock: Clock,
+    network: Network,
+    last_load: u64,
     /// In the order in which they were turned on.
     on: Vec<On>,
     /// Those that were turned off while the guard against flashes still holds a picture of them. They hear nothing any more.
@@ -213,6 +237,8 @@ impl Scripts {
         });
         Self {
             clock,
+            network: Network::default(),
+            last_load: 0,
             on: Vec::new(),
             leaving: Vec::new(),
             last_owner: 0,
@@ -237,6 +263,7 @@ impl Scripts {
             let end = on.script.as_ref().and_then(Script::end);
             if let Some(end) = end.filter(|_| !on.is_end_told) {
                 on.is_end_told = true;
+                on.loads.clear();
                 cx.emit(ScriptsEvent::Stopped {
                     sentence: words::script_stopped(&on.ready.name, &end),
                     kind: end.kind(),
@@ -261,6 +288,7 @@ impl Scripts {
             keys: Vec::new(),
             waking: None,
             keeping: None,
+            loads: Vec::new(),
             before: None,
             width: 0.,
             line: None,
@@ -564,10 +592,87 @@ impl Scripts {
         }
     }
 
-    pub fn set_hears_voice(&mut self, hash: &str, hears_voice: bool) {
-        if let Some(on) = self.on.iter_mut().find(|on| on.ready.hash == hash) {
-            on.ready.hears_voice = hears_voice;
+    /// What somebody lets this one use from now on. What is on its way to where it may not go any more is stopped.
+    pub fn set_allowed(&mut self, hash: &str, hears_voice: bool, reach: Reach, cx: &App) {
+        let at = self.at(cx);
+        let Some(on) = self.on.iter_mut().find(|on| on.ready.hash == hash) else {
+            return;
+        };
+        on.ready.hears_voice = hears_voice;
+        if on.ready.reach != reach {
+            on.ready.reach = reach;
+            for (_, loading) in std::mem::take(&mut on.loads) {
+                on.tell(at, refused_load(&loading.address, Why::Place));
+            }
         }
+    }
+
+    /// Loads something for this one, on a thread of its own, so that nothing waits for it. `may_go_on` is asked whenever a server
+    /// sends the request on.
+    pub fn load(
+        &mut self,
+        hash: &str,
+        load: &Load,
+        may_go_on: impl FnMut() -> bool + Send + 'static,
+        cx: &mut Context<Self>,
+    ) -> Result<(), Why> {
+        let is_one = |on: &&mut On| on.ready.hash == hash && !on.is_end_told;
+        let on = self.on.iter_mut().find(is_one).ok_or(Why::Place)?;
+        self.last_load += 1;
+        let (owner, number) = (on.owner, self.last_load);
+        let is_over = Arc::new(AtomicBool::new(false));
+        let (send, answer) = async_channel::bounded(1);
+        let (network, asked) = (self.network.clone(), load.clone());
+        let (reach, ends) = (on.ready.reach.clone(), is_over.clone());
+        let work = move || send.try_send(network.load(&asked, &reach, ends, may_go_on));
+        let thread = thread::Builder::new().name("network".to_owned());
+        // untested: only a computer without room for a thread has an error here
+        thread.spawn(work).map_err(|_| Why::Failed)?;
+        let answer = cx.spawn(async move |this, cx| {
+            // untested: without an answer the thread has ended by itself, which it never does
+            let answer = answer.recv().await.unwrap_or(Err(Why::Failed));
+            let _ = this.update(cx, |this, cx| this.give_loaded(owner, number, answer, cx));
+        });
+        let loading = Loading {
+            address: load.address.clone(),
+            is_over,
+            _answer: answer,
+        };
+        on.loads.push((number, loading));
+        Ok(())
+    }
+
+    fn give_loaded(
+        &mut self,
+        owner: usize,
+        number: u64,
+        answer: Result<Answer, Why>,
+        cx: &mut Context<Self>,
+    ) {
+        let at = self.at(cx);
+        for on in self.on.iter_mut().filter(|on| on.owner == owner) {
+            // One that is stopped meanwhile has dropped its loads, and this task with them.
+            let Some(place) = on.loads.iter().position(|(one, _)| *one == number) else {
+                // untested: see above
+                continue;
+            };
+            let (_, loading) = on.loads.remove(place);
+            let load = loading.address.clone();
+            let what = match &answer {
+                Ok(Answer { status, text }) => What::Loaded {
+                    load,
+                    status: *status,
+                    text: text.clone(),
+                },
+                Err(why) => refused_load(&load, *why),
+            };
+            on.tell(at, what);
+        }
+    }
+
+    #[cfg(test)]
+    pub fn set_network(&mut self, network: Network) {
+        self.network = network;
     }
 
     /// The answer to a search of this one.
@@ -576,8 +681,16 @@ impl Scripts {
     }
 
     /// Something that this one asked for was not done.
-    pub fn refuse(&self, hash: &str, act: &'static str, why: Why, cx: &App) {
-        self.tell_one(hash, What::Refused { act, why }, cx);
+    pub fn refuse(&self, hash: &str, act: &Act, why: Why, cx: &App) {
+        let what = match act {
+            Act::Load(load) => refused_load(&load.address, why),
+            _ => What::Refused {
+                act: act.name(),
+                why,
+                load: None,
+            },
+        };
+        self.tell_one(hash, what, cx);
     }
 
     fn tell_one(&self, hash: &str, what: What, cx: &App) {
@@ -760,6 +873,14 @@ pub fn layers(
         .children(shades)
 }
 
+fn refused_load(address: &str, why: Why) -> What {
+    What::Refused {
+        act: "load",
+        why,
+        load: Some(address.to_owned()),
+    }
+}
+
 /// What is behind all scripts. A picture there is dark enough for every text, and nobody knows more of it here.
 fn color_below(has_background: bool, cx: &App) -> Rgb {
     if background::has_picture_behind(cx) && !has_background {
@@ -834,6 +955,7 @@ impl On {
     fn stop(&mut self) {
         (self.script, self.waking) = (None, None);
         self.keys.clear();
+        self.loads.clear();
     }
 
     fn tell(&self, At { at, now }: At, what: What) {

@@ -37,6 +37,7 @@ use crate::{
         Host, NotOn,
         plugins::{folder, load},
     },
+    network::Reach,
     player::{Player, PlayerEvent},
     saving,
     scripts::{self, Scripts, ScriptsEvent},
@@ -248,7 +249,7 @@ impl Plugins {
             work: None,
             gave_way: HashSet::new(),
             resting: None,
-            gives: |wanted| *wanted == Use::Microphone,
+            gives: |wanted| *wanted != Use::Phones,
             reading: None,
             leaving: Vec::new(),
             tidying: None,
@@ -642,9 +643,17 @@ impl Plugins {
         if self.gives(wanted) && self.is_accepted(added, cx) {
             self.change_consent(added, cx, |consent, _| consent.allow(wanted, is_allowed));
             let hears_voice = self.allows(added, &Use::Microphone, cx);
-            self.scripts
-                .update(cx, |it, _| it.set_hears_voice(&added.hash, hears_voice));
+            let reach = self.reach_of(added, cx);
+            self.scripts.update(cx, |it, cx| {
+                it.set_allowed(&added.hash, hears_voice, reach, cx);
+            });
         }
+    }
+
+    /// Where its script may go on the network.
+    fn reach_of(&self, added: &Added, cx: &App) -> Reach {
+        let uses = added.uses().iter();
+        Reach::of(uses.filter(|wanted| self.allows(added, wanted, cx)))
     }
 
     /// What its script asked the app to remember, or null. Another maker with the same name for computers gets nothing of it.
@@ -776,6 +785,7 @@ impl Plugins {
             script.settings = self.settings_of(&added, cx);
             script.remembered = self.remembered(&added, cx);
             script.hears_voice = self.allows(&added, &Use::Microphone, cx);
+            script.reach = self.reach_of(&added, cx);
             let order: Vec<_> = chosen.hashes().collect();
             self.scripts.update(cx, |scripts, cx| {
                 scripts.turn_on(script, cx);

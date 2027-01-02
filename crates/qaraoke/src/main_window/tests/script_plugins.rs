@@ -34,7 +34,7 @@ fn id_of(name: &str) -> String {
 }
 
 /// A package with this script and no look.
-fn only_script(name: &str, place: &str, more: &Value, script: &str) -> Vec<u8> {
+pub(super) fn only_script(name: &str, place: &str, more: &Value, script: &str) -> Vec<u8> {
     let mut manifest = json!({
         "api": 1, "id": id_of(name), "name": name, "about": "Draws", "version": "1",
         "by": "Somebody", "license": "CC0-1.0", "script": "script.js", "place": place,
@@ -67,7 +67,7 @@ fn with_look(name: &str, place: &str) -> Vec<u8> {
 }
 
 impl Party {
-    fn with_plugins(packages: &[Vec<u8>]) -> Self {
+    pub(super) fn with_plugins(packages: &[Vec<u8>]) -> Self {
         let folder = two_songs();
         let sound_font = folder.sound_font();
         let mut party = Self::start(folder, Some(sound_font), english());
@@ -76,7 +76,10 @@ impl Party {
         party
     }
 
-    fn act<T>(&mut self, act: impl FnOnce(&mut Plugins, &mut Context<Plugins>) -> T) -> T {
+    pub(super) fn act<T>(
+        &mut self,
+        act: impl FnOnce(&mut Plugins, &mut Context<Plugins>) -> T,
+    ) -> T {
         let plugins = self.plugins();
         self.cx.update(|_, cx| plugins.update(cx, act))
     }
@@ -685,28 +688,26 @@ fn what_no_version_can_give_yet_is_said_and_never_allowed() {
     let not_yet = offer
         .iter()
         .filter(|line| line.starts_with(words::NOT_YET.english));
-    assert_eq!(not_yet.count(), 3);
+    assert_eq!(not_yet.count(), 1);
     party.press("enter");
     party.settle();
     // It runs without them.
     assert_eq!(party.scripts_on(), ["Truck"]);
     party.press("enter");
     assert_eq!(party.line_of("Microphone").end, "Yes");
-    for (row, name) in ["Devices at home", "Phones of guests"]
-        .into_iter()
-        .enumerate()
-    {
-        let line = party.line_of(name);
-        assert_eq!(line.end, "Not yet");
-        assert_eq!(line.below, words::RUNS_WITHOUT.english);
+    let line = party.line_of("Phones of guests");
+    assert_eq!(line.end, "Not yet");
+    assert_eq!(line.below, words::RUNS_WITHOUT.english);
+    // Whichever row it is, and back again for the others.
+    for _ in 0..4 {
         party.press("down right");
-        assert_eq!(party.line_of(name).end, "Not yet", "{row}");
     }
+    assert_eq!(party.line_of("Phones of guests").end, "Not yet");
     let kept: Value = serde_json::from_str(&party.setting("plugin:truck").unwrap()).unwrap();
-    assert_eq!(
-        (&kept["yes"], &kept["no"]),
-        (&json!(["microphone"]), &json!([]))
-    );
+    let all = [&kept["yes"], &kept["no"]].map(|list| list.as_array().unwrap().clone());
+    let mut all = all.concat();
+    all.sort_by_key(Value::to_string);
+    assert_eq!(all, ["home", "microphone", "network example.com"]);
 }
 
 #[test]
@@ -868,7 +869,7 @@ impl Party {
         self.heard(name)
     }
 
-    fn press_for_scripts(&mut self, key: &str) {
+    pub(super) fn press_for_scripts(&mut self, key: &str) {
         self.press(key);
         self.settle_scripts();
     }

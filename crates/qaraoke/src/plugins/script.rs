@@ -13,7 +13,7 @@ use qaraoke_plugins::{
 use serde_json::{Map, Value};
 
 use super::Refusal;
-use crate::{background, scripts, shapes::Images};
+use crate::{background, network::Reach, scripts, shapes::Images};
 
 /// All pictures of a script together, as large as they are kept, and also one of them as it is in the file. They take four bytes for
 /// each.
@@ -66,6 +66,7 @@ pub(super) fn read_script(
         settings: Map::new(),
         remembered: Value::Null,
         hears_voice: false,
+        reach: Reach::default(),
     }))
 }
 

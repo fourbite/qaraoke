@@ -4,14 +4,14 @@
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
 use gpui::{App, AppContext, Context, KeyDownEvent, Keystroke, Task};
 use qaraoke_engine::{Key, Speed};
 use qaraoke_library::{QueueEntry, Song as KnownSong, SongSettings};
-use qaraoke_plugins::script::{Act, Found, FreeKey, QueueAct, SongAct, TuneAct, Tuning, Why};
+use qaraoke_plugins::script::{Act, Found, FreeKey, Load, QueueAct, SongAct, TuneAct, Tuning, Why};
 
 use super::{Chooser, MainWindow, on_open};
 use crate::{
@@ -27,6 +27,10 @@ const HANDS: Duration = Duration::from_secs(5);
 
 /// What one script may do in a minute, and what it gets an answer to.
 const MOST_IN_A_MINUTE: usize = 20;
+/// The same for what it asks the network, which counts apart.
+const MOST_LOADS_IN_A_MINUTE: usize = 60;
+/// What one script can have on its way at the same time.
+const MOST_LOADS: usize = 8;
 const MINUTE: Duration = Duration::from_secs(60);
 
 /// The songs of one script that can wait at the same time.
@@ -56,10 +60,10 @@ pub(super) enum Kind {
 }
 
 impl Kind {
-    /// Searching, saying something and a sound take nothing away from anybody.
+    /// Searching, saying something, a sound and the network take nothing away from anybody.
     fn of(act: &Act) -> Option<Self> {
         match act {
-            Act::Search(_) | Act::Say(_) | Act::Sound(_) => None,
+            Act::Search(_) | Act::Say(_) | Act::Sound(_) | Act::Load(_) => None,
             Act::Queue(_) => Some(Self::Queue),
             Act::Song(act) => Some(Self::of_song(*act)),
         }
@@ -77,17 +81,36 @@ impl Kind {
 }
 
 /// What one script has done. It is kept while the app runs, so that turning the script off and on gives it nothing new.
-#[derive(Default)]
 struct Helper {
-    /// When, in the last minute.
-    acted: VecDeque<Instant>,
-    /// It knows that it did too much.
-    is_told: bool,
+    acted: Turns,
+    /// Each request on its way has this too.
+    loaded: Arc<Mutex<Turns>>,
     /// The songs that it found, each with the number that it has for that.
     known: VecDeque<(u64, PathBuf)>,
     last_number: u64,
     /// The entries of the queue that it has put there.
     added: Vec<u64>,
+}
+
+impl Default for Helper {
+    fn default() -> Self {
+        Self {
+            acted: Turns::of(MOST_IN_A_MINUTE),
+            loaded: Arc::new(Mutex::new(Turns::of(MOST_LOADS_IN_A_MINUTE))),
+            known: VecDeque::new(),
+            last_number: 0,
+            added: Vec::new(),
+        }
+    }
+}
+
+/// How often something was done in the last minute.
+struct Turns {
+    most: usize,
+    /// When.
+    taken: VecDeque<Instant>,
+    /// The script knows that it did too much.
+    is_told: bool,
 }
 
 /// Whether a script may do one more thing.
@@ -100,18 +123,43 @@ enum Turn {
     Silent,
 }
 
-impl Helper {
+impl Turns {
+    fn of(most: usize) -> Self {
+        Self {
+            most,
+            taken: VecDeque::new(),
+            is_told: false,
+        }
+    }
+
     /// What is refused for another reason counts too. Otherwise one that asks again and again would never stop.
-    fn take_turn(&mut self, now: Instant) -> Turn {
-        self.acted.retain(|then| now - *then < MINUTE);
-        if self.acted.len() < MOST_IN_A_MINUTE {
-            self.acted.push_back(now);
+    fn take(&mut self, now: Instant) -> Turn {
+        // Another thread can have come first with a later time.
+        self.taken
+            .retain(|then| now.saturating_duration_since(*then) < MINUTE);
+        if self.taken.len() < self.most {
+            self.taken.push_back(now);
             self.is_told = false;
             Turn::Free
         } else if std::mem::replace(&mut self.is_told, true) {
             Turn::Silent
         } else {
             Turn::TooMuch
+        }
+    }
+}
+
+/// The same for what requests on their way share.
+fn take_shared(turns: &Mutex<Turns>, now: Instant) -> Turn {
+    let mut turns = turns.lock().unwrap_or_else(PoisonError::into_inner);
+    turns.take(now)
+}
+
+impl Helper {
+    fn take_turn(&mut self, act: &Act, now: Instant) -> Turn {
+        match act {
+            Act::Load(_) => take_shared(&self.loaded, now),
+            _ => self.acted.take(now),
         }
     }
 
@@ -315,17 +363,18 @@ impl MainWindow {
         for act in acts {
             let now = cx.background_executor().now();
             let helper = self.acts.helpers.entry(hash.to_owned()).or_default();
-            let done = match helper.take_turn(now) {
+            let done = match helper.take_turn(act, now) {
                 Turn::Free => self.act(hash, act, now, cx),
                 Turn::TooMuch => {
                     (self.system.log)(Event::ScriptTooBusy(act.name()));
                     Err(Why::Many)
                 }
-                Turn::Silent => return,
+                // Something else in the same answer may still be done.
+                Turn::Silent => continue,
             };
             if let Err(why) = done {
                 let scripts = self.scripts.read(cx);
-                scripts.refuse(hash, act.name(), why, cx);
+                scripts.refuse(hash, act, why, cx);
             }
         }
     }
@@ -345,7 +394,22 @@ impl MainWindow {
             Act::Song(act) => self.act_on_song(*act, cx),
             Act::Say(text) => self.say_for(hash, text, cx),
             Act::Sound(place) => self.play_for(hash, *place, cx),
+            Act::Load(load) => self.load_for(hash, load, cx),
         }
+    }
+
+    /// Each time that a server sends the request on counts as another one. One that was stopped still takes its place until its
+    /// thread is gone, so that turning a script off and on gives it no more of them.
+    fn load_for(&mut self, hash: &str, load: &Load, cx: &mut Context<Self>) -> Done {
+        let helper = self.acts.helpers.entry(hash.to_owned()).or_default();
+        // The one that is counted here is the helper itself.
+        if Arc::strong_count(&helper.loaded) > MOST_LOADS {
+            return Err(Why::Many);
+        }
+        let (turns, clock) = (helper.loaded.clone(), cx.background_executor().clone());
+        let may_go_on = move || take_shared(&turns, clock.now()) == Turn::Free;
+        self.scripts
+            .update(cx, |scripts, cx| scripts.load(hash, load, may_go_on, cx))
     }
 
     /// A search goes through all songs, so it goes elsewhere, one after the other.
@@ -531,18 +595,18 @@ mod tests {
     fn a_script_does_twenty_things_in_any_minute() {
         let start = Instant::now();
         let at = |seconds: u64| start + Duration::from_secs(seconds);
-        let mut helper = Helper::default();
+        let mut turns = Turns::of(MOST_IN_A_MINUTE);
         for second in 0..20 {
-            assert_eq!(helper.take_turn(at(second)), Turn::Free);
+            assert_eq!(turns.take(at(second)), Turn::Free);
         }
-        assert_eq!(helper.take_turn(at(20)), Turn::TooMuch);
+        assert_eq!(turns.take(at(20)), Turn::TooMuch);
         // It hears that once, however often it asks.
-        assert_eq!(helper.take_turn(at(21)), Turn::Silent);
-        assert_eq!(helper.take_turn(at(59)), Turn::Silent);
+        assert_eq!(turns.take(at(21)), Turn::Silent);
+        assert_eq!(turns.take(at(59)), Turn::Silent);
         // The first one is a minute ago.
-        assert_eq!(helper.take_turn(at(60)), Turn::Free);
-        assert_eq!(helper.take_turn(at(60)), Turn::TooMuch);
-        assert_eq!(helper.take_turn(at(61)), Turn::Free);
+        assert_eq!(turns.take(at(60)), Turn::Free);
+        assert_eq!(turns.take(at(60)), Turn::TooMuch);
+        assert_eq!(turns.take(at(61)), Turn::Free);
     }
 
     #[test]

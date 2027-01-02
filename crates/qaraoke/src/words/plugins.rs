@@ -396,16 +396,16 @@ pub fn may_use(wanted: &Use) -> Text<String> {
         Use::Network(place) => {
             return Text {
                 thai: format!(
-                    "โหลดข้อมูลจาก {place} และส่งข้อมูลไปที่นั่นได้ ทั้งชื่อเพลง ชื่อคนร้อง และข้อความที่แขกเขียน"
+                    "โหลดข้อมูลจาก {place} และส่งสิ่งที่รู้ไปที่นั่นได้ ทั้งเพลงในเครื่อง เพลงที่ร้อง ชื่อคนร้อง คะแนน และข้อความที่แขกเขียน"
                 ),
                 english: format!(
-                    "It can load from {place} and send there: which songs are sung, who sings, and what guests write"
+                    "It can load from {place} and send there what it knows: your songs, which of them are sung, who sings, the scores, and what guests write"
                 ),
             };
         }
         Use::Home => text(
-            "สั่งงานและรับข้อมูลจากอุปกรณ์ในเน็ตบ้านได้ เช่น หลอดไฟ",
-            "It can talk to devices on the home network, such as lamps",
+            "สั่งงานอุปกรณ์ในเน็ตบ้านได้ เช่น หลอดไฟ และส่งสิ่งที่รู้ไปได้ ทั้งเพลงในเครื่อง เพลงที่ร้อง ชื่อคนร้อง คะแนน และข้อความที่แขกเขียน",
+            "It can talk to devices on the home network, such as lamps, and tell them what it knows: your songs, which of them are sung, who sings, the scores, and what guests write",
         ),
         Use::Phones => text(
             "เพิ่มปุ่มกับช่องเขียนข้อความบนมือถือของแขก และอ่านสิ่งที่แขกส่งมาได้",
@@ -423,8 +423,8 @@ pub fn may_use(wanted: &Use) -> Text<String> {
 pub fn below_use(wanted: &Use) -> Text<String> {
     match wanted {
         Use::Network(_) => text(
-            "โหลดข้อมูลจากที่นั่น และส่งข้อมูลไปได้ ทั้งชื่อเพลง ชื่อคนร้อง และข้อความที่แขกเขียน",
-            "It loads from there, and can send which songs are sung, who sings, and what guests write",
+            "โหลดข้อมูลจากที่นั่น และส่งสิ่งที่รู้ไปได้ ทั้งเพลงในเครื่อง เพลงที่ร้อง ชื่อคนร้อง คะแนน และข้อความที่แขกเขียน",
+            "It loads from there, and can send what it knows: your songs, which of them are sung, who sings, the scores, and what guests write",
         )
         .into(),
         _ => may_use(wanted),

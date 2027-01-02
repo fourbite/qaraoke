@@ -19,6 +19,7 @@ mod lyrics;
 mod menu;
 mod microphone;
 mod moving;
+mod network_plugins;
 mod new_year;
 mod offers;
 mod other_music;
