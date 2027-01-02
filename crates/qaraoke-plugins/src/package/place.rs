@@ -4,7 +4,7 @@ use std::{fs, path::Path};
 
 use serde_json::Value;
 
-use super::{MANIFEST, Unfit};
+use super::{MANIFEST, MAX_JSON, Unfit, files::check_name, folder::content, shown};
 
 /// A file of a package, and a line in it, from 1.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -18,9 +18,7 @@ pub struct Place {
 impl Place {
     /// Where the file that `plugin.json` names in this field has one of its own fields, such as `colors.text`.
     pub fn in_file_of(folder: &Path, field: &str, part: &str) -> Self {
-        let manifest = json_in(folder, MANIFEST);
-        let file = manifest.and_then(|manifest| Some(manifest[field].as_str()?.to_owned()));
-        match file {
+        match named_in_manifest(folder, field) {
             // The name of a field is known once, and the last part of it is the one that stands in the file.
             Some(file) => Self::in_json(folder, &file, part.rsplit('.').next().unwrap_or(part)),
             None => Self::in_json(folder, MANIFEST, field),
@@ -34,7 +32,7 @@ impl Place {
         let error = error.filter(|_| name.is_empty());
         let line = line_with(&text, name).filter(|_| !name.is_empty());
         Self {
-            file: file.to_owned(),
+            file: shown(file),
             line: error.as_ref().map(|error| error.line() as u32).or(line),
             error: error.map(|error| error.to_string()),
         }
@@ -79,12 +77,21 @@ fn named(folder: &Path, name: &str) -> Place {
     }
 }
 
-fn text_in(folder: &Path, file: &str) -> String {
-    fs::read_to_string(folder.join(file)).unwrap_or_default()
+/// The name of the file that `plugin.json` has in this field, when it can be one of the package.
+pub fn named_in_manifest(folder: &Path, field: &str) -> Option<String> {
+    let manifest: Value = serde_json::from_str(&text_in(folder, MANIFEST)).ok()?;
+    let name = manifest[field].as_str()?;
+    check_name(name).ok()?;
+    Some(name.to_owned())
 }
 
-fn json_in(folder: &Path, file: &str) -> Option<Value> {
-    serde_json::from_str(&text_in(folder, file)).ok()
+/// Nothing of a file that a package cannot have: the folder may be from somebody else.
+fn text_in(folder: &Path, file: &str) -> String {
+    let path = folder.join(file);
+    let is_file = fs::symlink_metadata(&path).is_ok_and(|about| about.is_file());
+    let text = is_file.then(|| content(&path, MAX_JSON).ok()).flatten();
+    let text = text.filter(|text| text.len() <= MAX_JSON);
+    String::from_utf8(text.unwrap_or_default()).unwrap_or_default()
 }
 
 /// The first line with this in quotation marks.

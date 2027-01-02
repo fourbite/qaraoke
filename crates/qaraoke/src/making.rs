@@ -11,8 +11,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use qaraoke_plugins::{Place, Unfit, script::Mistake};
-use serde_json::Value;
+use qaraoke_plugins::{Place, named_in_manifest, script::Mistake, shown};
 
 pub use check::check;
 #[cfg(test)]
@@ -55,8 +54,9 @@ impl Found {
     }
 
     pub fn in_script(mistake: &Mistake, folder: &Path) -> Self {
-        let script = script_of(folder);
-        let place = words::place_of_mistake(&script, &mistake.lines, mistake.shape.as_ref());
+        let script = named_in_manifest(folder, "script").unwrap_or("script".to_owned());
+        let place =
+            words::place_of_mistake(&shown(&script), &mistake.lines, mistake.shape.as_ref());
         Self {
             what: words::what_went_wrong(&mistake.miss),
             place: Some(place),
@@ -89,13 +89,6 @@ fn place_of(refusal: &Refusal, folder: &Path) -> Option<Place> {
         }),
         _ => None,
     }
-}
-
-/// The name that `plugin.json` has for the script.
-fn script_of(folder: &Path) -> String {
-    let manifest = std::fs::read(folder.join("plugin.json")).unwrap_or_default();
-    let manifest: Value = serde_json::from_slice(&manifest).unwrap_or_default();
-    manifest["script"].as_str().unwrap_or("script").to_owned()
 }
 
 /// Writes the package in this folder beside it, with its `id` as the name, and says where it is.

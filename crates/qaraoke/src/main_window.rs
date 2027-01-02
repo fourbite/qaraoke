@@ -789,7 +789,7 @@ impl MainWindow {
             HostEvent::LibraryNotOpened => {
                 self.offer_report(cx);
                 if let Some(to_try) = &self.to_try {
-                    (to_try.tell)(&words::TRY_IS_OPEN.get(cx));
+                    (to_try.tell)(words::TRY_IS_OPEN.get(cx));
                 }
             }
             HostEvent::SongsChanged

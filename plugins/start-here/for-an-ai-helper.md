@@ -24,6 +24,21 @@ Then say how to look at it, with the folder in the place of `my-stage`:
 ## plugin.json
 
 <!-- manifest -->
+| Field | Needed | |
+|---|---|---|
+| `api` | yes | Always 1. |
+| `id` | yes | Its name for computers: 3 to 40 small letters, digits and hyphens. |
+| `name` | yes | What it is called. One text, or one for each language: {"th": "…", "en": "…"}. Up to 40 characters. |
+| `about` | yes | What it does, in the same way. Up to 200 characters. |
+| `version` | yes | Which one it is, such as "1". Up to 20 characters. |
+| `by` | yes | Who makes it. Up to 40 characters. |
+| `license` | yes | What others may do with it, such as "CC0-1.0". Up to 40 characters. |
+| `page` |  | Where to read more. Up to 200 characters. |
+| `look` |  | The name of the file with the look, such as "look.json". |
+| `script` |  | The name of the file with the script, such as "script.js". One of the two has to be there. |
+| `place` |  | Where the script draws: "stage", "background" or "top". Without it, "top". |
+| `settings` |  | Up to 8 questions for the person who uses it. |
+| `uses` |  | What it needs a yes for. No version gives any of it yet. |
 <!-- /manifest -->
 
 ```json
@@ -63,6 +78,28 @@ gives back.
 ### What it hears
 
 <!-- events -->
+| `event.what` | | |
+|---|---|---|
+| `start` | | **A song begins, or its screen got another shape. Draw everything each time.** |
+| | `at` | When it happens, in milliseconds of the song. |
+| | `width` | How wide the screen is. It is always 100 high, and 177.8 wide on a television. |
+| | `title` | The title of the song. |
+| | `number` | How many songs there were before it since the app was started. |
+| | `singer` | Who sings, or an empty text. |
+| | `settings` | The answers to the questions in plugin.json, by their id. |
+| `line` | | **Another line of the lyrics is on.** |
+| | `at` | When it happens, in milliseconds of the song. |
+| | `line` | Its number. The first is 0. |
+| | `text` | Its words. |
+| `beat` | | **A beat of the music.** |
+| | `at` | When it happens, in milliseconds of the song. |
+| | `beat` | Its place in the bar. The first is 0, and the next ones are 1, 2 and so on. |
+| | `bar` | The number of the bar. The first is 0. |
+| | `every` | How long it is until the next beat, in milliseconds. |
+| `points` | | **A song has ended with a score. Only for remembering it: the next song begins with an empty picture.** |
+| | `at` | When it happens, in milliseconds of the song. |
+| | `points` | The score, from 0 to 100. |
+| | `number` | The song that it is for, with the number that its start had. |
 <!-- /events -->
 
 Leave out every other `event.what`.
@@ -72,6 +109,89 @@ Leave out every other `event.what`.
 Nothing, when the picture stays as it is, or an object with these words. A word with "yes" has to be there.
 
 <!-- answer -->
+**Picture.** What hear gives back. What it leaves out stays as it was.
+
+| Word | Needed | Is | |
+|---|---|---|---|
+| `parts` |  | `Part[]` | All parts, in the order in which they are drawn, the lowest first. One that is not in the list goes away. |
+| `lyrics` |  | `Lyrics` | Where the lyrics are. Only with place stage, and only in the answer to start and to line. |
+
+**Lyrics.** Where the app draws the words of the song, and in which colors.
+
+| Word | Needed | Is | |
+|---|---|---|---|
+| `y` |  | `number` | The middle of the line that is sung. From 30 to 85, and 50 without it. |
+| `size` |  | `number` | For one unit of the usual size. From 0.5 to 1, and 1 without it. |
+| `sung` |  | `Color` | The part that is sung already. |
+| `rest` |  | `Color` | The part that comes. |
+
+**Part.** Shapes that are drawn again together.
+
+| Word | Needed | Is | |
+|---|---|---|---|
+| `name` | yes | `string` | Another one for each part. |
+| `shapes` |  | `Shape[]` | The lowest first. Without it, the part keeps the shapes that it has, which costs nothing. |
+
+**Shape `rect`.** A rectangle.
+
+| Word | Needed | Is | |
+|---|---|---|---|
+| `rect` | yes | `[x: number, y: number, width: number, height: number]` | The corner at the top left, and its size. |
+| `round` |  | `number` | The radius of its corners, up to half of the shorter side. From 0 to 10000, and 0 without it. |
+
+**Shape `circle`.** A circle.
+
+| Word | Needed | Is | |
+|---|---|---|---|
+| `circle` | yes | `[x: number, y: number, radius: number]` | Its middle and its radius. |
+
+**Shape `path`.** A filled shape with corners.
+
+| Word | Needed | Is | |
+|---|---|---|---|
+| `path` | yes | `[x: number, y: number][]` | 3 to 100 points. Its sides may touch, but not cross. |
+
+**Shape `text`.** One line of text. It never turns.
+
+| Word | Needed | Is | |
+|---|---|---|---|
+| `text` | yes | `string` | Up to 100 letters, without picture letters such as the face of a cat. |
+| `at` | yes | `[x: number, y: number]` | Its middle. |
+| `size` |  | `number` | Its height. From 1 to 20, and 6 without it. |
+
+**Shape `image`.** A picture of the package. It never turns.
+
+| Word | Needed | Is | |
+|---|---|---|---|
+| `image` | yes | `string` | The name of the file: a JPEG, PNG or WebP. |
+| `at` | yes | `[x: number, y: number, width: number, height: number]` | The corner at the top left, and its size. |
+
+**Shape `group`.** Shapes that move together.
+
+| Word | Needed | Is | |
+|---|---|---|---|
+| `group` | yes | `Shape[]` | The lowest first. Groups are up to four deep. |
+
+**Every shape.** What every shape can have as well.
+
+| Word | Needed | Is | |
+|---|---|---|---|
+| `color` |  | `Color` | White without it. An image and a group have none. |
+| `alpha` |  | `number` | How much of it covers what is below it. From 0 to 1, and 1 without it. |
+| `move` |  | `Move` | How it moves by itself. |
+
+**Move.** Where a shape goes, and for how long. The app moves it, without another answer.
+
+| Word | Needed | Is | |
+|---|---|---|---|
+| `by` |  | `[x: number, y: number]` | So far to the right and down. |
+| `turn` |  | `number` | So many degrees with the clock, around its middle. From -10000 to 10000, and 0 without it. |
+| `grow` |  | `number` | So many times as large, from its middle. From 0 to 20, and 1 without it. |
+| `alpha` |  | `number` | Its alpha goes to this part of what it is. From 0 to 1, and 1 without it. |
+| `from` |  | `number` | When it begins, in milliseconds of the song, such as event.at. From -100000000 to 100000000, and 0 without it. |
+| `over` |  | `number` | How long one way takes, in milliseconds. From 50 to 10000000, and 1000 without it. |
+| `again` |  | `boolean or "back"` | true goes on again and again from the start, and "back" goes there and back. |
+
 <!-- /answer -->
 
 ### How a picture changes
@@ -136,7 +256,7 @@ The app takes nothing of an answer that goes over one of these, and shows the la
 - All shapes together cover the screen up to 10 times. What comes after that is not drawn. So do not put many large shapes on each other
 - **The sides of a path must not cross.** Name its corners in order, once around
 - A colour is always `#` and six digits, such as `#1a2b3c`. No `rgba`, no names, no three digits. For see-through there is `alpha`
-- There are no lines and no outlines. A line is a thin `rect`, turned with `move: { turn: 30, over: 50 }` when it is not level, or a path with
+- There are no lines and no outlines. A line is a thin `rect`, turned with `move: { turn: 30, from: -50, over: 50 }` when it is not level, or a path with
   four corners. A ring is a circle with a smaller one in the colour of what is behind on top of it
 - No emoji in a `text`
 
@@ -172,6 +292,13 @@ A package can also change the colours, the typeface, the picture behind the word
 is a third file, `look.json`, named by `"look": "look.json"`. Make one only when somebody asks for it. All of these can be left out:
 
 <!-- look -->
+| Field | Needed | |
+|---|---|---|
+| `colors` |  | A color for each of background, surface, text, muted, accent and danger, and a list of four for fireworks. |
+| `typeface` |  | The name of a .ttf or .otf file with Latin letters. Thai needs the table GPOS in it. |
+| `background` |  | The name of a JPEG, PNG or WebP file. |
+| `sounds` |  | The names of .wav files of up to 10 seconds for start, end and countdown. |
+| `words` |  | Another sentence of up to 60 characters for next_song, idle, summary and new_year. |
 <!-- /look -->
 
 ```json
