@@ -235,3 +235,32 @@ fn eight_are_on_their_way_at_most() {
     party.wait_to_hear("Sky", "many many many many many many");
     drop(go);
 }
+
+#[test]
+fn take_pictures() {
+    for (code, room) in [("en", plugins_page::english()), ("th", Arc::default())] {
+        let (mut party, mut screen) = drawn_party_in(two_songs(), room);
+        let uses = json!({"uses": {"network": ["api.example.com"], "home": true}});
+        party.offer(&only_script("Weather", "top", &uses, &loads(PLACE, 1)));
+        let save = |party: &mut Party, screen: &mut OffScreenApp, name: &str| {
+            party.cx.run_until_parked();
+            let window = party.cx.windows()[0];
+            let image = screen.capture_screenshot(window).unwrap();
+            let [width, height] = [image.size().width.0 as u32, image.size().height.0 as u32];
+            let mut bytes = image.into_bytes();
+            bytes
+                .chunks_exact_mut(4)
+                .for_each(|pixel| pixel.swap(0, 2));
+            let image = image::RgbaImage::from_raw(width, height, bytes).unwrap();
+            fs::create_dir_all("/tmp/shots").unwrap();
+            image.save(format!("/tmp/shots/{code}-{name}.png")).unwrap();
+        };
+        save(&mut party, &mut screen, "question");
+        party.press("down down down down down down");
+        save(&mut party, &mut screen, "question-below");
+        party.press("enter");
+        party.settle();
+        party.press("enter down");
+        save(&mut party, &mut screen, "page");
+    }
+}
