@@ -1290,9 +1290,9 @@ impl MainWindow {
 
     /// What is wrong with the package that somebody makes: what, where, and how to put it right.
     fn render_found(&self, window: &Window, cx: &App) -> Option<gpui::Div> {
-        let Found { what, place, help } = self.trying.as_ref()?.read(cx).found(cx)?;
+        let Found { what, place, help } = self.trying.as_ref()?.read(cx).found()?;
         let what = div().text_color(theme::danger(cx)).child(what.get(cx));
-        let place = place.map(|place| div().child(place.get(cx)));
+        let place = place.as_ref().map(|place| div().child(place.get(cx)));
         let help = help.map(|help| div().text_color(theme::muted(cx)).child(help.get(cx)));
         let band = band("found", window, cx).child(what);
         Some(band.children(place).children(help))
