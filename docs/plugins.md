@@ -242,7 +242,7 @@ function hear(event) {
 |---|---|
 | `wake: 5000` | To hear `wake` so many milliseconds later, on the clock of the app and not in the song. 100 at least, and a day at most. There is one such time: another `wake` takes its place |
 | `keys: ["F1", "F2"]` | To hear these keys, and no others from now on. `F1` to `F8` are free for plugins, and the app itself uses none of them. They are the same with a Thai and an English layout. When two scripts want the same key, both hear it. On a Mac they need Fn, unless the settings of the system say otherwise |
-| `remember: {red: 3}` | To keep this, as `remembered` in every `start`. Any value of up to 64 KB as JSON, and `null` forgets it. It is on the disk two seconds later, stays for the next version by the same maker, and goes with the plugin. When somebody deletes the name of a singer, all that has this name in it is forgotten too, and the script begins anew |
+| `remember: {red: 3}` | To keep this, as `remembered` in every `start`. Any value of up to 64 KB as JSON, and `null` forgets it. It is on the disk two seconds later, stays for the next version by the same maker, and goes with the plugin. When somebody deletes the name of a singer, every script begins anew, and one with this name in what it remembers forgets all of that |
 
 What an answer leaves out stays as it was. One that begins anew, also with the next song after it was stopped, has no keys and no `wake` until it asks again.
 

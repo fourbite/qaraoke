@@ -784,9 +784,11 @@ impl MainWindow {
             HostEvent::Failed { trouble, .. } => self.on_failure(*trouble, cx),
             HostEvent::WordsChanged => self.change_stage(cx),
             HostEvent::SingerForgotten(name) => {
+                // First, so that no script hears the name again when it begins anew.
+                self.change_stage(cx);
+                self.tell_queue(cx);
                 self.plugins
                     .update(cx, |plugins, cx| plugins.forget_name(name, cx));
-                self.change_stage(cx);
             }
             // Nothing can be kept, and the line says what may have to do with it.
             HostEvent::LibraryNotOpened => self.offer_report(cx),

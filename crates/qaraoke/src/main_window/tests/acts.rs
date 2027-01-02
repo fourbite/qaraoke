@@ -376,7 +376,7 @@ fn a_person_goes_on_from_what_is_heard_and_keeps_only_their_own() {
 #[test]
 fn a_person_wins_for_five_seconds() {
     let answers = "F1: {do: [{pause: false}]}, F2: {do: [{key: 2}]}, F3: {do: [{speed: 90}]},
-        F4: {do: [{place: 4000}]}, F5: {do: [{guide: false}]}, F6: {do: [{next: true}]}";
+        F4: {do: [{place: 1000}]}, F5: {do: [{guide: false}]}, F6: {do: [{next: true}]}";
     let mut party = Party::with_helper(tunes(), answers);
     party.sing("Tune");
     party.press_free("f8");

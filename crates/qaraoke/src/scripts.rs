@@ -317,32 +317,33 @@ impl Scripts {
         settings: Map<String, Value>,
         cx: &mut Context<Self>,
     ) {
-        let has_others = |on: &On| on.ready.hash == hash && on.ready.settings != settings;
-        self.begin_anew(has_others, |ready| ready.settings = settings.clone(), cx);
-    }
-
-    /// Takes this name away from all that they remember, also in this run.
-    pub fn forget_name(&mut self, name: &str, cx: &mut Context<Self>) {
-        let knows_it = |on: &On| mentions(&on.ready.remembered, name);
-        self.begin_anew(knows_it, |ready| ready.remembered = Value::Null, cx);
-    }
-
-    /// These hear the song from its start, with something else in their package. The last picture stays until there is another one.
-    fn begin_anew(
-        &mut self,
-        is_one: impl Fn(&On) -> bool,
-        change: impl Fn(&mut Ready),
-        cx: &mut Context<Self>,
-    ) {
         let mut all = std::mem::take(&mut self.on);
-        for on in all.iter_mut().filter(|on| is_one(on)) {
-            change(&mut on.ready);
+        let has_others = |on: &&mut On| on.ready.hash == hash && on.ready.settings != settings;
+        if let Some(on) = all.iter_mut().find(has_others) {
+            on.ready.settings = settings;
+            // The last picture stays until there is another one.
             let last = on.script.as_ref().and_then(Script::picture);
             on.before = last.or(on.before.take());
             self.begin_script(on, cx);
             cx.notify();
         }
         self.on = all;
+    }
+
+    /// Somebody deleted this name. All of them begin anew, because each may have heard it, and could ask to remember it again. What
+    /// they remember goes when the name is in it, and so does every picture, which can have it too. The song and the queue have to
+    /// be without it by now.
+    pub fn forget_name(&mut self, name: &str, cx: &mut Context<Self>) {
+        let mut all = std::mem::take(&mut self.on);
+        for on in &mut all {
+            if mentions(&on.ready.remembered, name) {
+                (on.ready.remembered, on.keeping) = (Value::Null, None);
+            }
+            on.before = None;
+            self.begin_script(on, cx);
+        }
+        self.on = all;
+        cx.notify();
     }
 
     /// Starts its script, which knows nothing yet, and tells it where the party is.

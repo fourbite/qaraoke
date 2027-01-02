@@ -49,13 +49,19 @@ impl Party {
         self.cx.read(|cx| scripts.read(cx).names())
     }
 
-    /// Shows the stage until every script has answered.
+    /// Shows the stage until every script has answered. They work in real time, and the clock of the test stands still.
+    #[track_caller]
     pub(super) fn settle_scripts(&mut self) {
         let scripts = self.scripts();
-        self.wait_until(|party| {
-            party.cx.run_until_parked_with_frame();
-            party.cx.read(|cx| scripts.read(cx).are_idle())
-        });
+        let start = Instant::now();
+        loop {
+            self.cx.run_until_parked_with_frame();
+            if self.cx.read(|cx| scripts.read(cx).are_idle()) {
+                break;
+            }
+            WAITING.check(start.elapsed());
+            std::thread::sleep(ms(1));
+        }
         self.cx.run_until_parked_with_frame();
     }
 

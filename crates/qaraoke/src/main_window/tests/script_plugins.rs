@@ -954,6 +954,47 @@ fn a_name_that_somebody_deletes_goes_out_of_what_scripts_remember() {
     assert_eq!(party.heard("One"), "has null");
 }
 
+#[test]
+fn a_script_that_writes_down_who_sings_never_gets_a_deleted_name_back() {
+    let notes = "let all = [];
+        function hear(event) {
+            const names = [event.singer, ...(event.songs ?? []).map((it) => it.singer)];
+            all = [...new Set([...all, ...(event.remembered ?? []), ...names])].filter((it) => it);
+            const shapes = [{text: JSON.stringify(all), at: [0, 0]}];
+            const remember = event.key ? all : undefined;
+            return {keys: ['F1', 'F2'], parts: [{name: 'a', shapes}], ...(remember && {remember})};
+        }";
+    let mut party = Party::with_plugins(&[only_script("Notes", "top", &json!({}), notes)]);
+    party.sing("Moon");
+    party.press("escape");
+    party.add_to_queue(&["Sun"]);
+    let window = party.window.clone();
+    let host = party.cx.read(|cx| window.read(cx).host.clone());
+    // It waits with this name, and then it is the one that is on.
+    for is_on in [false, true] {
+        party.cx.update(|_, cx| {
+            host.update(cx, |host, cx| {
+                let sun = host.waiting()[0].id;
+                host.name_singer(sun, "Nok", cx);
+            });
+        });
+        if is_on {
+            party.cx.update(|_, cx| host.update(cx, Host::sing_next));
+            party.wait_for("Sun");
+        }
+        assert!(party.heard("Notes").contains("Nok"));
+        // The name is in the script, and nobody has kept anything yet.
+        party.cx.update(|_, cx| {
+            host.update(cx, |host, cx| host.forget_singer("Nok", cx));
+        });
+        assert!(!party.heard("Notes").contains("Nok"));
+        party.press_for_scripts("f1");
+        party.cx.advance_clock(ms(2000));
+        let kept = party.setting("plugin_memory:notes").unwrap();
+        assert!(!kept.contains("Nok"), "{kept}");
+    }
+}
+
 /// Writes down how often it heard a voice, how long it was between two times at least, and how loud and how high it was.
 const LISTENS: &str = "let count = 0, gap = 1000, before = -1000, last = '';
     function hear(event) {
