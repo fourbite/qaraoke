@@ -32,6 +32,7 @@ use std::{
 };
 
 use qaraoke_song::{Catcher, catch};
+use serde_json::Value;
 
 use crate::package::shown;
 pub use asks::{Act, Asks, FreeKey, QueueAct, SongAct, TuneAct};
@@ -123,7 +124,7 @@ pub struct Source {
 
 impl Source {
     /// The picture that an answer is, when nothing is wrong with it. For tests: the thread of a script reads its own answers.
-    pub fn read(&self, answer: &serde_json::Value) -> Option<Picture> {
+    pub fn read(&self, answer: &Value) -> Option<Picture> {
         Picture::read(answer, &Picture::default(), &self.images, false).ok()
     }
 }
@@ -166,6 +167,7 @@ impl Script {
             news: news.clone(),
             start: None,
             line: None,
+            remembered: None,
             has_fresh_box: true,
             last: Picture::default(),
             now: Duration::ZERO,
@@ -295,6 +297,8 @@ struct Worker {
     /// The last ones that it heard, for a fresh box and after a miss.
     start: Option<Told>,
     line: Option<Told>,
+    /// What it asked to remember last. A start that was told before the app took that has an older one.
+    remembered: Option<Value>,
     /// The last whole picture, from which the next one can keep something.
     last: Picture,
     /// The last time that it heard. What is told again has an earlier one.
@@ -378,11 +382,7 @@ impl Worker {
         Ok(())
     }
 
-    fn read(
-        &self,
-        answer: Option<serde_json::Value>,
-        event: &Event,
-    ) -> Result<Option<(Picture, Asks)>, Miss> {
+    fn read(&self, answer: Option<Value>, event: &Event) -> Result<Option<(Picture, Asks)>, Miss> {
         // The words would jump with every beat.
         let stay = !matches!(event.what, What::Start { .. } | What::Line { .. });
         let read = |answer| {
@@ -412,12 +412,7 @@ impl Worker {
         if has_acted {
             asks.acts.clear();
         }
-        if let Some(new) = &asks.remember
-            && let Some(What::Start { remembered, .. }) =
-                self.start.as_mut().map(|it| &mut it.event.what)
-        {
-            remembered.clone_from(new);
-        }
+        self.remembered = asks.remember.clone().or(self.remembered.take());
         self.last = picture;
         self.hand_over(asks);
     }
@@ -462,16 +457,25 @@ impl Worker {
         }
         if let Some(mut event) = again.pop_front() {
             event.now = self.now;
+            self.bring_up_to_date(&mut event);
             return Some((event, true));
         }
-        let (event, song) = self.shared.next()?;
+        let (mut event, song) = self.shared.next()?;
         // The start of a song may be gone, when another one came before it was heard.
         if song != self.song {
             self.begin_song(song);
         }
         self.now = event.now;
         self.remember(&event);
+        self.bring_up_to_date(&mut event);
         Some((event, false))
+    }
+
+    /// Each start has what it asked to remember last, also when that was a moment ago.
+    fn bring_up_to_date(&self, event: &mut Event) {
+        if let (What::Start { remembered, .. }, Some(last)) = (&mut event.what, &self.remembered) {
+            remembered.clone_from(last);
+        }
     }
 
     /// Gives the app the last picture and what it asks for. When another song is on by now, that gets nothing of it.

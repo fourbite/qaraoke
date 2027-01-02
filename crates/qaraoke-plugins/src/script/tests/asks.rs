@@ -329,6 +329,26 @@ fn what_it_remembers_comes_again_after_a_miss() {
     assert_eq!(texts(&script), ["null 0,5 900"]);
 }
 
+/// Nobody has taken what it remembers when the next song is told.
+#[test]
+fn the_next_song_has_what_it_has_just_remembered() {
+    let text = "let points = 0;
+        function hear(event) {
+            if (event.what === 'start') points = event.remembered ?? 0;
+            if (event.what === 'key' || event.what === 'end') points += 1;
+            const parts = [{name: 'a', shapes: [{text: 'has ' + points, at: [0, 0]}]}];
+            return {parts, remember: points};
+        }";
+    for before in [key("a"), ends(None, 0)] {
+        let hold = Hold::default();
+        let script = start(text, hold.clock());
+        tell(&script, [begin(true)]);
+        hold.while_it_works_on(&script, before, || script.tell(begin(true)));
+        assert_eq!(texts(&script), ["has 1"]);
+        assert_eq!(script.take_asks().remember, Some(json!(1.0)));
+    }
+}
+
 #[test]
 fn only_the_last_of_these_waits_and_none_gets_lost() {
     let hold = Hold::default();

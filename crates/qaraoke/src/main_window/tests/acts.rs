@@ -3,7 +3,7 @@
 use qaraoke_plugins::script::Act;
 use serde_json::{Value, json};
 
-use super::{new_year::at, score::tunes, *};
+use super::{new_year::at, offers::idle_at, own_songs::with_saved_song, score::tunes, *};
 use crate::{
     plugins::tests::{ready_script, wav},
     scripts::{Ready, Scripts},
@@ -410,7 +410,7 @@ fn a_person_wins_for_five_seconds() {
             party.press_free(other);
             assert_eq!(party.refusal(), None, "{other} after {by_hand}");
         }
-        party.leave_alone(ms(4000));
+        party.leave_alone(ms(4900));
         party.press_free(asked);
         let refused = party.refusal();
         assert_eq!(
@@ -418,7 +418,7 @@ fn a_person_wins_for_five_seconds() {
             Some("person"),
             "{asked} after {by_hand}"
         );
-        party.leave_alone(ms(1000));
+        party.leave_alone(ms(100));
         if asked != "f6" {
             party.press_free(asked);
             assert_eq!(party.refusal(), None, "{asked} long after {by_hand}");
@@ -427,6 +427,28 @@ fn a_person_wins_for_five_seconds() {
 }
 
 const MINUTE: Duration = ms(60_000);
+
+/// It is on its way again while it is still on, and somebody changes the speed just then.
+#[test]
+fn the_same_song_once_more_starts_as_people_left_it() {
+    let mut party = Party::with_helper(tunes(), "F1: {do: [{key: 3}]}");
+    party.sing("Tune");
+    party.leave_alone(ms(5000));
+    party.press_free("f1");
+    let player = party.player();
+    let key = |party: &mut Party| {
+        let (_, _, key) = party.cx.read(|cx| player.read(cx).melody()).unwrap();
+        key.semitones()
+    };
+    assert_eq!(key(&mut party), 3);
+    party.on_host(|host, cx| {
+        let path = host.entry_on().unwrap().path.clone();
+        host.sing(&path, cx);
+        host.change_song(|song| song.speed = 95, cx);
+    });
+    party.wait_until(|party| party.tuning() == (0, 95, true));
+    assert_eq!(key(&mut party), 0);
+}
 
 #[test]
 fn a_person_at_the_queue_wins_too() {
@@ -455,6 +477,84 @@ fn a_person_at_the_queue_wins_too() {
     party.leave_alone(ms(5000));
     party.press_free("f2");
     assert_eq!(party.refusal(), None);
+}
+
+/// Asks for something of each kind. Without a song and an entry of its own, only a person is a reason before that.
+const ASKS: &str = "F1: {do: [{pause: true}]}, F2: {do: [{move: 1e6, to: 0}]}";
+
+#[test]
+fn a_person_in_the_break_wins_too() {
+    for by_hand in ["space", "enter"] {
+        let mut party = Party::with_helper(four_songs(), ASKS);
+        party.end_song_before(&["Star"]);
+        party.leave_alone(ms(5000));
+        party.press_free("f1");
+        assert_eq!(party.refusal().as_deref(), Some("gone"));
+        party.press(by_hand);
+        party.press_free("f1");
+        assert_eq!(party.refusal().as_deref(), Some("person"), "{by_hand}");
+    }
+}
+
+#[test]
+fn a_person_who_takes_what_is_offered_wins_too() {
+    let mut party = idle_at(four_songs(), "20:15:00");
+    party.add_helper("a", ASKS);
+    party.press("enter");
+    party.press_free("f1");
+    assert_eq!(party.refusal().as_deref(), Some("person"));
+
+    // And a song that was made here.
+    let mut party = with_saved_song();
+    party.add_helper("a", ASKS);
+    party.leave_alone(ms(5000));
+    party.press("enter");
+    party.press_free("f1");
+    assert_eq!(party.refusal().as_deref(), Some("person"));
+}
+
+#[test]
+fn a_person_who_gives_a_name_wins_too() {
+    let mut party = Party::with_helper(four_songs(), ASKS);
+    party.sing("Moon");
+    party.press("escape");
+    party.add_to_queue(&["Sun"]);
+    party.press("tab");
+    party.leave_alone(ms(5000));
+    party.press_free("f2");
+    assert_eq!(party.refusal().as_deref(), Some("gone"));
+    party.name("Nok");
+    party.press_free("f2");
+    assert_eq!(party.refusal().as_deref(), Some("person"));
+}
+
+#[test]
+fn a_guest_with_a_phone_holds_nothing_back() {
+    let mut party = Party::with_helper(four_songs(), ASKS);
+    party.sing("Moon");
+    party.leave_alone(ms(5000));
+    party.add_at_once("Sun", "Nok");
+    party.press_free("f2");
+    assert_eq!(party.refusal().as_deref(), Some("gone"));
+    party.press_free("f1");
+    assert_eq!(party.refusal(), None);
+    assert!(!party.is_playing());
+}
+
+#[test]
+fn a_place_that_is_too_far_is_the_last_one() {
+    let answers = format!(
+        "{FINDS} F2: () => ({{do: songs.slice(0, 3).map((song) => ({{add: song}}))}}),
+         F3: () => ({{do: [{{move: own[0], to: 1e30}}]}})"
+    );
+    let mut party = Party::with_helper(four_songs(), &answers);
+    party.sing("Moon");
+    party.find_all();
+    party.press_free("f2");
+    let mut queue = party.queue();
+    party.press_free("f3");
+    queue.rotate_left(1);
+    assert_eq!(party.queue(), queue);
 }
 
 #[test]
@@ -509,6 +609,31 @@ fn a_script_says_something_with_its_name_and_plays_its_sound() {
 }
 
 #[test]
+fn the_sound_of_a_script_ends_with_it_and_no_other_one_does() {
+    let mut party = Party::new(two_songs());
+    let long = wav(9000, 0.5);
+    let plays = helper("F1: {do: [{sound: 'long.wav'}]}");
+    let [a, b] = ["a", "b"].map(|name| ready_script(name, "top", &plays, &[("long.wav", &long)]));
+    let is_loud = |party: &mut Party| {
+        // What fades is gone by then.
+        let heard = party.listen(ms(600)).split_off(RATE as usize / 2);
+        heard.iter().any(|it| it.abs() > 0.001)
+    };
+    party.add_ready(a.clone());
+    party.press_free("f1");
+    assert!(is_loud(&mut party));
+    party.on_scripts(|scripts, cx| scripts.turn_off(&a.hash, cx));
+    assert!(!is_loud(&mut party));
+    party.add_ready(b.clone());
+    party.press_free("f1");
+    party.add_ready(a.clone());
+    party.on_scripts(|scripts, cx| scripts.turn_off(&a.hash, cx));
+    assert!(is_loud(&mut party));
+    party.on_scripts(Scripts::turn_all_off);
+    assert!(!is_loud(&mut party));
+}
+
+#[test]
 fn a_script_starts_nothing_while_nobody_is_there() {
     let answers = format!(
         "{FINDS} F2: () => ({{do: [{{add: songs[0]}}]}}), F3: {{do: [{{sound: 'horn.wav'}}]}},
@@ -530,6 +655,23 @@ fn a_script_starts_nothing_while_nobody_is_there() {
     // Somebody is back, and then it goes as for a phone.
     party.press("f2");
     party.settle_scripts();
+    party.wait_until(|party| party.song_on().is_some());
+}
+
+/// Guests sing from their phones all evening, and nobody touches the computer.
+#[test]
+fn a_song_that_has_just_ended_is_somebody_there() {
+    let answers =
+        format!("{FINDS} end: () => ({{do: [{{sound: 'horn.wav'}}, {{add: songs[0]}}]}})");
+    let mut party = Party::with_helper(four_songs(), &answers);
+    party.find_all();
+    party.sing("Sun");
+    party.leave_alone(ms(16 * 60_000));
+    party.play(ms(2500));
+    party.settle_scripts();
+    let told = party.told();
+    assert!(told.iter().any(|it| it["what"] == "end"), "{told:?}");
+    assert_eq!(party.last("refused"), None);
     party.wait_until(|party| party.song_on().is_some());
 }
 
@@ -717,8 +859,8 @@ fn searches_are_answered_one_after_the_other() {
 }
 
 #[test]
-fn a_script_leaves_a_break_alone_that_waits_while_nobody_is_there() {
-    let answers = "F1: {wake: 1200000}, wake: {do: [{next: true}]}";
+fn a_script_leaves_a_break_alone() {
+    let answers = "F1: {do: [{next: true}]}";
     let mut party = Party::with_helper(four_songs(), answers);
     party.sing("Moon");
     party.press("escape");
@@ -730,14 +872,11 @@ fn a_script_leaves_a_break_alone_that_waits_while_nobody_is_there() {
     while !party.is_on_stage() {
         party.press("escape");
     }
-    assert!(party.sees_break());
-    party.press("space");
+    party.leave_alone(ms(5000));
     party.press_free("f1");
-    party.press_free("f8");
-    party.leave_alone(ms(1_200_000));
-    party.settle_scripts();
-    let refused = json!({"what": "refused", "do": "next", "why": "now"});
+    let refused = json!({"what": "refused", "do": "next", "why": "gone"});
     assert_eq!(party.last("refused"), Some(refused));
+    assert!(party.sees_break());
     assert_eq!(
         (party.song_on(), party.queue()),
         (None, vec!["Star".to_owned()])

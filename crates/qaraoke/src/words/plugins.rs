@@ -74,8 +74,8 @@ pub const SCRIPT_HEARS: Text = text(
 );
 /// The same about what it does.
 pub const SCRIPT_DOES: Text = text(
-    "จะเข้าคิวได้ครั้งละไม่เกิน 3 เพลง หยุดเพลง ข้ามเพลง เปลี่ยนคีย์ ความเร็ว และเสียงนำได้ แต่ถ้ามีคนกดปุ่ม คนกดชนะเสมอ",
-    "It can have up to 3 songs in the queue, pause and skip, and change the key, the speed and the guide melody. Whoever presses a key wins",
+    "จะเข้าคิวได้ครั้งละไม่เกิน 3 เพลง หยุดเพลง ข้ามเพลง ไปช่วงอื่นของเพลง เปลี่ยนคีย์ ความเร็ว และเสียงนำ ขึ้นข้อความ และเล่นเสียงได้ แต่ถ้ามีคนกดปุ่ม คนกดชนะเสมอ",
+    "It can have up to 3 songs in the queue, pause, skip, go to another place in the song, change the key, the speed and the guide melody, say a line and play a sound. Whoever presses a key wins",
 );
 /// The same for a fifth on top.
 pub const STAYS_OFF: Text = text(

@@ -6,7 +6,7 @@ mod sharing;
 mod sound;
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
@@ -493,6 +493,18 @@ impl Host {
         self.library()?.setting(name)
     }
 
+    /// The settings whose names begin with this, each with its value.
+    pub fn settings_with(&self, start: &str) -> Vec<(&str, &str)> {
+        let meanwhile = self.meanwhile.as_ref();
+        let meanwhile = meanwhile.map(|it| [&it.settings, &it.changed]);
+        let library = self.library().map(Library::settings);
+        let all = meanwhile.into_iter().flatten().chain(library);
+        let names = all.flat_map(HashMap::keys).map(String::as_str);
+        let names: BTreeSet<_> = names.filter(|name| name.starts_with(start)).collect();
+        let with_value = |name| Some((name, self.setting(name)?));
+        names.into_iter().filter_map(with_value).collect()
+    }
+
     /// Whether the idle screen has a song to guess, which is so until somebody turns it off.
     pub fn lets_guess(&self) -> bool {
         self.setting(GUESS) != Some(OFF)
@@ -854,7 +866,7 @@ impl Host {
         change(&mut settings);
         let new = with_changes(&kept, &before, &settings);
         if new != kept {
-            library.set_song_settings(path, new);
+            library.set_song_settings(path, new.clone());
         }
         self.go_on_passing(is_on, &settings);
         self.player.update(cx, |player, cx| {
@@ -862,9 +874,9 @@ impl Host {
                 player.tune(&settings, cx);
             }
             if is_next && settings.encoding != before.encoding {
-                player.sing(path, settings.clone(), plugins, cx);
+                player.sing(path, new, plugins, cx);
             } else if is_next {
-                player.prepare(settings.clone());
+                player.prepare(new);
             }
         });
         if is_on && settings.guide_channel != before.guide_channel {

@@ -71,6 +71,8 @@ pub enum ScriptsEvent {
     Wants { hash: String, acts: Vec<Act> },
     /// The one with this hash has something to remember.
     Remembers { hash: String, value: Value },
+    /// One with these sounds was turned off.
+    Left { sounds: Vec<Arc<Clip>> },
 }
 
 /// What is on the stage at a moment.
@@ -289,6 +291,9 @@ impl Scripts {
             if on.keeping.take().is_some() {
                 cx.emit(on.remembers());
             }
+            cx.emit(ScriptsEvent::Left {
+                sounds: on.ready.sounds.clone(),
+            });
             if on.is_in(&self.look.shown().layers) {
                 self.leaving.push(on);
             }
@@ -607,6 +612,13 @@ impl Scripts {
             on.keeping = None;
             cx.emit(on.remembers());
         }
+    }
+
+    /// What this one has to remember, when that still waits to be kept. Nobody else hears of it after this.
+    pub fn take_unkept(&mut self, hash: &str) -> Option<Value> {
+        let on = self.on.iter_mut().find(|on| on.ready.hash == hash)?;
+        drop(on.keeping.take()?);
+        Some(on.ready.remembered.clone())
     }
 
     /// The shape of the screen on which the next song will be.

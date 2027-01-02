@@ -39,7 +39,7 @@ use crate::{
     },
     player::{Player, PlayerEvent},
     saving,
-    scripts::{self, Scripts, ScriptsEvent, mentions},
+    scripts::{self, Scripts, ScriptsEvent},
     theme::{self, OnTop},
     words::{self, Changed, Text},
 };
@@ -47,7 +47,7 @@ use crate::{
 use added::copy_of_package;
 pub use added::{Added, What};
 use chosen::{ChosenScripts, NoRoom};
-use consent::{Consent, memory_of, setting_of};
+use consent::{Consent, kept_for, memories_with, memory_of, setting_of};
 use orders::{Order, Work};
 use script::read_script;
 pub use script::script_in;
@@ -222,10 +222,15 @@ impl Plugins {
                 let countdown = countdown.read(cx);
                 this.follow_countdown(countdown.is_counting(), countdown.holds_song(), cx);
             }),
-            cx.subscribe(&scripts, |this, _, event, cx| {
-                if let ScriptsEvent::Remembers { hash, value } = event {
+            cx.subscribe(&scripts, |this, _, event, cx| match event {
+                ScriptsEvent::Remembers { hash, value } => {
                     this.keep_remembered(hash, value, cx);
                 }
+                ScriptsEvent::Left { sounds } => {
+                    this.player
+                        .update(cx, |player, _| player.end_sound_of(sounds));
+                }
+                ScriptsEvent::Stopped { .. } | ScriptsEvent::Wants { .. } => {}
             }),
         ];
         Self {
@@ -307,6 +312,10 @@ impl Plugins {
         self.change_consent(&added, cx, |consent, about| {
             *consent = consent.for_file(&added.hash, about, gives)
         });
+        // This one reads it in a moment.
+        for one in old.iter().chain([&added.hash]) {
+            self.keep_now(one, cx);
+        }
         for old in old {
             self.put_away(&old, cx);
         }
@@ -344,14 +353,16 @@ impl Plugins {
         };
         self.set_on(hash, false, cx);
         let added = self.added.remove(place);
-        if let Some(about) = added.package().filter(|_| self.is_accepted(&added, cx)) {
-            let settings = [setting_of(about), memory_of(about)];
-            self.host.update(cx, |host, _| {
-                settings.iter().for_each(|one| host.set_setting(one, ""));
-            });
-        }
+        let kept = kept_for(hash, self.host.read(cx));
+        self.clear(&kept, cx);
         self.leaving.push(added.copy(&self.folder));
         self.tidy(cx);
+    }
+
+    fn clear(&self, settings: &[String], cx: &mut Context<Self>) {
+        self.host.update(cx, |host, _| {
+            settings.iter().for_each(|one| host.set_setting(one, ""));
+        });
     }
 
     /// Deletes the copies that have to go, and looks what is there.
@@ -659,17 +670,23 @@ impl Plugins {
         }
     }
 
-    /// Takes this name out of what the scripts remember, also of those that are off. Nobody knows what else is about it, so all
+    /// Keeps at once what a script has just asked to remember, when that still waits.
+    fn keep_now(&self, hash: &str, cx: &mut Context<Self>) {
+        let waiting = self
+            .scripts
+            .update(cx, |scripts, _| scripts.take_unkept(hash));
+        if let Some(value) = waiting {
+            self.keep_remembered(hash, &value, cx);
+        }
+    }
+
+    /// Takes this name out of what the scripts remember, also of those that are off, damaged or gone. Nobody knows what else is about it, so all
     /// that one remembers goes.
     pub fn forget_name(&mut self, name: &str, cx: &mut Context<Self>) {
         self.scripts
             .update(cx, |scripts, cx| scripts.forget_name(name, cx));
-        let know_it = |one: &&Added| mentions(&self.remembered(one, cx), name);
-        let know_it: Vec<_> = self.added.iter().filter(know_it).collect();
-        let hashes: Vec<_> = know_it.iter().map(|one| one.hash.clone()).collect();
-        for hash in hashes {
-            self.keep_remembered(&hash, &Value::Null, cx);
-        }
+        let with_it = memories_with(name, self.host.read(cx));
+        self.clear(&with_it, cx);
     }
 
     pub fn answer(&self, added: &Added, question: &Question, cx: &App) -> String {

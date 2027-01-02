@@ -13,7 +13,7 @@ use qaraoke_engine::{Key, Speed};
 use qaraoke_library::{QueueEntry, Song as KnownSong, SongSettings};
 use qaraoke_plugins::script::{Act, Found, FreeKey, QueueAct, SongAct, TuneAct, Tuning, Why};
 
-use super::{Chooser, MainWindow, REST_AFTER, on_open};
+use super::{Chooser, MainWindow, on_open};
 use crate::{
     log::Event,
     player::Player,
@@ -280,8 +280,8 @@ impl MainWindow {
                 on_open(&self.stage, says, cx);
             }
             ScriptsEvent::Wants { hash, acts } => self.act_for(hash, acts, cx),
-            // That is for the plugins.
-            ScriptsEvent::Remembers { .. } => {}
+            // These are for the plugins.
+            ScriptsEvent::Remembers { .. } | ScriptsEvent::Left { .. } => {}
         }
     }
 
@@ -400,6 +400,8 @@ impl MainWindow {
             QueueAct::Add(number) => self.add_for(hash, number, now, cx),
             QueueAct::Move { id, to } => {
                 let place = self.place_of(hash, id, cx).ok_or(Why::Gone)?;
+                // The last place is far enough, and a number that is too large would come out below zero.
+                let to = to.min(self.host.read(cx).waiting().len());
                 let by = to.cast_signed().saturating_sub_unsigned(place);
                 self.host.update(cx, |host, cx| host.move_by(id, by, cx));
                 Ok(())
@@ -444,10 +446,9 @@ impl MainWindow {
         Ok(())
     }
 
-    /// Nothing is on, and nobody touched the computer for long. Nobody wants to be woken by a script.
+    /// Nothing is on, and nobody was there and no song was on for long, as for a phone. Nobody wants to be woken by a script.
     fn is_unattended(&self, cx: &App) -> bool {
-        let rest = cx.background_executor().now() - self.touched_at;
-        self.host.read(cx).is_silent() && rest >= REST_AFTER
+        self.host.read(cx).is_silent() && self.is_asleep(cx)
     }
 
     fn act_on_song(&mut self, act: SongAct, cx: &mut Context<Self>) -> Done {
@@ -455,15 +456,13 @@ impl MainWindow {
         if self.countdown.read(cx).holds_song() || self.taps.is_some() {
             return Err(Why::Now);
         }
-        if act == SongAct::Next {
-            return self.skip_for_script(cx);
-        }
         let settings = self.host.read(cx).song_settings().ok_or(Why::Gone)?;
         match act {
             SongAct::Pause(true) => self.player.update(cx, Player::pause),
             SongAct::Place(to) => self.go(move |player, cx| player.go_to(to, cx), cx),
             SongAct::Tune(act) => return self.tune_for_script(act, &settings, cx),
-            SongAct::Pause(false) | SongAct::Next => self.player.update(cx, Player::play),
+            SongAct::Pause(false) => self.player.update(cx, Player::play),
+            SongAct::Next => self.skip(Chooser::Guest, cx),
         }
         Ok(())
     }
@@ -501,18 +500,6 @@ impl MainWindow {
         self.host
             .update(cx, |host, cx| host.change_song_once(change, cx));
         self.show_value(says, cx);
-    }
-
-    fn skip_for_script(&mut self, cx: &mut Context<Self>) -> Done {
-        let host = self.host.read(cx);
-        if host.is_idle() {
-            return Err(Why::Gone);
-        }
-        if self.is_unattended(cx) {
-            return Err(Why::Now);
-        }
-        self.skip(Chooser::Guest, cx);
-        Ok(())
     }
 
     /// With the name of its package, so that nobody takes it for a sentence of the app.

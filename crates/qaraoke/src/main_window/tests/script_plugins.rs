@@ -954,6 +954,117 @@ fn a_name_that_somebody_deletes_goes_out_of_what_scripts_remember() {
     assert_eq!(party.heard("One"), "has null");
 }
 
+impl Party {
+    fn delete_name(&mut self, name: &str) {
+        self.on_host(|host, cx| host.forget_singer(name, cx));
+    }
+
+    fn kept_by_count(&mut self) -> String {
+        self.setting("plugin_memory:count").unwrap()
+    }
+}
+
+#[test]
+fn a_deleted_name_goes_out_of_what_another_maker_left() {
+    let file = keeps("Count", &json!({}));
+    let mut party = Party::with_plugins(std::slice::from_ref(&file));
+    party.given("Count");
+    party.press_for_scripts("f2");
+    party.cx.advance_clock(ms(2000));
+    party.add_plugin(&keeps("Count", &json!({"by": "Another"})));
+    party.delete_name("Malee");
+    assert!(party.kept_by_count().contains("Nok"));
+    party.delete_name("พี่ Nok");
+    assert!(!party.kept_by_count().contains("Nok"));
+    party.add_plugin(&file);
+    assert_eq!(party.given("Count"), "has null");
+}
+
+#[test]
+fn a_damaged_one_takes_what_it_remembers_along() {
+    let (file, other) = (keeps("Count", &json!({})), keeps("Other", &json!({})));
+    let mut party = Party::with_plugins(&[other, file.clone()]);
+    party.given("Count");
+    party.press_for_scripts("f2");
+    party.cx.advance_clock(ms(2000));
+    let hash = hash_of(&file);
+    let copy = party.folder.0.join("data/plugins").join(&hash);
+    fs::write(copy.with_extension("qaraoke"), "broken").unwrap();
+    let mut party = again(party, english());
+    party.act(|plugins, cx| {
+        assert!(plugins.added().iter().any(|one| one.is_damaged()));
+        plugins.remove(&hash, cx);
+    });
+    party.settle();
+    assert_eq!(party.kept_by_count(), "");
+    assert_eq!(party.setting("plugin:count").as_deref(), Some(""));
+    // The other one keeps its own.
+    assert!(
+        party
+            .setting("plugin_memory:other")
+            .unwrap()
+            .contains("Nok")
+    );
+    party.add_plugin(&file);
+    assert_eq!(party.given("Count"), "has null");
+}
+
+/// The library is away then, and gets what has changed when it is back.
+#[test]
+fn one_that_goes_while_a_backup_goes_in_takes_what_it_remembers_along() {
+    let file = keeps("Count", &json!({}));
+    let mut party = Party::with_plugins(std::slice::from_ref(&file));
+    // It has asked for its keys then.
+    party.settle_scripts();
+    party.press_for_scripts("f2");
+    party.cx.advance_clock(ms(2000));
+    assert!(party.kept_by_count().contains("Nok"));
+    party.on_host(|host, cx| {
+        let backup = host.back_up().unwrap().wait(|_| true).unwrap();
+        assert!(host.bring_back(backup, cx));
+        assert!(!host.has_library());
+    });
+    party.act(|plugins, cx| plugins.remove(&hash_of(&file), cx));
+    party.wait_until(Party::has_library);
+    party.settle();
+    assert_eq!(party.kept_by_count(), "");
+}
+
+#[test]
+fn a_new_version_has_what_the_old_one_remembered_a_moment_ago() {
+    let file = keeps("Count", &json!({}));
+    // The very same file begins anew too.
+    for next in [keeps("Count", &json!({"version": "2"})), file.clone()] {
+        let mut party = Party::with_plugins(std::slice::from_ref(&file));
+        party.given("Count");
+        party.press_for_scripts("f1");
+        assert_eq!(party.setting("plugin_memory:count"), None);
+        party.add_plugin(&next);
+        assert_eq!(party.given("Count"), "has {\"points\":[7]}");
+    }
+}
+
+/// Nobody has looked at the answer to the end when the next song is told.
+#[test]
+fn what_is_counted_at_the_end_is_there_in_the_next_song() {
+    let counts = "let points = 4;
+        function hear(event) {
+            if (event.what === 'start') points = event.remembered ?? points;
+            else if (event.what === 'end') points += 1;
+            else return;
+            const shapes = [{text: 'has ' + points, at: [0, 0]}];
+            return {remember: points, parts: [{name: 'a', shapes}]};
+        }";
+    let mut party = Party::with_plugins(&[only_script("Count", "top", &json!({}), counts)]);
+    party.sing("Moon");
+    assert_eq!(party.heard("Count"), "has 4");
+    party.sing("Sun");
+    assert_eq!(party.heard("Count"), "has 5");
+    party.cx.advance_clock(ms(2000));
+    let kept: Value = serde_json::from_str(&party.kept_by_count()).unwrap();
+    assert_eq!(kept["value"], 5.0);
+}
+
 #[test]
 fn a_script_that_writes_down_who_sings_never_gets_a_deleted_name_back() {
     let notes = "let all = [];
