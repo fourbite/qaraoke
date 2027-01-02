@@ -14,6 +14,7 @@ pub struct Field {
     pub says: &'static str,
 }
 
+// untested: the compiler runs it, and the tests read the list that it makes
 const fn text(name: &'static str, most: usize, says: &'static str) -> Field {
     Field {
         name,
@@ -23,6 +24,7 @@ const fn text(name: &'static str, most: usize, says: &'static str) -> Field {
     }
 }
 
+// untested: the compiler runs it, and the tests read the list that it makes
 const fn other(name: &'static str, is_needed: bool, says: &'static str) -> Field {
     Field {
         name,

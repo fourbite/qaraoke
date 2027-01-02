@@ -389,12 +389,11 @@ pub fn shows_now(name: &Text<String>) -> Text<String> {
     }
 }
 
-pub fn packed(file: &str) -> Text<String> {
-    Text {
-        thai: format!("ได้ไฟล์ {file} แล้ว ส่งให้คนอื่นเพิ่มในหน้าตั้งค่าของ Qaraoke ได้เลย"),
-        english: format!("Made {file}. Others can add it in the settings of Qaraoke"),
-    }
-}
+/// In front of the file.
+pub const PACKED: Text = text(
+    "ส่งไฟล์นี้ให้คนอื่นเพิ่มในหน้าตั้งค่าของ Qaraoke ได้เลย:",
+    "Others can add this file in the settings of Qaraoke:",
+);
 
 pub const NOT_WRITTEN: Text = text(
     "เขียนไฟล์ไม่ได้ ดูว่าโฟลเดอร์ที่ครอบอยู่เขียนได้ และดิสก์ยังมีที่ว่าง",

@@ -431,16 +431,19 @@ impl Scripts {
         self.leaving.extend(old.filter(|old| old.is_in(shown)));
     }
 
+    /// Somebody deleted a name. Nobody says which one, so all of them go out of what a changed script hears again.
+    pub fn forget_past_singers(&mut self) {
+        for event in self.past.iter_mut().flatten() {
+            if let What::Start { singer, .. } = &mut event.what {
+                singer.clear();
+            }
+        }
+    }
+
     /// Somebody deleted the name of who sings.
     pub fn forget_singer(&mut self, cx: &mut Context<Self>) {
         if let Some(song) = self.song.as_mut().filter(|song| !song.singer.is_empty()) {
             song.singer.clear();
-            // Nobody says which name it was, so all of them go.
-            for event in self.past.iter_mut().flatten() {
-                if let What::Start { singer, .. } = &mut event.what {
-                    singer.clear();
-                }
-            }
             self.forget_pictures_before();
             cx.notify();
         }

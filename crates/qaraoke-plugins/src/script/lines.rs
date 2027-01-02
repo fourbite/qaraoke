@@ -136,11 +136,8 @@ fn numbers(line: &str) -> impl Iterator<Item = &str> {
 /// The line that an error of the engine names first: `at hear (script:3:5)`, or `at script:3:5` for one in the grammar.
 pub fn line_in(stack: &str) -> Option<u32> {
     let (_, place) = stack.split_once("script:")?;
-    place
-        .split(|letter: char| !letter.is_ascii_digit())
-        .next()?
-        .parse()
-        .ok()
+    let mut numbers = place.split(|letter: char| !letter.is_ascii_digit());
+    numbers.next().unwrap_or_default().parse().ok()
 }
 
 #[cfg(test)]

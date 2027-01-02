@@ -51,6 +51,7 @@ pub struct Number {
     pub usual: f32,
 }
 
+// untested: the compiler runs it, and the tests read the list that it makes
 const fn number(name: &'static str, from: f32, to: f32, usual: f32) -> Number {
     Number {
         name,
@@ -74,6 +75,7 @@ pub const FROM: Number = number("from", -1e8, 1e8, 0.);
 /// What is quicker than that is no movement for the eye.
 pub const OVER: Number = number("over", 50., 1e7, 1000.);
 
+// untested: the compiler runs it, and the tests read the list that it makes
 const fn word(name: &'static str, kind: Kind, says: &'static str) -> Word {
     Word {
         name,
@@ -83,15 +85,15 @@ const fn word(name: &'static str, kind: Kind, says: &'static str) -> Word {
     }
 }
 
+// untested: the compiler runs it, and the tests read the list that it makes
 const fn needed(name: &'static str, kind: Kind, says: &'static str) -> Word {
     Word {
-        name,
-        kind,
         is_needed: true,
-        says,
+        ..word(name, kind, says)
     }
 }
 
+// untested: the compiler runs it, and the tests read the list that it makes
 const fn limited(number: Number, says: &'static str) -> Word {
     word(number.name, Kind::Number(number), says)
 }
