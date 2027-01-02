@@ -800,3 +800,70 @@ fn a_line_that_is_sung_twice_is_heard_twice() {
     let [one, two] = [1, 2].map(|line| json!(line));
     assert_eq!(lines, [(&one, &json!("la la")), (&two, &json!("na na"))]);
 }
+
+#[test]
+fn another_shape_of_the_window_comes_with_the_same_song() {
+    let mut party = Party::with_helper(two_songs(), "start: {do: [{say: 'a'}]}");
+    party.sing("Moon");
+    party.settle_scripts();
+    let before = party.last("start").unwrap();
+    party.leave_alone(ms(7000));
+    party.press_free("f8");
+    party.cx.simulate_resize(gpui::size(px(1200.), px(600.)));
+    party.settle_scripts();
+    let after = party.last("start").unwrap();
+    assert_eq!(after["number"], before["number"]);
+    let width = |start: &Value| start["width"].as_f64().unwrap();
+    assert!(width(&after) > width(&before) * 1.1, "{before} {after}");
+    // It draws everything again, and does nothing a second time.
+    assert_eq!(party.value_there(), None);
+    // The next song has that shape from its start on.
+    party.sing("Sun");
+    let told = party.told();
+    let starts = told.iter().filter(|it| it["title"] == "Sun");
+    assert_eq!(starts.map(width).collect::<Vec<_>>(), [width(&after)]);
+}
+
+#[test]
+fn a_song_that_starts_under_the_picker_has_the_shape_of_the_window() {
+    let mut party = Party::with_helper(two_songs(), "");
+    party.cx.simulate_resize(gpui::size(px(1500.), px(600.)));
+    party.cx.run_until_parked_with_frame();
+    let window = party.window.clone();
+    party.cx.update(|_, cx| {
+        let host = window.read(cx).host.clone();
+        host.update(cx, |host, cx| {
+            let song = host.search("Moon")[0].path.clone();
+            host.sing(&song, cx);
+        });
+    });
+    party.wait_until(|party| party.song_on().is_some());
+    assert!(!party.is_on_stage());
+    let width = party.last("start").unwrap()["width"].as_f64().unwrap();
+    assert!((245.0..=265.).contains(&width), "{width}");
+}
+
+#[test]
+fn one_that_begins_anew_has_to_ask_again() {
+    let asks_once = "const heard = [];
+        function hear(event) {
+            if (['key', 'wake'].includes(event.what)) heard.push(event.what);
+            const parts = [{name: 'a', shapes: [{text: 'heard ' + heard.join(), at: [0, 0]}]}];
+            const asks = event.what === 'start' && !event.settings.quiet;
+            return asks ? {parts, keys: ['F1'], wake: 5000} : {parts};
+        }";
+    let ready = ready_script("a", "top", asks_once, &[]);
+    let mut party = Party::new(two_songs());
+    party.add_ready(ready.clone());
+    for (quiet, expected) in [(false, "heard key,wake"), (true, "heard ")] {
+        party.sing("Moon");
+        party.settle_scripts();
+        let settings = json!({"quiet": quiet, "again": true});
+        let settings = settings.as_object().unwrap().clone();
+        party.on_scripts(|scripts, cx| scripts.set_settings(&ready.hash, settings, cx));
+        party.settle_scripts();
+        party.press_free("f1");
+        party.leave_alone(ms(5000));
+        assert_eq!(party.heard("a"), expected);
+    }
+}

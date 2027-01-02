@@ -39,7 +39,7 @@ const VOICE_PAUSE: Duration = Duration::from_millis(100);
 const KEEP_AFTER: Duration = Duration::from_secs(2);
 
 /// The shape of a television, until somebody has seen a window.
-const USUAL_WIDTH: f32 = 1600. / 9.;
+const USUAL_WIDTH: f32 = 178.;
 
 /// A script of a package, with all that it needs.
 #[derive(Clone)]
@@ -399,11 +399,11 @@ impl Scripts {
         self.songs.saturating_sub(1)
     }
 
-    /// The same for all of them.
-    fn tell_song_to_all(&mut self, is_new_song: bool, cx: &App) {
+    /// The screen has another shape now.
+    fn tell_shape(&mut self, cx: &App) {
         let mut all = std::mem::take(&mut self.on);
         for on in &mut all {
-            self.tell_song(on, is_new_song, cx);
+            self.tell_song(on, false, cx);
         }
         self.on = all;
     }
@@ -497,14 +497,10 @@ impl Scripts {
         cx.notify();
     }
 
-    /// Somebody deleted the name of who sings.
-    pub fn forget_singer(&mut self, cx: &mut Context<Self>) {
-        if let Some(song) = self.song.as_mut().filter(|song| !song.singer.is_empty()) {
+    /// Somebody deleted the name of who sings. The scripts hear the song without it when they [begin anew](Self::forget_name).
+    pub fn forget_singer(&mut self) {
+        if let Some(song) = &mut self.song {
             song.singer.clear();
-            // They are about something that is not so any more.
-            self.on.iter_mut().for_each(|on| on.before = None);
-            self.tell_song_to_all(false, cx);
-            cx.notify();
         }
     }
 
@@ -531,10 +527,8 @@ impl Scripts {
 
     /// The first songs that wait, and how many there are.
     pub fn set_queue(&mut self, first: Vec<Queued>, count: usize, cx: &App) {
-        if *self.party.queue.0 != *first || self.party.queue.1 != count {
-            self.party.queue = (first.into(), count);
-            self.tell_party(cx);
-        }
+        self.party.queue = (first.into(), count);
+        self.tell_party(cx);
     }
 
     fn tell_party(&mut self, cx: &App) {
@@ -633,7 +627,7 @@ impl Scripts {
         self.width = width_of(seen.room);
         let unit = seen.room.height / 100.;
         if self.on.iter().any(|on| on.width != self.width) {
-            self.tell_song_to_all(false, cx);
+            self.tell_shape(cx);
         }
         let now = self.at(cx).now;
         for on in &mut self.on {

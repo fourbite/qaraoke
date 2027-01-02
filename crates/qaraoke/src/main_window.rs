@@ -890,7 +890,8 @@ impl MainWindow {
     /// The words of the song are other ones, or somebody deleted a name.
     fn change_stage(&mut self, cx: &mut Context<Self>) {
         if self.host.read(cx).singer_on().is_none() {
-            self.scripts.update(cx, Scripts::forget_singer);
+            self.scripts
+                .update(cx, |scripts, _| scripts.forget_singer());
         }
         self.set_stage(cx);
     }
