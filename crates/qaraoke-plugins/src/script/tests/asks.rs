@@ -346,7 +346,7 @@ fn nothing_is_done_to_the_song_after_the_one_it_was_for() {
     tell(&script, [begin(true), key("c")]);
     assert_eq!(wanted(&script), ["next", "key", "say", "add"]);
     // The next song begins while it still answers.
-    hold.while_it_works_on(&script, key("a"), || script.tell(begin(true)));
+    hold.while_it_works_on(&script, key("a"), || _ = script.tell(begin(true)));
     assert_eq!(wanted(&script), ["say", "add"]);
     // What is for the party is news also without a picture.
     assert_eq!(count.load(Ordering::Relaxed), 2);
@@ -413,7 +413,7 @@ fn only_the_last_of_these_waits_and_none_gets_lost() {
     };
     hold.while_it_works_on(&script, key("a"), || {
         // So many that there is no room for more.
-        (0..MOST_WAITING).for_each(|_| script.tell(key("")));
+        (0..MOST_WAITING).for_each(|_| _ = script.tell(key("")));
         let party = [queue(1), What::Wake, What::Pause, What::Play];
         let again = [What::Tune(Tuning::default()), queue(2), What::Wake];
         for what in party.into_iter().chain(again) {
