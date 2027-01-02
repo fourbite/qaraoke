@@ -170,7 +170,8 @@ impl<'a> Places<'a> {
     }
 }
 
-/// At the song itself or at the last edit of it that is here, also in a file that cannot be read now. Without any, an entry waits for the last one.
+/// At the song itself or at the last edit of it that is here, also in a file that cannot be read now. Without any, an entry
+/// waits for the last one.
 fn shown_at(
     song: &Digest,
     edits: &BTreeMap<Digest, u32>,

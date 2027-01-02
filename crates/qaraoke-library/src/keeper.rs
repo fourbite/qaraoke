@@ -432,8 +432,7 @@ impl Keeper {
                 self.count(is_song, false);
             }
             Finding::Left => {}
-            Finding::Unavailable(path) => self.set_available(path, false),
-            Finding::Unread { path, fingerprint } => self.take_unread(path, fingerprint),
+            Finding::Unavailable(path, unread) => self.set_available(path, false, unread),
             Finding::Gone(paths) => {
                 self.save_found(&[Change::Gone(paths.clone())]);
                 self.tell(Update::Gone(paths));
@@ -446,8 +445,7 @@ impl Keeper {
             Finding::Changed {
                 scanned, digest, ..
             } => _ = self.save_scanned(scanned, digest),
-            Finding::Unavailable(path) => self.set_available(path, false),
-            Finding::Unread { path, fingerprint } => self.take_unread(path, fingerprint),
+            Finding::Unavailable(path, unread) => self.set_available(path, false, unread),
             Finding::Same {
                 path,
                 was_available,
@@ -460,7 +458,7 @@ impl Keeper {
     fn take_same(&mut self, path: PathBuf, was_available: bool) {
         // Writing each of thousands of songs that did not change would take long.
         if !was_available {
-            self.set_available(path, true);
+            self.set_available(path, true, None);
         }
     }
 
@@ -699,13 +697,9 @@ impl Keeper {
         Ok(member.map(|Member { folder, id, .. }| SyncLeft { folder, id, jobs }))
     }
 
-    fn take_unread(&mut self, path: PathBuf, fingerprint: String) {
-        self.save_found(&[Change::Unread(path.clone(), fingerprint)]);
-        self.tell(Update::Available(path, false));
-    }
-
-    fn set_available(&mut self, path: PathBuf, is_available: bool) {
-        self.save_found(&[Change::Available(path.clone(), is_available)]);
+    /// With a new fingerprint for a file that cannot be read.
+    fn set_available(&mut self, path: PathBuf, is_available: bool, unread: Option<String>) {
+        self.save_found(&[Change::Available(path.clone(), is_available, unread)]);
         self.tell(Update::Available(path, is_available));
     }
 
@@ -909,7 +903,7 @@ mod tests {
             is_new_song: false,
         };
         assert_eq!(told(changed), [true]);
-        assert_eq!(told(Finding::Unavailable(song.clone())), [false]);
+        assert_eq!(told(Finding::Unavailable(song.clone(), None)), [false]);
         assert_eq!(told(same(false)), [true]);
         assert_eq!(told(same(true)), [false; 0]);
         assert_eq!(told(Finding::Left), [false; 0]);
@@ -975,13 +969,13 @@ mod tests {
     #[test]
     fn what_the_user_did_goes_before_what_a_scan_found() {
         let (sender, jobs) = mpsc::channel();
-        let find = |name: &str| Job::Found(Finding::Unavailable(name.into()));
+        let find = |name: &str| Job::Found(Finding::Unavailable(name.into(), None));
         let mut waiting = VecDeque::new();
         for job in [find("a"), find("b"), Job::Scan(Target::Folder), find("c")] {
             sender.send(job).unwrap();
         }
         let mut next = || match next_job(&jobs, &mut waiting) {
-            Some(Job::Found(Finding::Unavailable(path))) => path.to_str().unwrap().to_owned(),
+            Some(Job::Found(Finding::Unavailable(path, _))) => path.to_str().unwrap().to_owned(),
             Some(Job::Scan(_)) => "scan".to_owned(),
             Some(_) => "another".to_owned(),
             None => "end".to_owned(),

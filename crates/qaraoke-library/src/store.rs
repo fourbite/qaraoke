@@ -202,9 +202,8 @@ pub(crate) enum Change {
     Folder(PathBuf, bool),
     /// What a scan found, with what is in the files when they could be read.
     Scanned(Scanned, Option<InFiles>),
-    Available(PathBuf, bool),
-    /// The file of a song that cannot be read now, with its new fingerprint.
-    Unread(PathBuf, String),
+    /// With a new fingerprint when there is a file that cannot be read.
+    Available(PathBuf, bool, Option<String>),
     Gone(Vec<PathBuf>),
     SongSettings(PathBuf, Tuned),
     Setting(String, String),
@@ -655,13 +654,10 @@ fn save(db: &Connection, change: &Change) -> rusqlite::Result<()> {
             add_or_remove(db, path, *is_in, [add, remove])
         }
         Change::Scanned(scanned, files) => save_scanned(db, scanned, files.as_ref()),
-        Change::Available(path, is_available) => {
-            let sql = "UPDATE scanned SET is_available = ? WHERE path = ?";
-            run(db, sql, params![is_available, text(path)])
-        }
-        Change::Unread(path, fingerprint) => {
-            let sql = "UPDATE scanned SET is_available = 0, fingerprint = ? WHERE path = ?";
-            run(db, sql, params![fingerprint, text(path)])
+        Change::Available(path, is_available, unread) => {
+            let sql = "UPDATE scanned SET is_available = ?, fingerprint = coalesce(?, fingerprint)
+                WHERE path = ?";
+            run(db, sql, params![is_available, unread, text(path)])
         }
         Change::Gone(paths) => save_gone(db, paths),
         Change::SongSettings(path, tuned) => save_song_settings(db, path, tuned),
@@ -790,20 +786,8 @@ fn save_scanned(
     scanned: &Scanned,
     files: Option<&InFiles>,
 ) -> rusqlite::Result<()> {
-    if let Some(InFiles { digest, awaited }) = files {
-        // The entries from before the song was edited stay the same ones for the other computers and for a backup.
-        let keep = "UPDATE history SET song = (SELECT digest FROM digests WHERE path = ?1)
-            WHERE path = ?1 AND song IS NULL";
-        run(db, keep, params![text(&scanned.path)])?;
-        bring_mark(db, &scanned.path, digest)?;
-        let sql = "INSERT OR REPLACE INTO digests VALUES (?, ?)";
-        run(db, sql, params![text(&scanned.path), digest.as_str()])?;
-        // Nobody had read the song when it was marked.
-        let marked = "UPDATE favourites SET song = ? WHERE path = ? AND song IS NULL";
-        run(db, marked, params![digest.as_str(), text(&scanned.path)])?;
-        if let Some(meets) = awaited {
-            save_found(db, &scanned.path, digest, meets.gives_way)?;
-        }
+    if let Some(files) = files {
+        save_in_files(db, &scanned.path, files)?;
     }
     let (details, reason) = match &scanned.content {
         Content::Song(details) => (Some(details), None),
@@ -823,6 +807,28 @@ fn save_scanned(
             details.map(|details| &details.lyrics),
         ],
     )
+}
+
+/// What is in the files at this path from now on. What belongs to the song of before is noted first.
+fn save_in_files(
+    db: &Connection,
+    path: &Path,
+    InFiles { digest, awaited }: &InFiles,
+) -> rusqlite::Result<()> {
+    // The entries from before the song was edited stay the same ones for the other computers and for a backup.
+    let keep = "UPDATE history SET song = (SELECT digest FROM digests WHERE path = ?1)
+        WHERE path = ?1 AND song IS NULL";
+    run(db, keep, params![text(path)])?;
+    bring_mark(db, path, digest)?;
+    let sql = "INSERT OR REPLACE INTO digests VALUES (?, ?)";
+    run(db, sql, params![text(path), digest.as_str()])?;
+    // Nobody had read the song when it was marked.
+    let marked = "UPDATE favourites SET song = ? WHERE path = ? AND song IS NULL";
+    run(db, marked, params![digest.as_str(), text(path)])?;
+    if let Some(meets) = awaited {
+        save_found(db, path, digest, meets.gives_way)?;
+    }
+    Ok(())
 }
 
 /// Another song is in the file at this path from now on, and it may be the one of before after an edit. When that one is a
@@ -989,12 +995,12 @@ fn mark_favourite(
 /// The favourites of a backup go along with their songs from now on, whatever names their files have at the next look.
 fn share_favourites(db: &Connection, favourites: &BTreeSet<PathBuf>) -> rusqlite::Result<()> {
     share(db, |shared, computer| {
-        let songs = favourites
-            .iter()
-            .filter_map(|path| Digest::waiting_at(path));
-        if let Ok(mut random) = sync::random() {
-            shared.bring_favourites(songs, computer, &mut random);
-        }
+        let songs = || {
+            let paths = favourites.iter();
+            paths.filter_map(|path| Digest::waiting_at(path))
+        };
+        let random = sync::random().into_iter();
+        random.for_each(|mut random| shared.bring_favourites(songs(), computer, &mut random));
         Ok(())
     })
 }
