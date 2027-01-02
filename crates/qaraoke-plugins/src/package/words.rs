@@ -81,7 +81,7 @@ pub const MANIFEST: &[Field] = &[
     other(
         "uses",
         false,
-        "What it needs a yes for. So far there is only {\"microphone\": true}.",
+        "What it needs a yes for. So far there are {\"microphone\": true} and {\"phones\": true}.",
     ),
 ];
 

@@ -5,7 +5,7 @@
 declare function hear(event: HearEvent): Picture | null | void;
 
 /** An event of a later version can have another `what`. Leave those out. */
-type HearEvent = StartEvent | LineEvent | BeatEvent | TuneEvent | PauseEvent | PlayEvent | EndEvent | QueueEvent | FoundEvent | KeyEvent | WakeEvent | VoiceEvent | RefusedEvent;
+type HearEvent = StartEvent | LineEvent | BeatEvent | TuneEvent | PauseEvent | PlayEvent | EndEvent | QueueEvent | FoundEvent | KeyEvent | PhoneEvent | WakeEvent | VoiceEvent | RefusedEvent;
 
 /** A song begins, or its screen got another shape. Draw everything each time. */
 interface StartEvent {
@@ -151,6 +151,21 @@ interface KeyEvent {
     key: string;
 }
 
+/** A guest pressed a button or wrote something. Only with phones in uses, and after a yes to it. Cut the name and the text before you keep them: together they can be too long for a text in a picture. */
+interface PhoneEvent {
+    what: "phone";
+    /** When it happens, in milliseconds of the song. */
+    at: number;
+    /** The same on the clock of the app, which goes on during a pause and between two songs. */
+    now: number;
+    /** The name of the button, or an empty text. */
+    button: string;
+    /** What the guest wrote, up to 80 characters, or an empty text. */
+    text: string;
+    /** The name that the guest gave, up to 40 characters. */
+    name: string;
+}
+
 /** The time has come that the script asked for with wake. */
 interface WakeEvent {
     what: "wake";
@@ -222,8 +237,18 @@ interface Picture {
     wake?: number;
     /** To hear these keys, and no others from now on. */
     keys?: ("F1" | "F2" | "F3" | "F4" | "F5" | "F6" | "F7" | "F8")[];
+    /** What guests have on their phones from now on. An empty object takes it away. Only with phones in uses, and after a yes to it. */
+    phones?: Phones;
     /** To get this back as remembered in every start from now on. Up to 64 KB, and null forgets it. */
     remember?: any;
+}
+
+/** What guests have on their phones. */
+interface Phones {
+    /** Up to 6 different names of up to 12 characters. The event phone says which one somebody pressed. */
+    buttons?: string[];
+    /** Whether guests can write a text. The event phone has it. */
+    write?: boolean;
 }
 
 /** Where the app draws the words of the song, and in which colors. */

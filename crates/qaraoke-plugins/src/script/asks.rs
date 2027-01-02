@@ -17,8 +17,8 @@ pub(super) const MOST_THINGS: usize = 8;
 /// What can wait for the app. It does far less than that in a minute, so nobody misses the rest.
 const MOST_WAITING: usize = 32;
 /// On the phones of guests, and the characters in each.
-const MOST_BUTTONS: usize = 6;
-const MOST_ON_BUTTON: usize = 12;
+pub(super) const MOST_BUTTONS: usize = 6;
+pub(super) const MOST_ON_BUTTON: usize = 12;
 /// As JSON, in bytes.
 pub(super) const MOST_REMEMBERED: usize = 64 * 1024;
 /// In milliseconds: ten times in a second at most, and up to a day.

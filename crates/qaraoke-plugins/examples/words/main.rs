@@ -6,7 +6,8 @@ use std::{fmt::Write, fs, path::PathBuf};
 
 use qaraoke_plugins::{
     script::words::{
-        ACTS, EVENTS, FOUND, Kind, LYRICS, MOVE, PART, PICTURE, SHAPE, SHAPES, Thing, WAITING, Word,
+        ACTS, EVENTS, FOUND, Kind, LYRICS, MOVE, PART, PHONES, PICTURE, SHAPE, SHAPES, Thing,
+        WAITING, Word,
     },
     words::{Field, LOOK, MANIFEST},
 };
@@ -55,7 +56,7 @@ fn types() -> String {
             .for_each(|word| add_word(&mut all, word, true));
         all += "}\n";
     }
-    for thing in [&WAITING, &FOUND, &PICTURE, &LYRICS, &PART, &MOVE] {
+    for thing in [&WAITING, &FOUND, &PICTURE, &PHONES, &LYRICS, &PART, &MOVE] {
         add_type(&mut all, thing, "");
     }
     let _ = writeln!(all, "\ntype Act = {};", names(ACTS, "Act"));
@@ -117,6 +118,7 @@ fn type_of(kind: &Kind) -> String {
         Kind::Keys => {
             "(\"F1\" | \"F2\" | \"F3\" | \"F4\" | \"F5\" | \"F6\" | \"F7\" | \"F8\")[]".to_owned()
         }
+        Kind::Buttons => "string[]".to_owned(),
         Kind::Waiting => "WaitingSong[]".to_owned(),
         Kind::Found => "FoundSong[]".to_owned(),
         Kind::Acts => "Act[]".to_owned(),
@@ -215,7 +217,9 @@ fn acts() -> String {
 
 fn answer() -> String {
     let mut tables = String::new();
-    let all = [&PICTURE, &LYRICS, &PART].into_iter().chain(SHAPES);
+    let all = [&PICTURE, &PHONES, &LYRICS, &PART]
+        .into_iter()
+        .chain(SHAPES);
     for thing in all.chain([&SHAPE, &MOVE]) {
         let title = match thing.words[0].kind {
             _ if SHAPES.iter().any(|shape| shape.name == thing.name) => {

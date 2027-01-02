@@ -39,7 +39,7 @@ Then say how to look at it, with the folder in the place of `my-stage`:
 | `script` |  | The name of the file with the script, such as "script.js". One of the two has to be there. |
 | `place` |  | Where the script draws: "stage", "background" or "top". Without it, "top". |
 | `settings` |  | Up to 8 questions for the person who uses it. |
-| `uses` |  | What it needs a yes for. So far there is only {"microphone": true}. |
+| `uses` |  | What it needs a yes for. So far there are {"microphone": true} and {"phones": true}. |
 <!-- /manifest -->
 
 ```json
@@ -124,6 +124,10 @@ pause and between two songs.
 | | `songs` | Up to 20. Each has a song, which is its number for add, a title and an artist. |
 | `key` | | **Somebody pressed a key that the script asked for with keys.** |
 | | `key` | Its name, such as F1. |
+| `phone` | | **A guest pressed a button or wrote something. Only with phones in uses, and after a yes to it. Cut the name and the text before you keep them: together they can be too long for a text in a picture.** |
+| | `button` | The name of the button, or an empty text. |
+| | `text` | What the guest wrote, up to 80 characters, or an empty text. |
+| | `name` | The name that the guest gave, up to 40 characters. |
 | `wake` | | **The time has come that the script asked for with wake.** |
 | `voice` | | **What the microphone hears, ten times in a second. Only with microphone in uses, and after a yes to it.** |
 | | `loud` | How loud it is, from 0 to 1. |
@@ -149,7 +153,15 @@ Nothing, when the picture stays as it is, or an object with these words. A word 
 | `do` |  | `Act[]` | Up to 8 things to do at the party. |
 | `wake` |  | `number` | To hear wake so many milliseconds later, from 100 to a day. Another one takes its place. |
 | `keys` |  | `("F1" or "F2" or "F3" or "F4" or "F5" or "F6" or "F7" or "F8")[]` | To hear these keys, and no others from now on. |
+| `phones` |  | `Phones` | What guests have on their phones from now on. An empty object takes it away. Only with phones in uses, and after a yes to it. |
 | `remember` |  | `any` | To get this back as remembered in every start from now on. Up to 64 KB, and null forgets it. |
+
+**Phones.** What guests have on their phones.
+
+| Word | Needed | Is | |
+|---|---|---|---|
+| `buttons` |  | `string[]` | Up to 6 different names of up to 12 characters. The event phone says which one somebody pressed. |
+| `write` |  | `boolean` | Whether guests can write a text. The event phone has it. |
 
 **Lyrics.** Where the app draws the words of the song, and in which colors.
 
@@ -254,6 +266,8 @@ none of it. `do` is a list of these, each an object with one of the names, such 
 
 - **A person wins.** For 5 seconds after somebody did the same, and after 20 things in a minute, nothing is done. Then `refused` says why
 - **Keys:** `keys: ["F1", "F2"]` asks for two of `F1` to `F8`, and then `key` comes with each press. Ask again in every answer to `start`
+- **The phones of guests:** `phones: { buttons: ["ปรบมือ"], write: true }`, with `"uses": { "phones": true }` in `plugin.json`, and then `phone` comes with what
+  they send. Cut it when you keep it: ``wall = [...wall, `${event.name}: ${event.button || event.text}`.slice(0, 60)].slice(-3)``
 - **A clock:** there is no timer. `wake: 5000` asks for one `wake` five seconds later, and its answer can ask for the next one
 - **For another day:** what is in `remember` comes back as `event.remembered`, `null` the first time. Variables are gone when the app ends
 - An answer with only these words changes nothing of the picture

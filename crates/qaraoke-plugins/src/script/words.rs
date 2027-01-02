@@ -40,6 +40,8 @@ pub enum Kind {
     Pieces,
     /// Names of keys.
     Keys,
+    /// Names of buttons on the phones of guests.
+    Buttons,
     Waiting,
     Found,
     Acts,
@@ -278,6 +280,29 @@ pub const EVENTS: &[Thing] = &[
         words: &[AT, NOW, word("key", Kind::Text, "Its name, such as F1.")],
     },
     Thing {
+        name: "phone",
+        says: "A guest pressed a button or wrote something. Only with phones in uses, and after a yes to it. Cut the name and the text before you keep them: together they can be too long for a text in a picture.",
+        words: &[
+            AT,
+            NOW,
+            word(
+                "button",
+                Kind::Text,
+                "The name of the button, or an empty text.",
+            ),
+            word(
+                "text",
+                Kind::Text,
+                "What the guest wrote, up to 80 characters, or an empty text.",
+            ),
+            word(
+                "name",
+                Kind::Text,
+                "The name that the guest gave, up to 40 characters.",
+            ),
+        ],
+    },
+    Thing {
         name: "wake",
         says: "The time has come that the script asked for with wake.",
         words: &[AT, NOW],
@@ -380,9 +405,31 @@ pub const PICTURE: Thing = Thing {
             "To hear these keys, and no others from now on.",
         ),
         word(
+            "phones",
+            Kind::One(&PHONES),
+            "What guests have on their phones from now on. An empty object takes it away. Only with phones in uses, and after a yes to it.",
+        ),
+        word(
             "remember",
             Kind::Any,
             "To get this back as remembered in every start from now on. Up to 64 KB, and null forgets it.",
+        ),
+    ],
+};
+
+pub const PHONES: Thing = Thing {
+    name: "Phones",
+    says: "What guests have on their phones.",
+    words: &[
+        word(
+            "buttons",
+            Kind::Buttons,
+            "Up to 6 different names of up to 12 characters. The event phone says which one somebody pressed.",
+        ),
+        word(
+            "write",
+            Kind::Switch,
+            "Whether guests can write a text. The event phone has it.",
         ),
     ],
 };

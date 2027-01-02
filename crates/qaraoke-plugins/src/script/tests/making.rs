@@ -5,7 +5,8 @@ use serde_json::Map;
 
 use super::{
     words::{
-        ACTS, EVENTS, FOUND, Kind, LYRICS, MOVE, PART, PICTURE, SHAPE, SHAPES, Thing, WAITING,
+        ACTS, EVENTS, FOUND, Kind, LYRICS, MOVE, PART, PHONES, PICTURE, SHAPE, SHAPES, Thing,
+        WAITING,
     },
     *,
 };
@@ -150,7 +151,7 @@ fn a_script_can_be_tried_before_anybody_sees_it() {
 #[test]
 fn one_that_takes_over_waits_for_the_same_and_does_nothing_twice() {
     let text = "function hear(event) {
-        if (event.number === 0) return { do: [{ say: 'hello' }], keys: ['F2'], wake: 5000, remember: 1 };
+        if (event.number === 0) return { do: [{ say: 'hello' }], keys: ['F2'], phones: { write: true }, wake: 5000, remember: 1 };
         if (event.number === 1) return { remember: 2, do: [{ say: 'again' }] };
     }";
     let count = Arc::new(AtomicUsize::new(0));
@@ -160,6 +161,10 @@ fn one_that_takes_over_waits_for_the_same_and_does_nothing_twice() {
     wait("it listens", || script.is_idle());
     let expected = Asks {
         keys: FreeKey::named("F2").map(|key| vec![key]),
+        phones: Some(OnPhones {
+            buttons: Vec::new(),
+            write: true,
+        }),
         wake: Some(ms(5000)),
         ..Asks::default()
     };
@@ -185,6 +190,7 @@ fn something_wrong_to_do_has_its_line() {
     for (answer, lines) in [
         ("do: [{ sing: 1 }]", [3]),
         ("keys: ['F9']", [3]),
+        ("phones: {buttons: 'A'}", [3]),
         ("wake: 'soon'", [3]),
         ("remember: 'a'.repeat(70000)", [3]),
     ] {
@@ -310,6 +316,35 @@ fn the_check_presses_each_key_once_and_wakes_the_script() {
     );
     assert_eq!(wakes, "1518w 3036w");
     assert_eq!(heard_while_it_waits(""), "");
+}
+
+/// What guests send is as long as it can be, so that a script that does not cut it is found.
+#[test]
+fn the_check_sends_what_guests_can_send_once() {
+    let text = |ends: &str| {
+        format!(
+            "let all = [], songs = 0;
+            function hear(event) {{
+                if (event.what === 'start') {{ all = []; songs++; }}
+                if (event.what === 'key') all.push(event.at + event.key);
+                if (event.what === 'phone') all.push([event.at, event.button, event.text.length, event.name.length].join());
+                if (event.what === 'end' && songs === 3) throw all.join(' ');
+                {ends}
+            }}"
+        )
+    };
+    let heard = |ends: &str| check_of(&text(ends)).unwrap_err().mistake.miss;
+    let all = "return { keys: ['F1'], phones: { buttons: ['A', 'B'], write: true } };";
+    let expected = "0F1 1023,A,0,40 2046,B,0,40 3069,,80,40";
+    assert_eq!(heard(all), Miss::Threw(expected.into()));
+    let buttons = "if (event.what === 'start') return { phones: { buttons: ['A'] } };";
+    assert_eq!(heard(buttons), Miss::Threw("0,A,0,40".into()));
+    let draws = "function hear(event) {
+        const text = event.what === 'phone' ? event.name + event.text : 'a';
+        return { parts: [{ name: 'a', shapes: [{ text, at: [0, 0] }] }], phones: { write: true } };
+    }";
+    let failed = check_of(draws).unwrap_err();
+    assert!(matches!(failed.at.unwrap().what, What::Phone { .. }));
 }
 
 /// The clock of the app goes on from one song to the next.
@@ -596,6 +631,14 @@ fn the_list_has_the_words_of_each_event() {
             },
         ),
         key("F1"),
+        happens(
+            0,
+            What::Phone {
+                button: "A".to_owned(),
+                text: String::new(),
+                name: "Nan".to_owned(),
+            },
+        ),
         happens(0, What::Wake),
         happens(
             0,
@@ -674,6 +717,7 @@ fn example(thing: &Thing) -> Value {
             Kind::Switch => json!(true),
             Kind::Any => json!({"a": 1}),
             Kind::Keys => json!(["F1", "F8"]),
+            Kind::Buttons => json!(["A", "B"]),
             Kind::Acts => ACTS.iter().take(8).map(example).collect(),
             Kind::ToldOrNull
             | Kind::OneOf(_)
@@ -705,6 +749,7 @@ fn the_app_reads_every_word_on_the_list() {
     type Wrap<'a> = &'a dyn Fn(Value) -> Value;
     let mut all: Vec<(&Thing, Wrap)> = vec![
         (&PICTURE, &|it| it),
+        (&PHONES, &|it| json!({"phones": it})),
         (&LYRICS, &|it| json!({"lyrics": it})),
         (&PART, &|it| json!({"parts": [it]})),
         (&SHAPE, &with_form),
@@ -748,7 +793,7 @@ fn the_app_reads_every_word_on_the_list() {
 /// The other way round: the reader asks for no word that is not on the list.
 #[test]
 fn the_list_has_every_word_that_the_app_reads() {
-    let all = [&PICTURE, &LYRICS, &PART, &SHAPE, &MOVE];
+    let all = [&PICTURE, &PHONES, &LYRICS, &PART, &SHAPE, &MOVE];
     let all = all.into_iter().chain(SHAPES).chain(ACTS);
     let words = all.flat_map(|thing| thing.words);
     let list: Vec<_> = words.map(|word| word.name).collect();
@@ -776,6 +821,9 @@ fn the_sentences_of_the_list_have_the_limits() {
     assert_eq!(reading::MOST_GROUPS, 4);
     assert!(says(group, "group").contains("four deep"));
     assert!(says(&PICTURE, "do").contains(&format!("Up to {} things", limits::MOST_THINGS)));
+    let [count, letters] = [limits::MOST_BUTTONS, limits::MOST_ON_BUTTON];
+    let buttons = format!("Up to {count} different names of up to {letters} characters");
+    assert!(says(&PHONES, "buttons").contains(&buttons));
     let kilobytes = limits::MOST_REMEMBERED / 1024;
     assert!(says(&PICTURE, "remember").contains(&format!("Up to {kilobytes} KB")));
     assert!(says(&PICTURE, "wake").contains(&format!("from {} to a day", limits::WAKES.start())));

@@ -11,8 +11,8 @@ use qaraoke_song::{LyricLine, Music};
 use serde_json::{Map, Value};
 
 use super::{
-    Area, Asks, Clock, Copies, Event, FreeKey, Layer, Look, Lyrics, Mistake, Moment, Picture, Rgb,
-    Screen, Source, Tuning, Wanted, What, Words,
+    Area, Asks, Clock, Copies, Event, FreeKey, Layer, Look, Lyrics, Mistake, Moment, OnPhones,
+    Picture, Rgb, Screen, Source, Tuning, Wanted, What, Words,
     engine::{LONGEST_ANSWER, MOST_MEMORY},
     event::pieces,
     picture::Load,
@@ -202,14 +202,20 @@ fn beats(music: &Music) -> Vec<Happens> {
     beats
 }
 
-/// Two keys are pressed so far apart. Nobody is quicker for long, and then nothing large may flash.
+/// Two keys are pressed so far apart, and so are two buttons on phones. Nobody is quicker for long, and then nothing large may
+/// flash.
 const KEY_PAUSE: Duration = Duration::from_secs(1);
 
-/// What the script waits for besides the song. It gets each of its keys once, and its time each time.
+/// The longest name and the longest text that a guest can send, in characters. `qaraoke-remote` takes no longer ones.
+const GUEST: usize = 40;
+const WRITTEN: usize = 80;
+
+/// What the script waits for besides the song. It gets each of its keys and all that guests can send once, and its time each time.
 #[derive(Default)]
 struct WaitsFor {
     keys: Vec<FreeKey>,
-    pressed: Vec<FreeKey>,
+    phones: OnPhones,
+    pressed: Vec<What>,
     next_key: Duration,
     wake: Option<Duration>,
 }
@@ -217,6 +223,7 @@ struct WaitsFor {
 impl WaitsFor {
     fn take(&mut self, asks: Asks, at: Duration) {
         self.keys = asks.keys.unwrap_or_else(|| mem::take(&mut self.keys));
+        self.phones = asks.phones.unwrap_or_else(|| mem::take(&mut self.phones));
         self.wake = asks.wake.map(|after| at + after).or(self.wake);
     }
 
@@ -225,11 +232,29 @@ impl WaitsFor {
         if self.wake.take_if(|wake| *wake <= at).is_some() {
             return Some(What::Wake);
         }
-        let mut keys = self.keys.iter().filter(|key| !self.pressed.contains(key));
-        let key = *keys.next().filter(|_| self.next_key <= at)?;
-        self.pressed.push(key);
+        let mut left = self.all().filter(|what| !self.pressed.contains(what));
+        let what = left.next().filter(|_| self.next_key <= at)?;
+        drop(left);
+        self.pressed.push(what.clone());
         self.next_key = at + KEY_PAUSE;
-        Some(What::Key { key: key.name() })
+        Some(what)
+    }
+
+    /// Each of its keys, each button on the phones, and the longest text.
+    fn all(&self) -> impl Iterator<Item = What> {
+        let keys = self.keys.iter().map(|key| What::Key { key: key.name() });
+        let from_guest = |button: &str, text: String| What::Phone {
+            button: button.to_owned(),
+            text,
+            name: "ก".repeat(GUEST),
+        };
+        let buttons = self.phones.buttons.iter();
+        let buttons = buttons.map(move |button| from_guest(button, String::new()));
+        let text = self
+            .phones
+            .write
+            .then(|| from_guest("", "ก".repeat(WRITTEN)));
+        keys.chain(buttons).chain(text)
     }
 }
 
