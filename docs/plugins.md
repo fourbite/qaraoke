@@ -8,7 +8,7 @@ app can do, a plugin can do too, as long as singing goes on, and only after a ye
 the microphone.
 
 **This is the plan for 0.5.** The app can read songs through [a reader](#a-reader), show [a look](#a-look) and
-run [a script](#a-script), and [the settings](#in-the-app) add them. [The kit for readers](#make-a-reader) works too, and tries a
+run [a script](#a-script), and [the settings](#in-the-app) add them. [A program outside](#a-program-outside) can come in. [The kit for readers](#make-a-reader) works too, and tries a
 reader without the app.
 Where the app turns out different, the same pull request changes this page.
 
@@ -440,7 +440,41 @@ before, the app asks again.
 ## A program outside
 
 A program on the same computer can hear the same and do the same as a script, as JSON over a WebSocket. It is off until
-somebody turns it on in the settings, listens to this computer only, and needs a code that the app makes.
+somebody turns it on in the settings with `Programs on this computer`, listens to this computer only, and needs a code that the app
+makes. Enter on the row below copies the code.
+
+```javascript
+const socket = new WebSocket("ws://127.0.0.1:5273", ["qaraoke.v1", code]);
+socket.onmessage = (message) => {
+    const event = JSON.parse(message.data);
+    if (event.what === "line") console.log(event.text);
+    if (event.what === "start") socket.send(JSON.stringify({ do: [{ say: event.title }] }));
+};
+```
+
+- **The code is one of the subprotocols,** next to `qaraoke.v1`, and never in the address. The library for WebSockets in every language has a place for them.
+- **Each message to the program is one `event`** of [what a script hears](#what-it-hears), with the same fields. A program that comes in the middle
+  of a song hears `start`, `queue`, and `line` with the line that is on. `settings` is `{}`, `remembered` is `null`, and `voice` never comes.
+- **Each message from it is an answer** with `do`, [as in a script](#what-it-does), and `keys` or `wake`, [as there](#what-it-asks-for). It can come at any time
+  and not only after an event. There is no package, so `sound` is refused, and a picture and `remember` are left out. A program draws in its own window and has its own files.
+- **The song can change while a message is on its way.** With `"number": event.number` next to `do`, what is for the song is done to that one
+  or to none.
+- **Where the song is:** `at` in a `beat`, `play`, `pause`, `tune` and `start` says it. The `at` of a `line` is when its first word is sung, which can be later. Between them, count on
+  with the clock of the program and the `speed`.
+
+| Limits | |
+|---|---|
+| Programs | 8 at once |
+| A message from a program | 16 KB, and up to 50 in a second. More of them wait |
+| What they do | [As a script](#what-it-does), but all programs together are one: twenty things in a minute, and three songs that wait. `own` is `true` for the songs of every program. `found` and `refused` come only to the one that asked |
+| A program that does not read | It loses what it did not read: only the last of several beats, lines and queues waits for it, and 32 things in all. Nothing waits for the program |
+
+What is wrong in a message ends the connection, with the number 1008 and a reason that says what. Without the right code there is no connection, and the answer is always
+the same. A new code sends every program away. So does Cmd + Shift + X, which turns all plugins off, and they can come back when it turns them on. A program should try again every few seconds.
+
+Two examples are in [`plugins/outside`](../plugins/outside): `lines.mjs` prints each line when it is sung, and `live.html` is a page with the words for a live
+video. To try one without singing, `cargo run -p qaraoke-remote --example program` plays a made-up song without a sound. [Who could do harm](remote.md#programs-on-this-computer)
+is on the page about the network.
 
 ## A reader
 

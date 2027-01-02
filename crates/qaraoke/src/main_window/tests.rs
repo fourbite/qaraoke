@@ -368,6 +368,7 @@ impl Party {
         cx.executor().allow_parking();
         // The room is locked only for one line at a time, because the system looks into it too.
         let network = room.lock().unwrap().network.clone();
+        let program_port = room.lock().unwrap().program_port;
         let updates = room.lock().unwrap().updates.clone();
         let unfinished = room.lock().unwrap().unfinished.take();
         let start = Start {
@@ -381,7 +382,7 @@ impl Party {
             microphones: Arc::new(microphone::TestMicrophones(room.clone())),
             updates,
             network: Arc::new(network),
-            program_port: room.lock().unwrap().program_port,
+            program_port,
             system: system(&room),
         };
         let opening = cx.update(|cx| {

@@ -376,3 +376,17 @@ nothing, we never hold the names of people or what they sang, and nothing breaks
   and no part of the app has to learn new ids. They are put apart again each time the library opens. What comes in at the end goes
   in small steps below the next whole multiple, because a song that is sung in that moment gets that one.
 - **The settings of the app stay out for now.** They matter less, and a theme that changes by itself has to be thought about.
+
+## 25. Programs come in over a WebSocket of our own
+
+2027-01-03. A program outside hears and does what a script does. It needs messages in both directions at any time, from every language and also from a page in
+a browser, which is what shows the words over a live video. Only a WebSocket gives all of that.
+
+- **The code is a subprotocol.** A page can set no other header, and an address ends up in histories and logs. Asking for the code in the first message
+  would say to every website that the app is there.
+- **About 200 lines and not `tungstenite`.** Its `WebSocket` reads and writes through one object, and here one thread waits for the program while another one waits for
+  the song. `sha1_smol` and `base64` make the greeting, and both were in the app already.
+- **No timeout on writing.** On Windows nobody can say how much of a write went out that took too long. So a thread waits as long as the program
+  does, and letting go of the program closes the connection, which wakes it.
+- **The same port each time, and a code that stays.** Both are written into programs that nobody looks at during a party.
+- **All programs count as one script.** They share a code, so nobody can tell two programs from one that connects twice.

@@ -33,7 +33,9 @@ enum State {
     /// The port is not free. Nobody tries again until somebody turns it off and on, or until the next start.
     Refused,
     /// It always goes on to the end, so that the port has one owner.
-    Starting(Task<()>),
+    Starting {
+        _start: Task<()>,
+    },
     On(Open),
 }
 
@@ -103,7 +105,7 @@ impl Programs {
         match self.state {
             State::Off => ProgramsNow::OffWithPlugins,
             State::Refused => ProgramsNow::Refused,
-            State::Starting(_) => ProgramsNow::Starting,
+            State::Starting { .. } => ProgramsNow::Starting,
             State::On(_) => ProgramsNow::On(self.count),
         }
     }
@@ -185,7 +187,7 @@ impl Programs {
             }
             Server::start(port, code, open)
         });
-        self.state = State::Starting(cx.spawn(async move |this, cx| {
+        let start = cx.spawn(async move |this, cx| {
             let server = server.await;
             let _ = this.update(cx, |this, cx| {
                 this.state = match server {
@@ -200,7 +202,8 @@ impl Programs {
                 this.follow(cx);
                 cx.notify();
             });
-        }));
+        });
+        self.state = State::Starting { _start: start };
     }
 
     fn let_in(&self, joined: Receiver<Script>, cx: &Context<Self>) -> Task<()> {
