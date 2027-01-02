@@ -206,6 +206,11 @@ pub struct Drawn<'a> {
 }
 
 impl Picture {
+    /// Whether something of it is somewhere else at another moment.
+    pub(super) fn moves(&self) -> bool {
+        self.parts.iter().any(|part| any_moves(&part.shapes))
+    }
+
     /// From the lowest to the highest one. What cannot be seen is left out.
     pub fn at(&self, moment: Moment) -> Vec<Drawn<'_>> {
         let mut drawn = Vec::new();
@@ -220,6 +225,14 @@ impl Picture {
         }
         drawn
     }
+}
+
+fn any_moves(shapes: &[Shape]) -> bool {
+    shapes.iter().any(|shape| match &shape.form {
+        _ if shape.moves.is_some() => true,
+        Form::Group(shapes) => any_moves(shapes),
+        _ => false,
+    })
 }
 
 struct Placing<'a, 'b> {

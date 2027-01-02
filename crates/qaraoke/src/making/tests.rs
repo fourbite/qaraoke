@@ -72,12 +72,12 @@ impl Drop for Folder {
     }
 }
 
-/// Sixteen seconds of beats, without words.
+/// Ten seconds of beats, without words.
 fn short_song() -> Song {
     let song = crate::demo::song();
     let track = [
         &[0, 0x90, 60, 100][..],
-        &[0xFD, 0, 0x80, 60, 0],
+        &[0xCE, 0x10, 0x80, 60, 0],
         &[0, 0xFF, 0x2F, 0],
     ]
     .concat();
@@ -311,8 +311,14 @@ fn a_mistake_reads_well_in_both_languages() {
 
 #[test]
 fn what_we_made_passes_the_check() {
+    // CI does the same with the whole song, in `.github/run_stage_page.py`.
     for name in ["start-here", "temple-fair"] {
-        let said = check(&plugins().join(name), &patient(), Language::English);
+        let said = check::check_with(
+            &short_song(),
+            &plugins().join(name),
+            &patient(),
+            Language::English,
+        );
         let said = said.unwrap_or_else(|said| panic!("{name}:\n{said}"));
         assert!(said.ends_with("All of it fits"), "{said}");
         // Nothing in it is unknown.
