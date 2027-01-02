@@ -13,7 +13,7 @@ use qaraoke_engine::{Key, Speed};
 use qaraoke_library::{QueueEntry, Song as KnownSong, SongSettings};
 use qaraoke_plugins::script::{Act, Found, FreeKey, QueueAct, SongAct, Tuning, Why};
 
-use super::{Chooser, MainWindow, REST_AFTER, on_open};
+use super::{Chooser, MainWindow, REST_AFTER};
 use crate::{
     log::Event,
     player::Player,
@@ -472,10 +472,9 @@ impl MainWindow {
     fn say_for(&self, hash: &str, text: &str, cx: &mut Context<Self>) -> Done {
         let name = self.scripts.read(cx).name(hash).ok_or(Why::Gone)?;
         let has_song = self.player.read(cx).song().is_some();
-        let stage = self.stage.as_ref().filter(|_| has_song);
-        let stage = stage.cloned().ok_or(Why::Gone)?;
+        let stage = self.stage.as_ref().filter(|_| has_song).ok_or(Why::Gone)?;
         let says = words::script_says(&name, text);
-        on_open(&Some(stage), |stage, cx| stage.show_sentence(says, cx), cx);
+        stage.update(cx, |stage, cx| stage.show_sentence(says, cx));
         Ok(())
     }
 
