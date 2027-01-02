@@ -4,7 +4,7 @@ use std::{
     collections::HashMap,
     io::{Read, Write},
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
-    sync::{Mutex, OnceLock, atomic::AtomicUsize},
+    sync::{Mutex, MutexGuard, OnceLock, atomic::AtomicUsize},
     thread,
 };
 
@@ -170,6 +170,16 @@ impl World {
             // Long enough for a busy computer. Nobody waits for it in vain.
             patience: Duration::from_secs(60),
         }
+    }
+
+    /// Nobody gets an answer for a name until this is dropped.
+    pub fn hold_names(&self) -> MutexGuard<'_, impl Sized> {
+        self.names.lock().unwrap()
+    }
+
+    /// How often somebody asked for a name.
+    pub fn looks(&self) -> usize {
+        self.looks.load(Ordering::Relaxed)
     }
 
     fn dialed(&self) -> Vec<String> {
@@ -510,7 +520,7 @@ fn a_name_that_changes_its_address_leads_to_the_one_that_was_checked() {
     // request looks again.
     let asked = get("https://api.example.com/");
     assert_eq!(load(&world.network(), &asked, &api()), Err(Why::Place));
-    assert_eq!(world.looks.load(Ordering::Relaxed), 2);
+    assert_eq!(world.looks(), 2);
     assert_eq!(world.dialed(), [API]);
     assert_eq!(server.lines().len(), 1);
 }
@@ -638,7 +648,7 @@ fn nothing_goes_out_once_it_is_over() {
     let over = Arc::new(AtomicBool::new(true));
     let loaded = world.network().load(&asked, &home, over, || true);
     assert_eq!(loaded, Err(Why::Failed));
-    assert_eq!(world.looks.load(Ordering::Relaxed), 0);
+    assert_eq!(world.looks(), 0);
     // It is over while the connection is made.
     let is_over = Arc::new(AtomicBool::new(false));
     let network = Network {

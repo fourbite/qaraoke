@@ -39,16 +39,23 @@ fn holds() -> (Server, Sender<()>) {
     (Server::talks(true, Box::new(talk)), go)
 }
 
+fn world(server: &Server) -> Arc<World> {
+    let world = World::default()
+        .name("api.example.com", &[&[API]])
+        .server(API, server)
+        .server(LAMP, server);
+    Arc::new(world)
+}
+
 impl Party {
     /// With this package on, a song, and a network that has only this server.
     fn on_network(file: &[u8], server: &Server) -> Self {
+        Self::in_world(file, &world(server))
+    }
+
+    fn in_world(file: &[u8], world: &Arc<World>) -> Self {
         let mut party = Self::with_plugins(&[file.to_vec()]);
-        let world = World::default()
-            .name("api.example.com", &[&[API]])
-            .server(API, server)
-            .server(LAMP, server);
-        let network = Arc::new(world).network();
-        let scripts = party.scripts();
+        let (network, scripts) = (world.network(), party.scripts());
         party.cx.update(|_, cx| {
             scripts.update(cx, |scripts, _| scripts.set_network(network));
         });
@@ -112,6 +119,8 @@ fn a_script_hears_what_it_loads() {
     party.add_plugin(&other);
     party.press("escape escape escape");
     party.turn_script_off(&hash_of(&file));
+    // It has asked for its keys by then.
+    party.settle_scripts();
     party.press_for_scripts("f1");
     party.wait_to_hear("Spy", "F1 place");
     assert_eq!(server.heard.lock().unwrap().len(), 1);
@@ -236,18 +245,29 @@ fn each_time_that_a_server_sends_on_is_one_of_the_sixty() {
 
 #[test]
 fn eight_are_on_their_way_at_most() {
-    let (server, go) = holds();
+    let server = Server::with(true, &[ok("")]);
+    let world = world(&server);
     let file = only_script("Sky", "top", &uses(), &loads(PLACE, 8));
-    let mut party = Party::on_network(&file, &server);
+    let mut party = Party::in_world(&file, &world);
+    let held = world.hold_names();
     party.press_for_scripts("f1");
-    party.wait_for_requests(&server, 1);
+    let start = Instant::now();
+    while world.looks() < 8 {
+        WAITING.check(start.elapsed());
+        std::thread::sleep(ms(2));
+    }
     assert!(party.heard("Sky").ends_with("F1"));
+    let many = "many many many many many many";
+    party.press_for_scripts("f1");
+    party.wait_to_hear("Sky", many);
     // Turned off and on again, those before still count.
     party.press(&command("shift-x"));
     party.press(&command("shift-x"));
     party.settle();
     party.settle_scripts();
     party.press_for_scripts("f1");
-    party.wait_to_hear("Sky", "many many many many many many");
-    drop(go);
+    party.wait_to_hear("Sky", many);
+    assert_eq!(world.looks(), 8);
+    drop(held);
+    assert!(server.heard.lock().unwrap().is_empty());
 }
