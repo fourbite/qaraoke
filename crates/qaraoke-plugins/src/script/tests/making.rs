@@ -365,7 +365,9 @@ fn the_list_has_the_words_of_each_event() {
         let mut names: Vec<_> = thing.words.iter().map(|word| word.name).collect();
         names.push("what");
         names.sort_unstable();
-        let said: Vec<_> = said.as_object().unwrap().keys().collect();
+        // With all crates in one build, an object keeps the order of its text.
+        let mut said: Vec<_> = said.as_object().unwrap().keys().collect();
+        said.sort_unstable();
         assert_eq!(said, names, "{}", thing.name);
         for word in thing.words {
             let value = &serde_json::from_str::<Value>(&event.to_json()).unwrap()[word.name];

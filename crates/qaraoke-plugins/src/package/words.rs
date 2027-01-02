@@ -140,7 +140,9 @@ mod tests {
     fn a_field_that_nobody_reads_is_found() {
         let object = json!({"api": 1, "licence": "CC0-1.0", "author": "me", "name": "a"});
         let found = unknown(&object, MANIFEST);
-        let found: Vec<_> = found.iter().map(|one| (&*one.word, one.near)).collect();
+        // With all crates in one build, an object keeps the order of its text.
+        let mut found: Vec<_> = found.iter().map(|one| (&*one.word, one.near)).collect();
+        found.sort_unstable();
         assert_eq!(found, [("author", None), ("licence", Some("license"))]);
         assert_eq!(unknown(&json!(1), LOOK), []);
         assert_eq!(
