@@ -229,13 +229,17 @@ impl Kept {
     /// old name, where another song may be by now.
     fn with_moved_settings(mut self, files: &Files) -> Self {
         let moves = Moves::new(files);
-        let settings = std::mem::take(&mut self.song_settings).into_iter();
-        let (moved, mut stay): (BTreeMap<_, _>, BTreeMap<_, _>) =
-            settings.partition(|(path, tuned)| moves.is_left_behind(path, tuned));
-        for tuned in moved.into_values() {
-            if let Origin::SharedFor(song) = &tuned.origin {
-                stay.entry(song.waiting_path()).or_insert(tuned);
+        // The ones that stay where they are go first.
+        let (mut stay, mut moved) = (BTreeMap::new(), Vec::new());
+        for (path, tuned) in std::mem::take(&mut self.song_settings) {
+            if let Some(song) = moves.left_behind(&path, &tuned) {
+                moved.push((song.waiting_path(), tuned));
+            } else {
+                stay.insert(path, tuned);
             }
+        }
+        for (path, tuned) in moved {
+            stay.entry(path).or_insert(tuned);
         }
         self.song_settings = stay;
         self

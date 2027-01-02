@@ -105,14 +105,15 @@ impl<'a> Moves<'a> {
         self.files.is_settled(path) && !self.came.contains(before) && !self.is_move(path, now)
     }
 
-    /// Whether these settings are at a name that their song does not have any more, without an edit. As long as nobody can say
-    /// that, they are not.
-    pub fn is_left_behind(&self, path: &Path, tuned: &Tuned) -> bool {
+    /// The song of these settings, when they are at a name that it does not have any more, without an edit. `None` as long as
+    /// nobody can say that.
+    pub fn left_behind<'b>(&self, path: &Path, tuned: &'b Tuned) -> Option<&'b Digest> {
         let Origin::SharedFor(before) = &tuned.origin else {
-            return false;
+            return None;
         };
-        let now = self.files.digest(path).filter(|now| now != before);
-        now.is_some_and(|now| self.files.is_settled(path) && !self.is_edit(path, before, &now))
+        let now = self.files.digest(path).filter(|now| now != before)?;
+        let is_moved = self.files.is_settled(path) && !self.is_edit(path, before, &now);
+        is_moved.then_some(before)
     }
 
     /// Whether the mark of the song of before belongs to the one that is at its path now. A mark that came to this path since the
