@@ -3,6 +3,7 @@
 mod asks;
 mod bad;
 mod drawing;
+mod outside;
 mod pictures;
 
 use std::{
