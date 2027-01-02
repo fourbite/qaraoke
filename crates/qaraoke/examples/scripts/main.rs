@@ -5,6 +5,7 @@
 //! - `frames <scripts> <width> <height> <seconds>`: the time of each frame until the graphics card is done with it. 1 is the
 //!   truck, 3 are the truck, the teams and the paper, and 6 are scripts that take all that they may
 //! - `pictures <folder>`: a few moments as PNG files
+//! - `folder <package> <file> <width> <height> <seconds>`: one moment of the package in a folder, as a PNG file
 
 use std::{
     cell::Cell,
@@ -19,7 +20,7 @@ use gpui::{AppContext, BgraImage, Entity, TestAppContext, WindowHandle, px, size
 use qaraoke::{
     player::Place,
     plugins,
-    scripts::{self, Scripts},
+    scripts::{self, Ready, Scripts},
     stage::Stage,
     theme,
 };
@@ -48,6 +49,15 @@ fn main() {
             Duration::from_secs(number(seconds).into()),
         ),
         ["pictures", folder] => pictures(Path::new(folder)),
+        ["folder", package, file, width, height, seconds] => {
+            let screen = (number(width) as f32, number(height) as f32);
+            let show = Show::with(vec![ready(Path::new(package))], screen);
+            picture(
+                show,
+                Duration::from_secs(number(seconds).into()),
+                Path::new(file),
+            );
+        }
         _ => panic!("see the top of main.rs"),
     }
 }
@@ -59,6 +69,10 @@ fn names(count: usize) -> Vec<&'static str> {
     ["truck", "teams", "paper"][..count].to_vec()
 }
 
+fn ready(folder: &Path) -> Ready {
+    plugins::script_in(folder).unwrap_or_else(|refusal| panic!("{refusal:?}"))
+}
+
 struct Show {
     cx: TestAppContext,
     window: WindowHandle<Stage>,
@@ -67,24 +81,32 @@ struct Show {
 }
 
 impl Show {
-    /// `width` and `height` are the points of the screen.
-    fn new(names: &[&str], (width, height): (f32, f32)) -> Self {
-        let mut cx = TestAppContext::builder()
-            .with_text_system(gpui_platform::current_text_system())
-            .with_renderer_factory(gpui_platform::current_headless_renderer)
-            .build();
-        cx.update(|cx| theme::load_font(cx));
-        let scripts = cx.new(|cx| Scripts::new(Clock::default(), scripts::seed(), cx));
+    /// Scripts of ours, by their names.
+    fn new(names: &[&str], screen: (f32, f32)) -> Self {
         let folder =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../qaraoke-plugins/examples/scripts");
-        for (number, name) in names.iter().enumerate() {
-            let mut ready = plugins::script_in(&folder.join(name)).expect("it is ours");
+        let scripts = names.iter().enumerate().map(|(number, name)| {
+            let mut ready = ready(&folder.join(name));
             // The same one several times.
             ready.hash = format!("{name}-{number}");
             if *name == "greedy" {
                 use qaraoke_plugins::DrawsOn::{Background, Stage, Top};
                 ready.on = [Background, Stage, Top, Top, Top, Top][number];
             }
+            ready
+        });
+        Self::with(scripts.collect(), screen)
+    }
+
+    /// `width` and `height` are the points of the screen.
+    fn with(all: Vec<Ready>, (width, height): (f32, f32)) -> Self {
+        let mut cx = TestAppContext::builder()
+            .with_text_system(gpui_platform::current_text_system())
+            .with_renderer_factory(gpui_platform::current_headless_renderer)
+            .build();
+        cx.update(|cx| theme::load_font(cx));
+        let scripts = cx.new(|cx| Scripts::new(Clock::default(), scripts::seed(), cx));
+        for ready in all {
             scripts.update(&mut cx, |scripts, cx| scripts.turn_on(ready, cx));
         }
         let place = Rc::new(Cell::new(Duration::ZERO));
@@ -233,29 +255,35 @@ fn pictures(folder: &Path) {
         ("large", (3840., 2160.), &["truck", "teams"][..], 23_100),
         ("title", (1920., 1080.), &["truck", "teams"][..], 3_000),
     ] {
-        let mut show = Show::new(names, screen);
-        for step in (0..=at).step_by(40) {
-            let begin = Instant::now();
-            loop {
-                show.draw(Duration::from_millis(step));
-                if show.is_idle() {
-                    break;
-                }
-                assert!(
-                    begin.elapsed() < Duration::from_secs(20),
-                    "it does not answer"
-                );
-                thread::sleep(Duration::from_millis(1));
-            }
-            show.cx.advance_clock(Duration::from_millis(40));
-        }
-        show.draw(Duration::from_millis(at));
-        let picture = show
-            .cx
-            .capture_screenshot(show.window.into())
-            .expect("the renderer gives the picture back");
-        save(&picture, &folder.join(format!("{name}.png")));
+        let show = Show::new(names, screen);
+        picture(
+            show,
+            Duration::from_millis(at),
+            &folder.join(format!("{name}.png")),
+        );
     }
+}
+
+/// Goes to this moment of the song as the app would, and saves what is there.
+fn picture(mut show: Show, at: Duration, file: &Path) {
+    for step in (0..=at.as_millis() as u64).step_by(40) {
+        let begin = Instant::now();
+        loop {
+            show.draw(Duration::from_millis(step));
+            if show.is_idle() {
+                break;
+            }
+            assert!(
+                begin.elapsed() < Duration::from_secs(20),
+                "it does not answer"
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
+        show.cx.advance_clock(Duration::from_millis(40));
+    }
+    show.draw(at);
+    let picture = show.cx.capture_screenshot(show.window.into());
+    save(&picture.expect("the renderer gives the picture back"), file);
 }
 
 fn save(picture: &BgraImage, file: &Path) {

@@ -15,7 +15,7 @@ use qaraoke_plugins::{
     script::{Clock, Miss},
     words::{LOOK, MANIFEST},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::plugins::tests::{COLORS, colors_json, png};
@@ -322,7 +322,7 @@ fn the_check_says_how_far_each_limit_is() {
     assert_eq!(row("ms for the slowest other answer"), "0 / 50 0%");
     let note = "Note: Qaraoke does not know part, and leaves it out. Did you mean parts?";
     assert!(said.contains(note), "{said}");
-    // All of them are there, and each is said once.
+    // All of them are there, each with words of its own.
     let mut rows: Vec<_> = said.lines().filter(|row| row.contains('%')).collect();
     assert_eq!(rows.len(), 15, "{said}");
     rows.sort_unstable();
