@@ -327,6 +327,17 @@ fn the_time_of_the_app_never_goes_back_in_the_check() {
 }
 
 #[test]
+fn a_line_in_the_check_has_the_time_of_each_piece() {
+    let text =
+        "function hear(event) { if (event.what === 'line') throw JSON.stringify(event.times); }";
+    let mut song = song_of(4000, &[]);
+    song.lyrics = vec![LyricLine::new([(ms(1000), "la "), (ms(1400), "lala")]).unwrap()];
+    let failed = check(&checked(text), &song, &patient()).unwrap_err();
+    let times = r#"[[1000,"la "],[1400,"lala"]]"#;
+    assert_eq!(failed.mistake.miss, Miss::Threw(times.to_owned()));
+}
+
+#[test]
 fn the_check_measures_the_screen_while_the_song_plays() {
     let only_on_a_television = "let width;
         function hear(event) {

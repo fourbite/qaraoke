@@ -5,6 +5,7 @@
 
 use std::{
     hash::{BuildHasher, RandomState},
+    mem,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -344,8 +345,10 @@ impl Scripts {
     /// The evening without the song that is on, which a script hears after it.
     fn past_before(&self, settings: &Map<String, Value>) -> Vec<Event> {
         let mut past = self.past.clone().unwrap_or_default();
-        let is_on = self.song.is_some();
-        past.pop_if(|last| is_on && matches!(last.what, What::Start { .. }));
+        if self.song.is_some() {
+            // Its start is the last thing that was kept.
+            past.pop();
+        }
         for event in &mut past {
             if let What::Start { settings: old, .. } = &mut event.what {
                 old.clone_from(settings);
@@ -407,7 +410,7 @@ impl Scripts {
         settings: Map<String, Value>,
         cx: &mut Context<Self>,
     ) {
-        let mut all = std::mem::take(&mut self.on);
+        let mut all = mem::take(&mut self.on);
         let has_others = |on: &&mut On| on.ready.hash == hash && on.ready.settings != settings;
         if let Some(on) = all.iter_mut().find(has_others) {
             on.ready.settings = settings;
@@ -428,7 +431,7 @@ impl Scripts {
             forget_in(&mut event.what, name);
         }
         self.let_old_go(|_| true);
-        let mut all = std::mem::take(&mut self.on);
+        let mut all = mem::take(&mut self.on);
         for on in &mut all {
             if mentions(&on.ready.remembered, name) {
                 (on.ready.remembered, on.keeping) = (Value::Null, None);
@@ -483,7 +486,7 @@ impl Scripts {
 
     /// The screen has another shape now.
     fn tell_shape(&mut self, cx: &App) {
-        let mut all = std::mem::take(&mut self.on);
+        let mut all = mem::take(&mut self.on);
         for on in &mut all {
             self.tell_song(on, false, cx);
         }
@@ -567,7 +570,7 @@ impl Scripts {
         self.position = Duration::ZERO;
         self.keep_start(cx);
         self.let_old_go(|_| true);
-        let mut all = std::mem::take(&mut self.on);
+        let mut all = mem::take(&mut self.on);
         for on in &mut all {
             on.before = None;
             if on.script.as_ref().is_some_and(|it| it.end().is_some()) {
@@ -969,30 +972,24 @@ impl On {
     fn changed_to(mut self, mut new: Self) -> Self {
         let picture = self.picture();
         let (old, now) = (&self.ready, &new.ready);
-        if old.source == now.source && old.on == now.on && old.settings == now.settings {
-            new = Self {
-                script_of: self.script_of,
-                script: self.script.take(),
-                knows: self.knows.clone(),
-                knows_queue: self.knows_queue,
-                keys: self.keys.clone(),
-                waking: self.waking.take(),
-                before: self.before.clone(),
-                width: self.width,
-                line: self.line.clone(),
-                beat: self.beat,
-                is_end_told: self.is_end_told,
-                ..new
-            };
+        let goes_on = old.source == now.source && old.on == now.on && old.settings == now.settings;
+        let before = self.old.take();
+        if goes_on {
+            // All that is about the script stays where it is.
+            mem::swap(&mut self.owner, &mut new.owner);
+            mem::swap(&mut self.looked_at, &mut new.looked_at);
+            mem::swap(&mut self.ready, &mut new.ready);
+            mem::swap(&mut self.shapes, &mut new.shapes);
         }
+        let (mut on, mut seen) = if goes_on { (self, new) } else { (new, self) };
         if picture.is_none() {
-            new.old = self.old;
-            return new;
+            on.old = before;
+            return on;
         }
-        self.stop();
-        self.before = picture;
-        new.old = Some(Box::new(self));
-        new
+        seen.stop();
+        (seen.before, seen.old) = (picture, before);
+        on.old = Some(Box::new(seen));
+        on
     }
 
     /// This one and all that were there before it.
@@ -1045,7 +1042,7 @@ impl On {
 
     /// Tells it what is not as it knows it.
     fn catch_up(&mut self, party: &Party, at: At) {
-        let before = std::mem::replace(&mut self.knows, party.clone());
+        let before = mem::replace(&mut self.knows, party.clone());
         if before.tuning != party.tuning {
             self.tell(at, What::Tune(party.tuning));
         }
@@ -1057,7 +1054,7 @@ impl On {
             };
             self.tell(at, what);
         }
-        let knew_queue = std::mem::replace(&mut self.knows_queue, true);
+        let knew_queue = mem::replace(&mut self.knows_queue, true);
         if !knew_queue || before.queue != party.queue {
             let (songs, count) = &party.queue;
             let songs = songs.iter().map(|song| self.waiting(song)).collect();
@@ -1090,7 +1087,7 @@ impl On {
             return;
         };
         let (asks, owner) = (script.take_asks(), self.script_of);
-        self.keys = asks.keys.unwrap_or_else(|| std::mem::take(&mut self.keys));
+        self.keys = asks.keys.unwrap_or_else(|| mem::take(&mut self.keys));
         if let Some(after) = asks.wake {
             self.waking = Some(later(after, cx, move |this, cx| this.wake(owner, cx)));
         }
@@ -1174,6 +1171,36 @@ mod tests {
         for value in [json!(null), json!("No"), json!({"a": ["b", 2, false]})] {
             assert!(!mentions(&value, "Nok"), "{value}");
         }
+    }
+
+    #[test]
+    fn a_deleted_name_goes_out_of_what_is_told_again() {
+        let after = |singer: &str, remembered: Value| {
+            let mut what = What::Start {
+                width: 160.,
+                title: "Nok".to_owned(),
+                artist: String::new(),
+                length: Duration::ZERO,
+                tuning: Tuning::default(),
+                number: 0,
+                singer: singer.to_owned(),
+                settings: Map::new(),
+                remembered,
+                is_new_song: true,
+            };
+            forget_in(&mut what, "nok");
+            let What::Start {
+                singer, remembered, ..
+            } = what
+            else {
+                unreachable!("it stays a start");
+            };
+            (singer, remembered)
+        };
+        let best = |name: &str| serde_json::json!({ "best": name });
+        assert_eq!(after("Nok", best("Nok")), (String::new(), Value::Null));
+        assert_eq!(after("Ann", best("Nok")), ("Ann".to_owned(), Value::Null));
+        assert_eq!(after("Nok", best("Ann")), (String::new(), best("Ann")));
     }
 
     #[test]
