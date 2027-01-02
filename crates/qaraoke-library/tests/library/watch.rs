@@ -276,6 +276,17 @@ fn only_a_file_that_cannot_be_read_makes_a_scan_wait() {
 }
 
 #[test]
+fn a_file_that_is_whole_and_cannot_be_read_is_skipped() {
+    let folder = TestFolder::new();
+    let song = folder.write_song("1", "One");
+    let reader = TestReader::default();
+    reader.in_the_cloud.lock().unwrap().insert(song);
+    let library = TestLibrary::with_songs(&folder, &reader);
+    let skipped = ("1".to_owned(), "in the cloud".to_owned());
+    assert_eq!(library.skipped(), [skipped]);
+}
+
+#[test]
 fn songs_can_be_sung_and_added_while_a_scan_waits() {
     let folder = TestFolder::new();
     folder.write_song("1", "One");
