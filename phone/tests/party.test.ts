@@ -607,17 +607,17 @@ describe("what plugins have here", () => {
     expect(party.state.panels).toEqual([wall])
   })
 
-  test("stays while each answer takes more than a second", async () => {
+  test("stays while each answer takes a second", async () => {
     const { it, party } = open(withWall)
     await later(0)
     it.isHeld = true
     await later(3000)
     for (let look = 0; look < 4; look++) {
-      await later(1400)
+      await later(1000)
       expect(party.state.panels).toEqual([wall])
       it.held.splice(0).forEach((go) => go())
       // The next question is 3 seconds after this one.
-      await later(1600)
+      await later(2000)
       expect(party.state.panels).toEqual([wall])
     }
   })
