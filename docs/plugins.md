@@ -129,7 +129,7 @@ The screen is 100 high, and as wide as its shape says: 177.8 on a television. Th
 in milliseconds of the song, at its own speed. So a song that is sung slower also moves slower, and a pause stops everything.
 
 It runs [in a closed box](decisions.md#23-scripts-run-in-the-closed-box-too), with a thread of its own, and never where frames are
-drawn or sound is made. It begins when somebody turns it on, and goes on from one song to the next with all that it knows, but each song begins with an empty picture. There are no files, no network,
+drawn or sound is made. It begins when somebody turns it on, and goes on from one song to the next with all that it knows, but each song begins with an empty picture. There are no files, no network but [what it asks the app for](#the-network),
 no modules, no timers, no promises that come true, no `console`, no `Date`, no `performance` and no `Atomics`. `Math.random` gives the same
 numbers on every computer.
 
@@ -165,10 +165,11 @@ from the sound that was played. No script can make them late.
 | `key` | `key` | Somebody pressed [a key](#what-it-asks-for) that the script wants, such as `"F1"` |
 | `wake` | | The time has come that the script [asked for](#what-it-asks-for) |
 | `voice` | `loud`, `high` | Only [with the microphone](#what-it-may-use), ten times in a second while it listens: how loud it is, from 0 to 1, and the note that somebody sings, as in MIDI, or `null`. 60 is the C in the middle, and 60.5 a quarter tone above |
+| `loaded` | `load`, `status`, `text` | The answer to a [`load`](#the-network), by its address |
 | `refused` | `do`, `why` | Something that the script wanted to [do](#what-it-does) was not done |
 
 Each also has `at`, its place in the song, and `now`, the milliseconds on the clock of the app, which goes on during a pause and between two songs. The `at` of a line is when its first word is sung, which can be later: up to three seconds, and
-for the first line a whole intro. That of everything but a beat and a line is where the stage last showed the song. `settings` has the answers to its [questions](#a-package). After another answer, the script begins anew once nobody has changed one for 0.7 seconds: it forgets everything but what it [keeps](#what-it-asks-for), and hears `start` and the `line` that is on. Its last picture stays until it gives a new one. When a script is behind, it hears only the last of several beats, lines, queues and the like. Only 32 things wait for it. After that it still hears of songs, the queue and its `wake`, and nothing else.
+for the first line a whole intro. That of everything but a beat and a line is where the stage last showed the song. `settings` has the answers to its [questions](#a-package). After another answer, the script begins anew once nobody has changed one for 0.7 seconds: it forgets everything but what it [keeps](#what-it-asks-for), and hears `start` and the `line` that is on. Its last picture stays until it gives a new one. When a script is behind, it hears only the last of several beats, lines, queues and the like. Only 32 things wait for it. After that it still hears of songs, the queue, its `wake` and what it loads, and nothing else.
 `hear` can be a `function`, a `const` or a `let`. It answers at once, so not with `async`, and `null` or nothing changes nothing.
 While the stage is on no screen, it hears everything but lines and beats.
 
@@ -204,11 +205,12 @@ An answer can have a list of up to 8 things in `do`. Each goes the same way as i
 | `{guide: false}` | Turns the guide melody off or on |
 | `{say: "ทีมส้มนำ"}` | Says one line of up to 60 letters at the top of the stage, behind the name of the package, for six seconds |
 | `{sound: "horn.wav"}` | Plays a `.wav` of the package, by the rules for [the sounds of a look](#a-look). All of them together have up to 4 million frames, which is a minute and a half at 44,100 in a second. One at a time is heard, and it ends when the script is turned off |
+| `{load: "https://api.example.com/now"}`, `{load: "http://lamp.local/on", send: "{}"}` | Loads from the [network](#the-network), or sends something there. `loaded` has the answer, a moment later |
 
 - **A person wins.** For 5 seconds after somebody pressed a key or clicked, no script changes the same: the queue, the key, the speed, the place, the guide melody, or
   which song is on and whether it goes on.
 - **Three songs** of a script wait in the queue at most. The app counts them from its start on.
-- **Twenty things in a minute,** also those that are refused. After that nothing is done.
+- **Twenty things in a minute,** also those that are refused. After that nothing is done. What it loads counts apart, with [limits of its own](#the-network).
 - **Nothing stays.** The key, the speed and the guide melody go with the song, and the next time it is as people left it. When somebody changes one of them
   after the script did, they go on from what they hear, and only that one is kept. No script touches the favourites, the names, the folders or the settings of the app.
   A song that it adds and somebody sings is in the history like any other, without a name.
@@ -225,6 +227,8 @@ What was not done comes back as `refused`, with its name in `do` and one of thes
 | `"many"` | It was too much for a minute. This comes once, and not again until something could be done |
 | `"full"` | Three songs of the script wait already |
 | `"gone"` | There is no song on, the song or the entry is not there or not its own, or the song has no guide melody |
+| `"place"` | It may not [load](#the-network) from there, or the name leads somewhere else |
+| `"failed"` | No answer that can be used [came back](#the-network) |
 | `"now"` | The countdown fills the screen, somebody puts words on a song, or nobody is there |
 
 ```js
@@ -256,6 +260,45 @@ function hear(event) {
     else if (event.what !== "start") return;
     const text = `${points.red} : ${points.blue}`;
     return { keys: ["F1", "F2"], remember: points, parts: [{ name: "points", shapes: [{ text, at: [80, 20] }] }] };
+}
+```
+
+#### The network
+
+A script with a [yes](#what-it-may-use) for `network` or `home` can load something, and send something. The app does it, and the script hears of it later.
+Neither the song nor a key waits for that, and neither does the script.
+
+| `load` with | |
+|---|---|
+| Nothing else | Loads from the address |
+| `send: "…"` | Sends a text of up to 64 KB there, as `application/json` with `POST`. `JSON.stringify` makes one |
+| `method: "PUT"` | The same with `PUT`, which many lamps want. `"POST"` is the other one |
+
+| | |
+|---|---|
+| An address | Up to 2,000 plain letters, and nothing in front of the name such as `me@` |
+| With `network` | `https://` and one of the names in `plugin.json`, exactly. No other port, and no other name that ends like it |
+| With `home` | `http://` or `https://`, with any port, and an address such as `192.168.1.20` or a name that ends in `.local`, `.lan` or `.home.arpa`. The device has to be in the network that [phones](remote.md) are in, with IPv4. A certificate has to be a good one here too |
+| Never | This computer itself, and a name on the internet that leads to an address at home |
+| How many | 60 in a minute, and 8 on their way at the same time |
+| How long | 10 seconds for all of it, and 1 MB of text in UTF-8 |
+| Sent on | A server can send the request on up to three times. Each counts as another one, and goes only to where the script may go by itself. Nothing on the internet sends it on to a device at home, and no device to the internet |
+
+`loaded` has the address in `load` as the script wrote it, the `status` of HTTP, which is 200 when all is well, and the `text`. An answer such as 404 is one too. When
+nothing came back, `refused` has `"load"` in `do`, the address in `load`, and why: `"place"`, `"many"`, or `"failed"`, which is also for a wrong certificate and an answer that is too long.
+
+The script has 500 ms to read what was loaded, and hears everything else that waits first. On a slow computer, `JSON.parse` gets through about 100 KB in that time, so ask for a short answer. When it is turned off, begins anew, is stopped, or somebody
+takes the yes back, what is on its way is stopped too. What has gone out by then does not come back.
+
+```js
+function hear(event) {
+    const answer = {};
+    if (event.what === "start") answer.do = [{ load: "https://api.example.com/now?place=bangkok" }];
+    if (event.what === "loaded" && event.status === 200) {
+        const { degrees } = JSON.parse(event.text);
+        answer.parts = [{ name: "weather", shapes: [{ text: `${degrees}°`, at: [20, 15] }] }];
+    }
+    return answer;
 }
 ```
 
@@ -417,13 +460,13 @@ before the first use, for this plugin alone:
 
 | `uses` | What the app says |
 |---|---|
-| `network`, with the name of each place | It can load from `example.com` and send there: which songs are sung, who sings, and what guests write |
-| `home` | It can talk to devices on the home network, such as lamps |
+| `network`, with the name of each place | It can load from `example.com` and send there what it knows: your songs, which of them are sung, who sings, the scores, and what guests write |
+| `home` | It can talk to devices on the home network, such as lamps, and tell them the same |
 | `phones` | Guests get up to 6 buttons and a line to write in on their [phones](remote.md) |
 | `microphone` | It hears how loud and how high somebody sings, and never the sound |
 
-**Only the microphone is there so far.** The question and the page of the plugin mark each of the others as not in this version yet, and the plugin runs
-without them. A yes of today does not count for them: the version that has one asks. The microphone listens when somebody has chosen one in the settings and a song plays, never because a plugin wants that.
+**The phones are not there yet.** The question and the page of the plugin mark them as not in this version yet, and the plugin runs
+without them. A yes of today does not count for them, and neither does one from before there was a network: until somebody says yes on the page of the plugin, it has none. The microphone listens when somebody has chosen one in the settings and a song plays, never because a plugin wants that.
 
 ```json
 "uses": {"network": ["api.example.com"], "home": true, "phones": true, "microphone": true}

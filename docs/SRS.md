@@ -214,7 +214,7 @@ These are targets until the first measurements. Measure a release build with a g
 | N-4 | No audio dropout in two hours of play |
 | N-5 | 300 MB of memory or less with the bundled SoundFont |
 | N-6 | A steady frame rate while lyrics fill. The idle screen draws at most 30 frames a second |
-| N-7 | 0.1 opens no network connection. From 0.2 on, only updates do (U-1), and none when they are turned off. From 0.3 on, phones on the home network can connect while somebody lets them (P-2). From 0.5 on, a plugin reaches the places that it names, after a yes (X-11). From 1.0 on, the market is asked when somebody opens it (K-5) |
+| N-7 | 0.1 opens no network connection. From 0.2 on, only updates do (U-1), and none when they are turned off. From 0.3 on, phones on the home network can connect while somebody lets them (P-2). From 0.5 on, a plugin reaches the places that it names and devices at home, each after a yes, and nothing while it is off (X-11). From 1.0 on, the market is asked when somebody opens it (K-5) |
 
 ## 5. Privacy
 
@@ -246,8 +246,10 @@ From 0.3 on, guests can add songs from their phones. That stays in the home netw
 who has the code sees the queue, with the names in it. The name that a guest gives stays
 with their songs in the queue. It is kept like one that is typed at the computer once a song was sung with it.
 
-From 0.5 on, a plugin that may use the network can send what it knows to the places that it names: which songs are sung, who
-sings, and what guests write on their phones. The app says so before somebody allows it. We get none of it.
+From 0.5 on, a plugin that may use the network can send what it knows to the places that it names, and one that may use the home network
+to the devices there: the songs on this computer, which of them are sung and wait, who sings, the scores, what guests write on their phones, and, when it may use the microphone,
+how loud and how high somebody sings. The app names each place and says so before somebody allows it. It sends the request itself, only
+to these places, and a place sees the address of the computer on the network, as with every page. Nothing goes out while the plugin is off. We get none of it.
 
 A plugin that draws hears who sings and the names in the queue, and can remember up to 64 KB on this computer. The app says so before it is added. A name that is deleted takes all that a plugin
 remembers with that name in it along, and the rest goes with the plugin.
