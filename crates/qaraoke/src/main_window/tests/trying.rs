@@ -391,12 +391,19 @@ fn a_mistake_is_drawn_below_the_lyrics() {
     party.sing("Moon");
     party.play(ms(1000));
     party.settle_scripts();
+    // Waiting makes late frames, and a computer with those draws less of a song that moves. It stands still from the next sound on.
+    party.press("space");
+    party.play(ms(20));
     let before = picture(&mut party, &mut screen);
     let script = fs::read_to_string(start.join("script.js")).unwrap();
     let wrong = script.replace("color: MOON }", "color: \"moon\" }");
     assert_ne!(wrong, script);
     party.save("script.js", wrong);
     party.wrong();
+    for _ in 0..4 {
+        party.cx.advance_clock(ms(100));
+        party.cx.run_until_parked_with_frame();
+    }
     let shown = picture(&mut party, &mut screen);
     let band = party.cx.debug_bounds("found").unwrap();
     // The middle of the current line is at 42 of 100, and the next line ends above 65.
