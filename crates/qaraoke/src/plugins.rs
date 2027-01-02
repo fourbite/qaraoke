@@ -38,7 +38,7 @@ use crate::{
         plugins::{folder, load},
     },
     player::{Player, PlayerEvent},
-    saving,
+    programs, saving,
     scripts::{self, Scripts, ScriptsEvent},
     theme::{self, OnTop},
     words::{self, Changed, Text},
@@ -507,8 +507,9 @@ impl Plugins {
         self.chosen(cx).len() + self.host.read(cx).readers().len()
     }
 
+    /// Whether there is something that the key for all of them turns off. A program outside is one of them.
     pub fn has_chosen(&self, cx: &App) -> bool {
-        self.count_chosen(cx) > 0
+        self.count_chosen(cx) > 0 || programs::are_wanted(self.host.read(cx))
     }
 
     /// How many were at work when something went wrong. After an end that was not normal, those of the run before.

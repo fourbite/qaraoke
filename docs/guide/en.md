@@ -242,6 +242,10 @@ file that ends in `.qaraoke` or `.wasm`.
   start is without plugins, and the same keys bring them back.
 - **It says `Stopped`?** The plugin was too slow or has a mistake. Qaraoke stopped it so that the song goes on, and tries again with the next song.
   The row says why. When it happens often, turn it off and tell the person who made it.
+- **Programs on the same computer:** lamps that follow the music, or the words over a live video, can connect to Qaraoke. Press Cmd + , go down to
+  `Other programs` and press Enter. Enter on the row below copies the code, which goes into the program. One with the code can do what a plugin that draws can do. But it is a program
+  like any other, with your files and the network, so give the code only to one that you trust. When somebody else got it, press Enter on `Send all programs away and make a new code`.
+  [How to make one](../plugins.md#a-program-outside).
 
 ### Lyrics on the television, songs on the laptop
 

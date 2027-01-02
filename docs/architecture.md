@@ -12,7 +12,7 @@ user of it appears.
 | `qaraoke-library` | Folder scan, search, favourites, history, queue, singers, per-song settings, storage | `qaraoke-song` |
 | `qaraoke-plugins` | Reads packages with a look and their typeface, runs scripts that draw, and runs plugins that read other kinds of song files in a closed box | nothing of ours |
 | `qaraoke-plugin` | The kit for people who make such plugins, with an example in `lrc`. The app does not have it | `qaraoke-song`, and one file of `qaraoke-plugins` |
-| `qaraoke-remote` | The server for phones on the home network: who may ask, for what, and how much | nothing of ours |
+| `qaraoke-remote` | The server for phones on the home network, and the one for programs on this computer: who may ask, for what, and how much | `qaraoke-plugins` |
 | `qaraoke` | The GPUI app: screens, keys, messages, countdown | all of the above |
 
 All but the last have no GPUI in them, so their tests run fast and on any system.
@@ -542,6 +542,11 @@ flowchart LR
 - **Another answer to its questions** begins a script anew in the same place, with the same owner. Its last picture stays as a layer until the new one has
   answered, so neither the guard nor anybody else sees an empty stage in between. One that was turned off while the guard holds a picture of it is drawn until
   the guard lets go, because the next picture is compared with that one.
+- **A program outside** is a `Script` whose other end is not a box but an `Outside`, which a connection has. Both share the list of what waits to be heard, so what is
+  replaced, lost or dropped with a song is decided in one place. `Scripts` has them in a list of their own (`programs`): they hear and ask like a script, and draw nothing.
+  A stage with programs alone is the usual one. When one of the two ends goes, the other one knows, and `when_over` closes the connection.
+- **All programs have one account** for what they did in the last minute and for their songs (`scripts::account`), and each has a name that never comes again. So
+  one that connects again gets no new limits, and never the answer to a search of another one.
 - **`Shapes`** draws, and knows nothing of plugins. GPUI keeps a picture of every letter in every size and never lets go of it, so texts come
   in four sizes between one and twice as large, and no new letter is drawn once they take 64 MB. A path is cut at the edge of the screen,
   because GPUI divides all of it into tiles.
@@ -1024,6 +1029,11 @@ they can ask, the limits, and who could do harm.
   out by itself. Whoever has the code gets it, also when there are too many phones: the page can say so.
 - **The page follows the queue and never its own guess.** After each change the server sends the whole queue. When the answer to
   a new song is lost, the next look at the queue says whether it is there, so nobody adds it twice.
+- **`Programs`** in `qaraoke-remote` is the server for programs, and `Listener` the part that both have: the port and a thread for each connection. The frames of
+  a WebSocket are in `websocket.rs`. The code is checked and the app gets its end of the program in one lock. So after `change_code`, everybody with the code before is
+  with the app or in its channel, and the app lets go of both.
+- **`Programs`** in the app is its switch. It opens the port when the settings say so and plugins are not all off, and follows the host for both. Unlike for phones, there is no other
+  port when this one is taken, because it is written into each program.
 - **`Library::add_for`** adds a song for a guest. The name of a guest must not become the one for the songs that somebody
   adds at the computer next.
 

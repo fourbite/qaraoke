@@ -175,7 +175,7 @@ people who want to mix: other players already serve musicians well.
 | X-10 | It can do what a person can do with the keys, and nothing that cannot be undone. A key that a person presses wins |
 | X-11 | The network, the home network, the phones of guests and what the microphone hears are used only after a yes for this plugin. It never gets another file of the computer or the sound of the microphone |
 | X-12 | One key turns all plugins off. After an end that was not normal, the app starts without them once, and says so |
-| X-13 | A program on the same computer can hear the same and do the same, after a yes and with a code. Nothing listens until then |
+| X-13 | A program on the same computer can hear the same and do the same, after a yes and with a code of 128 bits. Nothing listens until then, and after that only for this computer. The settings say so while it is on. A new code sends every program away. [A program outside](plugins.md#a-program-outside) has the limits |
 
 ### Market, from 1.0 on
 
@@ -214,7 +214,7 @@ These are targets until the first measurements. Measure a release build with a g
 | N-4 | No audio dropout in two hours of play |
 | N-5 | 300 MB of memory or less with the bundled SoundFont |
 | N-6 | A steady frame rate while lyrics fill. The idle screen draws at most 30 frames a second |
-| N-7 | 0.1 opens no network connection. From 0.2 on, only updates do (U-1), and none when they are turned off. From 0.3 on, phones on the home network can connect while somebody lets them (P-2). From 0.5 on, a plugin reaches the places that it names, after a yes (X-11). From 1.0 on, the market is asked when somebody opens it (K-5) |
+| N-7 | 0.1 opens no network connection. From 0.2 on, only updates do (U-1), and none when they are turned off. From 0.3 on, phones on the home network can connect while somebody lets them (P-2). From 0.5 on, programs on the same computer can connect while somebody lets them (X-13), and a plugin reaches the places that it names, after a yes (X-11). From 1.0 on, the market is asked when somebody opens it (K-5) |
 
 ## 5. Privacy
 
@@ -248,6 +248,9 @@ with their songs in the queue. It is kept like one that is typed at the computer
 
 From 0.5 on, a plugin that may use the network can send what it knows to the places that it names: which songs are sung, who
 sings, and what guests write on their phones. The app says so before somebody allows it. We get none of it.
+
+From 0.5 on, a program on the same computer that has the code hears who sings and the names in the queue. What it does with them is up to whoever made it. The app
+says so before somebody turns that on.
 
 A plugin that draws hears who sings and the names in the queue, and can remember up to 64 KB on this computer. The app says so before it is added. A name that is deleted takes all that a plugin
 remembers with that name in it along, and the rest goes with the plugin.

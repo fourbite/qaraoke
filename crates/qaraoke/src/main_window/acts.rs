@@ -17,7 +17,7 @@ use super::{Chooser, MainWindow, on_open};
 use crate::{
     log::Event,
     player::Player,
-    scripts::{Queued, ScriptsEvent, Song},
+    scripts::{Queued, ScriptsEvent, Song, account},
     stage::Stage,
     words,
 };
@@ -140,7 +140,7 @@ impl Helper {
 pub(super) struct Acts {
     /// When somebody did something of each kind last.
     by_hand: HashMap<Kind, Instant>,
-    /// By the hash of the package.
+    /// By the [`account`] of each.
     helpers: HashMap<String, Helper>,
     /// What the scripts look for, each with the hash of who does.
     searches: VecDeque<(String, String)>,
@@ -155,7 +155,12 @@ impl Acts {
         last.is_none_or(|last| now - *last >= HANDS)
     }
 
-    /// The hash of the script that has put this entry into the queue.
+    fn helper(&mut self, hash: &str) -> &mut Helper {
+        let account = account(hash).to_owned();
+        self.helpers.entry(account).or_default()
+    }
+
+    /// The account of the script that has put this entry into the queue.
     fn who_added(&self, id: u64) -> Option<String> {
         let mut helpers = self.helpers.iter();
         let (hash, _) = helpers.find(|(_, helper)| helper.added.contains(&id))?;
@@ -314,7 +319,7 @@ impl MainWindow {
     pub(super) fn act_for(&mut self, hash: &str, acts: &[Act], cx: &mut Context<Self>) {
         for act in acts {
             let now = cx.background_executor().now();
-            let helper = self.acts.helpers.entry(hash.to_owned()).or_default();
+            let helper = self.acts.helper(hash);
             let done = match helper.take_turn(now) {
                 Turn::Free => self.act(hash, act, now, cx),
                 Turn::TooMuch => {
@@ -378,7 +383,7 @@ impl MainWindow {
         found: &[Arc<KnownSong>],
         cx: &mut Context<Self>,
     ) {
-        let helper = self.acts.helpers.entry(hash.to_owned()).or_default();
+        let helper = self.acts.helper(hash);
         let found = found.iter().map(|song| Found {
             song: helper.number_of(song.path.clone()),
             title: short(&song.title),
@@ -416,7 +421,7 @@ impl MainWindow {
 
     /// Where an entry of this script waits. Those of people and of other scripts are none of its business.
     fn place_of(&self, hash: &str, id: u64, cx: &App) -> Option<usize> {
-        let helper = self.acts.helpers.get(hash)?;
+        let helper = self.acts.helpers.get(account(hash))?;
         let mut waiting = self.host.read(cx).waiting().iter();
         let place = waiting.position(|entry| entry.id == id);
         place.filter(|_| helper.added.contains(&id))
@@ -432,7 +437,7 @@ impl MainWindow {
             return Err(Why::Now);
         }
         let waiting = host.waiting();
-        let helper = self.acts.helpers.entry(hash.to_owned()).or_default();
+        let helper = self.acts.helper(hash);
         helper
             .added
             .retain(|id| waiting.iter().any(|entry| entry.id == *id));

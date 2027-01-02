@@ -13,7 +13,7 @@ use std::{
 use serde_json::Value;
 
 use crate::{
-    Ask, Remote, StartError, ask::lock, home::Home, server::listen, test_party::TestParty,
+    Ask, Remote, StartError, ask::lock, home::Home, listener::bind, test_party::TestParty,
 };
 
 /// Longer than any test should take, so that a broken server fails a test and does not stop it.
@@ -39,7 +39,7 @@ fn open_unanswered() -> (Remote, Receiver<Ask>) {
 }
 
 fn open_with(home: Home, patience: Duration) -> Remote {
-    let listener = listen(Ipv4Addr::LOCALHOST, 0).unwrap();
+    let listener = bind(Ipv4Addr::LOCALHOST, 0).unwrap();
     Remote::start_on(listener, home, patience, drop).unwrap()
 }
 
@@ -439,12 +439,12 @@ fn too_many_connections_are_closed_at_once() {
 
 #[test]
 fn a_port_that_is_taken_is_no_problem() {
-    let first = listen(Ipv4Addr::LOCALHOST, 0).unwrap();
+    let first = bind(Ipv4Addr::LOCALHOST, 0).unwrap();
     let port = first.local_addr().unwrap().port();
-    let second = listen(Ipv4Addr::LOCALHOST, port).unwrap();
+    let second = bind(Ipv4Addr::LOCALHOST, port).unwrap();
     assert_ne!(second.local_addr().unwrap().port(), port);
     drop(first);
-    let third = listen(Ipv4Addr::LOCALHOST, port).unwrap();
+    let third = bind(Ipv4Addr::LOCALHOST, port).unwrap();
     assert_eq!(third.local_addr().unwrap().port(), port);
 }
 

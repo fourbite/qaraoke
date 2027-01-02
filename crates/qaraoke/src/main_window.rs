@@ -42,6 +42,7 @@ use crate::{
     picker::{NameFieldChanged, Picker, SongChosen, rows::listening},
     player::{Place, Player, PlayerEvent, Trouble},
     plugins::Plugins,
+    programs::Programs,
     report_page::ReportPage,
     score::{Score, Sung},
     score_page::{self, ScorePage},
@@ -406,6 +407,7 @@ pub struct MainWindow {
     countdown: Entity<Countdown>,
     updater: Entity<Updater>,
     phones: Entity<Phones>,
+    programs: Entity<Programs>,
     plugins: Entity<Plugins>,
     scripts: Entity<Scripts>,
     acts: Acts,
@@ -447,6 +449,8 @@ pub struct Start {
     pub updates: Result<Arc<dyn Updates>, NoUpdates>,
     /// Where phones are.
     pub network: Arc<dyn Network>,
+    /// Where programs on this computer come in. 0 lets the system choose, for tests.
+    pub program_port: u16,
     pub system: System,
 }
 
@@ -498,6 +502,10 @@ impl MainWindow {
         let plugins = {
             let (host, player, scripts) = (host.clone(), player.clone(), scripts.clone());
             cx.new(|cx| Plugins::new(&data_folder, host, player, scripts, &countdown, cx))
+        };
+        let programs = {
+            let (host, scripts) = (host.clone(), scripts.clone());
+            cx.new(|cx| Programs::new(host, scripts, start.program_port, cx))
         };
         let updater = cx.new(|cx| Updater::new(start.updates, system.log.clone(), cx));
 
@@ -624,6 +632,7 @@ impl MainWindow {
             countdown,
             updater,
             phones,
+            programs,
             plugins,
             scripts,
             acts: Acts::default(),
@@ -1604,6 +1613,7 @@ impl MainWindow {
             displays: self.displays.clone(),
             background: self.background.clone(),
             phones: self.phones.clone(),
+            programs: self.programs.clone(),
             score: self.score.clone(),
             plugins: self.plugins.clone(),
             search: self.search.clone(),

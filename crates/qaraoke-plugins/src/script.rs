@@ -11,6 +11,7 @@ mod event;
 mod guard;
 mod look;
 mod outline;
+mod outside;
 mod pace;
 mod picture;
 mod reading;
@@ -40,6 +41,7 @@ use engine::{Allowance, ScriptBox};
 pub use event::{Event, Found, Piece, Tuning, Waiting, What, Why};
 pub use look::{Area, Layer, Look, Shown, Wanted, Words, colors};
 pub use outline::{Outline, Screen, text_size};
+pub use outside::Outside;
 pub use picture::{Drawn, Form, Lyrics, Moment, Part, Picture, Place, Point, Rgb};
 pub use small::{Copies, ImagePixels};
 pub use work_time::Clock;
@@ -152,6 +154,12 @@ struct State {
     end: Option<Miss>,
     /// How many songs have started. An answer to something in the song before comes too late.
     song: u32,
+    /// The one of the last thing that it has taken out to hear.
+    heard: u32,
+    /// The number of the last song that has started, as the app counts them.
+    number: Option<u32>,
+    /// What has to end with it.
+    when_over: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl Script {
@@ -207,6 +215,9 @@ impl Script {
             state.to_hear.retain(|(it, _)| !it.is_about_song());
             state.asks.leave_song_alone();
         }
+        if let What::Start { number, .. } = &event.what {
+            state.number = Some(*number);
+        }
         state
             .to_hear
             .retain(|(waiting, _)| !event.replaces(waiting));
@@ -241,10 +252,7 @@ impl Script {
 
 impl Drop for Script {
     fn drop(&mut self) {
-        self.shared.is_over.store(true, Ordering::Relaxed);
-        // With the lock, so that a thread that is about to wait hears it.
-        let _state = self.shared.lock();
-        self.shared.news.notify_one();
+        self.shared.leave();
     }
 }
 
@@ -260,6 +268,19 @@ impl Shared {
         state.to_hear.clear();
     }
 
+    /// Nobody needs it any more.
+    fn leave(&self) {
+        // With the lock, so that a thread that is about to wait hears it.
+        let mut state = self.lock();
+        self.is_over.store(true, Ordering::Relaxed);
+        self.news.notify_one();
+        let when_over = state.when_over.take();
+        drop(state);
+        if let Some(act) = when_over {
+            act();
+        }
+    }
+
     fn is_over(&self) -> bool {
         self.is_over.load(Ordering::Relaxed)
     }
@@ -269,7 +290,7 @@ impl Shared {
         let mut state = self.lock();
         while !self.is_over() {
             if let Some(next) = state.to_hear.pop_front() {
-                state.is_busy = true;
+                (state.is_busy, state.heard) = (true, next.1);
                 return Some(next);
             }
             state.is_busy = false;

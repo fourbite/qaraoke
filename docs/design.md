@@ -394,7 +394,7 @@ flashes are dangerous to some people.
 ### Settings
 
 One page: folders, sound (device, microphone, score, volume, lyric timing, SoundFont), the display of the lyrics, theme, background
-picture, countdown, the song to guess, phones, [plugins](#plugins), what was sung, backup, other computers, language, updates, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
+picture, countdown, the song to guess, phones, [plugins](#plugins), [programs](#programs), what was sung, backup, other computers, language, updates, and about. Cmd + , opens it on every screen and closes it again, and the song goes on.
 
 Up and down go through the rows. Enter uses the selected one, and left and right change a value: the volume
 by 5%, the lyric timing by 0.05 seconds, the display of the lyrics between `จอเดียวกัน` or
@@ -592,6 +592,20 @@ the top, in the place of the title, and the other screens at the bottom. The sta
 speaker for 2 seconds.
 
 ![The stage without a speaker](images/speaker-lost.png)
+
+#### Programs
+
+`ให้โปรแกรมในเครื่องนี้ต่อได้` or `Other programs` lets [a program outside](plugins.md#a-program-outside) hear the songs and act. It is off until somebody turns it on. The
+first time, Enter shows what such a program can do, and a second Enter turns it on. After that, one Enter does. It stays on at the next start, because nobody
+should have to look after a lamp, and the row says how many programs are in. Two rows are below it while it is on:
+
+- **The address.** Enter copies the code. The code itself is never on the screen, which may be the television.
+- **A new code.** It asks first, because every program will need the new one. Then all of them are out at once.
+
+Cmd + Shift + X turns programs off with all plugins, and the row says so. When another program has the port, the row says `เปิดไม่ได้` or `Cannot open`, and below the
+rows is what to do.
+
+![The settings while programs can connect, in Thai, and the question before a new code, in English](images/settings-programs.png)
 
 ## Phone
 
@@ -801,6 +815,11 @@ These are the texts on macOS; a key has its name on the system, the same in both
 | No network that is surely the one at home | `ไม่แน่ใจว่าเน็ตไหนคือเน็ตบ้าน ปิด VPN แล้วต่อ Wi-Fi หรือสายแลนกับคอมพิวเตอร์โดยตรง จากนั้นเปิดอีกครั้ง` | `It is not clear which network is yours. Turn off any VPN, connect this computer itself to Wi-Fi or a cable, then turn phones on again` |
 | The system does not let phones in | `เปิดให้มือถือจองไม่ได้ ดูว่าไฟร์วอลล์ให้ Qaraoke รับการเชื่อมต่อ แล้วลองอีกครั้ง` | `Phones cannot join. See that the firewall lets Qaraoke take connections, then try again` |
 | The network goes while phones are there | `Wi-Fi หลุดหรือเปลี่ยนไป จึงปิดการจองจากมือถือ ต่อแล้วเปิดอีกครั้ง` | `The Wi-Fi went away or is another one, so phones are off. Connect it, then turn them on again` |
+| The switch for programs, the first time | `โปรแกรมที่มีโค้ดจะรู้ชื่อคนร้องและสั่งเพลงได้` | `One with the code hears who sings and can change the songs` |
+| Programs are in | `เปิด มี 2 โปรแกรม` | `On, 2 programs` |
+| The port for programs is taken | `โปรแกรมต่อไม่ได้ เพราะพอร์ต 5273 ไม่ว่าง ปิดโปรแกรมที่ใช้พอร์ตนี้ แล้วปิดและเปิดสวิตช์อีกครั้ง` | `Programs cannot connect, because port 5273 is taken. Close what uses it, then turn this off and on again` |
+| The code for programs is selected | `ใครมีโค้ดนี้ก็สั่งเพลงได้ ใส่เฉพาะในโปรแกรมของคุณ` | `Whoever has this code can change the songs. Put it only into your own programs` |
+| A new code for programs, before it is made | `ต้องใส่โค้ดใหม่ในทุกโปรแกรม` | `Every program will need the new code` |
 | Test of the lyric timing | `กด Left/Right จนไฟกะพริบพร้อมเสียงกลอง` | `Press Left/Right until the light blinks with the drum` |
 | Only one display, in the settings | `จอเดียวกัน เพราะต่ออยู่จอเดียว` | `The same display, there is no other` |
 | Next song, on the picker | `เริ่มใน 8 วินาที` | `Starts in 8 seconds` |

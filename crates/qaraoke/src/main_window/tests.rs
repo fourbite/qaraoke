@@ -27,6 +27,7 @@ mod pauses;
 mod phones;
 mod plugins;
 mod plugins_page;
+mod programs;
 mod report;
 mod score;
 mod script_plugins;
@@ -168,6 +169,7 @@ struct Room {
     logged: Vec<Event>,
     updates: Result<Arc<dyn Updates>, NoUpdates>,
     network: phones::TestNetwork,
+    program_port: u16,
     /// How the last run ended, until the app starts.
     unfinished: Option<Unfinished>,
     /// What the files of the log give.
@@ -197,6 +199,7 @@ impl Default for Room {
             logged: Vec::new(),
             updates: Err(NoUpdates::Built),
             network: phones::TestNetwork::default(),
+            program_port: 0,
             unfinished: None,
             report: Report::default(),
             is_log_free: true,
@@ -365,6 +368,7 @@ impl Party {
         cx.executor().allow_parking();
         // The room is locked only for one line at a time, because the system looks into it too.
         let network = room.lock().unwrap().network.clone();
+        let program_port = room.lock().unwrap().program_port;
         let updates = room.lock().unwrap().updates.clone();
         let unfinished = room.lock().unwrap().unfinished.take();
         let start = Start {
@@ -378,6 +382,7 @@ impl Party {
             microphones: Arc::new(microphone::TestMicrophones(room.clone())),
             updates,
             network: Arc::new(network),
+            program_port,
             system: system(&room),
         };
         let opening = cx.update(|cx| {

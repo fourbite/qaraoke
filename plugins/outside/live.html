@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- The words over a live video: open this file as a browser source in OBS, 1920 x 300. Write the code from the settings here: -->
+<script>const CODE = "";</script>
+<meta charset="utf-8">
+<style>
+    body { margin: 0; font: 700 90px/1.6 "Noto Sans Thai", sans-serif; text-align: center; color: #f5f3ff; }
+    p { margin: 40px; text-shadow: 0 0 12px #000, 0 0 4px #000; white-space: pre-wrap; }
+    .sung { color: #ffb224; }
+</style>
+<p id="line"></p>
+<script>
+    const line = document.getElementById("line");
+    let song = { at: 0, heard: 0, speed: 100, moves: false, number: null };
+    let times = [];
+
+    // The place in the song now, in milliseconds. Only some events say it, and the time since then goes as fast as the song.
+    function place() {
+        const since = song.moves ? performance.now() - song.heard : 0;
+        return song.at + (since * song.speed) / 100;
+    }
+
+    function hear(event) {
+        if (event.what === "line") show(event.times);
+        if (!["start", "beat", "tune", "play", "pause", "end"].includes(event.what)) return;
+        // A start can come again in the middle of a song.
+        const isNew = event.what === "start" && event.number !== song.number;
+        const moves = { play: true, beat: true, pause: false, end: false }[event.what] ?? (isNew || song.moves);
+        const { speed, number } = { ...song, ...event };
+        song = { at: event.at, heard: performance.now(), speed, moves, number };
+        if (isNew || event.what === "end") show([]);
+    }
+
+    function show(pieces) {
+        times = pieces.map(([at]) => at);
+        // As text, because a song can have anything in it.
+        line.replaceChildren(...pieces.map(([, text]) => Object.assign(document.createElement("span"), { textContent: text })));
+    }
+
+    function draw() {
+        const now = place();
+        times.forEach((at, piece) => line.children[piece].classList.toggle("sung", at <= now));
+        requestAnimationFrame(draw);
+    }
+
+    function connect() {
+        const socket = new WebSocket("ws://127.0.0.1:5273", ["qaraoke.v1", CODE]);
+        socket.onmessage = (message) => hear(JSON.parse(message.data));
+        // The app is not there yet, or has another code now.
+        socket.onclose = () => { show([]); setTimeout(connect, 3000); };
+    }
+    connect();
+    draw();
+</script>

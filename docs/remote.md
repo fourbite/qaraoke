@@ -1,7 +1,8 @@
 # Phones on the home network
 
 `qaraoke-remote` is a small server that lets phones in the same room ask for songs. It is the first part of Qaraoke
-that listens on a network, so this page says who could do harm with it and what stops them. It is off at every start of
+that listens on a network, so this page says who could do harm with it and what stops them. The second one is for
+[programs on this computer](#programs-on-this-computer). It is off at every start of
 the app. [The settings](design.md#phones) turn it on, and say the first time who can use it.
 
 ## What a phone can do
@@ -97,3 +98,28 @@ On Windows, a computer whose only network goes through a switch for virtual mach
 system does not call that one hardware. The settings say that it is not clear which network is the one at home.
 
 A phone keeps its key and the name of its guest, in the storage of its browser for this address and port.
+
+## Programs on this computer
+
+[A program outside](plugins.md#a-program-outside) hears the party and acts in it like a script. It has a server of its own, `Programs`, with another port,
+5273, and another code. Only the way in is shared: the thread for each connection, the reader of a request and its limits. It is off until somebody turns it on.
+
+| Who | What they could try | What stops them |
+|---|---|---|
+| Somebody in the network | Reach the server | It listens on `127.0.0.1` only |
+| A website, open in a browser on this computer | Connect, which a browser allows to every page | The code has 128 bits from the system. Whatever is wrong with a request, the answer is the same `not found`, and a page gets no more than that there was an error. So it learns that something listens there, and nothing else |
+| Somebody who sees an address or a log | Find the code in it | It is never in an address, and the app does not write it into its log. The settings copy it and do not show it, because they may be on the television |
+| A program with the code that wants more | Read files or settings, or do what a script cannot | It goes through the same checks as the answer of a script, and there is no code for anything else. A song is a number. All programs share the limits of one script, so connecting twice or again gives nothing new |
+| One that sends without an end, or something broken | Take time or memory, or crash the app | Every length is checked before it takes memory. After each frame the server waits 20 ms. A test sends random and damaged requests and messages |
+| One that reads nothing | Hold up the app | It has two threads of its own, and only they wait. What it does not read is lost |
+
+**What it does not stop:**
+
+- **Another program of the same person** can read the file with the settings, and the code in it. It could also press the keys.
+- **Somebody else who is logged in on this computer** can reach the port, and not without the code. When their program has the port first, the app says that
+  it is taken. A program of yours would give its code to that one.
+- **A website that holds all connections open** keeps new programs out while it is open. Those that are in stay.
+
+The switch and the code are kept in the settings of this computer until somebody changes them, because a lamp cannot ask for a new code. They are not in a backup.
+A new code, and turning it off, end every connection at once. A name that somebody deletes is gone from what programs hear, but nobody can take it back
+from a program that has heard it.

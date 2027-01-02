@@ -1,25 +1,22 @@
-//! The server: a port, and a thread for each connection.
+//! The server for phones.
 
 use std::{
     fmt::{self, Display, Formatter},
     io,
-    net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream},
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
-    thread::{self, JoinHandle},
+    net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use crate::{
     ask::{Ask, Open, lock},
     code::Code,
-    connections::{Connection, Connections, Timed},
+    connections::Timed,
     door::{Door, Visit},
     guests::{Guest, Guests},
     home::Home,
     http::{Refusal, Request, Response},
+    listener::{self, Listener},
     visitors::Visitors,
     wish::{Key, Wish},
 };
@@ -27,10 +24,6 @@ use crate::{
 /// The same one each time when it is free, because a phone keeps the name of its guest for one address and
 /// port.
 const PORT: u16 = 5272;
-
-/// The time between two looks for a new connection. Waiting for one without an end could not be stopped when
-/// the network is gone.
-const LOOK_PAUSE: Duration = Duration::from_millis(25);
 
 /// The time that a phone has to send its request, and again to take the answer.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -70,10 +63,8 @@ impl From<io::Error> for StartError {
 /// and forgets the code and whose songs are whose. The songs stay in the queue.
 pub struct Remote {
     home: Home,
-    address: SocketAddrV4,
     round: Arc<Mutex<Arc<Round>>>,
-    is_over: Arc<AtomicBool>,
-    listener: Option<JoinHandle<()>>,
+    listener: Listener,
 }
 
 /// Everything that belongs to one code.
@@ -119,7 +110,7 @@ impl Remote {
         port: u16,
         ask: impl Fn(Ask) + Send + Sync + 'static,
     ) -> Result<Self, StartError> {
-        Self::start_on(listen(home.address, port)?, home, PATIENCE, ask)
+        Self::start_on(listener::bind(home.address, port)?, home, PATIENCE, ask)
     }
 
     pub(crate) fn start_on(
@@ -128,34 +119,31 @@ impl Remote {
         patience: Duration,
         ask: impl Fn(Ask) + Send + Sync + 'static,
     ) -> Result<Self, StartError> {
-        listener.set_nonblocking(true)?;
         let address = SocketAddrV4::new(home.address, listener.local_addr()?.port());
         let round = Arc::new(Mutex::new(Round::new(address)?));
-        let is_over = Arc::new(AtomicBool::new(false));
-        let server = Arc::new(Server {
-            home,
+        let server = Server {
             round: round.clone(),
             patience,
             ask: Box::new(ask),
-        });
-        let thread = thread::Builder::new().name("remote".to_owned());
-        let run = {
-            let is_over = is_over.clone();
-            move || server.listen(&listener, &is_over)
         };
-        let listener = thread.spawn(run)?;
+        let listener = Listener::start(listener, home, move |stream, connection| {
+            // The phone is told nothing when it is gone or too slow.
+            let _ = server.answer(stream, connection.address);
+        })?;
         Ok(Self {
             home,
-            address,
             round,
-            is_over,
-            listener: Some(listener),
+            listener,
         })
     }
 
     /// What a phone opens. The code is the last part.
     pub fn address(&self) -> String {
-        format!("http://{}/{}/", self.address, lock(&self.round).code)
+        format!(
+            "http://{}/{}/",
+            self.listener.address,
+            lock(&self.round).code
+        )
     }
 
     /// The network that the phones are in. It can go while the server is on, and nothing in here looks after
@@ -175,7 +163,7 @@ impl Remote {
     pub fn change_code(&self) -> io::Result<()> {
         let mut round = lock(&self.round);
         round.end();
-        *round = Round::new(self.address)?;
+        *round = Round::new(self.listener.address)?;
         Ok(())
     }
 
@@ -183,25 +171,17 @@ impl Remote {
     /// this waits for it.
     pub fn close(&self) {
         lock(&self.round).end();
-        self.is_over.store(true, Ordering::Relaxed);
+        self.listener.close();
     }
 }
 
 impl Drop for Remote {
     fn drop(&mut self) {
         self.close();
-        // It never waits for a phone or for the app.
-        let _ = self.listener.take().map(JoinHandle::join);
     }
 }
 
-/// Listens at this port, or at any other one when another program has it.
-pub(crate) fn listen(address: Ipv4Addr, port: u16) -> io::Result<TcpListener> {
-    TcpListener::bind((address, port)).or_else(|_| TcpListener::bind((address, 0)))
-}
-
 struct Server {
-    home: Home,
     /// Each request belongs to the one that it began with.
     round: Arc<Mutex<Arc<Round>>>,
     patience: Duration,
@@ -209,34 +189,6 @@ struct Server {
 }
 
 impl Server {
-    fn listen(self: &Arc<Self>, listener: &TcpListener, is_over: &AtomicBool) {
-        let connections = Connections::default();
-        while !is_over.load(Ordering::Relaxed) {
-            match listener.accept() {
-                Ok((stream, SocketAddr::V4(from))) if self.home.has(*from.ip()) => {
-                    if let Some(connection) = connections.open(*from.ip()) {
-                        self.talk(stream, *from.ip(), connection);
-                    }
-                }
-                // Nobody outside the home network gets a single byte.
-                Ok(_) => {}
-                // Nobody is there, or the system has no room for another connection just now.
-                Err(_) => thread::sleep(LOOK_PAUSE),
-            }
-        }
-    }
-
-    fn talk(self: &Arc<Self>, stream: TcpStream, address: Ipv4Addr, connection: Connection) {
-        let server = self.clone();
-        let thread = thread::Builder::new().name("remote phone".to_owned());
-        // Without room for a thread, the connection just closes.
-        let _ = thread.spawn(move || {
-            // The phone is told nothing when it is gone or too slow.
-            let _ = server.answer(stream, address);
-            drop(connection);
-        });
-    }
-
     fn answer(&self, stream: TcpStream, address: Ipv4Addr) -> io::Result<()> {
         // On some systems it is like the listener, which does not wait.
         stream.set_nonblocking(false)?;

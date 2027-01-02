@@ -278,7 +278,7 @@ impl Scene {
 }
 
 impl Stage {
-    /// Tells the scripts what is on, and gives what they do to the stage. `None` when there is none.
+    /// Tells the scripts what is on, and gives what they do to the stage. `None` when there is none that draws.
     fn follow_scripts(
         &self,
         Place {
@@ -291,7 +291,7 @@ impl Stage {
         cx: &mut App,
     ) -> Option<Frame> {
         let with = self.scripts.as_ref()?;
-        if !with.scripts.read(cx).are_on() {
+        if !with.scripts.read(cx).are_listening() {
             return None;
         }
         let line = moment.map(|moment| (moment.line, &self.lyrics[moment.line]));
