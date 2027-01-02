@@ -7,6 +7,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - docs/plugins.md
+      - plugins/start-here/**
       - crates/qaraoke-plugin/**
       - crates/qaraoke-plugins/**
       - crates/qaraoke-song/**
@@ -53,3 +54,17 @@ jobs:
       # Outside of this checkout, nothing else says which Rust to take.
       - name: Do what the page says
         run: RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | cut -d ' ' -f 1) python3 .github/run_page.py
+
+  # Takes half a minute. An editor finds the same mistakes with these types, so the stage to start from has none.
+  types:
+    name: Check a stage against its types
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: >-
+          npx --yes --package typescript@6.0.3 tsc --noEmit --strict --checkJs --allowJs
+          --target es2022 --lib es2022 --types "" plugins/start-here/script.js

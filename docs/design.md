@@ -563,6 +563,15 @@ seconds. After a run that did not end normally, the app starts like this once, a
 
 ![The question before a script is added, the list with one that was stopped and one whose stage is off, the question for a fifth on top, and that one in the list, in English and in Thai](images/settings-scripts.png)
 
+#### While somebody makes a plugin
+
+`qaraoke --try` is the usual app with [the package from a folder](plugins.md#make-a-stage-or-a-look) on. Only when something is wrong there is more
+to see: a band at the bottom of every screen, on `surface`. It says in up to three lines what is wrong, in `danger`, where that is,
+in `text`, and how to put it right, in `muted`. It goes when that is done. This is the one thing that may lie over the lower edge of
+the stage, because only the person who makes it sees it.
+
+![A mistake in a script, with its line and what to do, in English and in Thai](images/try-plugin.png)
+
 ### Report a problem
 
 Cmd + R opens it on every screen and closes it again, and so do its row in the settings and, on macOS, the menu.

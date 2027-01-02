@@ -180,6 +180,7 @@ pub fn run(data_folder: PathBuf, sound_font: PathBuf) {
             }),
             ..System::default()
         },
+        trying: None,
     };
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
