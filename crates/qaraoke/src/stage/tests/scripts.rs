@@ -36,6 +36,7 @@ fn source(script: &str) -> Ready {
         settings: Default::default(),
         remembered: Value::Null,
         hears_voice: false,
+        reach: Default::default(),
     }
 }
 

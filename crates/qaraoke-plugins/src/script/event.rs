@@ -69,6 +69,10 @@ pub enum Why {
     Gone,
     /// It is no time for that, as when the countdown fills the screen or nobody is there.
     Now,
+    /// Nobody said yes to this place, or it leads to another one.
+    Place,
+    /// Nothing came back in time, or nothing that can be used.
+    Failed,
 }
 
 /// The names of the fields are those that a script sees. A text that is not known is empty.
@@ -153,6 +157,17 @@ pub enum What {
         #[serde(rename = "do")]
         act: &'static str,
         why: Why,
+        /// Which [`Act::Load`](super::Act::Load) it was, because several can be on their way.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        load: Option<String>,
+    },
+    /// What came back for [`Act::Load`](super::Act::Load).
+    Loaded {
+        /// The address as the script wrote it.
+        load: String,
+        /// As in HTTP. One that says no is an answer too.
+        status: u16,
+        text: String,
     },
 }
 
@@ -190,12 +205,21 @@ impl Event {
         )
     }
 
-    /// Whether a script that is far behind hears it too. It would know something wrong for good without it, or never wake again.
+    /// Whether a script that is far behind hears it too. It would know something wrong for good without it, or wait for
+    /// it for good.
     pub(super) fn is_needed(&self) -> bool {
-        use What::{End, Pause, Play, Queue, Start, Tune, Wake};
+        use What::{End, Loaded, Pause, Play, Queue, Refused, Start, Tune, Wake};
         matches!(
             self.what,
-            Start { .. } | End { .. } | Queue { .. } | Tune(_) | Pause | Play | Wake
+            Start { .. }
+                | End { .. }
+                | Queue { .. }
+                | Tune(_)
+                | Pause
+                | Play
+                | Wake
+                | Loaded { .. }
+                | Refused { load: Some(_), .. }
         )
     }
 

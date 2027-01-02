@@ -20,7 +20,6 @@ impl Home {
         mask: Ipv4Addr::new(255, 0, 0, 0),
     };
 
-    #[cfg(test)]
     pub(crate) fn new(address: Ipv4Addr, mask: Ipv4Addr) -> Self {
         Self { address, mask }
     }
@@ -132,7 +131,7 @@ fn way_out() -> Option<IpAddr> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use if_addrs::{IfOperStatus, Ifv4Addr, Ifv6Addr};
 
     use super::*;
@@ -154,7 +153,7 @@ mod tests {
         }
     }
 
-    fn v4(address: &str, is_p2p: bool) -> Interface {
+    pub(crate) fn interface_v4(address: &str, is_p2p: bool) -> Interface {
         let addr = Ifv4Addr {
             ip: address.parse().unwrap(),
             netmask: Ipv4Addr::new(255, 255, 255, 0),
@@ -162,6 +161,16 @@ mod tests {
             broadcast: None,
         };
         interface(IfAddr::V4(addr), is_p2p)
+    }
+
+    pub(crate) fn interface_v6(address: &str, prefixlen: u8) -> Interface {
+        let addr = Ifv6Addr {
+            ip: address.parse().unwrap(),
+            netmask: "ffff::".parse().unwrap(),
+            prefixlen,
+            broadcast: None,
+        };
+        interface(IfAddr::V6(addr), false)
     }
 
     #[test]
@@ -214,20 +223,14 @@ mod tests {
 
     #[test]
     fn the_network_with_the_way_out_goes_first() {
-        let v6 = Ifv6Addr {
-            ip: "fe80::1".parse().unwrap(),
-            netmask: "ffff::".parse().unwrap(),
-            prefixlen: 16,
-            broadcast: None,
-        };
         let interfaces = [
-            v4("127.0.0.1", false),
-            interface(IfAddr::V6(v6), false),
-            v4("203.0.113.7", false),
+            interface_v4("127.0.0.1", false),
+            interface_v6("fe80::1", 16),
+            interface_v4("203.0.113.7", false),
             // A VPN.
-            v4("10.8.0.2", true),
-            v4("192.168.1.5", false),
-            v4("172.17.0.1", false),
+            interface_v4("10.8.0.2", true),
+            interface_v4("192.168.1.5", false),
+            interface_v4("172.17.0.1", false),
         ];
         let choose = |interfaces: &[_], way_out: Option<&str>| {
             let way_out = way_out.map(|address| address.parse().unwrap());
@@ -246,7 +249,10 @@ mod tests {
     #[test]
     fn a_vpn_that_looks_like_a_cable_is_never_home() {
         // It has the way out and does not say that it leads to one other computer.
-        let interfaces = [v4("10.8.0.2", false), v4("192.168.1.5", false)];
+        let interfaces = [
+            interface_v4("10.8.0.2", false),
+            interface_v4("192.168.1.5", false),
+        ];
         let vpn = interfaces[0].ip();
         let is_real = |interface: &Interface| interface.ip() != vpn;
         let found = choose(&interfaces, Some(vpn), is_real).unwrap();
@@ -254,7 +260,7 @@ mod tests {
         // Without another one it does not guess, and says something else than without any network.
         let found = choose(&interfaces[..1], Some(vpn), is_real);
         assert!(matches!(found, Err(StartError::UnknownNetwork)));
-        for interfaces in [&[][..], &[v4("127.0.0.1", false)]] {
+        for interfaces in [&[][..], &[interface_v4("127.0.0.1", false)]] {
             let found = choose(interfaces, None, |_| true);
             assert!(matches!(found, Err(StartError::NoHomeNetwork)));
         }
@@ -295,7 +301,7 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn elsewhere_only_the_kind_of_vpn_decides() {
-        assert!(is_real(&v4("192.168.1.5", false)));
+        assert!(is_real(&interface_v4("192.168.1.5", false)));
     }
 
     #[test]
@@ -305,11 +311,14 @@ mod tests {
             mask: Ipv4Addr::new(255, 255, 0, 0),
             ..home
         };
-        let interfaces = [v4("127.0.0.1", false), v4("192.168.1.5", false)];
+        let interfaces = [
+            interface_v4("127.0.0.1", false),
+            interface_v4("192.168.1.5", false),
+        ];
         assert!(home.is_in(&interfaces));
         assert!(!wide.is_in(&interfaces));
         assert!(!home.is_in(&interfaces[..1]));
-        assert!(!home.is_in(&[v4("192.168.1.6", false)]));
+        assert!(!home.is_in(&[interface_v4("192.168.1.6", false)]));
         // Really asked: this computer has itself, and not an address for examples.
         assert!(Home::ALONE.is_there());
         let example = Ipv4Addr::new(192, 0, 2, 1);

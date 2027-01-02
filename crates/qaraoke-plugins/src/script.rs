@@ -35,7 +35,7 @@ use qaraoke_song::{Catcher, catch};
 use serde_json::Value;
 
 use crate::package::shown;
-pub use asks::{Act, Asks, FreeKey, QueueAct, SongAct, TuneAct};
+pub use asks::{Act, Asks, FreeKey, Load, Method, QueueAct, SongAct, TuneAct};
 use engine::{Allowance, ScriptBox};
 pub use event::{Event, Found, Piece, Tuning, Waiting, What, Why};
 pub use look::{Area, Layer, Look, Shown, Wanted, Words, colors};
@@ -55,7 +55,8 @@ const MINUTE: Duration = Duration::from_secs(60);
 /// How long a script may work on one answer.
 const ANSWER: Duration = Duration::from_millis(50);
 
-/// The same for the start of each song, when it draws everything. The first one has loading the script in it.
+/// The same for the start of each song, when it draws everything, and for what came from the network, which can be long. The first
+/// one has loading the script in it.
 const START: Duration = Duration::from_millis(500);
 
 /// How much more memory each late answer takes from a script that wants all of it. Filling its 32 MB takes far longer than an
@@ -152,6 +153,19 @@ struct State {
     end: Option<Miss>,
     /// How many songs have started. An answer to something in the song before comes too late.
     song: u32,
+}
+
+impl State {
+    /// What came from the network can take long to read, so a key and a line go first.
+    fn pop(&mut self) -> Option<(Event, u32)> {
+        let is_quick = |(event, _): &(Event, u32)| !matches!(event.what, What::Loaded { .. });
+        if let Some(quick) = self.to_hear.iter().position(is_quick) {
+            return self.to_hear.remove(quick);
+        }
+        // Each song that began since then was heard before it.
+        let (event, _) = self.to_hear.pop_front()?;
+        Some((event, self.song))
+    }
 }
 
 impl Script {
@@ -268,7 +282,7 @@ impl Shared {
     fn next(&self) -> Option<(Event, u32)> {
         let mut state = self.lock();
         while !self.is_over() {
-            if let Some(next) = state.to_hear.pop_front() {
+            if let Some(next) = state.pop() {
                 state.is_busy = true;
                 return Some(next);
             }
@@ -279,6 +293,14 @@ impl Shared {
                 .unwrap_or_else(PoisonError::into_inner);
         }
         None
+    }
+}
+
+/// How long a script may work on the answer to this.
+fn time_for(what: &What) -> Duration {
+    match what {
+        What::Start { .. } | What::Loaded { .. } => START,
+        _ => ANSWER,
     }
 }
 
@@ -366,10 +388,7 @@ impl Worker {
         while let Some((event, is_again)) = self.next(&mut again) {
             let before = script.memory();
             let allowed = first.take();
-            let allowed = allowed.unwrap_or_else(|| {
-                let draws_all = matches!(event.what, What::Start { .. });
-                Allowance::new(&clock, if draws_all { START } else { ANSWER })
-            });
+            let allowed = allowed.unwrap_or_else(|| Allowance::new(&clock, time_for(&event.what)));
             let answer = script.hear(&event.to_json(), &allowed);
             match answer.and_then(|answer| self.read(answer, &event)) {
                 Ok(answer) => self.take(answer, &event, is_again),
@@ -464,6 +483,10 @@ impl Worker {
         // The start of a song may be gone, when another one came before it was heard.
         if song != self.song {
             self.begin_song(song);
+        }
+        // What had to wait for others is heard later than it came.
+        if matches!(event.what, What::Loaded { .. }) {
+            event.now = event.now.max(self.now);
         }
         self.now = event.now;
         self.remember(&event);

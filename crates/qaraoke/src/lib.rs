@@ -18,6 +18,7 @@ mod made_plugin;
 pub mod main_window;
 pub mod microphone;
 pub mod microphones;
+pub mod network;
 #[cfg(test)]
 mod off_screen;
 #[cfg(test)]

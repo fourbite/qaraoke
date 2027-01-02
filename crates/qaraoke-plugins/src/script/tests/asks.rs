@@ -51,12 +51,73 @@ fn each_thing_to_do_is_read_and_has_its_name() {
             json!({"guide": false}),
             Act::Song(SongAct::Tune(TuneAct::Guide(false))),
         ),
+        (
+            json!({"load": "https://a.com/b?c=d"}),
+            Act::Load(loads("https://a.com/b?c=d", None)),
+        ),
     ];
     for (from, expected) in all {
         let names: Vec<_> = from.as_object().unwrap().keys().cloned().collect();
         let read = act(from).unwrap();
         assert_eq!(read, expected);
         assert!(names.iter().any(|name| name == read.name()), "{names:?}");
+    }
+}
+
+fn loads(address: &str, sends: Option<(Method, &str)>) -> Load {
+    Load {
+        address: address.to_owned(),
+        sends: sends.map(|(method, text)| (method, text.to_owned())),
+    }
+}
+
+#[test]
+fn what_is_sent_goes_with_a_method() {
+    let at = "http://lamp.local/on";
+    for (from, sends) in [
+        (json!({"load": at, "send": "{}"}), (Method::Post, "{}")),
+        (
+            json!({"load": at, "send": "", "method": "POST"}),
+            (Method::Post, ""),
+        ),
+        (
+            json!({"load": at, "send": "ไฟ", "method": "PUT"}),
+            (Method::Put, "ไฟ"),
+        ),
+    ] {
+        assert_eq!(act(from), Ok(Act::Load(loads(at, Some(sends)))));
+    }
+    let longest = "a".repeat(65_536);
+    assert!(act(json!({"load": at, "send": longest})).is_ok());
+    let address = |length: usize| json!({"load": format!("http://{}", "a".repeat(length - 7))});
+    assert!(act(address(2000)).is_ok());
+    for (from, expected) in [
+        (address(2001), "load is not an address"),
+        (
+            json!({"load": "http://a.com/a b"}),
+            "load is not an address",
+        ),
+        (json!({"load": "http://a.com/ไฟ"}), "load is not an address"),
+        (json!({"load": 1}), "load is not an address"),
+        (json!({"load": ""}), "load is not an address"),
+        (
+            json!({"load": at, "send": format!("{longest}a")}),
+            "send is not a text of up to 64 KB",
+        ),
+        (
+            json!({"load": at, "send": {"on": true}}),
+            "send is not a text",
+        ),
+        (
+            json!({"load": at, "send": "", "method": "DELETE"}),
+            "method is POST or PUT",
+        ),
+        (
+            json!({"load": at, "method": "PUT"}),
+            "a method needs something to send",
+        ),
+    ] {
+        why(act(from), expected);
     }
 }
 
@@ -82,7 +143,7 @@ fn the_page_has_every_thing_to_do() {
     names.extend(wanted(&script));
     assert_eq!(script.end(), None);
     names.dedup();
-    let all = "search add move remove pause next key speed place guide say sound";
+    let all = "search add move remove pause next key speed place guide say sound load";
     assert_eq!(names.join(" "), all);
 }
 
@@ -442,6 +503,30 @@ fn the_party_is_told_in_plain_words() {
             },
             json!({"what": "voice", "loud": 0.0, "high": null}),
         ),
+        (
+            What::Loaded {
+                load: "https://a.com".to_owned(),
+                status: 404,
+                text: "ไม่มี".to_owned(),
+            },
+            json!({"what": "loaded", "load": "https://a.com", "status": 404, "text": "ไม่มี"}),
+        ),
+        (
+            What::Refused {
+                act: "load",
+                why: Why::Failed,
+                load: Some("https://a.com".to_owned()),
+            },
+            json!({"what": "refused", "do": "load", "why": "failed", "load": "https://a.com"}),
+        ),
+        (
+            What::Refused {
+                act: "key",
+                why: Why::Person,
+                load: None,
+            },
+            json!({"what": "refused", "do": "key", "why": "person"}),
+        ),
     ] {
         let mut heard: Value = serde_json::from_str(&happens(1, what).to_json()).unwrap();
         let common = ["at", "now"].map(|name| heard.as_object_mut().unwrap().remove(name));
@@ -454,9 +539,89 @@ fn the_party_is_told_in_plain_words() {
         (Why::Full, "full"),
         (Why::Gone, "gone"),
         (Why::Now, "now"),
+        (Why::Place, "place"),
+        (Why::Failed, "failed"),
     ] {
-        let what = What::Refused { act: "key", why };
+        let what = What::Refused {
+            act: "key",
+            why,
+            load: None,
+        };
         let heard: Value = serde_json::from_str(&happens(0, what).to_json()).unwrap();
         assert_eq!((&heard["do"], &heard["why"]), (&json!("key"), &json!(code)));
     }
+}
+
+fn loaded(now: u64, text: &str) -> Event {
+    let (load, text) = ("https://a.com".to_owned(), text.to_owned());
+    happens(
+        now,
+        What::Loaded {
+            load,
+            status: 200,
+            text,
+        },
+    )
+}
+
+#[test]
+fn what_was_loaded_waits_for_everything_else_and_never_gets_lost() {
+    let listens = "const heard = [];
+        function hear(event) {
+            heard.push((event.text ?? event.why ?? event.what) + event.now);
+            return {parts: [{name: 'a', shapes: [{text: heard.slice(-6).join(' '), at: [0, 0]}]}]};
+        }";
+    let hold = Hold::default();
+    let script = start(listens, hold.clock());
+    tell(&script, [begin(true)]);
+    let refused = What::Refused {
+        act: "load",
+        why: Why::Failed,
+        load: Some("https://a.com".to_owned()),
+    };
+    hold.while_it_works_on(&script, key("a"), || {
+        script.tell(loaded(100, "one"));
+        script.tell(loaded(200, "two"));
+        script.tell(happens(300, What::Wake));
+    });
+    // And the clock never goes back.
+    assert_eq!(texts(&script), ["start0 key0 wake300 one300 two300"]);
+    // The next song begins before it is heard, and it belongs to that one then.
+    hold.while_it_works_on(&script, key("a"), || {
+        script.tell(loaded(0, "three"));
+        script.tell(begin(true));
+    });
+    let heard = texts(&script).remove(0);
+    assert!(heard.ends_with(" key0 start0 three0"), "{heard}");
+    let hold = Hold::default();
+    let script = start(listens, hold.clock());
+    tell(&script, [begin(true)]);
+    hold.while_it_works_on(&script, key("a"), || {
+        (0..MOST_WAITING).for_each(|_| script.tell(happens(0, What::Wake)));
+        (0..MOST_WAITING).for_each(|_| script.tell(key("")));
+        script.tell(loaded(0, "last"));
+        script.tell(happens(0, refused.clone()));
+    });
+    let heard = texts(&script).remove(0);
+    assert!(heard.ends_with(" failed0 last0"), "{heard}");
+}
+
+#[test]
+fn what_was_loaded_has_the_time_of_a_start() {
+    for event in [begin(true), begin(false), loaded(0, "")] {
+        assert_eq!(time_for(&event.what), ms(500));
+    }
+    for event in [line(0), beat(0), key("a")] {
+        assert_eq!(time_for(&event.what), ms(50));
+    }
+}
+
+/// In real time, on the slowest computer that runs the tests.
+#[test]
+fn the_longest_answer_from_the_network_arrives() {
+    let reads = answers("if (event.text) return {do: [{say: 'read ' + event.text.length}]};");
+    let script = start(&reads, Clock::default());
+    tell(&script, [begin(true), loaded(0, &"a".repeat(1024 * 1024))]);
+    let read = Act::Say("read 1048576".to_owned());
+    assert_eq!(script.take_asks().acts, [read], "{:?}", script.end());
 }

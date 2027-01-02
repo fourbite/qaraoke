@@ -546,6 +546,28 @@ flowchart LR
   in four sizes between one and twice as large, and no new letter is drawn once they take 64 MB. A path is cut at the edge of the screen,
   because GPUI divides all of it into tiles.
 
+### The network of a plugin
+
+A [script](plugins.md#the-network) asks for an address in `do`, and the app does the rest. `network.rs` has the client of the [updates](#updates), and a thread for
+each request.
+
+1. **`acts.rs` counts.** 60 in a minute, by the SHA-256 of the package like everything that a script does, and 8 threads. A request that was stopped counts until its
+   thread is gone.
+2. **`Reach` looks at the address:** the kind of the place, the name, and the port. A name that only the internet knows is refused for a device at home before anybody
+   looks it up, because the question for a name can carry a message too.
+3. **`Trip` looks the name up once** and checks each address that comes back with `Nearby` in `qaraoke-remote`. The connection gets exactly these, so a name that changes its
+   address a moment later changes nothing. A proxy from the environment would look the name up itself, so there is none.
+4. **When a server sends the request on,** all of that happens again, and the kind of the place has to stay the same. The client itself follows nothing.
+
+- **On the internet** is what the registry of special addresses does not list, and what is in no network of this computer. With IPv6, devices at home have
+  addresses that everybody could reach, and only the network tells them apart.
+- **`Watched` is the connection** below the encryption. Before each thing that goes out or comes in, it looks whether the time is over or the script was turned off. The client alone gives
+  a server that sends a byte now and then a new portion of time in some steps.
+- **A request belongs to the script that runs** (`On::loads`). When that is dropped, the request goes with it, and nobody hears the answer. A fresh
+  box inside of the same `Script` changes nothing. With one place less, all requests of a script are stopped, because a server could still send each of them on to there.
+- **What was loaded waits for everything else** that the script has to hear, because 1 MB takes long to read, and it never gets lost.
+- **Nothing about it is in the log,** as an address can have the name of a song in it.
+
 `cargo run --release -p qaraoke --example scripts` measures the frames of the stage with none, one, three and six scripts.
 
 ## Library

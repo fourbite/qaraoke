@@ -37,7 +37,7 @@ impl Party {
             .update(|_, cx| scripts.update(cx, |scripts, cx| scripts.turn_on(ready, cx)));
     }
 
-    fn turn_script_off(&mut self, hash: &str) {
+    pub(super) fn turn_script_off(&mut self, hash: &str) {
         let scripts = self.scripts();
         self.cx
             .update(|_, cx| scripts.update(cx, |scripts, cx| scripts.turn_off(hash, cx)));
