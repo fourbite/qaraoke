@@ -825,9 +825,11 @@ impl On {
     }
 
     fn tell(&self, At { at, now }: At, what: What) {
-        if let Some(script) = &self.script {
-            script.tell(Event { at, now, what });
-        }
+        let Some(script) = &self.script else {
+            // untested: one that is off is not among those that hear something
+            return;
+        };
+        script.tell(Event { at, now, what });
     }
 
     /// Tells it what is not as it knows it.

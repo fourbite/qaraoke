@@ -867,3 +867,17 @@ fn one_that_begins_anew_has_to_ask_again() {
         assert_eq!(party.heard("a"), expected);
     }
 }
+
+#[test]
+fn a_name_can_go_while_no_song_is_on() {
+    let mut party = Party::with_helper(two_songs(), "");
+    party.press_free("f1");
+    let window = party.window.clone();
+    party.cx.update(|_, cx| {
+        let host = window.read(cx).host.clone();
+        host.update(cx, |host, cx| host.forget_singer("Nok", cx));
+    });
+    // It begins anew, and knows nothing of the key.
+    let queue = json!({"what": "queue", "songs": [], "count": 0});
+    assert_eq!(party.told(), [queue]);
+}
