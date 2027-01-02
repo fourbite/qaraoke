@@ -1,0 +1,462 @@
+//! What helps somebody who makes a script: where a mistake is, what a script hears again, the check, and the list of words.
+
+use qaraoke_song::{LyricLine, Music};
+use serde_json::Map;
+
+use super::{
+    words::{EVENTS, Kind, LYRICS, MOVE, PART, PICTURE, SHAPE, SHAPES, Thing},
+    *,
+};
+
+fn mistake_of(text: &str) -> Mistake {
+    let script = start(text, patient());
+    script.tell(begin(true));
+    wait("a mistake", || script.mistake().is_some());
+    script.mistake().unwrap()
+}
+
+#[test]
+fn what_a_script_throws_has_its_line() {
+    let thrown = |text: &str| {
+        let mistake = mistake_of(text);
+        assert_eq!(mistake.shape, None);
+        (mistake.miss, mistake.lines)
+    };
+    let (miss, lines) =
+        thrown("function draw() {\n  return moon.x;\n}\nfunction hear() { draw(); }");
+    assert_eq!(
+        miss,
+        Miss::Threw("ReferenceError: moon is not defined".into())
+    );
+    assert_eq!(lines, [2]);
+    let (miss, lines) = thrown("let a = 1;\nlet b = ;\nfunction hear() {}");
+    assert!(matches!(miss, Miss::Threw(text) if text.starts_with("SyntaxError")));
+    assert_eq!(lines, [2]);
+    // Nobody says where a text was thrown, and an error can lose its place.
+    assert_eq!(
+        thrown("function hear() { throw 'no'; }"),
+        (Miss::Threw("no".into()), vec![])
+    );
+    let lost = "function hear() { const error = new Error('no'); Object.defineProperty(error, 'stack', { value: 7 }); throw error; }";
+    assert_eq!(thrown(lost), (Miss::Threw("Error: no".into()), vec![]));
+    let long = "function hear() { const error = new Error('no'); error.stack = 'script:1'.repeat(9999); throw error; }";
+    assert_eq!(thrown(long), (Miss::Threw("Error: no".into()), vec![]));
+}
+
+#[test]
+fn one_that_is_late_says_where_it_was() {
+    let text = "function hear() {\n  let i = 0;\n  for (;;) {\n    i = Math.max(i, 1);\n  }\n}";
+    let script = start(text, quick());
+    script.tell(begin(true));
+    wait("a mistake", || script.mistake().is_some());
+    let mistake = script.mistake().unwrap();
+    assert_eq!((mistake.miss, mistake.lines), (Miss::Late, vec![4]));
+}
+
+#[test]
+fn an_answer_that_is_not_taken_says_which_shape_it_was() {
+    let mistake = mistake_of(
+        "const lamp = { circle: [1, 2, 3], color: 'red' };
+         function hear() {
+             return { parts: [{ name: 'sky', shapes: [] }, { name: 'lamps', shapes: [
+                 { circle: [1, 2, 3], color: '#ffffff' },
+                 { group: [{ circle: [1, 1, 1] }, lamp] },
+             ] }] };
+         }",
+    );
+    assert_eq!(
+        mistake.miss,
+        Miss::Wrong("a color is not like #1a2b3c".into())
+    );
+    assert_eq!(
+        mistake.shape,
+        Some(("shapes[1].group[1]".into(), "lamps".into()))
+    );
+    assert_eq!(mistake.lines, [1]);
+    let twice =
+        "function hear() { return { parts: [\n{ name: 'a', shapes: [] },\n{ name: 'b' }] }; }";
+    let mistake = mistake_of(twice);
+    assert_eq!((mistake.shape, mistake.lines), (None, vec![3]));
+}
+
+#[test]
+fn a_mistake_that_is_forgiven_is_told() {
+    let text = LISTENS.to_owned() + "globalThis.fails = (event) => event.key === 'bad';";
+    let count = Arc::new(AtomicUsize::new(0));
+    let news = count.clone();
+    let count_up = move || _ = news.fetch_add(1, Ordering::Relaxed);
+    let script = Script::start(source(&text), patient(), count_up);
+    tell(&script, [begin(true)]);
+    assert_eq!(script.mistake(), None);
+    tell(&script, [key("bad")]);
+    assert_eq!(script.end(), None);
+    assert_eq!(script.mistake().unwrap().lines, [7]);
+    // The first picture, the mistake, and the start that is told again.
+    assert_eq!(count.load(Ordering::Relaxed), 3);
+}
+
+#[test]
+fn one_that_takes_over_remembers_what_the_one_before_heard() {
+    let past = vec![song(0), points(80, 0), song(1), points(60, 1)];
+    let script = Script::start_after(past, source(LISTENS), patient(), || {});
+    wait("it listens", || script.is_idle());
+    assert!(script.picture().is_none(), "nobody asked for that one");
+    tell(&script, [song(2)]);
+    assert_eq!(texts(&script), ["start points80 start points60 start"]);
+}
+
+#[test]
+fn a_fresh_box_hears_the_past_again_and_a_mistake_in_it_ends_nothing() {
+    let text = LISTENS.to_owned()
+        + "globalThis.fails = (event) => {
+            if (event.key === 'loop') Array.prototype.reverse.call({length: 2 ** 53 - 1});
+            return event.what === 'points';
+        };";
+    let past = vec![song(0), points(80, 0)];
+    let script = Script::start_after(past, source(&text), hasty(), || {});
+    tell(&script, [song(1), key("loop"), key("a")]);
+    assert_eq!(texts(&script), ["start points80 start keya"]);
+    // One that never ends with the past never ends at all.
+    let loops = "function hear() { Array.prototype.reverse.call({length: 2 ** 53 - 1}); }";
+    let script = Script::start_after(vec![song(0)], source(loops), hasty(), || {});
+    wait("the end", || script.end().is_some());
+    assert_eq!(script.end(), Some(Miss::Stuck));
+}
+
+#[test]
+fn a_script_can_be_tried_before_anybody_sees_it() {
+    let try_out = |text: &str, events: &[Event]| try_out(&source(text), &patient(), events);
+    assert_eq!(
+        try_out(TEAMS, &[song(0), points(80, 0), song(1), line(0)]),
+        Ok(())
+    );
+    assert_eq!(try_out("function hear( {", &[]).unwrap_err().lines, [1]);
+    // What stays from the answer before is there, and nothing from the song before.
+    let keeps = "function hear(event) {
+        return {parts: [event.number === 0 ? {name: 'a', shapes: []} : {name: 'a'}]};
+    }";
+    assert_eq!(try_out(keeps, &[song(0), line(0), beat(0)]), Ok(()));
+    let error = try_out(keeps, &[song(0), song(1)]).unwrap_err();
+    assert_eq!(
+        error.miss,
+        Miss::Wrong("there is no part a from before".into())
+    );
+}
+
+/// Four seconds with a beat each half a second, and two lines.
+fn short_song() -> Song {
+    let track = [
+        &[0, 0x90, 60, 100][..],
+        // 4000 ticks.
+        &[0x9F, 0x20, 0x80, 60, 0],
+        &[0, 0xFF, 0x2F, 0],
+    ]
+    .concat();
+    let head = b"MThd\0\0\0\x06\0\0\0\x01\x01\xF4MTrk";
+    let file = [&head[..], &(track.len() as u32).to_be_bytes(), &track].concat();
+    let line = |at, text| LyricLine::new([(ms(at), text)]).unwrap();
+    Song {
+        title: "A song".to_owned(),
+        lyrics: vec![line(1000, "la"), line(2100, "lala")],
+        music: Music::from_midi(&file).unwrap(),
+    }
+}
+
+fn checked(text: &str) -> Checked {
+    Checked {
+        source: source(text),
+        images: Arc::new([]),
+        has_lyrics: true,
+        settings: Map::new(),
+        bearable: 0.035,
+        below: [0.; 3],
+    }
+}
+
+fn check_of(text: &str) -> Result<Measured, Failed> {
+    check(&checked(text), &short_song(), &patient())
+}
+
+fn used(measured: &Measured, limit: Limit) -> f32 {
+    let one = measured.used.iter().find(|one| one.limit == limit);
+    one.unwrap().used
+}
+
+#[test]
+fn the_check_plays_the_whole_song() {
+    // It answers with an error that has all that it heard of the last song.
+    let text = "let all = [];
+        function hear(event) {
+            if (event.what === 'start') all = [Math.round(event.width)];
+            else all.push(event.at + event.what[0] + (event.beat ?? event.line ?? event.points));
+            if (event.what === 'points') throw all.join(' ');
+        }";
+    // Each width begins with a song of its own, and the points end it.
+    let failed = check_of(text).unwrap_err();
+    let Miss::Threw(heard) = &failed.mistake.miss else {
+        panic!("{failed:?}");
+    };
+    assert_eq!(
+        heard,
+        "160 0b0 500b1 1000l0 1000b2 1500b3 2000b0 2100l1 2500b1 3000"
+    );
+    assert_eq!(failed.at.unwrap().at, ms(4000));
+    let width = |width: u32| {
+        let fails = format!(
+            "function hear(event) {{ if (Math.round(event.width) === {width}) throw 'here'; }}"
+        );
+        check_of(&fails).is_err()
+    };
+    assert_eq!([178, 160, 233, 150].map(width), [true, true, true, false]);
+}
+
+#[test]
+fn the_check_measures_how_far_each_limit_is() {
+    let text = "function hear(event) {
+        if (event.what === 'line') return { parts: [{ name: 'a' }] };
+        return { part: 1, parts: [
+            { name: 'a', shapes: [{ rect: [0, 0, 1000, 100] }, { path: [[0, 0], [9, 0], [0, 9]] }] },
+            { name: 'b', shapes: [{ text: 'four', at: [50, 50] }] },
+        ] };
+    }";
+    let measured = check_of(text).unwrap();
+    for (limit, most) in [
+        (Limit::Parts, 2.),
+        (Limit::Shapes, 3.),
+        (Limit::Points, 3.),
+        (Limit::Letters, 4.),
+        (Limit::Start, 0.),
+        (Limit::Answer, 0.),
+    ] {
+        assert_eq!(used(&measured, limit), most, "{limit:?}");
+    }
+    let covered = used(&measured, Limit::Covered);
+    assert!((1.0..1.1).contains(&covered), "{covered}");
+    let size = used(&measured, Limit::AnswerSize);
+    assert!((0.2..0.5).contains(&size), "{size} KB");
+    let memory = used(&measured, Limit::Memory);
+    assert!((1. ..10.).contains(&memory), "{memory} MB");
+    assert!(measured.fits());
+    let unknown: Vec<_> = measured.unknown.iter().map(|one| &*one.word).collect();
+    assert_eq!(unknown, ["part"]);
+}
+
+#[test]
+fn the_check_sees_what_takes_too_much_time() {
+    // Each look at the clock is a fifth of a millisecond.
+    let slow = |what: &str| {
+        let text = format!(
+            "function hear(event) {{ if (event.what === '{what}') for (let i = 0; i < 8e3; i++); }}"
+        );
+        check(&checked(&text), &short_song(), &quick())
+    };
+    let measured = slow("nothing").unwrap();
+    assert!(used(&measured, Limit::Start) > 0. && used(&measured, Limit::Answer) > 0.);
+    assert!(slow("start").is_ok());
+    let failed = slow("beat").unwrap_err();
+    assert_eq!(failed.mistake.miss, Miss::Late);
+    assert!(matches!(failed.at.unwrap().what, What::Beat { .. }));
+}
+
+/// One over each limit that an answer has.
+#[test]
+fn the_check_fails_with_an_answer_that_has_too_much() {
+    let shapes = |shapes: &str| {
+        format!("function hear() {{ return {{ parts: [{{ name: 'a', shapes: {shapes} }}] }}; }}")
+    };
+    let many = |count: usize, what: &str| {
+        shapes(&format!(
+            "Array.from({{ length: {count} }}, () => ({what}))"
+        ))
+    };
+    let circle = "{ circle: [1, 1, 0.1] }";
+    let text = |letters: usize| format!("{{ text: 'a'.repeat({letters}), at: [1, 1], size: 1 }}");
+    let path =
+        "{ path: Array.from({ length: 100 }, (_, i) => [i < 50 ? i : 99 - i, i < 50 ? 0 : 1]) }";
+    for (fits, over, words) in [
+        (many(500, circle), many(501, circle), "500 shapes"),
+        (many(50, path), many(51, path), "5000 points"),
+        (many(20, &text(100)), many(21, &text(100)), "2000 letters"),
+        (
+            shapes(&format!("[{}]", text(100))),
+            shapes(&format!("[{}]", text(101))),
+            "100 letters",
+        ),
+    ] {
+        check_of(&fits).unwrap_or_else(|failed| panic!("{words}: {failed:?}"));
+        let failed = check_of(&over).unwrap_err();
+        let Miss::Wrong(error) = failed.mistake.miss else {
+            panic!("{words}");
+        };
+        assert!(error.contains(words), "{error}");
+    }
+    let long = "function hear() { return { more: 'a'.repeat(262144) }; }";
+    let Miss::Threw(error) = check_of(long).unwrap_err().mistake.miss else {
+        panic!("it is taken");
+    };
+    assert!(error.contains("too long"), "{error}");
+}
+
+#[test]
+fn the_check_finds_what_would_not_be_drawn() {
+    let covers = |times: usize| {
+        let text = format!(
+            "function hear() {{ return {{ parts: [{{ name: 'a', shapes: Array.from({{ length: {times} }},
+                () => ({{ rect: [0, 0, 1000, 100], color: '#000000' }})) }}] }}; }}"
+        );
+        check_of(&text).unwrap().fits()
+    };
+    assert!(covers(10));
+    assert!(!covers(11));
+}
+
+#[test]
+fn the_check_finds_a_flash() {
+    let pulse = |size: u32| {
+        let text = format!(
+            "function hear(event) {{ return {{ parts: [{{ name: 'a', shapes: [{{ rect: [0, 0, {size}, {size}],
+                move: {{ alpha: 0, over: 120, again: 'back' }} }}] }}] }}; }}"
+        );
+        check_of(&text).unwrap()
+    };
+    let flashes = pulse(200);
+    assert!(!flashes.fits());
+    // Each that is told is another one for a person.
+    assert!((1..=4).contains(&flashes.held.len()), "{:?}", flashes.held);
+    let apart = flashes
+        .held
+        .windows(2)
+        .all(|two| two[1] - two[0] > ms(1000));
+    assert!(apart && flashes.held[0] < ms(1000), "{:?}", flashes.held);
+    assert!(pulse(10).fits());
+}
+
+/// What an event says is on the list, and nothing else is.
+#[test]
+fn the_list_has_the_words_of_each_event() {
+    let all = [begin(true), line(0), beat(0), points(1, 0)];
+    assert_eq!(all.len(), EVENTS.len());
+    for (event, thing) in all.iter().zip(EVENTS) {
+        let said: Value = serde_json::from_str(&event.to_json()).unwrap();
+        assert_eq!(said["what"], thing.name);
+        let mut names: Vec<_> = thing.words.iter().map(|word| word.name).collect();
+        names.push("what");
+        names.sort_unstable();
+        let said: Vec<_> = said.as_object().unwrap().keys().collect();
+        assert_eq!(said, names, "{}", thing.name);
+        for word in thing.words {
+            let value = &serde_json::from_str::<Value>(&event.to_json()).unwrap()[word.name];
+            let fits = match word.kind {
+                Kind::Text => value.is_string(),
+                Kind::Settings => value.is_object(),
+                _ => value.is_number(),
+            };
+            assert!(fits, "{} of {}", word.name, thing.name);
+        }
+    }
+}
+
+/// An answer that says every word of a thing, each with something that fits.
+fn example(thing: &Thing) -> Value {
+    let words = thing.words.iter().map(|word| {
+        let value = match &word.kind {
+            Kind::Number(number) => json!(number.to),
+            Kind::Text if word.name == "image" => json!("cat.png"),
+            Kind::Text => json!("a"),
+            Kind::Place(numbers) => json!(vec![1; numbers.len()]),
+            Kind::Path => json!([[0, 0], [1, 0], [0, 1]]),
+            Kind::Color => json!("#ffffff"),
+            Kind::Again => json!("back"),
+            Kind::One(thing) => example(thing),
+            Kind::Shapes => json!([{"circle": [1, 1, 1]}]),
+            Kind::Parts => json!([example(&PART)]),
+            Kind::Told | Kind::Settings => unreachable!("only events have these"),
+        };
+        (word.name.to_owned(), value)
+    });
+    Value::Object(words.collect())
+}
+
+/// Every word of the list is one that the app looks at, because something else there is refused.
+#[test]
+fn the_app_reads_every_word_on_the_list() {
+    let in_shape = |shape: Value| json!({"parts": [{"name": "a", "shapes": [shape]}]});
+    let with_form = |shape: Value| {
+        let mut all = shape;
+        all["circle"] = json!([1, 1, 1]);
+        in_shape(all)
+    };
+    type Wrap<'a> = &'a dyn Fn(Value) -> Value;
+    let mut all: Vec<(&Thing, Wrap)> = vec![
+        (&PICTURE, &|it| it),
+        (&LYRICS, &|it| json!({"lyrics": it})),
+        (&PART, &|it| json!({"parts": [it]})),
+        (&SHAPE, &with_form),
+        (
+            &MOVE,
+            &|it| json!({"parts": [{"name": "a", "shapes": [{"circle": [1, 1, 1], "move": it}]}]}),
+        ),
+    ];
+    all.extend(SHAPES.iter().map(|shape| (shape, &in_shape as Wrap)));
+    for (thing, wrap) in all {
+        let good = example(thing);
+        let read = pictures::read(&wrap(good.clone()));
+        assert!(read.is_ok(), "{}: {read:?}", thing.name);
+        assert_eq!(words::unknown(&wrap(good.clone())), [], "{}", thing.name);
+        for word in thing.words {
+            let mut bad = good.clone();
+            // An object with a word that nobody knows is fine where one belongs.
+            let is_object = matches!(word.kind, Kind::One(_));
+            bad[word.name] = if is_object {
+                json!(1)
+            } else {
+                json!({"no": 1})
+            };
+            let name = word.name;
+            assert!(
+                pictures::read(&wrap(bad)).is_err(),
+                "{name} of {}",
+                thing.name
+            );
+            if name == "shapes" {
+                // Without them, the part has to be there from before.
+                continue;
+            }
+            let mut without = good.clone();
+            without.as_object_mut().unwrap().remove(name);
+            let is_taken = pictures::read(&wrap(without)).is_ok();
+            assert_eq!(is_taken, !word.is_needed, "{name} of {}", thing.name);
+        }
+    }
+}
+
+/// The other way round: the reader asks for no word that is not on the list.
+#[test]
+fn the_list_has_every_word_that_the_app_reads() {
+    let all = [&PICTURE, &LYRICS, &PART, &SHAPE, &MOVE];
+    let words = all.into_iter().chain(SHAPES).flat_map(|thing| thing.words);
+    let list: Vec<_> = words.map(|word| word.name).collect();
+    let code = include_str!("../reading.rs");
+    let asked = code.split("get(\"").skip(1);
+    let asked: Vec<_> = asked.filter_map(|rest| rest.split('"').next()).collect();
+    assert!(asked.len() >= 8, "{asked:?}");
+    for name in asked {
+        assert!(list.contains(&name), "{name}");
+    }
+}
+
+/// The sentences name some limits too.
+#[test]
+fn the_sentences_of_the_list_have_the_limits() {
+    let says = |thing: &Thing, name: &str| {
+        let word = thing.words.iter().find(|word| word.name == name);
+        word.unwrap().says
+    };
+    let [_, _, path, text, _, group] = SHAPES else {
+        panic!("there are six");
+    };
+    assert!(says(path, "path").contains(&format!("3 to {} points", reading::MOST_POINTS)));
+    assert!(says(text, "text").contains(&format!("{} letters", reading::MOST_LETTERS)));
+    assert_eq!(reading::MOST_GROUPS, 4);
+    assert!(says(group, "group").contains("four deep"));
+}

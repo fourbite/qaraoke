@@ -1,25 +1,27 @@
 //! Reads what a script answers. It is checked once, here, and trusted after that. The text of an error is for the one who
 //! makes the script.
 
-use std::{ops::RangeInclusive, sync::Arc};
+use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
-use super::picture::{Again, Form, Load, Lyrics, Move, Part, Picture, Point, Rgb, Shape};
+use super::{
+    lines::Wrong,
+    picture::{Again, Form, Load, Lyrics, Move, Part, Picture, Point, Rgb, Shape},
+    words::{self, FAR, Number},
+};
 
-const MOST_PARTS: usize = 16;
+pub const MOST_PARTS: usize = 16;
 /// In a whole picture, with what stays from the one before.
-const MOST: Load = Load {
+pub const MOST: Load = Load {
     shapes: 500,
     points: 5_000,
     letters: 2_000,
 };
-const MOST_POINTS: usize = 100;
+pub const MOST_POINTS: usize = 100;
 /// In one text, and in the name of a part.
-const MOST_LETTERS: usize = 100;
-const MOST_GROUPS: usize = 4;
-/// Far enough outside of every screen.
-const FAR: f32 = 10_000.;
+pub const MOST_LETTERS: usize = 100;
+pub const MOST_GROUPS: usize = 4;
 
 type Object = Map<String, Value>;
 
@@ -47,6 +49,11 @@ impl Load {
 }
 
 impl Picture {
+    pub(super) fn load(&self) -> Load {
+        let parts = self.parts.iter();
+        parts.fold(Load::default(), |load, part| load.with(part.load))
+    }
+
     /// Takes over from the picture before what the answer does not say. `images` has the names of the pictures in the
     /// package. The lyrics do not count when they `stay`.
     pub(super) fn read(
@@ -54,9 +61,10 @@ impl Picture {
         before: &Self,
         images: &[String],
         stay: bool,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Wrong> {
         let answer = answer.as_object().ok_or("the answer is not an object")?;
-        let lyrics = answer.get("lyrics").filter(|_| !stay).map(read_lyrics);
+        let lyrics = answer.get("lyrics").filter(|_| !stay);
+        let lyrics = lyrics.map(|from| at_word("lyrics", from, read_lyrics(from)));
         let parts = answer.get("parts");
         let parts = parts.map(|parts| read_parts(parts, before, images));
         Ok(Self {
@@ -68,27 +76,27 @@ impl Picture {
 
 fn read_lyrics(from: &Value) -> Result<Lyrics, String> {
     let from = object(from, "lyrics")?;
-    let usual = Lyrics::default();
     let color = |name| from.get(name).map(read_color).transpose();
     Ok(Lyrics {
-        y: number(from, "y", usual.y, 30.0..=85.)?,
-        size: number(from, "size", usual.size, 0.5..=1.)?,
+        y: number(from, words::LYRICS_Y)?,
+        size: number(from, words::LYRICS_SIZE)?,
         sung: color("sung")?,
         rest: color("rest")?,
     })
 }
 
-fn read_parts(from: &Value, before: &Picture, images: &[String]) -> Result<Vec<Arc<Part>>, String> {
+fn read_parts(from: &Value, before: &Picture, images: &[String]) -> Result<Vec<Arc<Part>>, Wrong> {
     let from = list(from, "parts")?;
     if from.len() > MOST_PARTS {
-        return Err(format!("there are more than {MOST_PARTS} parts"));
+        return Err(format!("there are more than {MOST_PARTS} parts").into());
     }
     let mut parts: Vec<Arc<Part>> = Vec::with_capacity(from.len());
     let mut load = Load::default();
     for part in from {
         let part = read_part(object(part, "a part")?, before, images)?;
         if parts.iter().any(|other| other.name == part.name) {
-            return Err(format!("two parts are called {}", part.name));
+            let text = format!("two parts are called {}", part.name);
+            return Err(Wrong::from(text).near("name", &part.name.as_str().into()));
         }
         load = load.with(part.load);
         load.check()?;
@@ -97,19 +105,21 @@ fn read_parts(from: &Value, before: &Picture, images: &[String]) -> Result<Vec<A
     Ok(parts)
 }
 
-fn read_part(from: &Object, before: &Picture, images: &[String]) -> Result<Arc<Part>, String> {
+fn read_part(from: &Object, before: &Picture, images: &[String]) -> Result<Arc<Part>, Wrong> {
     let name = from.get("name").ok_or("a part has no name")?;
     let name = line(name, "the name of a part")?;
     let Some(shapes) = from.get("shapes") else {
         let kept = before.parts.iter().find(|part| part.name == name);
-        let kept = kept.ok_or_else(|| format!("there is no part {name} from before"))?;
+        let missing = || Wrong::from(format!("there is no part {name} from before"));
+        let kept = kept.ok_or_else(|| missing().near("name", &name.into()))?;
         return Ok(kept.clone());
     };
     let mut reader = Reader {
         images,
         load: Load::default(),
     };
-    let shapes = reader.shapes(shapes, 0)?;
+    let shapes = reader.shapes(shapes, 0);
+    let shapes = shapes.map_err(|wrong| wrong.in_part(name))?;
     Ok(Arc::new(Part {
         name: name.to_owned(),
         shapes,
@@ -129,41 +139,50 @@ impl Reader<'_> {
         self.load.check()
     }
 
-    fn shapes(&mut self, from: &Value, depth: usize) -> Result<Vec<Shape>, String> {
+    fn shapes(&mut self, from: &Value, depth: usize) -> Result<Vec<Shape>, Wrong> {
         let from = list(from, "shapes")?;
         self.count(Load {
             shapes: from.len(),
             ..Load::default()
         })?;
-        from.iter()
-            .map(|shape| self.shape(object(shape, "a shape")?, depth))
-            .collect()
+        let shapes = from.iter().enumerate().map(|(number, shape)| {
+            let read = object(shape, "a shape").map_err(Wrong::from);
+            let read = read.and_then(|shape| self.shape(shape, depth));
+            read.map_err(|wrong| wrong.in_shape(number))
+        });
+        shapes.collect()
     }
 
-    fn shape(&mut self, from: &Object, depth: usize) -> Result<Shape, String> {
+    fn shape(&mut self, from: &Object, depth: usize) -> Result<Shape, Wrong> {
+        let color = from.get("color");
+        let color = color.map(|color| at_word("color", color, read_color(color)));
+        let moves = from.get("move");
+        let moves = moves.map(|moves| at_word("move", moves, read_move(moves)));
         Ok(Shape {
             form: self.form(from, depth)?,
-            color: from.get("color").map_or(Ok([1.; 3]), read_color)?,
-            alpha: number(from, "alpha", 1., 0.0..=1.)?,
-            moves: from.get("move").map(read_move).transpose()?,
+            color: color.unwrap_or(Ok([1.; 3]))?,
+            alpha: number(from, words::ALPHA)
+                .map_err(|text| Wrong::from(text).near(words::ALPHA.name, &Value::Null))?,
+            moves: moves.transpose()?,
         })
     }
 
-    fn form(&mut self, from: &Object, depth: usize) -> Result<Form, String> {
+    fn form(&mut self, from: &Object, depth: usize) -> Result<Form, Wrong> {
         let (kind, value) = kind_of(from)?;
-        match kind {
+        let form = match kind {
             "rect" => read_rect(value, from),
             "circle" => read_circle(value),
             "path" => self.path(value),
             "text" => self.text(value, from),
             "image" => self.image(value, from),
-            _ => self.group(value, depth),
-        }
+            _ => return self.group(value, depth),
+        };
+        at_word(kind, value, form)
     }
 
-    fn group(&mut self, shapes: &Value, depth: usize) -> Result<Form, String> {
+    fn group(&mut self, shapes: &Value, depth: usize) -> Result<Form, Wrong> {
         if depth == MOST_GROUPS {
-            return Err(format!("groups are more than {MOST_GROUPS} deep"));
+            return Err(format!("groups are more than {MOST_GROUPS} deep").into());
         }
         self.shapes(shapes, depth + 1).map(Form::Group)
     }
@@ -192,7 +211,7 @@ impl Reader<'_> {
         })?;
         Ok(Form::Text {
             at: numbers(from.get("at").ok_or("a text has no place")?)?,
-            size: number(from, "size", 6., 1.0..=20.)?,
+            size: number(from, words::TEXT_SIZE)?,
             text: text.to_owned(),
         })
     }
@@ -206,15 +225,25 @@ impl Reader<'_> {
     }
 }
 
+/// With the word at which something is wrong, when `read` is an error.
+fn at_word<T>(word: &'static str, value: &Value, read: Result<T, String>) -> Result<T, Wrong> {
+    read.map_err(|text| Wrong::from(text).near(word, value))
+}
+
 /// What a shape is, with what says where.
-fn kind_of(from: &Object) -> Result<(&'static str, &Value), String> {
-    const KINDS: [&str; 6] = ["rect", "circle", "path", "text", "image", "group"];
-    let mut kinds = KINDS
-        .into_iter()
-        .filter_map(|kind| Some((kind, from.get(kind)?)));
-    match (kinds.next(), kinds.next()) {
+fn kind_of(from: &Object) -> Result<(&'static str, &Value), Wrong> {
+    let kinds = || words::SHAPES.iter().map(|shape| shape.words[0].name);
+    let mut found = kinds().filter_map(|kind| Some((kind, from.get(kind)?)));
+    match (found.next(), found.next()) {
         (Some(kind), None) => Ok(kind),
-        _ => Err(format!("a shape is one of {}", KINDS.join(", "))),
+        _ => {
+            let all: Vec<_> = kinds().collect();
+            let wrong = Wrong::from(format!("a shape is one of {}", all.join(", ")));
+            Err(match from.iter().next() {
+                Some((word, value)) => wrong.near(word, value),
+                None => wrong,
+            })
+        }
     }
 }
 
@@ -224,7 +253,7 @@ fn read_rect(at: &Value, from: &Object) -> Result<Form, String> {
     let most = at[2].min(at[3]) / 2.;
     Ok(Form::Rect {
         at,
-        round: number(from, "round", 0., 0.0..=most)?,
+        round: number(from, words::ROUND)?.min(most),
     })
 }
 
@@ -261,13 +290,11 @@ fn read_move(from: &Value) -> Result<Move, String> {
     let from = object(from, "a movement")?;
     Ok(Move {
         by: from.get("by").map_or(Ok([0.; 2]), numbers)?,
-        alpha: number(from, "alpha", 1., 0.0..=1.)?,
-        turn: number(from, "turn", 0., -FAR..=FAR)?,
-        grow: number(from, "grow", 1., 0.0..=20.)?,
-        // One that began before the song is on its way with the first beat.
-        from: number(from, "from", 0., -1e8..=1e8)?,
-        // What is quicker than that is no movement for the eye.
-        over: number(from, "over", 1000., 50.0..=1e7)?,
+        alpha: number(from, words::ALPHA)?,
+        turn: number(from, words::TURN)?,
+        grow: number(from, words::GROW)?,
+        from: number(from, words::FROM)?,
+        over: number(from, words::OVER)?,
         again: read_again(from.get("again"))?,
     })
 }
@@ -298,18 +325,17 @@ fn line<'a>(from: &'a Value, what: &str) -> Result<&'a str, String> {
 }
 
 /// A number that goes too far is cut to the limit, so that a small mistake in reckoning does not cost the whole answer.
-fn number(from: &Object, name: &str, usual: f32, room: RangeInclusive<f32>) -> Result<f32, String> {
-    let Some(value) = from.get(name) else {
-        return Ok(usual);
+fn number(object: &Object, word: Number) -> Result<f32, String> {
+    let Some(value) = object.get(word.name) else {
+        return Ok(word.usual);
     };
-    let value = value
-        .as_f64()
-        .ok_or_else(|| format!("{name} is not a number"))?;
-    Ok(cut_to(value, room))
+    let value = value.as_f64();
+    let value = value.ok_or_else(|| format!("{} is not a number", word.name))?;
+    Ok(cut_to(value, word.from, word.to))
 }
 
-fn cut_to(value: f64, room: RangeInclusive<f32>) -> f32 {
-    value.clamp(f64::from(*room.start()), f64::from(*room.end())) as f32
+fn cut_to(value: f64, from: f32, to: f32) -> f32 {
+    value.clamp(f64::from(from), f64::from(to)) as f32
 }
 
 /// The same for a place. A number that is none, or is infinite, came as `null`.
@@ -318,7 +344,7 @@ fn numbers<const COUNT: usize>(from: &Value) -> Result<[f32; COUNT], String> {
     let from = from.as_array().filter(|from| from.len() == COUNT);
     let mut numbers = [0.; COUNT];
     for (number, from) in numbers.iter_mut().zip(from.ok_or_else(wrong)?) {
-        *number = cut_to(from.as_f64().ok_or_else(wrong)?, -FAR..=FAR);
+        *number = cut_to(from.as_f64().ok_or_else(wrong)?, -FAR, FAR);
     }
     Ok(numbers)
 }

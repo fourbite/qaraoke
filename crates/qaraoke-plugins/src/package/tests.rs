@@ -807,3 +807,128 @@ fn a_package_says_what_it_asks_and_what_it_may_use() {
         assert_eq!(refused, Err(Unfit::BadManifest(field)));
     }
 }
+
+/// Somebody makes a package in a folder that has more in it.
+#[test]
+fn what_is_for_the_one_who_makes_it_stays_out() {
+    let folder = Folder::new(&whole());
+    let clean = crate::Packed::from_folder(&folder.0).unwrap();
+    let stamps = || crate::stamps(&folder.0).unwrap();
+    let before = stamps();
+    let used = |limit| {
+        let used = clean.used.iter().find(|one| one.limit == limit);
+        used.map(|one| (one.used, one.most))
+    };
+    use crate::script::Limit;
+    assert_eq!(before.len(), whole().len());
+    assert_eq!(used(Limit::Files), Some((before.len() as f32, 200.)));
+    let size: usize = whole().iter().map(|file| file.content.len()).sum();
+    assert_eq!(used(Limit::Unpacked), Some((size as f32 / 1048576., 32.)));
+    let packed = clean.file.len() as f32 / 1048576.;
+    assert_eq!(used(Limit::Packed), Some((packed, 16.)));
+    assert_eq!(used(Limit::Script), None);
+    for name in [
+        "README.md",
+        "qaraoke.d.ts",
+        ".DS_Store",
+        "sounds/Thumbs.db",
+        "Desktop.ini",
+    ] {
+        fs::write(folder.0.join(name), "more").unwrap();
+    }
+    fs::create_dir(folder.0.join(".git")).unwrap();
+    fs::write(folder.0.join(".git/a:b"), "more").unwrap();
+    let packed = crate::Packed::from_folder(&folder.0).unwrap();
+    assert_eq!(packed.file, clean.file);
+    assert_eq!(packed.package, folder.read().unwrap());
+    assert_eq!(packed.package, Package::from_zip(&packed.file).unwrap());
+    assert_eq!(stamps(), before);
+    // A file that grows, and one that is new.
+    fs::write(folder.0.join("sounds/more.txt"), "a").unwrap();
+    let more = stamps();
+    assert_eq!(more.len(), before.len() + 1);
+    fs::write(folder.0.join("sounds/more.txt"), "ab").unwrap();
+    assert_ne!(stamps(), more);
+    assert_eq!(
+        crate::stamps(&folder.0.join("nowhere")),
+        Err(Unfit::Unreadable)
+    );
+}
+
+#[test]
+fn a_reason_knows_its_file_and_its_line() {
+    let folder = Folder::new(&[]);
+    fs::create_dir_all(&folder.0).unwrap();
+    let write = |name: &str, text: &str| fs::write(folder.0.join(name), text).unwrap();
+    let place = |unfit: Unfit| {
+        let place = unfit.place(&folder.0).unwrap();
+        (place.file, place.line, place.error.is_some())
+    };
+    let at = |file: &str, line: u32| (file.to_owned(), Some(line), false);
+    write(
+        "plugin.json",
+        "{\n\"api\": 1,\n\"id\": \"A\",\n\"uses\": 1,\n\"script\": \"a.js\",\n\"look\": \"l.json\"}",
+    );
+    write(
+        "l.json",
+        "{\"colors\":\n{\"text\": 1},\n\"typeface\": \"a.ttf\"}",
+    );
+    assert_eq!(place(Unfit::BadManifest("uses")), at("plugin.json", 4));
+    assert_eq!(place(Unfit::BadId), at("plugin.json", 3));
+    assert_eq!(place(Unfit::OtherApi(2)), at("plugin.json", 2));
+    assert_eq!(place(Unfit::BadScript), at("plugin.json", 5));
+    assert_eq!(place(Unfit::Missing("a.js".into())), at("plugin.json", 5));
+    assert_eq!(place(Unfit::Missing("a.ttf".into())), at("l.json", 3));
+    assert_eq!(place(Unfit::BadLook("colors.text")), at("l.json", 2));
+    // One that is not there at all has no line.
+    assert_eq!(
+        place(Unfit::BadManifest("by")),
+        ("plugin.json".to_owned(), None, false)
+    );
+    assert_eq!(
+        place(Unfit::BadName("a:b".into())),
+        ("a:b".to_owned(), None, false)
+    );
+    assert_eq!(Unfit::TooLarge.place(&folder.0), None);
+    write("l.json", "{\n\"colors\" 1}");
+    assert_eq!(
+        place(Unfit::BadLook("")),
+        ("l.json".to_owned(), Some(2), true)
+    );
+    write("plugin.json", "{\n\n");
+    assert_eq!(
+        place(Unfit::BadManifest("")),
+        ("plugin.json".to_owned(), Some(3), true)
+    );
+    // Without a look that can be found, the field that names it is the place.
+    assert_eq!(place(Unfit::BadLook("")).0, "plugin.json");
+}
+
+#[test]
+fn what_nobody_reads_in_a_package_is_named() {
+    let folder = Folder::new(&[]);
+    fs::create_dir_all(&folder.0).unwrap();
+    let write = |name: &str, text: &str| fs::write(folder.0.join(name), text).unwrap();
+    write(
+        "plugin.json",
+        r#"{"api": 1, "id": "abc", "name": "a", "about": "a", "version": "1", "by": "a", "license": "a",
+        "script": "a.js", "look": "l.json", "licence": "b"}"#,
+    );
+    write("l.json", r#"{"color": {}}"#);
+    write("a.js", &"/".repeat(2048));
+    let packed = crate::Packed::from_folder(&folder.0).unwrap();
+    let words: Vec<_> = packed
+        .unknown
+        .iter()
+        .map(|one| (&*one.word, one.near))
+        .collect();
+    assert_eq!(
+        words,
+        [("licence", Some("license")), ("color", Some("colors"))]
+    );
+    let script = packed.used.last().unwrap();
+    assert_eq!(
+        (script.limit, script.used, script.most),
+        (crate::script::Limit::Script, 2., 512.)
+    );
+}
