@@ -449,7 +449,10 @@ fn pictures_that_change_quickly_are_held_back() {
 
 #[test]
 fn a_script_that_was_stopped_is_well_with_the_next_song() {
-    let breaks = "function hear(event) { if (event.what === 'line') lamps.push(1); }";
+    let breaks = "let song; function hear(event) {
+        if (event.what === 'start') song = event.number;
+        if (event.what === 'line' && song === 0) lamps.push(1);
+    }";
     let mut party = Party::trying(breaks);
     party.sing("Moon");
     for _ in 0..8 {
