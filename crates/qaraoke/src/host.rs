@@ -5,6 +5,8 @@ pub(crate) mod plugins;
 mod sharing;
 mod sound;
 
+#[cfg(not(test))]
+use std::thread::sleep as pause;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -28,6 +30,11 @@ use crate::{
     score::SCORE,
     settings_page::{BACKGROUND, COUNTDOWN, GUESS, LANGUAGE, OFF, THEME},
 };
+
+/// A scan that waits in a test does so for no time. The clock of the tests runs much faster than a real one, so the idle
+/// screen would come meanwhile.
+#[cfg(test)]
+fn pause(_: Duration) {}
 
 /// The shortest time between two looks at what a scan found. Thousands of songs come one by one, and
 /// putting them in order for each would leave no time for the keys.
@@ -212,9 +219,10 @@ impl Host {
         let opened = cx.background_spawn(async move {
             let brought_back = before();
             let reader = Reader::new(plugins.clone());
-            let library = Library::open(&data_folder, reader, move || {
+            let notify = move || {
                 let _ = signal.try_send(());
-            });
+            };
+            let library = Library::open(&data_folder, reader, notify, pause);
             // Before the first scan, or it would find their songs out of reach. After a backup they are on already.
             if brought_back.is_none()
                 && !is_careful

@@ -272,7 +272,7 @@ impl TestLibrary {
             let _ = notify.send(());
         };
         let pause = move |time| clock.pause(time);
-        let library = Library::open_with_pause(data, reader.clone(), notify, pause)?;
+        let library = Library::open(data, reader.clone(), notify, pause)?;
         Ok(Self {
             library,
             news: Vec::new(),

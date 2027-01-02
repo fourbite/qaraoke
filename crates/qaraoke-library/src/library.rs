@@ -62,21 +62,11 @@ pub struct Library {
 
 impl Library {
     /// Opens the library in the data folder of the app, or makes one. `notify` is called from another
-    /// thread when there is something for [`Library::update`].
+    /// thread when there is something for [`Library::update`]. A scan that has to wait calls `pause` on its own thread. That
+    /// is [`thread::sleep`], but for tests with a clock of their own.
     ///
     /// Call it outside the interface thread.
     pub fn open(
-        folder: &Path,
-        reader: impl SongReader,
-        notify: impl Fn() + Send + 'static,
-    ) -> Result<Self, OpenError> {
-        Self::open_with_pause(folder, reader, notify, thread::sleep)
-    }
-
-    /// The same for tests that have a clock of their own. A scan that has to wait calls `pause` on its thread, in place
-    /// of sleeping.
-    #[doc(hidden)]
-    pub fn open_with_pause(
         folder: &Path,
         reader: impl SongReader,
         notify: impl Fn() + Send + 'static,

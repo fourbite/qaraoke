@@ -315,7 +315,7 @@ fn the_whole_command_measures_plays_and_writes_the_report() {
     let computer = Computer {
         measure_app: |data, _, report| {
             // Only one program at a time can have the library open.
-            Library::open(data, Reader::default(), || {}).unwrap();
+            Library::open(data, Reader::default(), || {}, |_| {}).unwrap();
             report.line("the app was started");
             Ok(launched())
         },

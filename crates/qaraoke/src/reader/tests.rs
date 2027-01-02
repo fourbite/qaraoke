@@ -40,7 +40,7 @@ impl Songs {
             let _ = signal.send(());
         };
         let data = folder.join("data");
-        let library = Library::open_with_pause(&data, Reader::default(), notify, |_| {});
+        let library = Library::open(&data, Reader::default(), notify, |_| {});
         let mut songs = Self {
             library: library.unwrap(),
             folder,
