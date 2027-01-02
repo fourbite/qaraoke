@@ -10,7 +10,7 @@ use std::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
-    time::UNIX_EPOCH,
+    time::{Duration, UNIX_EPOCH},
 };
 
 use qaraoke_song::{Catcher, catch};
@@ -126,7 +126,12 @@ pub(crate) enum Finding {
 }
 
 /// Tells what it finds, one file at a time.
-pub(crate) fn scan(task: &mut Task, reader: &dyn SongReader, tell: &mut dyn FnMut(Finding)) {
+pub(crate) fn scan(
+    task: &mut Task,
+    reader: &dyn SongReader,
+    _pause: &dyn Fn(Duration),
+    tell: &mut dyn FnMut(Finding),
+) {
     start(reader);
     match &task.target {
         Target::Song(path) => check(path, task, reader).into_iter().for_each(&mut *tell),
@@ -477,7 +482,9 @@ mod tests {
             between: Between::default(),
         };
         let mut findings = Vec::new();
-        scan(&mut task, &Vanishing, &mut |finding| findings.push(finding));
+        scan(&mut task, &Vanishing, &|_| {}, &mut |finding| {
+            findings.push(finding)
+        });
         let is_it =
             |finding: &Finding| matches!(finding, Finding::Unavailable(one, None) if *one == path);
         assert!(is_it(&findings[0]), "{findings:?}");
@@ -500,7 +507,9 @@ mod tests {
             between: Between::default(),
         };
         let mut findings = Vec::new();
-        scan(&mut task, &AnyPath, &mut |finding| findings.push(finding));
+        scan(&mut task, &AnyPath, &|_| {}, &mut |finding| {
+            findings.push(finding)
+        });
         let [Finding::Changed { scanned, .. }, Finding::Done] = &findings[..] else {
             panic!("{findings:?}");
         };
@@ -539,7 +548,9 @@ mod tests {
             between: Between::default(),
         };
         let mut findings = Vec::new();
-        scan(&mut task, &LostFile, &mut |finding| findings.push(finding));
+        scan(&mut task, &LostFile, &|_| {}, &mut |finding| {
+            findings.push(finding)
+        });
         let [
             Finding::Changed {
                 scanned, digest, ..
@@ -605,7 +616,7 @@ mod tests {
 
         let mut unavailable = Vec::new();
         let mut gone = Vec::new();
-        scan(&mut task, &reader, &mut |finding| match finding {
+        scan(&mut task, &reader, &|_| {}, &mut |finding| match finding {
             Finding::Unavailable(path, _) => {
                 fs::rename(&away, &folder).unwrap();
                 unavailable.push(path);

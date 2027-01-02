@@ -26,8 +26,8 @@ const PATIENCE_AFTER_THAT: Duration = Duration::from_secs(1);
 /// Whether a test of this run waited in vain.
 static WAITED_IN_VAIN: AtomicBool = AtomicBool::new(false);
 
-/// Waits until the library says that something is new.
-fn wait_for_signal(changed: &Receiver<()>) {
+/// Waits until the library says that something is new, or for another signal.
+pub fn wait_for_signal(changed: &Receiver<()>) {
     let is_short = WAITED_IN_VAIN.load(Ordering::Relaxed);
     let patience = if is_short {
         PATIENCE_AFTER_THAT
@@ -120,6 +120,15 @@ pub struct TestReader {
     pub is_careless: bool,
     /// It refuses every song with a code, as a newer reader may.
     pub refuses_codes: bool,
+    pauses: Arc<Mutex<Pauses>>,
+}
+
+/// The time that scans wait, which passes at once.
+#[derive(Default)]
+struct Pauses {
+    time: Duration,
+    /// What happens in the next one.
+    next: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl TestReader {
@@ -150,6 +159,26 @@ impl TestReader {
     /// Something else reads the files that end in `other` from now on, or nothing does.
     pub fn use_helper(&self, name: Option<&str>) {
         *self.helper.lock().unwrap() = name.map(str::to_owned);
+    }
+
+    /// Does this when a scan waits for the next time.
+    pub fn in_next_pause(&self, event: impl FnOnce() + Send + 'static) {
+        self.pauses.lock().unwrap().next = Some(Box::new(event));
+    }
+
+    /// How long scans waited since the last call.
+    pub fn take_paused(&self) -> Duration {
+        std::mem::take(&mut self.pauses.lock().unwrap().time)
+    }
+
+    fn pause(&self, time: Duration) {
+        let mut pauses = self.pauses.lock().unwrap();
+        pauses.time += time;
+        let next = pauses.next.take();
+        drop(pauses);
+        if let Some(event) = next {
+            event();
+        }
     }
 
     /// The names of the songs read since the last call.
@@ -238,9 +267,12 @@ impl TestLibrary {
 
     pub fn try_open(data: &Path, reader: &TestReader) -> Result<Self, OpenError> {
         let (notify, changed) = mpsc::channel();
-        let library = Library::open(data, reader.clone(), move || {
+        let clock = reader.clone();
+        let notify = move || {
             let _ = notify.send(());
-        })?;
+        };
+        let pause = move |time| clock.pause(time);
+        let library = Library::open_with_pause(data, reader.clone(), notify, pause)?;
         Ok(Self {
             library,
             news: Vec::new(),

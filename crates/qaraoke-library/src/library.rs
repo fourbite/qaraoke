@@ -9,7 +9,7 @@ use std::{
         mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use crate::{
@@ -70,6 +70,18 @@ impl Library {
         reader: impl SongReader,
         notify: impl Fn() + Send + 'static,
     ) -> Result<Self, OpenError> {
+        Self::open_with_pause(folder, reader, notify, thread::sleep)
+    }
+
+    /// The same for tests that have a clock of their own. A scan that has to wait calls `pause` on its thread, in place
+    /// of sleeping.
+    #[doc(hidden)]
+    pub fn open_with_pause(
+        folder: &Path,
+        reader: impl SongReader,
+        notify: impl Fn() + Send + 'static,
+        pause: impl Fn(Duration) + Send + 'static,
+    ) -> Result<Self, OpenError> {
         let (store, saved, moved) = Store::open(folder)?;
         let (jobs, job_list) = mpsc::channel();
         let (tasks, task_list) = mpsc::channel::<scan::Task>();
@@ -92,7 +104,7 @@ impl Library {
         // drive can hold it for minutes.
         thread::spawn(move || {
             for mut task in task_list {
-                scan::scan(&mut task, &reader, &mut |finding| {
+                scan::scan(&mut task, &reader, &pause, &mut |finding| {
                     let _ = findings.send(Job::Found(finding));
                 });
             }
