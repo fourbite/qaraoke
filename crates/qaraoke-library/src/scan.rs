@@ -119,10 +119,9 @@ pub(crate) enum Finding {
         is_song: bool,
         was_available: bool,
     },
-    /// Nothing can be said about it now, so it stays as it is. It may still be written to.
-    Left,
-    /// It could not be read, and is not as it was a moment ago. So it is still written to, and stays as it is too.
-    Unfinished(PathBuf),
+    /// Nothing can be said about it now, so it stays as it is. It may still be written to. With its path when the scan
+    /// saw that by itself: it could not be read, and is not as it was a moment ago.
+    Left(Option<PathBuf>),
     /// Out of reach for now. With a fingerprint, there is a file that cannot be read, such as one that is only in the cloud. It
     /// can have another song by now.
     Unavailable(PathBuf, Option<String>),
@@ -246,7 +245,7 @@ impl Failed {
         if fingerprint_now(&self.path, task, reader) == self.fingerprint {
             self.finding
         } else {
-            Finding::Unfinished(self.path)
+            Finding::Left(Some(self.path))
         }
     }
 }
@@ -356,7 +355,7 @@ fn check(path: &Path, task: &Task, reader: &dyn SongReader) -> Option<Finding> {
         return no_song(path, task.known.get(path)?);
     };
     if task.is_unsettled(path, files.as_deref().unwrap_or_default()) {
-        return Some(Finding::Left);
+        return Some(Finding::Left(None));
     }
     if path.to_str().is_none() {
         let reason = UNREADABLE_NAME.to_owned();
@@ -377,7 +376,7 @@ fn found(path: PathBuf, result: Result<Option<Read>, ReadError>, task: &Task) ->
             is_song,
             was_available: known.is_some_and(|known| known.is_available),
         },
-        Err(ReadError::Cancelled) => Finding::Left,
+        Err(ReadError::Cancelled) => Finding::Left(None),
         Err(error) if is_away(&path, is_song, &error) => Finding::Unavailable(path, None),
         Ok(Some(read)) if is_song && read.fingerprint.ends_with(UNREAD) => {
             Finding::Unavailable(path, Some(read.fingerprint))
@@ -404,7 +403,7 @@ fn no_song(path: &Path, known: &Known) -> Option<Finding> {
     // Writing each of thousands of songs again and again would take long.
     had_helper(&known.fingerprint).then(|| match known.is_available {
         true => Finding::Unavailable(path.to_owned(), None),
-        false => Finding::Left,
+        false => Finding::Left(None),
     })
 }
 

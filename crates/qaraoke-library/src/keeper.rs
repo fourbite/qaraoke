@@ -431,8 +431,7 @@ impl Keeper {
                 self.take_same(path, was_available);
                 self.count(is_song, false);
             }
-            Finding::Left => {}
-            Finding::Unfinished(path) => self.take_unfinished(path),
+            Finding::Left(caught) => self.take_left(caught),
             Finding::Unavailable(path, unread) => self.set_available(path, false, unread),
             Finding::Gone(paths) => {
                 self.save_found(&[Change::Gone(paths.clone())]);
@@ -441,8 +440,10 @@ impl Keeper {
         }
     }
 
-    fn take_unfinished(&mut self, path: PathBuf) {
-        if let Some(folder) = self.owner(&path).cloned() {
+    fn take_left(&mut self, caught: Option<PathBuf>) {
+        if let Some(path) = caught
+            && let Some(folder) = self.owner(&path).cloned()
+        {
             self.watches.caught(&folder, path);
         }
     }
@@ -913,7 +914,7 @@ mod tests {
         assert_eq!(told(Finding::Unavailable(song.clone(), None)), [false]);
         assert_eq!(told(same(false)), [true]);
         assert_eq!(told(same(true)), [false; 0]);
-        assert_eq!(told(Finding::Left), [false; 0]);
+        assert_eq!(told(Finding::Left(None)), [false; 0]);
 
         // One that came too late for the scan is the next one.
         keeper.handle(Job::Read(song.clone()));
@@ -966,7 +967,7 @@ mod tests {
         }
 
         // A scan can see that too, before any look does.
-        keeper.handle(Job::Found(Finding::Unfinished("/a/2.song".into())));
+        keeper.handle(Job::Found(Finding::Left(Some("/a/2.song".into()))));
         assert!(keeper.is_partial());
 
         // One that is taken out holds up nothing.
