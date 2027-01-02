@@ -996,7 +996,7 @@ pub fn not_shared(why: NotShared) -> Text {
         ),
         NotShared::File(SyncTrouble::TooLarge) => text(
             "ไฟล์ของเครื่องอื่นใหญ่เกินไป เลยไม่ได้อ่าน ถ้าร้องมาเยอะแล้ว สำรองข้อมูลแล้วล้างประวัติในทุกเครื่อง",
-            "A file of another computer is too large to read. If much was sung, make a backup on each computer and clear the history there",
+            "Another computer's file is too large. If much was sung, make a backup and clear the history on each",
         ),
         NotShared::File(SyncTrouble::Away) => text(
             "ไฟล์ของเครื่องอื่นยังมาไม่ถึง ดูว่าแอปที่ซิงก์ทำงานอยู่ แล้วเปิด Qaraoke ใหม่",
@@ -1028,7 +1028,7 @@ const NOT_ON_THE_DISK: Text = text(
 );
 const TOO_MUCH_TO_SHARE: Text = text(
     "มากเกินกว่าที่ไฟล์เดียวจะเก็บได้ เลยยังไม่ได้แชร์ สำรองข้อมูลก่อน แล้วล้างประวัติ ซึ่งจะล้างในเครื่องอื่นด้วย",
-    "Nothing was shared: too much for one file. Make a backup, then clear the history, which clears it on the other computers too",
+    "Too much to share. Make a backup, then clear the history. This clears it on other computers too",
 );
 
 fn sharing_failed(failure: SyncFailure) -> Text {
