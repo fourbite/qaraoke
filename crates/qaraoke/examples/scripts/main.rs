@@ -19,7 +19,7 @@ use std::{
 use gpui::{AppContext, BgraImage, Entity, TestAppContext, WindowHandle, px, size};
 use qaraoke::{
     player::Place,
-    plugins,
+    plugins::Made,
     scripts::{self, Ready, Scripts},
     stage::Stage,
     theme,
@@ -70,7 +70,8 @@ fn names(count: usize) -> Vec<&'static str> {
 }
 
 fn ready(folder: &Path) -> Ready {
-    plugins::script_in(folder).unwrap_or_else(|refusal| panic!("{refusal:?}"))
+    let made = Made::read(folder).unwrap_or_else(|refusal| panic!("{refusal:?}"));
+    made.script.expect("it has a script")
 }
 
 struct Show {
