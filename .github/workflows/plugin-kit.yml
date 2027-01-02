@@ -67,4 +67,4 @@ jobs:
           persist-credentials: false
       - run: >-
           npx --yes --package typescript@6.0.3 tsc --noEmit --strict --checkJs --allowJs
-          --target es2022 --lib es2022 --types "" plugins/start-here/script.js
+          --target es2022 --lib es2022 plugins/start-here/script.js

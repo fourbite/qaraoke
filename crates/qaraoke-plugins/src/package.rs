@@ -32,7 +32,7 @@ pub use folder::{Stamp, stamps};
 pub use hash::{hash_of, is_hash};
 pub use look::{Color, Look, LookColors, Sounds};
 pub use pack::Packed;
-pub use place::Place;
+pub use place::{Place, named_in_manifest};
 pub use questions::{Kind, MOST_IN_ANSWER, Question, answer_of};
 pub use text::line;
 pub use text::{Line, MOST_IN_WORDS, is_hidden, shown};

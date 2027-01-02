@@ -291,29 +291,35 @@ fn help_in(help: &Help, is_it: impl Fn(&str) -> bool) -> Option<Text> {
 
 /// How to put it right. `None` when what is wrong says it already.
 pub fn help_with(refusal: &Refusal) -> Option<Text> {
-    let field = |part: &str| {
-        let name = part.rsplit('.').next().unwrap_or(part);
-        help_in(FIELDS, |key| key == name)
-    };
-    match refusal {
-        Refusal::Package(Unfit::BadManifest(part)) => field(part),
-        Refusal::Package(Unfit::BadLook(part)) => field(part).or(Some(IN_LOOK)),
-        Refusal::Package(Unfit::BadId) => field("id"),
-        Refusal::Package(Unfit::OtherApi(_)) => field("api"),
-        Refusal::Package(Unfit::NoManifest | Unfit::Empty) => Some(text(
+    let help = match refusal {
+        Refusal::Package(Unfit::NoManifest | Unfit::Empty) => text(
             "เริ่มจากโฟลเดอร์ plugins/start-here ของ Qaraoke ซึ่งมีครบทุกไฟล์",
             "Start from the folder plugins/start-here of Qaraoke, which has all files",
-        )),
-        Refusal::Package(Unfit::Missing(_)) => Some(text(
+        ),
+        Refusal::Package(Unfit::Missing(_)) => text(
             "เอาไฟล์มาใส่ในโฟลเดอร์ หรือแก้ชื่อให้ตรง",
             "Put the file into the folder, or write its name as it is",
-        )),
-        Refusal::TooClose(_) => Some(text(
+        ),
+        Refusal::TooClose(_) => text(
             "เปลี่ยนสีหนึ่งในสองสีนี้ให้สว่างขึ้นหรือเข้มขึ้น",
             "Make one of the two brighter or darker",
-        )),
-        _ => None,
-    }
+        ),
+        Refusal::Package(unfit) => return help_with_field(unfit),
+        _ => return None,
+    };
+    Some(help)
+}
+
+fn help_with_field(unfit: &Unfit) -> Option<Text> {
+    let (part, usual) = match unfit {
+        Unfit::BadManifest(part) => (*part, None),
+        Unfit::BadLook(part) => (*part, Some(IN_LOOK)),
+        Unfit::BadId => ("id", None),
+        Unfit::OtherApi(_) => ("api", None),
+        _ => return None,
+    };
+    let name = part.rsplit('.').next().unwrap_or(part);
+    help_in(FIELDS, |key| key == name).or(usual)
 }
 
 pub fn help_with_script(miss: &Miss) -> Text {
@@ -402,39 +408,63 @@ pub const ALL_FITS: Text = text("ผ่านทุกข้อ", "All of it fit
 pub const DOES_NOT_FIT: Text = text("ยังไม่ผ่าน", "Not all of it fits");
 
 /// What has a limit, behind the numbers.
-pub fn limit(limit: Limit) -> Text {
-    match limit {
-        Limit::Files => text("ไฟล์ในแพ็กเกจ", "files in the package"),
-        Limit::Packed => text("MB ของไฟล์ .qaraoke", "MB of the .qaraoke file"),
-        Limit::Unpacked => text("MB เมื่อแตกไฟล์", "MB unpacked"),
-        Limit::Script => text("KB ของสคริปต์", "KB of the script"),
-        Limit::Images => text("รูปของสคริปต์", "images for the script"),
-        Limit::Pixels => text("ล้านพิกเซลของรูปทั้งหมด", "million pixels of all images"),
-        limit => limit_of_answer(limit),
-    }
-}
-
-fn limit_of_answer(limit: Limit) -> Text {
-    match limit {
-        Limit::Start => text(
+const LIMITS: &[(Limit, Text)] = &[
+    (Limit::Files, text("ไฟล์ในแพ็กเกจ", "files in the package")),
+    (
+        Limit::Packed,
+        text("MB ของไฟล์ .qaraoke", "MB of the .qaraoke file"),
+    ),
+    (Limit::Unpacked, text("MB เมื่อแตกไฟล์", "MB unpacked")),
+    (Limit::Script, text("KB ของสคริปต์", "KB of the script")),
+    (Limit::Images, text("รูปของสคริปต์", "images for the script")),
+    (
+        Limit::Pixels,
+        text("ล้านพิกเซลของรูปทั้งหมด", "million pixels of all images"),
+    ),
+    (
+        Limit::Start,
+        text(
             "ms คำตอบของ start ที่ช้าที่สุด",
             "ms for the slowest answer to start",
         ),
-        Limit::Answer => text("ms คำตอบอื่นที่ช้าที่สุด", "ms for the slowest other answer"),
-        Limit::Parts => text("parts", "parts"),
-        Limit::Shapes => text("รูปร่างในภาพเดียว", "shapes in a picture"),
-        Limit::Points => text("จุดของ path ในภาพเดียว", "points of paths in a picture"),
-        Limit::Letters => text("ตัวอักษรในภาพเดียว", "letters in a picture"),
-        Limit::Covered => text(
+    ),
+    (
+        Limit::Answer,
+        text("ms คำตอบอื่นที่ช้าที่สุด", "ms for the slowest other answer"),
+    ),
+    (Limit::Parts, text("parts", "parts")),
+    (Limit::Shapes, text("รูปร่างในภาพเดียว", "shapes in a picture")),
+    (
+        Limit::Points,
+        text("จุดของ path ในภาพเดียว", "points of paths in a picture"),
+    ),
+    (
+        Limit::Letters,
+        text("ตัวอักษรในภาพเดียว", "letters in a picture"),
+    ),
+    (
+        Limit::Covered,
+        text(
             "เท่าของจอที่รูปร่างทับกัน เกินนี้จะไม่ถูกวาด",
             "times the screen is covered. What comes after that is not drawn",
         ),
-        Limit::AnswerSize => text("KB ของคำตอบที่ใหญ่ที่สุด", "KB for the largest answer"),
-        _ => text(
+    ),
+    (
+        Limit::AnswerSize,
+        text("KB ของคำตอบที่ใหญ่ที่สุด", "KB for the largest answer"),
+    ),
+    (
+        Limit::Memory,
+        text(
             "MB ของหน่วยความจำ รวมตัวรันสคริปต์",
             "MB of memory, with the engine",
         ),
-    }
+    ),
+];
+
+pub fn limit(limit: Limit) -> Text {
+    let found = LIMITS.iter().find(|(one, _)| *one == limit);
+    found.map_or(text("", ""), |(_, text)| *text)
 }
 
 /// Where the app would hold a picture back.
