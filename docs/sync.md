@@ -92,6 +92,8 @@ the other computer. The files need a little more than a backup for that:
   for an edit until every folder was scanned once since the start and no file in them is still written to. The same goes for files on
   a drive that is away. What is new elsewhere comes in at once. What is open stays as it is until the first look after that, also
   when the app closes before.
+- **A backup that is brought back** just after files got other names takes nothing from a song, and no song loses what the backup has
+  for it. The next look puts both at their songs. What was chosen or shared for the song before still wins.
 - **A setting that was not shared yet** belongs to the path. When the files swap their names before the next look, it stays at the name.
 - **A favourite** goes with its song when files only get other names, and an edited song stays one, by the same rules as a setting. But
   the edited one gets another write: a computer that knew the old write, and not the edited song, would count as having taken it

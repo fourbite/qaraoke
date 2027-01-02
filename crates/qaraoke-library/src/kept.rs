@@ -208,7 +208,11 @@ impl Kept {
     }
 
     /// Puts another one into this one. What is here already stays as it is, and doing it again changes nothing.
-    pub fn put_together(self, other: Self, files: &Files) -> Self {
+    ///
+    /// Settings that were shared for another song than the one at their path may belong to either, and only the next look can
+    /// tell. So they count for none, and what the song there gets waits beside them.
+    pub fn put_together(mut self, other: Self, files: &Files) -> Self {
+        let undecided = self.take_undecided(files);
         let (mut here, copies) = self.at_the_songs(files);
         copies.add(&mut here.favourites, &other.favourites);
         copies.add(&mut here.made_here, &other.made_here);
@@ -217,12 +221,29 @@ impl Kept {
                 here.song_settings.insert(copies.place(&path), settings);
             }
         }
+        for (path, settings) in undecided {
+            let waiting = files.identity(&path);
+            if let Some(of_the_song) = here.song_settings.insert(path, settings) {
+                here.song_settings.entry(waiting).or_insert(of_the_song);
+            }
+        }
         for (name, value) in other.settings {
             here.settings.entry(name).or_insert(value);
         }
         let sung = here.take_names(other.singers, other.history);
         here.add_history(sung, files, &copies);
         here
+    }
+
+    /// Takes out the settings that were shared for another song than the one at their path now.
+    fn take_undecided(&mut self, files: &Files) -> BTreeMap<PathBuf, Tuned> {
+        let settings = std::mem::take(&mut self.song_settings).into_iter();
+        let (undecided, own) = settings.partition(|(path, tuned)| {
+            let song = files.digest(path);
+            song.is_some_and(|song| tuned.is_of_another(&song))
+        });
+        self.song_settings = own;
+        undecided
     }
 
     /// Takes in the names, and gives the history with the names as they are written here.

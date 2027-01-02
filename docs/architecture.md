@@ -706,6 +706,8 @@ it opens in any editor, with some lines for people first and a format number.
   backup as `known_as`, and then the one in the file now. The two histories come together by time, each in its own order.
 - **Settings of songs keep their origin** (`Origin`) when they are here, and the ones out of a backup are from before. Otherwise
   a backup would make old settings new for [other computers](#other-computers).
+  Settings at a path that were shared for another song than the one there now are left for the next look, which knows whether the
+  file was edited or only got another name. Until then, what the backup has for the song there now waits under `digest:<digest>`.
 - **Settings of the app** go through `goes_along` in both directions. A speaker or the path of a file means nothing on
   another computer, and a made-up file must not set one. Neither must it turn off the updates, so these are not in it.
 - **Songs made here** have a mark, `Library::mark_made_here`, and only their files are in a backup. They go into the folder of
