@@ -605,12 +605,22 @@ fn files_that_move_end_the_same_everywhere() {
     }
 }
 
+/// Every file has the key that somebody chose last for its song.
+fn check_keys(computer: &Computer, keys: &BTreeMap<u8, i8>, case: u64) {
+    for (at, (own, _)) in (0..SONGS).zip(&computer.files) {
+        let tuned = computer.kept.song_settings.get(&place(at));
+        let key = tuned.map(|tuned| tuned.settings.key);
+        assert_eq!(key.as_ref(), keys.get(own), "case {case}");
+    }
+}
+
 /// Without an edit, each song keeps the last choice for it and its entries, whatever the names of the files are.
 #[test]
 fn files_that_only_swap_their_names_keep_everything() {
     for case in 0..300 {
         let mut random = Rng::with_seed(case);
         let mut world = World::of_case(case);
+        world.backup = Some(Kept::default());
         let mut keys = BTreeMap::new();
         let mut entries = BTreeSet::new();
         let mut liked = BTreeSet::new();
@@ -641,7 +651,18 @@ fn files_that_only_swap_their_names_keep_everything() {
                 _ => Half(at, song, (song + 1) % SONGS),
             };
             world.go(step, now);
-            if matches!(step, Swap(..) | Half(..)) && random.bool() {
+            let is_moved = matches!(step, Swap(..) | Half(..));
+            if is_moved && random.bool() {
+                // A backup from a moment ago or from long before, and then files get other names again, or the ones from before.
+                let backup = world.backup.as_ref().unwrap();
+                liked.extend(backup.favourites.iter().map(|path| song_of(path)));
+                world.go(BringBack(at), now);
+                check_keys(&world.computers[at], &keys, case);
+                if random.bool() {
+                    let first = random.u8(0..SONGS);
+                    world.go(Swap(at, first, (first + 1) % SONGS), now);
+                }
+            } else if is_moved && random.bool() {
                 // The others know all of it. What only this computer has would give way to what they have.
                 (0..3)
                     .filter(|one| *one != at)
@@ -651,14 +672,15 @@ fn files_that_only_swap_their_names_keep_everything() {
             world.look(at);
             world.go(Rest(at), now);
             world.look(at);
+            if random.u8(0..4) == 0 {
+                world.go(Save(at), now);
+            }
         }
         for at in [0, 1, 2] {
             world.look(at);
+            check_keys(&world.computers[at], &keys, case);
             let Computer { kept, files, .. } = &world.computers[at];
             for (place_of, (own, _)) in (0..SONGS).zip(files) {
-                let tuned = kept.song_settings.get(&place(place_of));
-                let key = tuned.map(|tuned| tuned.settings.key);
-                assert_eq!(key.as_ref(), keys.get(own), "case {case}");
                 let is_liked = kept.favourites.contains(&place(place_of));
                 assert_eq!(is_liked, liked.contains(own), "case {case}");
             }

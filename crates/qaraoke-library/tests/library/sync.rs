@@ -1560,6 +1560,68 @@ fn the_key_of_an_edited_song_stays_when_a_backup_has_another_one() {
     }
 }
 
+/// The backup puts each key at its song. When the names go back before the next look, no file has another song than at the last
+/// one, so nobody edited anything.
+#[test]
+fn keys_stay_at_their_songs_when_names_go_back_after_a_backup() {
+    let swap = [("Moon", "Sun"), ("Sun", "Moon")];
+    for chosen in [[("Moon", 2), ("Sun", 7)], [("Sun", 7), ("Moon", 2)]] {
+        for backup in [&[][..], &[("Moon", 4), ("Sun", 5)]] {
+            for has_another_backup in [false, true] {
+                let shared = Shared::new();
+                let [mut one, mut two] = with_keys(&shared.path(), &chosen);
+                one.rename(&swap);
+                let mut one = one.bring_back(backup_with_keys(backup));
+                assert_eq!(one.keys(["Moon", "Sun"]), [7, 2]);
+                one.rename(&swap);
+                if has_another_backup {
+                    one = one.bring_back(backup_with_keys(backup));
+                    assert_eq!(one.keys(["Moon", "Sun"]), [2, 7]);
+                    one.library.scan();
+                }
+                look_at_each_other(&shared.path(), [&mut one, &mut two]);
+                assert_eq!(one.keys(["Moon", "Sun"]), [2, 7]);
+                assert_eq!(two.keys(["Moon", "Sun"]), [2, 7]);
+            }
+        }
+    }
+}
+
+/// The key of Sun waits for it, and the copy has the one of Moon, as after a look. That is so also for a key that is not shared
+/// yet. It was chosen for Moon, so it does not stay with the file when Sun is there again.
+#[test]
+fn a_copy_over_another_song_has_the_key_of_its_song_after_a_backup() {
+    for is_shared in [true, false] {
+        let shared = Shared::new();
+        let [mut one, mut two] = with_keys(&shared.path(), &[("Moon", 2), ("Sun", 7)]);
+        let parts = ["song", "words"];
+        let sun = parts.map(|part| fs::read(one.song("Sun").with_extension(part)).unwrap());
+        for part in parts {
+            let [from, to] = ["Moon", "Sun"].map(|title| one.song(title).with_extension(part));
+            fs::copy(from, to).unwrap();
+        }
+        one.library.scan();
+        let key = if is_shared { 2 } else { 3 };
+        if !is_shared {
+            one.set_key("Moon", key);
+        }
+        let mut one = one.bring_back(backup_with_keys(&[]));
+        assert_eq!(one.keys(["Moon", "Sun"]), [key, key]);
+        if is_shared {
+            one.library.scan();
+            one.look(&shared.path());
+            assert_eq!(one.keys(["Moon", "Sun"]), [key, key]);
+        }
+        for (part, bytes) in parts.iter().zip(sun) {
+            fs::write(one.song("Sun").with_extension(part), bytes).unwrap();
+        }
+        one.library.scan();
+        look_at_each_other(&shared.path(), [&mut one, &mut two]);
+        assert_eq!(one.keys(["Moon", "Sun"]), [key, 7]);
+        assert_eq!(two.keys(["Moon", "Sun"]), [key, 7]);
+    }
+}
+
 #[test]
 fn a_new_song_in_front_of_numbered_ones_takes_no_key() {
     let shared = Shared::new();

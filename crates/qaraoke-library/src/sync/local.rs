@@ -105,6 +105,12 @@ impl<'a> Moves<'a> {
         self.files.is_settled(path) && !self.came.contains(before) && !self.is_move(path, now)
     }
 
+    /// The same for settings that may have come to this path since the last look, as a backup puts them at their song. When the
+    /// names of the files go back after that, nobody edited anything.
+    fn is_tuned_edit(&self, path: &Path, before: &Digest, now: &Digest) -> bool {
+        self.is_edit(path, before, now) && !self.is_back(path, before, now)
+    }
+
     /// The song of these settings, when they are at a name that it does not have any more, without an edit. `None` as long as
     /// nobody can say that.
     pub fn left_behind<'b>(&self, path: &Path, tuned: &'b Tuned) -> Option<&'b Digest> {
@@ -112,7 +118,7 @@ impl<'a> Moves<'a> {
             return None;
         };
         let now = self.files.digest(path).filter(|now| now != before)?;
-        let is_moved = self.files.is_settled(path) && !self.is_edit(path, before, &now);
+        let is_moved = self.files.is_settled(path) && !self.is_tuned_edit(path, before, &now);
         is_moved.then_some(before)
     }
 
@@ -120,9 +126,7 @@ impl<'a> Moves<'a> {
     /// last look does not, when its song is here somewhere.
     fn is_marked_edit(&self, path: &Path, before: &Digest, now: &Digest) -> bool {
         let was_here = self.files.last_look.get(path) == Some(before);
-        self.is_edit(path, before, now)
-            && !self.is_back(path, before, now)
-            && (was_here || !self.here.contains(before))
+        self.is_tuned_edit(path, before, now) && (was_here || !self.here.contains(before))
     }
 
     /// Whether both songs were here at the last look, and this one is at its path again. Then they only had the name of each
@@ -378,7 +382,7 @@ impl Shared {
                 Origin::SharedFor(before) => {
                     let moved = self.moved(before, &song);
                     moved
-                        .filter(|_| moves.is_edit(path, before, &song))
+                        .filter(|_| moves.is_tuned_edit(path, before, &song))
                         .cloned()
                 }
                 Origin::FromBefore => {
