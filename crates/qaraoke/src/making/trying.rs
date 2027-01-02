@@ -5,12 +5,12 @@ use std::{path::PathBuf, rc::Rc, time::Duration};
 use gpui::{AppContext, Context, Entity, Subscription, Task};
 use qaraoke_plugins::{
     Stamp, Unfit,
-    script::{Clock, Event, What, try_out},
+    script::{Clock, Event, Mistake, What, try_out},
     stamps,
 };
 use qaraoke_song::{Catcher, catch};
 
-use super::Found;
+use super::{Found, script_in};
 use crate::{
     language::Language,
     plugins::{Made, Plugins, Refusal},
@@ -36,6 +36,9 @@ pub struct Try {
 /// What a look at the folder sees.
 type Looked = Result<Vec<Stamp>, Unfit>;
 
+/// The last mistake of the script that is on, and why the package is not.
+type Seen = (Option<Mistake>, Option<Refusal>);
+
 pub struct Trying {
     folder: PathBuf,
     plugins: Entity<Plugins>,
@@ -47,6 +50,11 @@ pub struct Trying {
     taken: Option<Looked>,
     /// Why what is in the folder now is not taken. The one from before goes on.
     refused: Option<Found>,
+    /// The name of the script that is on.
+    script: String,
+    /// What is wrong with the one that is on, and from what that was made. A window asks for it with each frame.
+    wrong: Option<Found>,
+    seen: Seen,
     /// The last thing that the terminal has heard of.
     told: Option<Found>,
     reading: Option<Task<()>>,
@@ -63,8 +71,8 @@ impl Trying {
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = [
-            cx.observe(&scripts, |this, _, cx| this.tell_found(cx)),
-            cx.observe(&plugins, |this, _, cx| this.tell_found(cx)),
+            cx.observe(&scripts, |this, _, cx| this.look_at_running(cx)),
+            cx.observe(&plugins, |this, _, cx| this.look_at_running(cx)),
         ];
         let to_watch = folder.clone();
         let watching = cx.spawn(async move |this, cx| {
@@ -85,6 +93,9 @@ impl Trying {
             looked: None,
             taken: None,
             refused: None,
+            script: String::new(),
+            wrong: None,
+            seen: Seen::default(),
             told: None,
             reading: None,
             _watching: watching,
@@ -112,12 +123,17 @@ impl Trying {
             let broken = Err(Refusal::Package(Unfit::BrokenZip));
             // untested: nothing that we know makes one of the readers panic
             let made = catch(Catcher::Background, || Made::read(&folder)).unwrap_or(broken);
+            let made = made.map(|made| (made, script_in(&folder)));
             made.map_err(|refusal| Found::in_package(&refusal, &folder))
         });
         self.reading = Some(cx.spawn(async move |this, cx| {
             let made = match read.await {
-                Ok(made) => {
-                    let Ok(tried) = this.update(cx, |this, cx| this.try_out(made, cx)) else {
+                Ok((made, script)) => {
+                    let tried = this.update(cx, |this, cx| {
+                        this.script = script;
+                        this.try_out(made, cx)
+                    });
+                    let Ok(tried) = tried else {
                         // untested: the window is gone in this moment
                         return;
                     };
@@ -137,10 +153,10 @@ impl Trying {
         };
         let mut events = self.scripts.read(cx).told_to_new(&script.settings);
         events.extend(first_beats(&events));
-        let (source, folder) = (script.source.clone(), self.folder.clone());
+        let (source, name) = (script.source.clone(), self.script.clone());
         cx.background_spawn(async move {
             let tried = try_out(&source, &Clock::default(), &events);
-            tried.map_err(|mistake| Found::in_script(&mistake, &folder))?;
+            tried.map_err(|mistake| Found::in_script(&mistake, &name))?;
             Ok(made)
         })
     }
@@ -149,41 +165,54 @@ impl Trying {
         self.reading = None;
         match made {
             Ok(made) => {
-                self.refused = None;
-                self.told = None;
+                // What was wrong with the one before is over.
+                (self.refused, self.wrong, self.told) = (None, None, None);
                 let name = words::line(&made.packed.package.about().name);
                 let shows = words::shows_now(&name);
                 (self.tell)(shows.of(Language::current(cx)));
                 self.plugins
                     .update(cx, |plugins, cx| plugins.try_made(made, cx));
             }
-            Err(found) => self.refused = Some(found),
+            Err(found) => {
+                self.refused = Some(found);
+                self.tell_found(cx);
+            }
         }
-        self.tell_found(cx);
         cx.notify();
     }
 
     /// What is wrong now: with the folder, or else with what is on.
-    pub fn found(&self, cx: &gpui::App) -> Option<Found> {
-        let in_script = || {
-            let mistake = self.scripts.read(cx).mistake()?;
-            Some(Found::in_script(&mistake, &self.folder))
-        };
-        let not_on = || {
-            let refusal = self.plugins.read(cx).refusal()?;
-            Some(Found::in_package(refusal, &self.folder))
-        };
-        self.refused.clone().or_else(in_script).or_else(not_on)
+    pub fn found(&self) -> Option<&Found> {
+        self.refused.as_ref().or(self.wrong.as_ref())
     }
 
-    fn tell_found(&mut self, cx: &mut Context<Self>) {
-        let found = self.found(cx);
-        if found.is_some() && found != self.told {
-            let found = found.as_ref();
-            let lines = found.map(|found| found.lines(Language::current(cx)));
-            lines.iter().for_each(|lines| (self.tell)(lines));
-            self.told = found.cloned();
-            cx.notify();
+    fn look_at_running(&mut self, cx: &mut Context<Self>) {
+        let mistake = self.scripts.read(cx).mistake();
+        let seen = (mistake, self.plugins.read(cx).refusal().cloned());
+        if self.seen == seen {
+            return;
+        }
+        let in_script = |mistake| Found::in_script(mistake, &self.script);
+        let in_script = seen.0.as_ref().map(in_script);
+        // What the folder has was read before, so this is never about one of its files.
+        let not_on = seen.1.as_ref().map(|refusal| Found {
+            what: words::what_is_wrong(refusal),
+            place: None,
+            help: words::help_with(refusal),
+        });
+        self.wrong = in_script.or(not_on);
+        self.seen = seen;
+        self.tell_found(cx);
+        cx.notify();
+    }
+
+    fn tell_found(&mut self, cx: &Context<Self>) {
+        let found = self
+            .found()
+            .filter(|found| self.told.as_ref() != Some(*found));
+        if let Some(found) = found.cloned() {
+            (self.tell)(&found.lines(Language::current(cx)));
+            self.told = Some(found);
         }
     }
 }

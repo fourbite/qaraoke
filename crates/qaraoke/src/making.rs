@@ -53,10 +53,9 @@ impl Found {
         }
     }
 
-    pub fn in_script(mistake: &Mistake, folder: &Path) -> Self {
-        let script = named_in_manifest(folder, "script").unwrap_or("script".to_owned());
-        let place =
-            words::place_of_mistake(&shown(&script), &mistake.lines, mistake.shape.as_ref());
+    /// `script` is the name of its file.
+    pub fn in_script(mistake: &Mistake, script: &str) -> Self {
+        let place = words::place_of_mistake(&shown(script), &mistake.lines, mistake.shape.as_ref());
         Self {
             what: words::what_went_wrong(&mistake.miss),
             place: Some(place),
@@ -71,6 +70,11 @@ impl Found {
         lines.extend(self.help.iter().map(|help| *help.of(language)));
         lines.join("\n  ")
     }
+}
+
+/// The name that `plugin.json` has for the script.
+fn script_in(folder: &Path) -> String {
+    named_in_manifest(folder, "script").unwrap_or("script".to_owned())
 }
 
 fn place_of(refusal: &Refusal, folder: &Path) -> Option<Place> {

@@ -7,7 +7,7 @@ use qaraoke_plugins::{
     script::{self, Checked, Clock, Limit, Measured, Song, Used, words::Unknown},
 };
 
-use super::Found;
+use super::{Found, script_in};
 use crate::{
     demo,
     language::Language,
@@ -115,7 +115,7 @@ impl Report {
         match script::check(&checked, song, clock) {
             Ok(measured) => self.add_measured(&measured),
             Err(failed) => {
-                let found = Found::in_script(&failed.mistake, folder);
+                let found = Found::in_script(&failed.mistake, &script_in(folder));
                 self.add_line(&found.lines(self.language));
                 if let Some(event) = failed.at {
                     let moment = words::moment_of_mistake(event.at, &event.what);
